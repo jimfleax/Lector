@@ -1,0 +1,20 @@
+{
+  "name": "@lector/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Lector Electron desktop shell — scaffolded for Phase 9 implementation",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@lector/contracts": "workspace:*",
+    "@lector/platform-desktop": "workspace:*",
+    "@lector/reader-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@lector/config": "workspace:*",
+    "@types/node": "^22.14.0"
+  }
+}

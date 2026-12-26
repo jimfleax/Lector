@@ -1,0 +1,28 @@
+{
+  "name": "@lector/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.8",
+    "@hono/zod-openapi": "^0.19.1",
+    "@lector/application": "workspace:*",
+    "@lector/contracts": "workspace:*",
+    "@lector/domain": "workspace:*",
+    "@lector/persistence": "workspace:*",
+    "hono": "^4.7.5",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@lector/config": "workspace:*",
+    "@types/node": "^22.14.0",
+    "tsx": "^4.19.3"
+  }
+}

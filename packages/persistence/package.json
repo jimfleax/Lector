@@ -1,0 +1,26 @@
+{
+  "name": "@lector/persistence",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@lector/application": "workspace:*",
+    "@lector/domain": "workspace:*",
+    "mongoose": "^8.12.1"
+  },
+  "devDependencies": {
+    "@lector/config": "workspace:*",
+    "@types/node": "^22.14.0"
+  }
+}
