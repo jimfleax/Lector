@@ -4386,10 +4386,31 @@
                                   "type": "string"
                                 },
                                 "privacy": {
-                                  "additionalProperties": {
-                                    "type": "boolean"
-                                  },
-                                  "type": "object"
+                                  "allOf": [
+                                    {
+                                      "additionalProperties": {
+                                        "type": "boolean"
+                                      },
+                                      "type": "object"
+                                    },
+                                    {
+                                      "properties": {
+                                        "includeAiHistoryInExport": {
+                                          "type": "boolean"
+                                        },
+                                        "minimalDiagnosticsOnly": {
+                                          "type": "boolean"
+                                        },
+                                        "personalizedHome": {
+                                          "type": "boolean"
+                                        },
+                                        "shareAnonymousCrashReports": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "type": "object"
+                                    }
+                                  ]
                                 },
                                 "theme": {
                                   "enum": [
@@ -4983,10 +5004,31 @@
                                       "type": "string"
                                     },
                                     "privacy": {
-                                      "additionalProperties": {
-                                        "type": "boolean"
-                                      },
-                                      "type": "object"
+                                      "allOf": [
+                                        {
+                                          "additionalProperties": {
+                                            "type": "boolean"
+                                          },
+                                          "type": "object"
+                                        },
+                                        {
+                                          "properties": {
+                                            "includeAiHistoryInExport": {
+                                              "type": "boolean"
+                                            },
+                                            "minimalDiagnosticsOnly": {
+                                              "type": "boolean"
+                                            },
+                                            "personalizedHome": {
+                                              "type": "boolean"
+                                            },
+                                            "shareAnonymousCrashReports": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "type": "object"
+                                        }
+                                      ]
                                     },
                                     "theme": {
                                       "enum": [
@@ -5261,10 +5303,31 @@
                                   "type": "string"
                                 },
                                 "privacy": {
-                                  "additionalProperties": {
-                                    "type": "boolean"
-                                  },
-                                  "type": "object"
+                                  "allOf": [
+                                    {
+                                      "additionalProperties": {
+                                        "type": "boolean"
+                                      },
+                                      "type": "object"
+                                    },
+                                    {
+                                      "properties": {
+                                        "includeAiHistoryInExport": {
+                                          "type": "boolean"
+                                        },
+                                        "minimalDiagnosticsOnly": {
+                                          "type": "boolean"
+                                        },
+                                        "personalizedHome": {
+                                          "type": "boolean"
+                                        },
+                                        "shareAnonymousCrashReports": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "type": "object"
+                                    }
+                                  ]
                                 },
                                 "theme": {
                                   "enum": [
@@ -15607,6 +15670,53 @@
                               "minimum": 0,
                               "type": "integer"
                             },
+                            "avgDailyMinutes": {
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "bookBreakdown": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "bookId": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "durationMs": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "format": {
+                                    "maxLength": 32,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "pagesRead": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "sessionCount": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "title": {
+                                    "maxLength": 300,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "bookId",
+                                  "title",
+                                  "format",
+                                  "durationMs",
+                                  "sessionCount",
+                                  "pagesRead"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
                             "currentStreakDays": {
                               "minimum": 0,
                               "type": "integer"
@@ -15642,6 +15752,38 @@
                                   "sessionCount",
                                   "pagesRead",
                                   "progressDelta"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "formatBreakdown": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "durationMs": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "format": {
+                                    "maxLength": 32,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "pagesRead": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "sessionCount": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "format",
+                                  "durationMs",
+                                  "sessionCount",
+                                  "pagesRead"
                                 ],
                                 "type": "object"
                               },
@@ -15764,6 +15906,10 @@
                                 }
                               },
                               "type": "object"
+                            },
+                            "longestStreakDays": {
+                              "minimum": 0,
+                              "type": "integer"
                             },
                             "totalDurationMs": {
                               "minimum": 0,
@@ -18906,10 +19052,31 @@
                               "type": "string"
                             },
                             "privacy": {
-                              "additionalProperties": {
-                                "type": "boolean"
-                              },
-                              "type": "object"
+                              "allOf": [
+                                {
+                                  "additionalProperties": {
+                                    "type": "boolean"
+                                  },
+                                  "type": "object"
+                                },
+                                {
+                                  "properties": {
+                                    "includeAiHistoryInExport": {
+                                      "type": "boolean"
+                                    },
+                                    "minimalDiagnosticsOnly": {
+                                      "type": "boolean"
+                                    },
+                                    "personalizedHome": {
+                                      "type": "boolean"
+                                    },
+                                    "shareAnonymousCrashReports": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "type": "object"
+                                }
+                              ]
                             },
                             "theme": {
                               "enum": [
@@ -19150,10 +19317,31 @@
                         "type": "string"
                       },
                       "privacy": {
-                        "additionalProperties": {
-                          "type": "boolean"
-                        },
-                        "type": "object"
+                        "allOf": [
+                          {
+                            "additionalProperties": {
+                              "type": "boolean"
+                            },
+                            "type": "object"
+                          },
+                          {
+                            "properties": {
+                              "includeAiHistoryInExport": {
+                                "type": "boolean"
+                              },
+                              "minimalDiagnosticsOnly": {
+                                "type": "boolean"
+                              },
+                              "personalizedHome": {
+                                "type": "boolean"
+                              },
+                              "shareAnonymousCrashReports": {
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        ]
                       },
                       "theme": {
                         "enum": [
@@ -19249,10 +19437,31 @@
                               "type": "string"
                             },
                             "privacy": {
-                              "additionalProperties": {
-                                "type": "boolean"
-                              },
-                              "type": "object"
+                              "allOf": [
+                                {
+                                  "additionalProperties": {
+                                    "type": "boolean"
+                                  },
+                                  "type": "object"
+                                },
+                                {
+                                  "properties": {
+                                    "includeAiHistoryInExport": {
+                                      "type": "boolean"
+                                    },
+                                    "minimalDiagnosticsOnly": {
+                                      "type": "boolean"
+                                    },
+                                    "personalizedHome": {
+                                      "type": "boolean"
+                                    },
+                                    "shareAnonymousCrashReports": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "type": "object"
+                                }
+                              ]
                             },
                             "theme": {
                               "enum": [
