@@ -72,6 +72,24 @@ describe("parseWebEnv", () => {
     expect(() => parseWebEnv({ VITE_GOOGLE_CLIENT_ID: 42 })).toThrow(/VITE_GOOGLE_CLIENT_ID/);
   });
 
+  it("accepts allowlisted public VITE_GOOGLE_PICKER_API_KEY and omits it when empty", () => {
+    expect(parseWebEnv({ VITE_GOOGLE_PICKER_API_KEY: "AIzaSyPublicPickerKey123" })).toEqual({
+      apiBaseUrl: "/api/v1",
+      autoLoadSession: true,
+      googlePickerApiKey: "AIzaSyPublicPickerKey123",
+    });
+
+    const empty = parseWebEnv({ VITE_GOOGLE_PICKER_API_KEY: "   " });
+    expect(empty).toEqual({ apiBaseUrl: "/api/v1", autoLoadSession: true });
+    expect("googlePickerApiKey" in empty).toBe(false);
+  });
+
+  it("rejects non-string VITE_GOOGLE_PICKER_API_KEY without echoing value", () => {
+    expect(() => parseWebEnv({ VITE_GOOGLE_PICKER_API_KEY: 99 })).toThrow(
+      /VITE_GOOGLE_PICKER_API_KEY/,
+    );
+  });
+
   it("parses VITE_AUTO_LOAD_SESSION with default true and accepts true/false/1/0", () => {
     expect(parseWebEnv({}).autoLoadSession).toBe(true);
     expect(parseWebEnv({ VITE_AUTO_LOAD_SESSION: "" }).autoLoadSession).toBe(true);
@@ -104,6 +122,8 @@ describe("parseWebEnv", () => {
   it("rejects forbidden secret-like VITE_* keys and never echoes secret values", () => {
     const forbidden = [
       ["VITE_OPENROUTER_API_KEY", "sk-or-super-secret-value-1"],
+      ["VITE_OTHER_API_KEY", "other-secret-api-key-value"],
+      ["VITE_CUSTOM_API_KEY", "custom-secret-api-key-value"],
       ["VITE_MONGODB_URI", "mongodb+srv://admin:s3cr3t@cluster.mongodb.net/db"],
       ["VITE_SESSION_SECRET", "ultra-secret-session-token-value"],
       ["VITE_DRIVE_TOKEN_ENCRYPTION_KEY", "base64-encryption-secret-xyz"],
