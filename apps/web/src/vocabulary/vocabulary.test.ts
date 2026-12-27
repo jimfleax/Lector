@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { SaveVocabForm } from "./SaveVocabForm.js";
 import { VocabularyView } from "./VocabularyView.js";
-import { VocabularyApiError, type VocabularyApiClient } from "./api.js";
+import { VocabularyApiError, type VocabularyApiClient, createVocabularyApiClient } from "./api.js";
 import {
   applyTombstoneRemoval,
   buildVocabularyListQuery,
@@ -75,6 +75,36 @@ function makeMockApi(overrides: Partial<VocabularyApiClient> = {}): VocabularyAp
     ...overrides,
   };
 }
+
+describe("createVocabularyApiClient CSRF header", () => {
+  it("sends X-CSRF-Token from __Host-lector_csrf cookie on createVocabularyEntry", async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: makeEntry(),
+          meta: { requestId: "11111111-1111-4111-8111-111111111111" },
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const api = createVocabularyApiClient({
+      baseUrl: "/api/v1",
+      fetchFn,
+      getCookie: () => "__Host-lector_csrf=secure-vocab-csrf",
+    });
+
+    await api.createVocabularyEntry({
+      term: "Ephemeral",
+      bookId: BOOK_ID,
+      context: "The morning mist was ephemeral.",
+      reviewStatus: "new",
+    });
+
+    const init = fetchFn.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("secure-vocab-csrf");
+  });
+});
 
 describe("useVocabulary helpers", () => {
   it("exports useVocabulary with autoLoad defaulting to false", () => {

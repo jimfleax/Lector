@@ -102,6 +102,30 @@ describe("createLibraryApiClient", () => {
     expect(new Headers(deleteInit?.headers).get("X-CSRF-Token")).toBe("csrf-token-abc");
   });
 
+  it("sends X-CSRF-Token from __Host-lector_csrf cookie on createBook", async () => {
+    const book = makeBook();
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ data: book, meta: { requestId: REQUEST_ID } }));
+
+    const client = createLibraryApiClient({
+      baseUrl: "/api/v1",
+      fetchFn,
+      getCookie: () => "__Host-lector_csrf=secure-lib-csrf",
+    });
+
+    await client.createBook({
+      title: "Gitanjali",
+      authors: ["Rabindranath Tagore"],
+      format: "txt",
+      sources: [{ kind: "web_upload", importedAt: ISO_NOW }],
+      status: "want_to_read",
+    });
+    const createInit = fetchFn.mock.calls[0]?.[1];
+    expect(createInit?.method).toBe("POST");
+    expect(new Headers(createInit?.headers).get("X-CSRF-Token")).toBe("secure-lib-csrf");
+  });
+
   it("handles collections CRUD, membership, book preferences, and progress GET/PUT", async () => {
     const col = makeCollection();
     const progress: ReadingProgress = {

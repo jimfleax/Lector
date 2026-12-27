@@ -5,7 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import { AnnotationPanel } from "./AnnotationPanel.js";
 import { AnnotationsReviewView } from "./AnnotationsReviewView.js";
 import { SelectionPopover } from "./SelectionPopover.js";
-import { AnnotationsApiError, type AnnotationsApiClient } from "./api.js";
+import {
+  AnnotationsApiError,
+  type AnnotationsApiClient,
+  createAnnotationsApiClient,
+} from "./api.js";
 import {
   buildAnnotationListQuery,
   performCreateAnnotation,
@@ -55,6 +59,37 @@ function makeMockApi(overrides: Partial<AnnotationsApiClient> = {}): Annotations
     ...overrides,
   };
 }
+
+describe("createAnnotationsApiClient CSRF header", () => {
+  it("sends X-CSRF-Token from __Host-lector_csrf cookie on createAnnotation", async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: makeAnnotation(),
+          meta: { requestId: "11111111-1111-4111-8111-111111111111" },
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const api = createAnnotationsApiClient({
+      baseUrl: "/api/v1",
+      fetchFn,
+      getCookie: () => "__Host-lector_csrf=secure-ann-csrf",
+    });
+
+    await api.createAnnotation({
+      bookId: BOOK_ID_A,
+      type: "highlight",
+      selectedText: "Where the mind is without fear",
+      location: { kind: "txt", offset: 0, startOffset: 0, endOffset: 30 },
+      color: "yellow",
+    });
+
+    const init = fetchFn.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("secure-ann-csrf");
+  });
+});
 
 describe("useAnnotations helpers (CRUD, filters, tombstones, conflicts)", () => {
   it("propagates filters to listBookAnnotations when bookId is set and listAnnotations otherwise", async () => {

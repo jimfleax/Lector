@@ -14,7 +14,10 @@ import {
   UserProfileEnvelopeSchema,
 } from "@lector/contracts";
 
-export const CSRF_COOKIE_NAME = "lector_csrf";
+export const CSRF_COOKIE_SECURE = "__Host-lector_csrf";
+export const CSRF_COOKIE_INSECURE = "lector_csrf";
+export const CSRF_COOKIE_NAMES = [CSRF_COOKIE_SECURE, CSRF_COOKIE_INSECURE] as const;
+export const CSRF_COOKIE_NAME = CSRF_COOKIE_INSECURE;
 export const CSRF_HEADER_NAME = "X-CSRF-Token";
 export const CSRF_PROTECTION_HEADER_NAME = "X-CSRF-Protection";
 
@@ -74,6 +77,28 @@ export function readCookieValue(cookieHeader: string, name: string): string | un
   return undefined;
 }
 
+export function resolveCsrfTokenFromCookies(
+  readCookie: (name: string) => string | undefined,
+  getFallback?: () => string | undefined,
+): string | undefined {
+  for (const name of CSRF_COOKIE_NAMES) {
+    const cookieValue = readCookie(name);
+    if (cookieValue !== undefined && cookieValue !== "") {
+      // Handle callers passing either the raw value or a full cookie string.
+      if (cookieValue.includes("=")) {
+        const extracted = readCookieValue(cookieValue, name);
+        if (extracted !== undefined) {
+          return extracted;
+        }
+        continue;
+      }
+      return cookieValue;
+    }
+  }
+  const fallback = getFallback?.();
+  return fallback !== undefined && fallback !== "" ? fallback : undefined;
+}
+
 function defaultGetCookie(name: string): string | undefined {
   if (typeof document === "undefined" || typeof document.cookie !== "string") {
     return undefined;
@@ -118,18 +143,7 @@ export function createAuthApiClient(options: CreateAuthApiClientOptions): AuthAp
   let cachedCsrfToken: string | undefined;
 
   function resolveCsrfToken(): string | undefined {
-    const cookieValue = readCookie(CSRF_COOKIE_NAME);
-    if (cookieValue !== undefined && cookieValue !== "") {
-      // Handle callers passing either the raw value or a full cookie string.
-      if (cookieValue.includes("=")) {
-        const extracted = readCookieValue(cookieValue, CSRF_COOKIE_NAME);
-        if (extracted !== undefined) {
-          return extracted;
-        }
-      }
-      return cookieValue;
-    }
-    return cachedCsrfToken;
+    return resolveCsrfTokenFromCookies(readCookie, () => cachedCsrfToken);
   }
 
   function updateCachedCsrfFromSession(session: AuthSessionResponse): void {

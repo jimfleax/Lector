@@ -114,6 +114,43 @@ describe("SyncApiClient", () => {
     expect(headers.get("X-CSRF-Token")).toBe("csrf-abc");
   });
 
+  it("sends X-CSRF-Token from __Host-lector_csrf cookie on pushSyncOperations", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      makeJsonResponse({
+        data: {
+          results: [{ operationId: OP_ID, status: "applied", serverRevision: 2 }],
+          serverTime: ISO_NOW,
+        },
+        meta: { requestId: REQ_ID },
+      }),
+    );
+
+    const api = createSyncApiClient({
+      baseUrl: "https://api.example.com",
+      fetchFn,
+      getCookie: () => "__Host-lector_csrf=secure-sync-csrf",
+    });
+
+    await api.pushSyncOperations({
+      operations: [
+        {
+          operationId: OP_ID,
+          deviceId: "device-1",
+          sequence: 1,
+          entityType: "annotation",
+          entityPublicId: ENTITY_ID,
+          operationType: "update",
+          baseRevision: 1,
+          payload: { note: "hello" },
+          createdAt: ISO_NOW,
+        },
+      ],
+    });
+
+    const [, init] = fetchFn.mock.calls[0]!;
+    expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("secure-sync-csrf");
+  });
+
   it("pulls changes, gets status, lists conflicts, and resolves conflict without /sync/ack", async () => {
     const fetchFn = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
