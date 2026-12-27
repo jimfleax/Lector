@@ -1,5 +1,6 @@
 export { migration0001IdentityIndexes } from "./0001_identity_indexes.js";
 export { migration0002LibraryIndexes } from "./0002_library_indexes.js";
+export { migration0003AnnotationsVocabActivityIndexes } from "./0003_annotations_vocab_activity_indexes.js";
 export { computeMigrationChecksum } from "./checksum.js";
 export { MIGRATIONS } from "./registry.js";
 export {
