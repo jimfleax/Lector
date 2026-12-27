@@ -35,6 +35,15 @@ const requiredOpenApiPaths = [
   "/api/v1/health",
   "/api/v1/health/live",
   "/api/v1/health/ready",
+  "/api/v1/integrations/google-drive/books/{bookId}/download-ticket",
+  "/api/v1/integrations/google-drive/books/{bookId}/upload",
+  "/api/v1/integrations/google-drive/connect",
+  "/api/v1/integrations/google-drive/connection",
+  "/api/v1/integrations/google-drive/downloads/{ticket}",
+  "/api/v1/integrations/google-drive/files/{fileId}",
+  "/api/v1/integrations/google-drive/folder/ensure",
+  "/api/v1/integrations/google-drive/imports",
+  "/api/v1/integrations/google-drive/status",
   "/api/v1/reading-activity",
   "/api/v1/reading-goals",
   "/api/v1/reading-sessions",
@@ -103,7 +112,7 @@ for (const healthPath of healthPaths) {
   });
 }
 
-test("GET /api/v1/openapi.json returns OpenAPI 3.1.0 with all Phase 1-4 paths and no /sync/ack", async ({
+test("GET /api/v1/openapi.json returns OpenAPI 3.1.0 with all Phase 1-5 paths and no /sync/ack", async ({
   request,
 }) => {
   const response = await request.get(`${API_BASE_URL}/api/v1/openapi.json`);
@@ -225,6 +234,27 @@ test("GET /api/v1/users/me rejects Authorization Bearer fake Google ID token", a
   };
   const expectedCode = response.status() === 401 ? "UNAUTHENTICATED" : "CONFIG_UNAVAILABLE";
   expect(body.error?.code).toBe(expectedCode);
+  expect(body.error?.stack).toBeUndefined();
+});
+
+test("GET /api/v1/integrations/google-drive/status fails closed when unauthenticated without leaking secrets", async ({
+  request,
+}) => {
+  const response = await request.get(`${API_BASE_URL}/api/v1/integrations/google-drive/status`);
+  expect([401, 503]).toContain(response.status());
+
+  const requestIdHeader = response.headers()["x-request-id"];
+  expect(requestIdHeader).toMatch(UUID_REGEX);
+
+  const rawText = await response.text();
+  assertNoLeaks(rawText);
+
+  const body = JSON.parse(rawText) as {
+    error?: { code?: unknown; message?: unknown; requestId?: unknown; stack?: unknown };
+  };
+  const expectedCode = response.status() === 401 ? "UNAUTHENTICATED" : "CONFIG_UNAVAILABLE";
+  expect(body.error?.code).toBe(expectedCode);
+  expect(body.error?.requestId).toBe(requestIdHeader);
   expect(body.error?.stack).toBeUndefined();
 });
 
