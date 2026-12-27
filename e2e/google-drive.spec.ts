@@ -233,7 +233,7 @@ async function readBinaryMeta(
   return page.evaluate(async (acctId) => {
     const dbName = `lector_v1_${encodeURIComponent(acctId)}`;
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(dbName, 1);
+      const req = indexedDB.open(dbName, 2);
       req.onupgradeneeded = () => {
         const d = req.result;
         if (!d.objectStoreNames.contains("entities")) {
@@ -248,6 +248,11 @@ async function readBinaryMeta(
         if (!d.objectStoreNames.contains("binary_meta")) {
           const bm = d.createObjectStore("binary_meta", { keyPath: "publicId" });
           bm.createIndex("by_status", "status", { unique: false });
+        }
+        if (!d.objectStoreNames.contains("ai_cache")) {
+          const ac = d.createObjectStore("ai_cache", { keyPath: "cacheKey" });
+          ac.createIndex("by_expiresAt", "expiresAt", { unique: false });
+          ac.createIndex("by_task", "task", { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);
