@@ -58,6 +58,21 @@ export {
 } from "./reading-session.model.js";
 export { SessionModel, sessionSchema, type SessionDoc } from "./session.model.js";
 export {
+  SYNC_CONFLICT_RESOLVED_TTL_MS,
+  SyncConflictModel,
+  syncConflictSchema,
+  type SyncConflictDoc,
+  type SyncConflictEntityType,
+  type SyncConflictStatus,
+} from "./sync-conflict.model.js";
+export {
+  SYNC_RECEIPT_DEFAULT_TTL_MS,
+  SyncReceiptModel,
+  syncReceiptSchema,
+  type SyncReceiptDoc,
+  type SyncReceiptStatus,
+} from "./sync-receipt.model.js";
+export {
   UserModel,
   userSchema,
   type UserDoc,

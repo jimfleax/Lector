@@ -32,6 +32,8 @@ export interface BookDoc {
   status: ReadingStatus;
   createdAt: Date;
   updatedAt: Date;
+  deletedAt?: Date | null;
+  revision?: number;
   schemaVersion: number;
 }
 
@@ -81,6 +83,8 @@ export const bookSchema = new Schema<BookDoc>(
     },
     createdAt: { type: Date, required: true },
     updatedAt: { type: Date, required: true },
+    deletedAt: { type: Date, default: null },
+    revision: { type: Number, min: 0, default: 1 },
     schemaVersion: { type: Number, required: true, default: 1 },
   },
   {

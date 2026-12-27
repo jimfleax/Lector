@@ -97,6 +97,7 @@ describe("phase 3 Mongoose schemas & indexes", () => {
       "0001_identity_indexes",
       "0002_library_indexes",
       "0003_annotations_vocab_activity_indexes",
+      "0004_sync_indexes",
     ]);
   });
 });

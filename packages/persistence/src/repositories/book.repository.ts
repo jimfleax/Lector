@@ -18,6 +18,9 @@ import { decodeCursor, encodeCursor, toBookRecord } from "./library-mappers.js";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+const NOT_DELETED_FILTER = {
+  $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+};
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -37,6 +40,7 @@ export class MongoBookRepository implements BookRepository {
   ): Promise<CursorPage<BookRecord>> {
     const limit = normalizeLimit(options.limit);
     const filter: Record<string, unknown> = { ownerId };
+    const andClauses: unknown[] = [NOT_DELETED_FILTER];
 
     if (options.status !== undefined) {
       filter.status = options.status;
@@ -58,19 +62,18 @@ export class MongoBookRepository implements BookRepository {
     }
     if (options.search !== undefined && options.search.trim().length > 0) {
       const regex = new RegExp(escapeRegex(options.search.trim()), "i");
-      filter.$and = [{ $or: [{ title: regex }, { authors: regex }] }];
+      andClauses.push({ $or: [{ title: regex }, { authors: regex }] });
     }
     if (options.cursor !== undefined) {
       const cursor = decodeCursor(options.cursor);
-      const cursorClause = {
+      andClauses.push({
         $or: [
           { updatedAt: { $lt: cursor.updatedAt } },
           { updatedAt: cursor.updatedAt, publicId: { $lt: cursor.publicId } },
         ],
-      };
-      const existingAnd = Array.isArray(filter.$and) ? (filter.$and as unknown[]) : [];
-      filter.$and = [...existingAnd, cursorClause];
+      });
     }
+    filter.$and = andClauses;
 
     const docs = await BookModel.find(filter)
       .sort({ updatedAt: -1, publicId: -1 })
@@ -90,7 +93,9 @@ export class MongoBookRepository implements BookRepository {
   }
 
   async findByPublicId(ownerId: PublicId, bookId: PublicId): Promise<BookRecord | null> {
-    const doc = await BookModel.findOne({ ownerId, publicId: bookId }).lean<BookDoc>().exec();
+    const doc = await BookModel.findOne({ ownerId, publicId: bookId, ...NOT_DELETED_FILTER })
+      .lean<BookDoc>()
+      .exec();
     return doc === null ? null : toBookRecord(doc);
   }
 
