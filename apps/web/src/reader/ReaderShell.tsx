@@ -2,6 +2,7 @@ import type { AnnotationRecord, BookRecord, CreateVocabularyRequest } from "@lec
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityTracker } from "../activity/ActivityTracker.js";
 import type { ActivityApiClient } from "../activity/api.js";
+import type { AiDraftRequest } from "../ai/useAi.js";
 import { AnnotationPanel } from "../annotations/AnnotationPanel.js";
 import {
   type SelectableHighlightColor,
@@ -79,6 +80,12 @@ export interface ReaderShellProps {
   readonly autoLoadAnnotations?: boolean;
   /** Optional initial visibility for the annotations side panel. */
   readonly defaultShowAnnotations?: boolean;
+  /** Optional AI lookup trigger for selected text. */
+  readonly onRequestAi?: (draft: AiDraftRequest) => void;
+  /** Whether an AI lookup is currently in flight. */
+  readonly aiBusy?: boolean;
+  /** Optional AI definition to pre-fill SaveVocabForm. */
+  readonly defaultAiDefinition?: string;
 }
 
 export function ReaderShell(props: ReaderShellProps) {
@@ -96,6 +103,9 @@ export function ReaderShell(props: ReaderShellProps) {
     vocabulary: externalVocabulary,
     autoLoadAnnotations = false,
     defaultShowAnnotations = false,
+    onRequestAi,
+    aiBusy = false,
+    defaultAiDefinition,
   } = props;
 
   const annotationsEnabled = externalAnnotations !== undefined || annotationsApi !== undefined;
@@ -182,6 +192,28 @@ export function ReaderShell(props: ReaderShellProps) {
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [noteText, setNoteText] = useState("");
   const [vocabDraft, setVocabDraft] = useState<VocabDraft | null>(null);
+  const [translateTarget, setTranslateTarget] = useState("es");
+  const [domSelection, setDomSelection] = useState<string | null>(null);
+
+  const selectedTextForAi = controller.selection?.text ?? domSelection;
+
+  const handleSurfaceMouseUp = useCallback(() => {
+    if (!onRequestAi || typeof window === "undefined") {
+      return;
+    }
+    const text = window.getSelection()?.toString().trim() ?? "";
+    setDomSelection(text === "" ? null : text);
+  }, [onRequestAi]);
+
+  useEffect(() => {
+    if (!onRequestAi || typeof document === "undefined") {
+      return;
+    }
+    document.addEventListener("mouseup", handleSurfaceMouseUp);
+    return () => {
+      document.removeEventListener("mouseup", handleSurfaceMouseUp);
+    };
+  }, [handleSurfaceMouseUp, onRequestAi]);
 
   const handleBack = () => {
     const tracker = trackerRef.current;
@@ -302,6 +334,24 @@ export function ReaderShell(props: ReaderShellProps) {
   const progressPercent = Math.round(controller.progress * 100);
   const showSelectionPopover =
     (annotationsEnabled || vocabularyEnabled) && controller.selection !== null;
+  const showAiActions =
+    onRequestAi !== undefined && selectedTextForAi !== null && selectedTextForAi.trim() !== "";
+
+  const handleAiAction = (task: AiDraftRequest["task"]) => {
+    if (!onRequestAi || selectedTextForAi === null) {
+      return;
+    }
+    const text = selectedTextForAi.trim();
+    if (text === "") {
+      return;
+    }
+    if (task === "translate") {
+      const targetLanguage = translateTarget.trim() || "es";
+      onRequestAi({ task, selectedText: text, targetLanguage });
+      return;
+    }
+    onRequestAi({ task, selectedText: text });
+  };
 
   return (
     <section aria-label={`Reader: ${book.title}`} style={{ marginTop: "1.5rem", width: "100%" }}>
@@ -431,6 +481,33 @@ export function ReaderShell(props: ReaderShellProps) {
             </div>
           )}
 
+          {showAiActions && (
+            <fieldset aria-label="AI actions" style={{ margin: "0.5rem 0" }}>
+              <button type="button" disabled={aiBusy} onClick={() => handleAiAction("define")}>
+                Define
+              </button>
+              <button type="button" disabled={aiBusy} onClick={() => handleAiAction("explain")}>
+                Explain
+              </button>
+              <label htmlFor="lector-ai-target-lang">
+                Target language{" "}
+                <input
+                  id="lector-ai-target-lang"
+                  type="text"
+                  value={translateTarget}
+                  disabled={aiBusy}
+                  onChange={(event) => setTranslateTarget(event.target.value)}
+                />
+              </label>
+              <button type="button" disabled={aiBusy} onClick={() => handleAiAction("translate")}>
+                Translate
+              </button>
+              <button type="button" disabled={aiBusy} onClick={() => handleAiAction("summarize")}>
+                Summarize
+              </button>
+            </fieldset>
+          )}
+
           {noteDraft !== null && (
             <form aria-label="Add note" onSubmit={handleSaveNote} style={{ margin: "0.5rem 0" }}>
               {noteDraft.selectedText !== undefined && (
@@ -468,6 +545,7 @@ export function ReaderShell(props: ReaderShellProps) {
               <SaveVocabForm
                 initialTerm={vocabDraft.term}
                 initialContext={vocabDraft.context}
+                {...(defaultAiDefinition !== undefined ? { defaultAiDefinition } : {})}
                 bookId={book.publicId}
                 busy={vocabulary.busy}
                 errorMessage={vocabulary.errorMessage}

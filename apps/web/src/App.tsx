@@ -3,7 +3,9 @@ import {
   type BinaryMetaRecord,
   type BinaryMetaStorePort,
   type IdbStore,
+  type LocalAiCache,
   type StorageQuotaInfo,
+  createLocalAiCache,
   openIdbStore,
 } from "@lector/platform-web";
 import { AppShell } from "@lector/ui";
@@ -12,6 +14,11 @@ import { ActivityView } from "./activity/ActivityView.js";
 import { GoalsEditor } from "./activity/GoalsEditor.js";
 import { type ActivityApiClient, createActivityApiClient } from "./activity/api.js";
 import { useActivity } from "./activity/useActivity.js";
+import { AiConsentDialog } from "./ai/AiConsentDialog.js";
+import { AiResultPanel } from "./ai/AiResultPanel.js";
+import { AiUnavailableBanner } from "./ai/AiUnavailableBanner.js";
+import { type AiApiClient, createAiApiClient } from "./ai/api.js";
+import { type UseAiResult, useAi } from "./ai/useAi.js";
 import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
 import { type AnnotationsApiClient, createAnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
@@ -67,6 +74,9 @@ export interface AppWorkspaceProps {
   readonly driveApi?: DriveApiClient;
   readonly drivePickerLoader?: DrivePickerLoader;
   readonly drive?: UseDriveState;
+  readonly aiApi?: AiApiClient;
+  readonly localAiCache?: LocalAiCache;
+  readonly ai?: UseAiResult;
   readonly accountId?: string | null;
   readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly initialBooks?: readonly BookRecord[];
@@ -76,6 +86,8 @@ export interface AppWorkspaceProps {
   readonly autoLoadSync?: boolean;
   /** Defaults to false so unconfigured CI e2e emits 0 unexpected Drive fetches. */
   readonly autoLoadDrive?: boolean;
+  /** Defaults to false so unconfigured CI e2e emits 0 unexpected AI fetches. */
+  readonly autoLoadAi?: boolean;
 }
 
 function isPersistentFileStore(
@@ -100,12 +112,16 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     driveApi,
     drivePickerLoader,
     drive: externalDrive,
+    aiApi,
+    localAiCache,
+    ai: externalAi,
     accountId = null,
     fileStore,
     initialBooks,
     trackReadingActivity = false,
     autoLoadSync = false,
     autoLoadDrive = false,
+    autoLoadAi = false,
   } = props;
 
   const fallbackSyncApi = useMemo(
@@ -135,6 +151,17 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     autoLoad: externalDrive ? false : autoLoadDrive,
   });
   const drive = externalDrive ?? internalDrive;
+
+  const fallbackAiApi = useMemo(
+    () => aiApi ?? createAiApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
+    [aiApi],
+  );
+  const internalAi = useAi({
+    apiClient: fallbackAiApi,
+    ...(localAiCache !== undefined ? { localCache: localAiCache } : {}),
+    autoLoadCapabilities: externalAi ? false : autoLoadAi,
+  });
+  const ai = externalAi ?? internalAi;
 
   const library = useLibrary({
     api: libraryApi,
@@ -256,16 +283,39 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       </nav>
 
       {activeBook ? (
-        <ReaderShell
-          book={activeBook}
-          api={libraryApi}
-          fileStore={fileStore}
-          onBack={onCloseBook}
-          annotationsApi={annotationsApi}
-          vocabularyApi={vocabularyApi}
-          {...(trackReadingActivity ? { activityApi } : {})}
-          autoLoadAnnotations={false}
-        />
+        <>
+          <ReaderShell
+            book={activeBook}
+            api={libraryApi}
+            fileStore={fileStore}
+            onBack={onCloseBook}
+            annotationsApi={annotationsApi}
+            vocabularyApi={vocabularyApi}
+            {...(trackReadingActivity ? { activityApi } : {})}
+            autoLoadAnnotations={false}
+            onRequestAi={(draft) => void ai.requestWithConsent(draft)}
+            aiBusy={ai.loading}
+            {...(ai.result !== null ? { defaultAiDefinition: ai.result.outputText } : {})}
+          />
+          {ai.error !== null && (
+            <AiUnavailableBanner
+              error={ai.error}
+              onRetry={() => void ai.confirmConsentAndSend()}
+              onDismiss={() => ai.clearResult()}
+            />
+          )}
+          {ai.pendingConsent !== null && (
+            <AiConsentDialog
+              pendingConsent={ai.pendingConsent}
+              loading={ai.loading}
+              onConfirm={() => void ai.confirmConsentAndSend()}
+              onCancel={() => ai.cancelConsent()}
+            />
+          )}
+          {ai.result !== null && (
+            <AiResultPanel result={ai.result} onClose={() => ai.clearResult()} />
+          )}
+        </>
       ) : activeTab === "home" ? (
         <HomeView
           books={homeBooks}
@@ -343,12 +393,15 @@ export interface AppProps {
   readonly autoLoadSync?: boolean;
   /** Defaults to false so unconfigured CI e2e emits 0 unexpected Drive fetches. */
   readonly autoLoadDrive?: boolean;
+  /** Defaults to false so unconfigured CI e2e emits 0 unexpected AI fetches. */
+  readonly autoLoadAi?: boolean;
 }
 
 export function App({
   autoLoadSession,
   autoLoadSync = false,
   autoLoadDrive = false,
+  autoLoadAi = false,
 }: AppProps = {}) {
   const {
     apiBaseUrl,
@@ -377,6 +430,7 @@ export function App({
   const activityApi = useMemo(() => createActivityApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const syncApi = useMemo(() => createSyncApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const driveApi = useMemo(() => createDriveApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  const aiApi = useMemo(() => createAiApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const drivePickerLoader = useMemo(
     () => createDrivePickerLoader({ apiKey: googlePickerApiKey }),
     [googlePickerApiKey],
@@ -384,9 +438,14 @@ export function App({
   const accountId = authUser?.id ?? null;
   const accountFileStore = useMemo(() => {
     if (!accountId || typeof globalThis.indexedDB === "undefined") {
-      return { store: createPersistentFileStore(), close: () => {} };
+      return {
+        store: createPersistentFileStore(),
+        localAiCache: undefined as LocalAiCache | undefined,
+        close: () => {},
+      };
     }
     let storePromise: Promise<IdbStore> | null = null;
+    let aiCachePromise: Promise<LocalAiCache> | null = null;
     let closed = false;
     const getStore = (): Promise<IdbStore> => {
       if (storePromise === null) {
@@ -395,6 +454,26 @@ export function App({
         return created;
       }
       return storePromise;
+    };
+    const getAiCache = (): Promise<LocalAiCache> => {
+      if (aiCachePromise === null) {
+        aiCachePromise = getStore().then((store) => createLocalAiCache(store));
+      }
+      return aiCachePromise;
+    };
+    const localAiCache: LocalAiCache = {
+      async get(input, now) {
+        return (await getAiCache()).get(input, now);
+      },
+      async set(input, value, ttlMs, now) {
+        return (await getAiCache()).set(input, value, ttlMs, now);
+      },
+      async clear() {
+        await (await getAiCache()).clear();
+      },
+      async pruneExpired(now) {
+        return (await getAiCache()).pruneExpired(now);
+      },
     };
     const metaStore: BinaryMetaStorePort = {
       async getBinaryMeta(publicId) {
@@ -412,9 +491,11 @@ export function App({
     };
     return {
       store: createPersistentFileStore({ metaStore }),
+      localAiCache,
       close: () => {
         if (closed) return;
         closed = true;
+        aiCachePromise = null;
         if (storePromise) {
           void storePromise.then((db) => db.close()).catch(() => {});
           storePromise = null;
@@ -423,6 +504,7 @@ export function App({
     };
   }, [accountId]);
   const fileStore = accountFileStore.store;
+  const localAiCache = accountFileStore.localAiCache;
 
   useEffect(() => {
     return () => {
@@ -530,6 +612,7 @@ export function App({
 
         {authView === "ready" && (
           <AppWorkspace
+            key={authUser?.id ?? "signed-out"}
             activeTab={activeTab}
             onSelectTab={setActiveTab}
             activeBook={activeBook}
@@ -544,10 +627,13 @@ export function App({
             driveApi={driveApi}
             drivePickerLoader={drivePickerLoader}
             drive={drive}
+            aiApi={aiApi}
+            {...(localAiCache !== undefined ? { localAiCache } : {})}
             accountId={authUser?.id ?? null}
             fileStore={fileStore}
             autoLoadSync={autoLoadSync}
             autoLoadDrive={autoLoadDrive}
+            autoLoadAi={autoLoadAi}
           />
         )}
       </main>
