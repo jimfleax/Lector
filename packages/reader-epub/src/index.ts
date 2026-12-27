@@ -1,14 +1,24 @@
 /**
  * @lector/reader-epub
- * EPUB engine adapter boundary.
- * Engine selection (Readium Web vs epub.js) is pending Phase 2 validation spike.
+ * EPUB engine adapter powered by foliate-js, validated fflate ZIP loading,
+ * and mandatory DOMPurify XHTML sanitization (ADR 0009).
  */
-import type { ReaderCapabilities } from "@lector/reader-core";
-
-export const epubCapabilities: ReaderCapabilities = {
-  reflowable: true,
-  pagination: true,
-  fontAdjustment: true,
-  themeAdjustment: true,
-  textSelection: true,
-};
+export {
+  epubCapabilities,
+  FoliateEpubEngine,
+  type FoliateEpubEngineOptions,
+} from "./epub-engine.js";
+export {
+  EPUB_CSP_CONTENT,
+  EPUB_CSP_META,
+  type EpubLoaderOptions,
+  type EpubManifestItem,
+  type EpubMetadata,
+  type EpubSpineItem,
+  type EpubTocEntry,
+  extractTextQuote,
+  loadValidatedEpubArchive,
+  type SanitizedXhtmlResult,
+  sanitizeEpubXhtml,
+  type ValidatedEpubArchive,
+} from "./zip-loader.js";
