@@ -51,9 +51,14 @@ describe("generate-openapi", () => {
     };
     expect(parsed.openapi).toBe("3.1.0");
     expect(Object.keys(parsed.paths)).toEqual([
+      "/api/v1/auth/google",
+      "/api/v1/auth/logout",
+      "/api/v1/auth/session",
+      "/api/v1/auth/session/refresh",
       "/api/v1/health",
       "/api/v1/health/live",
       "/api/v1/health/ready",
+      "/api/v1/users/me",
     ]);
   });
 

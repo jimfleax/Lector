@@ -38,7 +38,7 @@ describe("API A2 envelopes, request ID, and error handling", () => {
     const parsed = HealthEnvelopeSchema.parse(await res.json());
     expect(parsed.data.status).toBe("ok");
     expect(parsed.data.service).toBe("lector-api");
-    expect(parsed.data.checks).toEqual({});
+    expect(parsed.data.checks).toEqual({ database: "unconfigured" });
     expect(parsed.meta?.requestId).toBe(res.headers.get("X-Request-Id"));
   });
 

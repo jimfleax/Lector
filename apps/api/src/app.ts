@@ -1,10 +1,50 @@
 import { randomUUID } from "node:crypto";
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
-import { HealthEnvelopeSchema, PublicIdSchema } from "@lector/contracts";
+import {
+  getMyProfile,
+  getSession,
+  logout,
+  refreshSession,
+  signInWithGoogle,
+  updateMyProfile,
+} from "@lector/application";
+import {
+  AuthLogoutEnvelopeSchema,
+  AuthSessionEnvelopeSchema,
+  AuthenticatedSessionEnvelopeSchema,
+  ErrorEnvelopeSchema,
+  GoogleAuthRequestSchema,
+  HealthEnvelopeSchema,
+  PublicIdSchema,
+  UpdateMeRequestSchema,
+  UserProfileEnvelopeSchema,
+} from "@lector/contracts";
 import type { Context } from "hono";
+import { mapErrorToHttp, toSessionSummary, toUserProfile } from "./mappers.js";
+import {
+  type CreateAppDeps,
+  createLazyRuntime,
+  isStrictProduction,
+  shouldUseSecureCookies,
+} from "./runtime.js";
+import {
+  buildClearCsrfCookie,
+  buildClearSessionCookie,
+  buildCsrfCookie,
+  buildSessionCookie,
+  generateOpaqueToken,
+  getCsrfCookieName,
+  getSessionCookieName,
+  parseCookies,
+  validateCsrf,
+  validatePreAuthCsrf,
+} from "./security/index.js";
 
 const SERVICE_NAME = "lector-api" as const;
 const API_VERSION = "0.1.0";
+const DB_PING_TIMEOUT_MS = 2000;
+
+export type { AppConfig, CreateAppDeps } from "./runtime.js";
 
 export const OPENAPI_DOCUMENT_CONFIG = {
   openapi: "3.1.0",
@@ -35,57 +75,39 @@ function resolveRequestId(c: AppContext): string {
   return requestId;
 }
 
-export function createApp(): OpenAPIHono<{ Variables: AppVariables }> {
-  const instance = new OpenAPIHono<{ Variables: AppVariables }>();
-
-  instance.use("*", async (c, next) => {
-    const requestId = resolveRequestId(c);
-    await next();
-    c.header("X-Request-Id", requestId);
-  });
-
-  instance.notFound((c) => {
-    const requestId = resolveRequestId(c);
-    return c.json(
-      {
-        error: {
-          code: "NOT_FOUND",
-          message: "The requested resource was not found.",
-          requestId,
-        },
-      },
-      404,
-    );
-  });
-
-  instance.onError((err, c) => {
-    const requestId = resolveRequestId(c);
-    console.error(
-      JSON.stringify({
-        level: "error",
-        event: "unhandled_error",
+function errorResponse<S extends 400 | 401 | 403 | 404 | 409 | 500 | 503>(
+  c: AppContext,
+  status: S,
+  code:
+    | "VALIDATION_ERROR"
+    | "UNAUTHENTICATED"
+    | "FORBIDDEN"
+    | "CSRF_REJECTED"
+    | "INVALID_ID_TOKEN"
+    | "ACCOUNT_UNAVAILABLE"
+    | "CONFIG_UNAVAILABLE"
+    | "NOT_FOUND"
+    | "INTERNAL_ERROR",
+  message: string,
+) {
+  const requestId = resolveRequestId(c);
+  return c.json(
+    {
+      error: {
+        code,
+        message,
         requestId,
-        method: c.req.method,
-        path: c.req.path,
-        errorName: err.name,
-      }),
-    );
-    return c.json(
-      {
-        error: {
-          code: "INTERNAL_ERROR",
-          message: "An unexpected error occurred.",
-          requestId,
-        },
       },
-      500,
-    );
-  });
-
-  return instance;
+    },
+    status,
+  );
 }
 
-export const app = createApp();
+const errorContent = {
+  "application/json": {
+    schema: ErrorEnvelopeSchema,
+  },
+};
 
 const healthEnvelopeResponses = {
   200: {
@@ -111,7 +133,17 @@ const healthReadyRoute = createRoute({
   path: "/api/v1/health/ready",
   tags: ["Operations"],
   summary: "Readiness check",
-  responses: healthEnvelopeResponses,
+  responses: {
+    ...healthEnvelopeResponses,
+    503: {
+      description: "API not ready",
+      content: {
+        "application/json": {
+          schema: HealthEnvelopeSchema,
+        },
+      },
+    },
+  },
 });
 
 const healthAliasRoute = createRoute({
@@ -123,55 +155,678 @@ const healthAliasRoute = createRoute({
   responses: healthEnvelopeResponses,
 });
 
-app.openapi(healthLiveRoute, (c) => {
-  const requestId = resolveRequestId(c);
-  return c.json(
-    {
-      data: {
-        status: "ok" as const,
-        service: SERVICE_NAME,
-        version: API_VERSION,
-        timestamp: new Date().toISOString(),
+const authGoogleRoute = createRoute({
+  method: "post",
+  path: "/api/v1/auth/google",
+  tags: ["Auth"],
+  summary: "Authenticate with Google ID token",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: GoogleAuthRequestSchema,
+        },
       },
-      meta: { requestId },
     },
-    200,
-  );
+  },
+  responses: {
+    200: {
+      description: "Authenticated session created",
+      content: {
+        "application/json": {
+          schema: AuthenticatedSessionEnvelopeSchema,
+        },
+      },
+    },
+    400: { description: "Validation error", content: errorContent },
+    401: { description: "Invalid Google ID token", content: errorContent },
+    403: { description: "CSRF rejected or account unavailable", content: errorContent },
+    409: { description: "Account conflict", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
 });
 
-app.openapi(healthReadyRoute, (c) => {
-  const requestId = resolveRequestId(c);
-  return c.json(
-    {
-      data: {
-        status: "ok" as const,
-        service: SERVICE_NAME,
-        version: API_VERSION,
-        timestamp: new Date().toISOString(),
-        checks: {},
+const authSessionRoute = createRoute({
+  method: "get",
+  path: "/api/v1/auth/session",
+  tags: ["Auth"],
+  summary: "Get current session status",
+  responses: {
+    200: {
+      description: "Current authentication status",
+      content: {
+        "application/json": {
+          schema: AuthSessionEnvelopeSchema,
+        },
       },
-      meta: { requestId },
     },
-    200,
-  );
+    503: { description: "Service not configured", content: errorContent },
+  },
 });
 
-app.openapi(healthAliasRoute, (c) => {
-  const requestId = resolveRequestId(c);
-  return c.json(
-    {
-      data: {
-        status: "ok" as const,
-        service: SERVICE_NAME,
-        version: API_VERSION,
-        timestamp: new Date().toISOString(),
+const authSessionRefreshRoute = createRoute({
+  method: "post",
+  path: "/api/v1/auth/session/refresh",
+  tags: ["Auth"],
+  summary: "Rotate current session token",
+  responses: {
+    200: {
+      description: "Session rotated",
+      content: {
+        "application/json": {
+          schema: AuthenticatedSessionEnvelopeSchema,
+        },
       },
-      meta: { requestId },
     },
-    200,
-  );
+    401: { description: "Authentication required", content: errorContent },
+    403: { description: "CSRF rejected or account unavailable", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
 });
 
-app.doc("/api/v1/openapi.json", OPENAPI_DOCUMENT_CONFIG);
+const authLogoutRoute = createRoute({
+  method: "post",
+  path: "/api/v1/auth/logout",
+  tags: ["Auth"],
+  summary: "Revoke current session and clear cookies",
+  responses: {
+    200: {
+      description: "Session revoked",
+      content: {
+        "application/json": {
+          schema: AuthLogoutEnvelopeSchema,
+        },
+      },
+    },
+    401: { description: "Authentication required", content: errorContent },
+    403: { description: "CSRF rejected", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+const getMeRoute = createRoute({
+  method: "get",
+  path: "/api/v1/users/me",
+  tags: ["Users"],
+  summary: "Get authenticated user profile",
+  responses: {
+    200: {
+      description: "Authenticated user profile",
+      content: {
+        "application/json": {
+          schema: UserProfileEnvelopeSchema,
+        },
+      },
+    },
+    401: { description: "Authentication required", content: errorContent },
+    404: { description: "User not found", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+const patchMeRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/users/me",
+  tags: ["Users"],
+  summary: "Update authenticated user profile and preferences",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: UpdateMeRequestSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Updated user profile",
+      content: {
+        "application/json": {
+          schema: UserProfileEnvelopeSchema,
+        },
+      },
+    },
+    400: { description: "Validation error", content: errorContent },
+    401: { description: "Authentication required", content: errorContent },
+    403: { description: "CSRF rejected", content: errorContent },
+    404: { description: "User not found", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVariables }> {
+  const runtime = createLazyRuntime(deps);
+
+  const instance = new OpenAPIHono<{ Variables: AppVariables }>({
+    defaultHook: (result, c) => {
+      if (!result.success) {
+        const requestId = resolveRequestId(c);
+        return c.json(
+          {
+            error: {
+              code: "VALIDATION_ERROR",
+              message: "Invalid request payload.",
+              requestId,
+            },
+          },
+          400,
+        );
+      }
+      return undefined;
+    },
+  });
+
+  instance.use("*", async (c, next) => {
+    const requestId = resolveRequestId(c);
+    await next();
+    c.header("X-Request-Id", requestId);
+  });
+
+  instance.notFound((c) => {
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        error: {
+          code: "NOT_FOUND",
+          message: "The requested resource was not found.",
+          requestId,
+        },
+      },
+      404,
+    );
+  });
+
+  instance.onError((err, c) => {
+    const requestId = resolveRequestId(c);
+    const mapped = mapErrorToHttp(err);
+    if (mapped !== null) {
+      return c.json(
+        {
+          error: {
+            code: mapped.code,
+            message: mapped.message,
+            requestId,
+          },
+        },
+        mapped.status,
+      );
+    }
+
+    console.error(
+      JSON.stringify({
+        level: "error",
+        event: "unhandled_error",
+        requestId,
+        method: c.req.method,
+        path: c.req.path,
+        errorName: err.name,
+      }),
+    );
+    return c.json(
+      {
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "An unexpected error occurred.",
+          requestId,
+        },
+      },
+      500,
+    );
+  });
+
+  instance.openapi(healthLiveRoute, (c) => {
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: {
+          status: "ok" as const,
+          service: SERVICE_NAME,
+          version: API_VERSION,
+          timestamp: new Date().toISOString(),
+        },
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  instance.openapi(healthReadyRoute, async (c) => {
+    const requestId = resolveRequestId(c);
+    const config = runtime.getConfig();
+    const dbStatus = await runtime.checkDatabaseHealth(DB_PING_TIMEOUT_MS);
+
+    if (dbStatus === "unavailable") {
+      return c.json(
+        {
+          data: {
+            status: "degraded" as const,
+            service: SERVICE_NAME,
+            version: API_VERSION,
+            timestamp: new Date().toISOString(),
+            checks: { database: "unavailable" as const },
+          },
+          meta: { requestId },
+        },
+        503,
+      );
+    }
+
+    if (dbStatus === "unconfigured" && isStrictProduction(config)) {
+      return c.json(
+        {
+          data: {
+            status: "degraded" as const,
+            service: SERVICE_NAME,
+            version: API_VERSION,
+            timestamp: new Date().toISOString(),
+            checks: { database: "unconfigured" as const },
+          },
+          meta: { requestId },
+        },
+        503,
+      );
+    }
+
+    return c.json(
+      {
+        data: {
+          status: "ok" as const,
+          service: SERVICE_NAME,
+          version: API_VERSION,
+          timestamp: new Date().toISOString(),
+          checks: { database: dbStatus },
+        },
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  instance.openapi(healthAliasRoute, (c) => {
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: {
+          status: "ok" as const,
+          service: SERVICE_NAME,
+          version: API_VERSION,
+          timestamp: new Date().toISOString(),
+        },
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  const requireActiveSession = async (c: AppContext) => {
+    const authDeps = await runtime.resolveAuthDeps();
+    if (authDeps === null) {
+      return {
+        ok: false as const,
+        response: errorResponse(
+          c,
+          503,
+          "CONFIG_UNAVAILABLE",
+          "Authentication service is not configured.",
+        ),
+      };
+    }
+
+    const config = runtime.getConfig();
+    const isSecure = shouldUseSecureCookies(config);
+    const cookies = parseCookies(c.req.header("cookie"));
+    const rawToken = cookies[getSessionCookieName(isSecure)] ?? "";
+
+    if (rawToken.length === 0) {
+      return {
+        ok: false as const,
+        response: errorResponse(c, 401, "UNAUTHENTICATED", "Authentication required."),
+      };
+    }
+
+    const active = await getSession(
+      {
+        users: authDeps.users,
+        sessions: authDeps.sessions,
+        sessionTokens: authDeps.sessionTokens,
+        clock: runtime.clock,
+      },
+      rawToken,
+    );
+    if (active === null) {
+      return {
+        ok: false as const,
+        response: errorResponse(c, 401, "UNAUTHENTICATED", "Authentication required."),
+      };
+    }
+
+    return {
+      ok: true as const,
+      authDeps,
+      config,
+      isSecure,
+      cookies,
+      active,
+    };
+  };
+
+  const checkDoubleSubmitCsrf = (
+    c: AppContext,
+    allowedOrigin: string,
+    isSecure: boolean,
+    cookies: Record<string, string>,
+  ) => {
+    return validateCsrf({
+      method: c.req.method,
+      allowedOrigin,
+      origin: c.req.header("origin"),
+      referer: c.req.header("referer"),
+      secFetchSite: c.req.header("sec-fetch-site"),
+      csrfCookie: cookies[getCsrfCookieName(isSecure)],
+      csrfHeader: c.req.header("x-csrf-token"),
+      requireDoubleSubmit: true,
+    });
+  };
+
+  instance.openapi(authGoogleRoute, async (c) => {
+    const config = runtime.getConfig();
+    const csrfResult = validatePreAuthCsrf({
+      method: c.req.method,
+      allowedOrigin: config.webOrigin,
+      origin: c.req.header("origin"),
+      referer: c.req.header("referer"),
+      secFetchSite: c.req.header("sec-fetch-site"),
+    });
+    if (!csrfResult.ok) {
+      return errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification.");
+    }
+
+    const authDeps = await runtime.resolveGoogleAuthDeps();
+    if (authDeps === null) {
+      return errorResponse(
+        c,
+        503,
+        "CONFIG_UNAVAILABLE",
+        "Authentication service is not configured.",
+      );
+    }
+
+    const body = c.req.valid("json");
+    const result = await signInWithGoogle(
+      {
+        users: authDeps.users,
+        externalIdentities: authDeps.externalIdentities,
+        sessions: authDeps.sessions,
+        googleVerifier: authDeps.googleVerifier,
+        sessionTokens: authDeps.sessionTokens,
+        clock: runtime.clock,
+        idGenerator: runtime.idGenerator,
+        logger: runtime.logger,
+      },
+      {
+        idToken: body.idToken,
+        platform: body.platform,
+        expectedNonce: body.nonce,
+        deviceLabel: body.deviceLabel,
+      },
+    );
+
+    const isSecure = shouldUseSecureCookies(config);
+    const csrfToken = generateOpaqueToken();
+    c.header("Set-Cookie", buildSessionCookie(result.rawToken, { isSecure }), { append: true });
+    c.header("Set-Cookie", buildCsrfCookie(csrfToken, { isSecure }), { append: true });
+
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: {
+          authenticated: true as const,
+          user: toUserProfile(result.user),
+          session: toSessionSummary(result.session),
+          csrfToken,
+        },
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  instance.openapi(authSessionRoute, async (c) => {
+    const authDeps = await runtime.resolveAuthDeps();
+    if (authDeps === null) {
+      return errorResponse(
+        c,
+        503,
+        "CONFIG_UNAVAILABLE",
+        "Authentication service is not configured.",
+      );
+    }
+
+    const config = runtime.getConfig();
+    const isSecure = shouldUseSecureCookies(config);
+    const cookies = parseCookies(c.req.header("cookie"));
+    const rawToken = cookies[getSessionCookieName(isSecure)] ?? "";
+
+    const requestId = resolveRequestId(c);
+    if (rawToken.length === 0) {
+      return c.json(
+        {
+          data: {
+            authenticated: false as const,
+          },
+          meta: { requestId },
+        },
+        200,
+      );
+    }
+
+    const active = await getSession(
+      {
+        users: authDeps.users,
+        sessions: authDeps.sessions,
+        sessionTokens: authDeps.sessionTokens,
+        clock: runtime.clock,
+      },
+      rawToken,
+    );
+
+    if (active === null) {
+      return c.json(
+        {
+          data: {
+            authenticated: false as const,
+          },
+          meta: { requestId },
+        },
+        200,
+      );
+    }
+
+    const existingCsrf = cookies[getCsrfCookieName(isSecure)]?.trim() ?? "";
+    const csrfToken = existingCsrf.length > 0 ? existingCsrf : generateOpaqueToken();
+    c.header("Set-Cookie", buildCsrfCookie(csrfToken, { isSecure }), { append: true });
+
+    return c.json(
+      {
+        data: {
+          authenticated: true as const,
+          user: toUserProfile(active.user),
+          session: toSessionSummary(active.session),
+          csrfToken,
+        },
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  instance.openapi(authSessionRefreshRoute, async (c) => {
+    const sessionCheck = await requireActiveSession(c);
+    if (!sessionCheck.ok) {
+      return sessionCheck.response;
+    }
+
+    const csrfResult = checkDoubleSubmitCsrf(
+      c,
+      sessionCheck.config.webOrigin,
+      sessionCheck.isSecure,
+      sessionCheck.cookies,
+    );
+    if (!csrfResult.ok) {
+      return errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification.");
+    }
+
+    const rotated = await refreshSession(
+      {
+        users: sessionCheck.authDeps.users,
+        sessions: sessionCheck.authDeps.sessions,
+        sessionTokens: sessionCheck.authDeps.sessionTokens,
+        clock: runtime.clock,
+        idGenerator: runtime.idGenerator,
+        logger: runtime.logger,
+      },
+      { actor: sessionCheck.active.actor },
+    );
+
+    const csrfToken = generateOpaqueToken();
+    c.header(
+      "Set-Cookie",
+      buildSessionCookie(rotated.rawToken, { isSecure: sessionCheck.isSecure }),
+      {
+        append: true,
+      },
+    );
+    c.header("Set-Cookie", buildCsrfCookie(csrfToken, { isSecure: sessionCheck.isSecure }), {
+      append: true,
+    });
+
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: {
+          authenticated: true as const,
+          user: toUserProfile(rotated.user),
+          session: toSessionSummary(rotated.session),
+          csrfToken,
+        },
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  instance.openapi(authLogoutRoute, async (c) => {
+    const sessionCheck = await requireActiveSession(c);
+    if (!sessionCheck.ok) {
+      return sessionCheck.response;
+    }
+
+    const csrfResult = checkDoubleSubmitCsrf(
+      c,
+      sessionCheck.config.webOrigin,
+      sessionCheck.isSecure,
+      sessionCheck.cookies,
+    );
+    if (!csrfResult.ok) {
+      return errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification.");
+    }
+
+    await logout(
+      {
+        sessions: sessionCheck.authDeps.sessions,
+        clock: runtime.clock,
+        logger: runtime.logger,
+      },
+      { actor: sessionCheck.active.actor },
+    );
+
+    c.header("Set-Cookie", buildClearSessionCookie(sessionCheck.isSecure), { append: true });
+    c.header("Set-Cookie", buildClearCsrfCookie(sessionCheck.isSecure), { append: true });
+
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: {
+          revoked: true as const,
+        },
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  instance.openapi(getMeRoute, async (c) => {
+    const sessionCheck = await requireActiveSession(c);
+    if (!sessionCheck.ok) {
+      return sessionCheck.response;
+    }
+
+    const user = await getMyProfile(
+      { users: sessionCheck.authDeps.users },
+      sessionCheck.active.actor,
+    );
+
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: toUserProfile(user),
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  instance.openapi(patchMeRoute, async (c) => {
+    const sessionCheck = await requireActiveSession(c);
+    if (!sessionCheck.ok) {
+      return sessionCheck.response;
+    }
+
+    const csrfResult = checkDoubleSubmitCsrf(
+      c,
+      sessionCheck.config.webOrigin,
+      sessionCheck.isSecure,
+      sessionCheck.cookies,
+    );
+    if (!csrfResult.ok) {
+      return errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification.");
+    }
+
+    const body = c.req.valid("json");
+    const updated = await updateMyProfile(
+      {
+        users: sessionCheck.authDeps.users,
+        clock: runtime.clock,
+        logger: runtime.logger,
+      },
+      {
+        actor: sessionCheck.active.actor,
+        displayName: body.displayName,
+        interests: body.interests,
+        preferences: body.preferences,
+        attestAdult: body.attestAdult,
+        acceptAlphaPolicyVersion: body.acceptAlphaPolicyVersion,
+      },
+    );
+
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: toUserProfile(updated),
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  instance.doc("/api/v1/openapi.json", OPENAPI_DOCUMENT_CONFIG);
+
+  return instance;
+}
+
+export const app = createApp();
 
 export default app;
