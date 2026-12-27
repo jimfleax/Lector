@@ -88,9 +88,13 @@ The following is the initial endpoint map. Exact DTO property names and validati
 | GET | `/auth/session` | Return current session/user summary |
 | GET | `/users/me` | Read current user profile |
 | PATCH | `/users/me` | Update allowed profile/preferences |
-| DELETE | `/users/me` | Begin account deletion workflow |
-| POST | `/users/me/export` | Create a data export job |
-| GET | `/users/me/export` | Retrieve current data export job status and download reference |
+| DELETE | `/users/me` | Begin account deletion workflow (returns `deletionResumeToken`, backup-retention disclosure, and local cleanup guidance) |
+| GET | `/users/me/deletion` | Retrieve account deletion job status (authenticated session or single-purpose resume token) |
+| POST | `/users/me/deletion/resume` | Resume a failed or incomplete account deletion job idempotently (authenticated session or single-purpose resume token) |
+| POST | `/users/me/export` | Stream a `fflate` ZIP data export and record `export_jobs` metadata (excludes commercial binaries by default) |
+| GET | `/users/me/export` | Retrieve data export job history and metadata |
+| GET | `/users/me/privacy` | Read canonical privacy settings (with safe defaults for missing keys) |
+| PATCH | `/users/me/privacy` | Update canonical privacy settings |
 
 The identity endpoint MUST verify the token on the server, including signature, issuer, audience and expiry. Use Google's stable `sub` claim to identify the external account. See [Google ID token verification](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token).
 

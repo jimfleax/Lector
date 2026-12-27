@@ -12,8 +12,13 @@ export * from "./activity.js";
 export * from "./ai.js";
 export * from "./ai-allowlist.js";
 export * from "./annotations.js";
+export * from "./deletion.js";
+export * from "./discovery.js";
 export * from "./drive.js";
+export * from "./export.js";
 export * from "./library.js";
+export * from "./privacy.js";
+export * from "./review.js";
 export * from "./sync.js";
 export * from "./vocabulary.js";
 

@@ -192,6 +192,10 @@ export {
 } from "./vocabulary.js";
 
 export {
+  type ActivityBookBreakdownItem,
+  ActivityBookBreakdownItemSchema,
+  type ActivityFormatBreakdownItem,
+  ActivityFormatBreakdownItemSchema,
   type ActivityStatsSummary,
   ActivityStatsSummarySchema,
   type DailyActivityBucket,
@@ -375,3 +379,87 @@ export {
   type AiUsageEnvelope,
   AiUsageEnvelopeSchema,
 } from "./ai.js";
+
+export {
+  type DiscoveryCatalog,
+  DiscoveryCatalogSchema,
+  type DiscoveryInterest,
+  type DiscoveryInterestCategory,
+  DiscoveryInterestCategorySchema,
+  DiscoveryInterestSchema,
+  type DiscoverySuggestion,
+  DiscoverySuggestionSchema,
+  type DiscoverySuggestionsData,
+  DiscoverySuggestionsDataSchema,
+  type DiscoverySuggestionsEnvelope,
+  DiscoverySuggestionsEnvelopeSchema,
+  type DiscoverySuggestionsQuery,
+  DiscoverySuggestionsQuerySchema,
+  type InterestsData,
+  InterestsDataSchema,
+  type InterestsEnvelope,
+  InterestsEnvelopeSchema,
+  type UpdateInterestsRequest,
+  UpdateInterestsRequestSchema,
+} from "./discovery.js";
+
+export {
+  type BookReview,
+  type BookReviewEnvelope,
+  BookReviewEnvelopeSchema,
+  BookReviewSchema,
+  REVIEW_MAX_NOTE_LENGTH,
+  type UpsertBookReviewRequest,
+  UpsertBookReviewRequestSchema,
+} from "./review.js";
+
+export {
+  type CreateExportRequest,
+  CreateExportRequestSchema,
+  type ExportCounts,
+  ExportCountsSchema,
+  type ExportJob,
+  type ExportJobListData,
+  ExportJobListDataSchema,
+  type ExportJobListEnvelope,
+  ExportJobListEnvelopeSchema,
+  ExportJobSchema,
+  type ExportJobState,
+  ExportJobStateSchema,
+  type ExportManifest,
+  ExportManifestSchema,
+} from "./export.js";
+
+export {
+  type DeletionJob,
+  DeletionJobSchema,
+  type DeletionJobState,
+  DeletionJobStateSchema,
+  type DeletionStatusData,
+  DeletionStatusDataSchema,
+  type DeletionStatusEnvelope,
+  DeletionStatusEnvelopeSchema,
+  type DeletionStep,
+  type DeletionStepName,
+  DeletionStepNameSchema,
+  DeletionStepSchema,
+  type DeletionStepStatus,
+  DeletionStepStatusSchema,
+  type ResumeDeletionRequest,
+  ResumeDeletionRequestSchema,
+  type StartDeletionEnvelope,
+  StartDeletionEnvelopeSchema,
+  type StartDeletionRequest,
+  StartDeletionRequestSchema,
+  type StartDeletionResponseData,
+  StartDeletionResponseDataSchema,
+} from "./deletion.js";
+
+export {
+  type PrivacySettings,
+  type PrivacySettingsEnvelope,
+  PrivacySettingsEnvelopeSchema,
+  PrivacySettingsSchema,
+  type UpdatePrivacySettingsRequest,
+  UpdatePrivacySettingsRequestSchema,
+} from "./privacy.js";

@@ -152,6 +152,30 @@ export const GoalProgressSchema = z
 
 export type GoalProgress = z.infer<typeof GoalProgressSchema>;
 
+export const ActivityFormatBreakdownItemSchema = z
+  .object({
+    format: z.string().min(1).max(32),
+    durationMs: z.number().int().min(0),
+    sessionCount: z.number().int().min(0),
+    pagesRead: z.number().int().min(0),
+  })
+  .strict();
+
+export type ActivityFormatBreakdownItem = z.infer<typeof ActivityFormatBreakdownItemSchema>;
+
+export const ActivityBookBreakdownItemSchema = z
+  .object({
+    bookId: PublicIdSchema,
+    title: z.string().min(1).max(300),
+    format: z.string().min(1).max(32),
+    durationMs: z.number().int().min(0),
+    sessionCount: z.number().int().min(0),
+    pagesRead: z.number().int().min(0),
+  })
+  .strict();
+
+export type ActivityBookBreakdownItem = z.infer<typeof ActivityBookBreakdownItemSchema>;
+
 export const ActivityStatsSummarySchema = z
   .object({
     totalDurationMs: z.number().int().min(0),
@@ -160,6 +184,10 @@ export const ActivityStatsSummarySchema = z
     totalProgressDelta: z.number().min(0),
     activeDays: z.number().int().min(0),
     currentStreakDays: z.number().int().min(0),
+    longestStreakDays: z.number().int().min(0).optional(),
+    avgDailyMinutes: z.number().min(0).optional(),
+    formatBreakdown: z.array(ActivityFormatBreakdownItemSchema).optional(),
+    bookBreakdown: z.array(ActivityBookBreakdownItemSchema).optional(),
     dailyBuckets: z.array(DailyActivityBucketSchema),
     goalProgress: GoalProgressSchema,
   })

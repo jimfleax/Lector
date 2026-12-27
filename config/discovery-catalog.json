@@ -1,0 +1,185 @@
+{
+  "version": "2026-12-v1",
+  "updatedAt": "2026-12-28T00:00:00.000Z",
+  "interests": [
+    { "id": "classic-literature", "label": "Classic Literature", "category": "fiction" },
+    { "id": "science-fiction", "label": "Science Fiction", "category": "fiction" },
+    { "id": "mystery-detective", "label": "Mystery & Detective", "category": "fiction" },
+    { "id": "adventure", "label": "Adventure", "category": "fiction" },
+    { "id": "gothic-horror", "label": "Gothic & Horror", "category": "fiction" },
+    { "id": "romance", "label": "Romance", "category": "fiction" },
+    { "id": "philosophy", "label": "Philosophy", "category": "nonfiction" },
+    { "id": "science-nature", "label": "Science & Nature", "category": "nonfiction" },
+    { "id": "history", "label": "History", "category": "nonfiction" },
+    { "id": "essays-memoir", "label": "Essays & Memoir", "category": "nonfiction" },
+    { "id": "poetry", "label": "Poetry", "category": "literary" },
+    { "id": "drama", "label": "Drama & Plays", "category": "literary" }
+  ],
+  "suggestions": [
+    {
+      "id": "pg-pride-and-prejudice",
+      "title": "Pride and Prejudice",
+      "authors": ["Jane Austen"],
+      "summary": "A witty portrait of manners, marriage, and misjudgment in Regency England.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["classic-literature", "romance"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/1342"
+    },
+    {
+      "id": "pg-frankenstein",
+      "title": "Frankenstein; or, The Modern Prometheus",
+      "authors": ["Mary Wollstonecraft Shelley"],
+      "summary": "A scientist creates a sentient being and confronts the consequences of ambition.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["classic-literature", "gothic-horror", "science-fiction"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/84"
+    },
+    {
+      "id": "pg-moby-dick",
+      "title": "Moby-Dick; or, The Whale",
+      "authors": ["Herman Melville"],
+      "summary": "Captain Ahab's obsessive voyage across the seas in pursuit of a white whale.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["classic-literature", "adventure"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/2701"
+    },
+    {
+      "id": "pg-sherlock-holmes",
+      "title": "The Adventures of Sherlock Holmes",
+      "authors": ["Arthur Conan Doyle"],
+      "summary": "Twelve classic detective stories solved through observation and deduction.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["mystery-detective", "classic-literature"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/1661"
+    },
+    {
+      "id": "pg-the-time-machine",
+      "title": "The Time Machine",
+      "authors": ["H. G. Wells"],
+      "summary": "A Victorian inventor travels far into the future to observe humanity's fate.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["science-fiction", "adventure"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/35"
+    },
+    {
+      "id": "pg-dracula",
+      "title": "Dracula",
+      "authors": ["Bram Stoker"],
+      "summary": "An epistolary gothic novel tracing the arrival of Count Dracula in England.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["gothic-horror", "classic-literature"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/345"
+    },
+    {
+      "id": "pg-meditations",
+      "title": "Meditations",
+      "authors": ["Marcus Aurelius"],
+      "summary": "Personal reflections on Stoic philosophy, duty, and resilience.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["philosophy", "essays-memoir", "history"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/2680"
+    },
+    {
+      "id": "pg-origin-of-species",
+      "title": "On the Origin of Species",
+      "authors": ["Charles Darwin"],
+      "summary": "The foundational work introducing natural selection and evolutionary theory.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["science-nature", "history"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/1228"
+    },
+    {
+      "id": "pg-walden",
+      "title": "Walden",
+      "authors": ["Henry David Thoreau"],
+      "summary": "Essays on simple living and self-reliance beside Walden Pond.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["essays-memoir", "philosophy", "science-nature"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/205"
+    },
+    {
+      "id": "pg-the-republic",
+      "title": "The Republic",
+      "authors": ["Plato"],
+      "summary": "A Socratic dialogue exploring justice, governance, and the ideal city.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["philosophy", "history"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/1497"
+    },
+    {
+      "id": "pg-leaves-of-grass",
+      "title": "Leaves of Grass",
+      "authors": ["Walt Whitman"],
+      "summary": "A celebrated poetry collection honoring nature, democracy, and individuality.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["poetry", "classic-literature"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/1322"
+    },
+    {
+      "id": "pg-hamlet",
+      "title": "Hamlet",
+      "authors": ["William Shakespeare"],
+      "summary": "A tragic play of grief, doubt, and vengeance in the Danish court.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["drama", "classic-literature", "poetry"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/1524"
+    },
+    {
+      "id": "pg-treasure-island",
+      "title": "Treasure Island",
+      "authors": ["Robert Louis Stevenson"],
+      "summary": "A high-seas adventure sparked by a mysterious map and buried gold.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["adventure", "classic-literature"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/120"
+    },
+    {
+      "id": "pg-art-of-war",
+      "title": "The Art of War",
+      "authors": ["Sun Tzu"],
+      "summary": "An ancient treatise on strategy, preparation, and leadership.",
+      "language": "en",
+      "format": "txt",
+      "interestIds": ["history", "philosophy"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/132"
+    },
+    {
+      "id": "pg-jane-eyre",
+      "title": "Jane Eyre",
+      "authors": ["Charlotte Bronte"],
+      "summary": "An orphan governess builds an independent life amid secrets at Thornfield Hall.",
+      "language": "en",
+      "format": "epub",
+      "interestIds": ["classic-literature", "romance", "gothic-horror"],
+      "publicDomain": true,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/1260"
+    }
+  ]
+}
