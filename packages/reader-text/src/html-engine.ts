@@ -1,0 +1,289 @@
+/**
+ * @lector/reader-text — Sandboxed HTML reader engine (ADR 0010).
+ *
+ * Strictly sanitizes HTML via DOMPurify (or deterministic fallback when headless),
+ * renders exclusively inside an empty-sandbox `<iframe sandbox="" srcdoc=...>`
+ * with a restrictive CSP meta tag, and gates all link clicks through an allowlist.
+ *
+ * Zero node:* imports.
+ */
+import type {
+  ReadableBinarySource,
+  ReaderAnchor,
+  ReaderCapabilities,
+  ReaderEvent,
+  ReaderLocator,
+  ReaderPresentationSettings,
+  ReaderSelection,
+  SelectableReaderEngine,
+} from "@lector/reader-core";
+import {
+  buildTextQuoteAnchor,
+  clampOffset,
+  decodeTextBytes,
+  findTextQuoteOffset,
+} from "./encoding.js";
+import {
+  type SandboxedIframeConfig,
+  buildSandboxedIframeConfig,
+  extractPlainText,
+  isSafeLinkUrl,
+  sanitizeHtml,
+} from "./sanitize.js";
+
+export const HTML_CAPABILITIES: ReaderCapabilities = {
+  reflowable: true,
+  pagination: false,
+  fontAdjustment: true,
+  themeAdjustment: true,
+  textSelection: true,
+  zoom: false,
+  toc: false,
+};
+
+export interface HtmlIframeElementLike {
+  setAttribute(name: string, value: string): void;
+}
+
+export interface HtmlContainerLike {
+  innerHTML: string;
+  appendChild?(child: HtmlIframeElementLike): void;
+  ownerDocument?: {
+    createElement(tagName: string): HtmlIframeElementLike;
+  };
+}
+
+export interface HtmlReaderEngineOptions {
+  readonly container?: HtmlContainerLike;
+  readonly domWindow?: unknown;
+  readonly onLinkClick?: (safeUrl: string) => void;
+}
+
+function buildPresentationCss(settings: ReaderPresentationSettings): string {
+  const rules: string[] = [];
+  if (settings.theme === "dark") {
+    rules.push("background-color: #141414", "color: #eaeaea");
+  } else if (settings.theme === "sepia") {
+    rules.push("background-color: #f4ecd8", "color: #3b2f2f");
+  } else {
+    rules.push("background-color: #ffffff", "color: #1a1a1a");
+  }
+  if (settings.fontFamily !== undefined) {
+    rules.push(`font-family: ${settings.fontFamily}`);
+  }
+  if (settings.fontSize !== undefined) {
+    rules.push(`font-size: ${settings.fontSize}px`);
+  }
+  if (settings.lineHeight !== undefined) {
+    rules.push(`line-height: ${settings.lineHeight}`);
+  }
+  if (settings.margins !== undefined) {
+    rules.push(`padding: ${settings.margins}px`);
+  }
+  return `body { margin: 0; ${rules.join("; ")}; }`;
+}
+
+export class HtmlReaderEngine implements SelectableReaderEngine {
+  readonly format = "html" as const;
+  readonly capabilities: ReaderCapabilities = HTML_CAPABILITIES;
+
+  private readonly container: HtmlContainerLike | undefined;
+  private readonly domWindow: unknown;
+  private readonly onLinkClick: ((safeUrl: string) => void) | undefined;
+  private readonly listeners = new Set<(event: ReaderEvent) => void>();
+
+  private sanitizedHtml = "";
+  private plainText: string | null = null;
+  private iframeConfig: SandboxedIframeConfig | null = null;
+  private currentStart = 0;
+  private currentEnd = 0;
+  private currentSelector: string | undefined;
+  private currentSelection: ReaderSelection | null = null;
+  private presentation: ReaderPresentationSettings = {};
+  private lastSanitizerUsed: "dompurify" | "fallback" | null = null;
+
+  constructor(options?: HtmlReaderEngineOptions) {
+    this.container = options?.container;
+    this.domWindow = options?.domWindow;
+    this.onLinkClick = options?.onLinkClick;
+  }
+
+  async open(source: ReadableBinarySource): Promise<void> {
+    try {
+      const bytes = await source.readAll();
+      const decoded = decodeTextBytes(bytes);
+      const sanitized = sanitizeHtml(
+        decoded.text,
+        this.domWindow !== undefined ? { window: this.domWindow } : undefined,
+      );
+      this.sanitizedHtml = sanitized.html;
+      this.lastSanitizerUsed = sanitized.sanitizerUsed;
+      this.plainText = extractPlainText(sanitized.html);
+      this.currentStart = 0;
+      this.currentEnd = 0;
+      this.currentSelector = undefined;
+      this.currentSelection = null;
+
+      this.refreshIframe();
+      this.emit({ type: "ready", capabilities: this.capabilities });
+      const locator = this.buildLocator(0, 0);
+      if (locator) {
+        this.emit({ type: "locationchange", locator });
+      }
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.emit({ type: "error", error });
+      throw error;
+    }
+  }
+
+  async close(): Promise<void> {
+    this.sanitizedHtml = "";
+    this.plainText = null;
+    this.iframeConfig = null;
+    this.currentStart = 0;
+    this.currentEnd = 0;
+    this.currentSelector = undefined;
+    this.currentSelection = null;
+    this.lastSanitizerUsed = null;
+    if (this.container) {
+      this.container.innerHTML = "";
+    }
+  }
+
+  async goTo(anchor: ReaderAnchor): Promise<void> {
+    if (this.plainText === null) {
+      throw new Error("HtmlReaderEngine is not open");
+    }
+    if (anchor.payload.kind !== "html") {
+      throw new Error(`Unsupported anchor kind for HTML engine: ${anchor.payload.kind}`);
+    }
+
+    const { startOffset, endOffset, cssSelector, textQuote } = anchor.payload;
+    let resolvedStart = startOffset;
+    let resolvedEnd = endOffset;
+
+    if (textQuote) {
+      const found = findTextQuoteOffset(this.plainText, textQuote);
+      if (found) {
+        resolvedStart = found.startOffset;
+        resolvedEnd = found.endOffset;
+      }
+    }
+
+    this.currentStart = clampOffset(resolvedStart, this.plainText.length);
+    this.currentEnd = Math.max(this.currentStart, clampOffset(resolvedEnd, this.plainText.length));
+    this.currentSelector = cssSelector;
+
+    const locator = this.buildLocator(this.currentStart, this.currentEnd, this.currentSelector);
+    if (locator) {
+      this.emit({ type: "locationchange", locator });
+    }
+  }
+
+  async getCurrentLocation(): Promise<ReaderLocator | null> {
+    return this.buildLocator(this.currentStart, this.currentEnd, this.currentSelector);
+  }
+
+  async getProgress(): Promise<number | null> {
+    if (this.plainText === null) {
+      return null;
+    }
+    if (this.plainText.length === 0) {
+      return 0;
+    }
+    return Math.max(0, Math.min(1, this.currentStart / this.plainText.length));
+  }
+
+  async getSelection(): Promise<ReaderSelection | null> {
+    return this.currentSelection;
+  }
+
+  async applyPresentation(settings: ReaderPresentationSettings): Promise<void> {
+    this.presentation = { ...this.presentation, ...settings };
+    if (this.plainText !== null) {
+      this.refreshIframe();
+    }
+  }
+
+  handleLinkClick(rawUrl: string): boolean {
+    if (!isSafeLinkUrl(rawUrl)) {
+      return false;
+    }
+    this.onLinkClick?.(rawUrl.trim());
+    return true;
+  }
+
+  getSanitizedHtml(): string {
+    return this.sanitizedHtml;
+  }
+
+  getIframeConfig(): SandboxedIframeConfig | null {
+    return this.iframeConfig;
+  }
+
+  getSanitizerUsed(): "dompurify" | "fallback" | null {
+    return this.lastSanitizerUsed;
+  }
+
+  subscribe(listener: (event: ReaderEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private refreshIframe(): void {
+    const css = buildPresentationCss(this.presentation);
+    const config = buildSandboxedIframeConfig(this.sanitizedHtml, css);
+    this.iframeConfig = config;
+
+    if (!this.container) {
+      return;
+    }
+    if (this.container.ownerDocument && this.container.appendChild) {
+      this.container.innerHTML = "";
+      const iframe = this.container.ownerDocument.createElement("iframe");
+      iframe.setAttribute("sandbox", config.sandbox);
+      iframe.setAttribute("referrerpolicy", config.referrerPolicy);
+      iframe.setAttribute("srcdoc", config.srcdoc);
+      this.container.appendChild(iframe);
+    }
+  }
+
+  private buildLocator(
+    startOffset: number,
+    endOffset: number,
+    cssSelector?: string,
+  ): ReaderLocator | null {
+    if (this.plainText === null) {
+      return null;
+    }
+    const safeStart = clampOffset(startOffset, this.plainText.length);
+    const safeEnd = Math.max(safeStart, clampOffset(endOffset, this.plainText.length));
+    const quote =
+      safeEnd > safeStart ? buildTextQuoteAnchor(this.plainText, safeStart, safeEnd) : undefined;
+    const progression =
+      this.plainText.length === 0 ? 0 : Math.max(0, Math.min(1, safeStart / this.plainText.length));
+
+    return {
+      format: "html",
+      engine: "reader-text-html",
+      native: {
+        kind: "html",
+        startOffset: safeStart,
+        endOffset: safeEnd,
+        ...(cssSelector !== undefined ? { cssSelector } : {}),
+        ...(quote ? { textQuote: quote } : {}),
+      },
+      ...(quote ? { quote } : {}),
+      progression,
+    };
+  }
+
+  private emit(event: ReaderEvent): void {
+    for (const listener of this.listeners) {
+      listener(event);
+    }
+  }
+}
