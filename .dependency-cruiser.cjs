@@ -19,6 +19,18 @@ module.exports = {
       },
     },
     {
+      name: "domain-no-infra",
+      comment:
+        "packages/domain must remain pure and must not depend on Node builtins (resolved without node: prefix).",
+      severity: "error",
+      from: {
+        path: "^packages/domain/src/",
+      },
+      to: {
+        dependencyTypes: ["core"],
+      },
+    },
+    {
       name: "application-no-frameworks",
       comment:
         "packages/application must not depend on frameworks, Node builtins, persistence, platform adapters, UI, or apps.",
@@ -33,6 +45,18 @@ module.exports = {
           "^packages/(persistence|platform-[^/]+|ui)/",
           "^apps/",
         ],
+      },
+    },
+    {
+      name: "application-no-frameworks",
+      comment:
+        "packages/application must not depend on Node builtins (resolved without node: prefix).",
+      severity: "error",
+      from: {
+        path: "^packages/application/src/",
+      },
+      to: {
+        dependencyTypes: ["core"],
       },
     },
     {
@@ -103,7 +127,7 @@ module.exports = {
       path: "node_modules",
     },
     exclude: {
-      path: "(^|/)(dist|node_modules|\\.turbo|coverage)(/|$)",
+      path: "(^|/)(dist|\\.turbo|coverage)(/|$)",
     },
     tsPreCompilationDeps: true,
     combinedDependencies: false,
