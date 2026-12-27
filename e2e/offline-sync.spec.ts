@@ -151,7 +151,7 @@ async function seedIdbOutboxOp(
     async ({ acctId, input, isoNow }) => {
       const dbName = `lector_v1_${encodeURIComponent(acctId)}`;
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open(dbName, 1);
+        const req = indexedDB.open(dbName, 2);
         req.onupgradeneeded = () => {
           const d = req.result;
           if (!d.objectStoreNames.contains("entities")) {
@@ -177,6 +177,11 @@ async function seedIdbOutboxOp(
           if (!d.objectStoreNames.contains("binary_meta")) {
             const bm = d.createObjectStore("binary_meta", { keyPath: "publicId" });
             bm.createIndex("by_status", "status", { unique: false });
+          }
+          if (!d.objectStoreNames.contains("ai_cache")) {
+            const ac = d.createObjectStore("ai_cache", { keyPath: "cacheKey" });
+            ac.createIndex("by_expiresAt", "expiresAt", { unique: false });
+            ac.createIndex("by_task", "task", { unique: false });
           }
         };
         req.onsuccess = () => resolve(req.result);
@@ -247,7 +252,7 @@ async function seedIdbBinaryMeta(
     async ({ acctId, input, isoNow }) => {
       const dbName = `lector_v1_${encodeURIComponent(acctId)}`;
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open(dbName, 1);
+        const req = indexedDB.open(dbName, 2);
         req.onupgradeneeded = () => {
           const d = req.result;
           if (!d.objectStoreNames.contains("entities")) {
@@ -273,6 +278,11 @@ async function seedIdbBinaryMeta(
           if (!d.objectStoreNames.contains("binary_meta")) {
             const bm = d.createObjectStore("binary_meta", { keyPath: "publicId" });
             bm.createIndex("by_status", "status", { unique: false });
+          }
+          if (!d.objectStoreNames.contains("ai_cache")) {
+            const ac = d.createObjectStore("ai_cache", { keyPath: "cacheKey" });
+            ac.createIndex("by_expiresAt", "expiresAt", { unique: false });
+            ac.createIndex("by_task", "task", { unique: false });
           }
         };
         req.onsuccess = () => resolve(req.result);
@@ -300,7 +310,7 @@ async function readIdbState(page: Page, accountId: string): Promise<IdbSnapshot>
   return page.evaluate(async (acctId) => {
     const dbName = `lector_v1_${encodeURIComponent(acctId)}`;
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(dbName, 1);
+      const req = indexedDB.open(dbName, 2);
       req.onupgradeneeded = () => {
         const d = req.result;
         if (!d.objectStoreNames.contains("entities")) {
@@ -326,6 +336,11 @@ async function readIdbState(page: Page, accountId: string): Promise<IdbSnapshot>
         if (!d.objectStoreNames.contains("binary_meta")) {
           const bm = d.createObjectStore("binary_meta", { keyPath: "publicId" });
           bm.createIndex("by_status", "status", { unique: false });
+        }
+        if (!d.objectStoreNames.contains("ai_cache")) {
+          const ac = d.createObjectStore("ai_cache", { keyPath: "cacheKey" });
+          ac.createIndex("by_expiresAt", "expiresAt", { unique: false });
+          ac.createIndex("by_task", "task", { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -791,7 +806,7 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
       async ({ acctId, targetOpId }) => {
         const dbName = `lector_v1_${encodeURIComponent(acctId)}`;
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const req = indexedDB.open(dbName, 1);
+          const req = indexedDB.open(dbName);
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
         });
