@@ -20,8 +20,11 @@ import {
   UserProfileEnvelopeSchema,
 } from "@lector/contracts";
 import type { Context } from "hono";
+import { registerActivityRoutes } from "./activity-routes.js";
+import { registerAnnotationRoutes } from "./annotation-routes.js";
 import { registerLibraryRoutes } from "./library-routes.js";
 import { mapErrorToHttp, toSessionSummary, toUserProfile } from "./mappers.js";
+import { registerVocabularyRoutes } from "./vocabulary-routes.js";
 import {
   type CreateAppDeps,
   createLazyRuntime,
@@ -343,7 +346,13 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   instance.onError((err, c) => {
     const requestId = resolveRequestId(c);
     const scope =
-      c.req.path.startsWith("/api/v1/books") || c.req.path.startsWith("/api/v1/collections")
+      c.req.path.startsWith("/api/v1/books") ||
+      c.req.path.startsWith("/api/v1/collections") ||
+      c.req.path.startsWith("/api/v1/annotations") ||
+      c.req.path.startsWith("/api/v1/vocabulary") ||
+      c.req.path.startsWith("/api/v1/reading-sessions") ||
+      c.req.path.startsWith("/api/v1/reading-activity") ||
+      c.req.path.startsWith("/api/v1/reading-goals")
         ? "library"
         : "auth";
     const mapped = mapErrorToHttp(err, scope);
@@ -827,15 +836,21 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
     );
   });
 
-  registerLibraryRoutes(instance, {
+  const routeHelpers = {
     runtime,
     resolveRequestId,
     requireActiveSession,
     checkDoubleSubmitCsrf,
-    csrfRejectedResponse: (c) =>
+    csrfRejectedResponse: (c: AppContext) =>
       errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification."),
-    configUnavailableResponse: (c, message) => errorResponse(c, 503, "CONFIG_UNAVAILABLE", message),
-  });
+    configUnavailableResponse: (c: AppContext, message: string) =>
+      errorResponse(c, 503, "CONFIG_UNAVAILABLE", message),
+  };
+
+  registerLibraryRoutes(instance, routeHelpers);
+  registerAnnotationRoutes(instance, routeHelpers);
+  registerVocabularyRoutes(instance, routeHelpers);
+  registerActivityRoutes(instance, routeHelpers);
 
   instance.doc("/api/v1/openapi.json", OPENAPI_DOCUMENT_CONFIG);
 

@@ -51,12 +51,15 @@ describe("generate-openapi", () => {
     };
     expect(parsed.openapi).toBe("3.1.0");
     expect(Object.keys(parsed.paths)).toEqual([
+      "/api/v1/annotations",
+      "/api/v1/annotations/{annotationId}",
       "/api/v1/auth/google",
       "/api/v1/auth/logout",
       "/api/v1/auth/session",
       "/api/v1/auth/session/refresh",
       "/api/v1/books",
       "/api/v1/books/{bookId}",
+      "/api/v1/books/{bookId}/annotations",
       "/api/v1/books/{bookId}/preferences",
       "/api/v1/books/{bookId}/progress",
       "/api/v1/collections",
@@ -65,7 +68,13 @@ describe("generate-openapi", () => {
       "/api/v1/health",
       "/api/v1/health/live",
       "/api/v1/health/ready",
+      "/api/v1/reading-activity",
+      "/api/v1/reading-goals",
+      "/api/v1/reading-sessions",
+      "/api/v1/reading-sessions/{sessionId}",
       "/api/v1/users/me",
+      "/api/v1/vocabulary",
+      "/api/v1/vocabulary/{entryId}",
     ]);
   });
 
