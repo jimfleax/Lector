@@ -162,7 +162,25 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
               id: {
                 _cb: null,
                 initialize(cfg) { this._cb = cfg.callback; },
-                prompt() { if (this._cb) this._cb({ credential: "fake-e2e-google-id-token" }); }
+                renderButton(parent, options) {
+                  window.__gisRenderButtonOptions = options;
+                  const btn = document.createElement("button");
+                  btn.type = "button";
+                  btn.textContent = "Sign in with Google";
+                  btn.addEventListener("click", () => {
+                    if (this._cb) this._cb({ credential: "fake-e2e-google-id-token" });
+                  });
+                  parent.appendChild(btn);
+                },
+                prompt(listener) {
+                  if (listener) {
+                    listener({
+                      isNotDisplayed: () => true,
+                      isSkippedMoment: () => false,
+                      isDismissedMoment: () => false,
+                    });
+                  }
+                }
               }
             }
           };
@@ -219,7 +237,9 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
 
     await page.goto(TEST_WEB_ORIGIN);
 
-    const signInButton = page.getByRole("button", { name: "Sign in with Google" });
+    const signInButton = page.getByTestId("google-signin-button-container").getByRole("button", {
+      name: "Sign in with Google",
+    });
     await expect(signInButton).toBeEnabled();
     await signInButton.click();
 
@@ -255,5 +275,57 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
 
     expect(consoleErrors, "expected 0 console errors").toEqual([]);
     expect(pageErrors, "expected 0 uncaught page errors").toEqual([]);
+  });
+
+  test("fallback button resets busy and shows error when GIS prompt returns notDisplayed", async ({
+    page,
+  }) => {
+    await page.route("https://accounts.google.com/gsi/client", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: `
+          window.google = {
+            accounts: {
+              id: {
+                initialize() {},
+                prompt(listener) {
+                  if (listener) {
+                    listener({
+                      isNotDisplayed: () => true,
+                      isSkippedMoment: () => false,
+                      isDismissedMoment: () => false,
+                    });
+                  }
+                }
+              }
+            }
+          };
+        `,
+      });
+    });
+
+    await page.goto(TEST_WEB_ORIGIN);
+
+    const fallbackButton = page.getByRole("button", { name: "Sign in with Google" });
+    await expect(fallbackButton).toBeEnabled();
+    await fallbackButton.click();
+
+    await expect(page.getByRole("alert")).toContainText(/could not be displayed/i);
+    await expect(fallbackButton).toBeEnabled();
+  });
+
+  test("fallback button stays enabled and shows error when GIS script fails to load", async ({
+    page,
+  }) => {
+    await page.route("https://accounts.google.com/gsi/client", async (route) => {
+      await route.abort("failed");
+    });
+
+    await page.goto(TEST_WEB_ORIGIN);
+
+    const fallbackButton = page.getByRole("button", { name: "Sign in with Google" });
+    await expect(page.getByRole("alert")).toContainText(/could not be loaded/i);
+    await expect(fallbackButton).toBeEnabled();
   });
 });

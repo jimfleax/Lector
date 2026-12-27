@@ -1,6 +1,6 @@
 import type { ThemePreference, UpdateMeRequest, UserProfile } from "@lector/contracts";
 import { ALPHA_POLICY_VERSION } from "@lector/domain";
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getWebEnv } from "../env.js";
 import { type AuthApiClient, AuthApiError, createAuthApiClient } from "./api-client.js";
 
@@ -23,13 +23,58 @@ export interface AuthPanelProps {
   readonly onAuthStateChange?: (view: AuthView, user: UserProfile | null) => void;
 }
 
-interface GoogleAccountsIdApi {
+export interface PromptMomentNotification {
+  isNotDisplayed(): boolean;
+  isSkippedMoment(): boolean;
+  isDismissedMoment(): boolean;
+  getNotDisplayedReason?(): string;
+  getSkippedReason?(): string;
+  getDismissedReason?(): string;
+}
+
+export interface GoogleButtonOptions {
+  readonly type: "standard" | "icon";
+  readonly theme: "outline" | "filled_blue" | "filled_black";
+  readonly size: "large" | "medium" | "small";
+  readonly text: "signin_with" | "signup_with" | "continue_with" | "signin";
+}
+
+export const GOOGLE_SIGN_IN_BUTTON_OPTIONS: GoogleButtonOptions = {
+  type: "standard",
+  theme: "outline",
+  size: "large",
+  text: "signin_with",
+};
+
+export interface GoogleAccountsIdApi {
   initialize(config: {
     client_id: string;
     callback: (response: { credential?: string }) => void;
     nonce?: string;
   }): void;
-  prompt(): void;
+  renderButton?(parent: HTMLElement, options: GoogleButtonOptions): void;
+  prompt(momentListener?: (notification: PromptMomentNotification) => void): void;
+}
+
+export function shouldResetPromptBusy(notification: PromptMomentNotification): boolean {
+  return (
+    notification.isNotDisplayed() ||
+    notification.isSkippedMoment() ||
+    notification.isDismissedMoment()
+  );
+}
+
+export function promptGoogleSignIn(
+  idApi: GoogleAccountsIdApi,
+  onUnavailable: (message: string) => void,
+): void {
+  idApi.prompt((notification) => {
+    if (shouldResetPromptBusy(notification)) {
+      onUnavailable(
+        "Google Sign-In could not be displayed. Please try again or check browser popup/third-party sign-in settings.",
+      );
+    }
+  });
 }
 
 interface WindowWithGoogle extends Window {
@@ -215,6 +260,12 @@ export function AuthPanel({
   const [adultAttested, setAdultAttested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [gisButtonRendered, setGisButtonRendered] = useState(false);
+  const [gisFallbackVisible, setGisFallbackVisible] = useState(false);
+
+  const googleButtonRef = useRef<HTMLDivElement | null>(null);
+  const initializedClientIdRef = useRef<string | null>(null);
+  const handleCredentialRef = useRef<(credential?: string) => void>(() => {});
 
   const refreshFromServer = useCallback(async () => {
     setStatus("loading");
@@ -242,10 +293,107 @@ export function AuthPanel({
     void refreshFromServer();
   }, [autoLoadSession, refreshFromServer]);
 
+  const handleCredential = useCallback(
+    (credential?: string) => {
+      if (!credential) {
+        setErrorMessage("Google sign-in was cancelled.");
+        setBusy(false);
+        return;
+      }
+      setBusy(true);
+      setErrorMessage(null);
+      void (async () => {
+        try {
+          const session = await apiClient.signInWithGoogle({
+            idToken: credential,
+            platform: "web",
+          });
+          setUser(session.user);
+          setStatus("authenticated");
+          setErrorMessage(null);
+        } catch (error) {
+          setErrorMessage(toSafeErrorMessage(error));
+        } finally {
+          setBusy(false);
+        }
+      })();
+    },
+    [apiClient],
+  );
+
+  handleCredentialRef.current = handleCredential;
+
+  const ensureGoogleInitialized = useCallback((idApi: GoogleAccountsIdApi, clientId: string) => {
+    if (initializedClientIdRef.current === clientId) {
+      return;
+    }
+    idApi.initialize({
+      client_id: clientId,
+      callback: (response) => {
+        handleCredentialRef.current(response.credential);
+      },
+    });
+    initializedClientIdRef.current = clientId;
+  }, []);
+
+  const view = deriveAuthView({ status, user });
+  const configured = isGoogleSignInConfigured(googleClientId);
+  const trimmedClientId = googleClientId?.trim() ?? "";
+
+  useEffect(() => {
+    if (view !== "signed_out" || !configured || !trimmedClientId) {
+      setGisButtonRendered(false);
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        await loadGoogleIdentityScript();
+        if (cancelled) {
+          return;
+        }
+        const idApi = (window as WindowWithGoogle).google?.accounts?.id;
+        if (!idApi) {
+          setGisButtonRendered(false);
+          setGisFallbackVisible(true);
+          setErrorMessage("Google Sign-In could not be loaded. Please try again.");
+          setBusy(false);
+          return;
+        }
+
+        ensureGoogleInitialized(idApi, trimmedClientId);
+
+        const container = googleButtonRef.current;
+        if (typeof idApi.renderButton === "function" && container !== null) {
+          container.replaceChildren();
+          idApi.renderButton(container, GOOGLE_SIGN_IN_BUTTON_OPTIONS);
+          setGisButtonRendered(true);
+          setGisFallbackVisible(false);
+          return;
+        }
+
+        setGisButtonRendered(false);
+        setGisFallbackVisible(true);
+      } catch {
+        if (cancelled) {
+          return;
+        }
+        setGisButtonRendered(false);
+        setGisFallbackVisible(true);
+        setErrorMessage("Google Sign-In could not be loaded. Please try again.");
+        setBusy(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [configured, ensureGoogleInitialized, trimmedClientId, view]);
+
   const handleGoogleSignIn = useCallback(async () => {
     setErrorMessage(null);
-    const clientId = googleClientId?.trim();
-    if (!clientId) {
+    if (!trimmedClientId) {
       setErrorMessage("Google Sign-In is not configured in this preview build.");
       return;
     }
@@ -258,38 +406,27 @@ export function AuthPanel({
         throw new Error("Google Sign-In unavailable");
       }
 
-      idApi.initialize({
-        client_id: clientId,
-        callback: (response) => {
-          const credential = response.credential;
-          if (!credential) {
-            setErrorMessage("Google sign-in was cancelled.");
-            setBusy(false);
-            return;
-          }
-          void (async () => {
-            try {
-              const session = await apiClient.signInWithGoogle({
-                idToken: credential,
-                platform: "web",
-              });
-              setUser(session.user);
-              setStatus("authenticated");
-              setErrorMessage(null);
-            } catch (error) {
-              setErrorMessage(toSafeErrorMessage(error));
-            } finally {
-              setBusy(false);
-            }
-          })();
-        },
+      ensureGoogleInitialized(idApi, trimmedClientId);
+
+      const container = googleButtonRef.current;
+      if (typeof idApi.renderButton === "function" && container !== null) {
+        container.replaceChildren();
+        idApi.renderButton(container, GOOGLE_SIGN_IN_BUTTON_OPTIONS);
+        setGisButtonRendered(true);
+        setGisFallbackVisible(false);
+        setBusy(false);
+        return;
+      }
+
+      promptGoogleSignIn(idApi, (message) => {
+        setErrorMessage(message);
+        setBusy(false);
       });
-      idApi.prompt();
-    } catch (error) {
-      setErrorMessage(toSafeErrorMessage(error));
+    } catch {
+      setErrorMessage("Google Sign-In could not be started. Please try again.");
       setBusy(false);
     }
-  }, [apiClient, googleClientId]);
+  }, [ensureGoogleInitialized, trimmedClientId]);
 
   const handleOnboardingSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
@@ -357,9 +494,6 @@ export function AuthPanel({
     }
   }, [apiClient]);
 
-  const view = deriveAuthView({ status, user });
-  const configured = isGoogleSignInConfigured(googleClientId);
-
   useEffect(() => {
     onAuthStateChange?.(view, user);
   }, [onAuthStateChange, user, view]);
@@ -380,18 +514,28 @@ export function AuthPanel({
           Use your Google account to access Lector.
         </p>
 
-        <button
-          type="button"
-          onClick={() => void handleGoogleSignIn()}
-          disabled={busy || !configured}
-          style={{
-            ...primaryButtonStyle,
-            opacity: busy || !configured ? 0.65 : 1,
-            cursor: busy || !configured ? "not-allowed" : "pointer",
-          }}
-        >
-          Sign in with Google
-        </button>
+        {configured && (
+          <div
+            ref={googleButtonRef}
+            data-testid="google-signin-button-container"
+            style={{ minHeight: gisButtonRendered && !gisFallbackVisible ? 40 : 0 }}
+          />
+        )}
+
+        {(!configured || !gisButtonRendered || gisFallbackVisible) && (
+          <button
+            type="button"
+            onClick={() => void handleGoogleSignIn()}
+            disabled={busy || !configured}
+            style={{
+              ...primaryButtonStyle,
+              opacity: busy || !configured ? 0.65 : 1,
+              cursor: busy || !configured ? "not-allowed" : "pointer",
+            }}
+          >
+            Sign in with Google
+          </button>
+        )}
 
         {!configured && (
           <p style={noteStyle}>Google Sign-In is not configured in this preview environment yet.</p>
