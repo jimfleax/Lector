@@ -1,0 +1,1123 @@
+import { describe, expect, it } from "vitest";
+import type {
+  AnnotationRecord,
+  BookPreferencesRecord,
+  BookRecord,
+  CollectionMembershipRecord,
+  CollectionRecord,
+  PublicId,
+  ReadingGoalRecord,
+  ReadingProgressRecord,
+  ReadingSessionRecord,
+  SyncEntityType,
+  VocabularyEntryRecord,
+} from "@lector/domain";
+import { ConflictError, ForbiddenError, UnauthorizedError, ValidationError } from "./errors.js";
+import type { Actor } from "./authz.js";
+import type { AnnotationRepository, AnnotationUpdatePatch } from "./annotation-ports.js";
+import type {
+  ReadingGoalRepository,
+  ReadingSessionRepository,
+  ReadingSessionUpdatePatch,
+} from "./activity-ports.js";
+import type {
+  BookPreferencesRepository,
+  BookPreferencesUpdatePatch,
+  BookRepository,
+  BookUpdatePatch,
+  CollectionMembershipRepository,
+  CollectionRepository,
+  CollectionUpdatePatch,
+  CursorPage,
+  ReadingProgressRepository,
+} from "./library-ports.js";
+import type { Clock, IdGenerator, LoggerPort } from "./ports.js";
+import type {
+  ListSyncConflictsOptions,
+  SyncConflictRecord,
+  SyncConflictRepository,
+  SyncConflictResolvePatch,
+  SyncEntityWatermark,
+  SyncPullEntityChange,
+  SyncPullRepository,
+  SyncReceiptRecord,
+  SyncReceiptRepository,
+} from "./sync-ports.js";
+import {
+  decodeSyncCursor,
+  encodeSyncCursor,
+  getSyncStatus,
+  listSyncConflicts,
+  pullSyncChanges,
+  pushSyncOperations,
+  resolveSyncConflict,
+  SYNC_PUSH_MAX_OPERATIONS,
+  type SyncOperationInput,
+  type SyncUseCaseDeps,
+} from "./sync-use-cases.js";
+import type { VocabularyEntryRepository, VocabularyEntryUpdatePatch } from "./vocabulary-ports.js";
+
+function makeActor(userId: PublicId = "user-a", sessionId: PublicId = "sess-a"): Actor {
+  return { userId, sessionId, status: "active", platform: "web" };
+}
+
+class FakeClock implements Clock {
+  private currentMs: number;
+  constructor(initialIso = "2026-06-01T12:00:00.000Z") {
+    this.currentMs = Date.parse(initialIso);
+  }
+  now(): Date {
+    return new Date(this.currentMs);
+  }
+  advanceMs(ms: number): void {
+    this.currentMs += ms;
+  }
+  setIso(iso: string): void {
+    this.currentMs = Date.parse(iso);
+  }
+}
+
+class FakeIdGenerator implements IdGenerator {
+  private counter = 0;
+  generate(): PublicId {
+    this.counter += 1;
+    return `id-${this.counter}`;
+  }
+}
+
+class FakeLogger implements LoggerPort {
+  readonly events: Array<{ level: string; event: string }> = [];
+  info(event: string): void {
+    this.events.push({ level: "info", event });
+  }
+  warn(event: string): void {
+    this.events.push({ level: "warn", event });
+  }
+  error(event: string): void {
+    this.events.push({ level: "error", event });
+  }
+}
+
+class InMemoryBookRepo implements BookRepository {
+  readonly items = new Map<string, BookRecord>();
+  private key(ownerId: PublicId, id: PublicId): string {
+    return `${ownerId}:${id}`;
+  }
+  async listByOwner(ownerId: PublicId): Promise<CursorPage<BookRecord>> {
+    return {
+      items: Array.from(this.items.values()).filter((b) => b.ownerId === ownerId),
+      nextCursor: null,
+    };
+  }
+  async findByPublicId(ownerId: PublicId, bookId: PublicId): Promise<BookRecord | null> {
+    return this.items.get(this.key(ownerId, bookId)) ?? null;
+  }
+  async create(book: BookRecord): Promise<BookRecord> {
+    this.items.set(this.key(book.ownerId, book.publicId), book);
+    return book;
+  }
+  async update(
+    ownerId: PublicId,
+    bookId: PublicId,
+    patch: BookUpdatePatch,
+  ): Promise<BookRecord | null> {
+    const existing = this.items.get(this.key(ownerId, bookId));
+    if (!existing) return null;
+    const updated: BookRecord = {
+      ...existing,
+      ...(patch.title !== undefined ? { title: patch.title } : {}),
+      ...(patch.authors !== undefined ? { authors: patch.authors } : {}),
+      ...(patch.description !== undefined ? { description: patch.description } : {}),
+      ...(patch.language !== undefined ? { language: patch.language } : {}),
+      ...(patch.cover !== undefined ? { cover: patch.cover } : {}),
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      updatedAt: patch.updatedAt,
+    };
+    this.items.set(this.key(ownerId, bookId), updated);
+    return updated;
+  }
+  async delete(ownerId: PublicId, bookId: PublicId): Promise<boolean> {
+    return this.items.delete(this.key(ownerId, bookId));
+  }
+}
+
+class InMemoryBookPreferencesRepo implements BookPreferencesRepository {
+  readonly items = new Map<string, BookPreferencesRecord>();
+  private key(ownerId: PublicId, bookId: PublicId): string {
+    return `${ownerId}:${bookId}`;
+  }
+  async findByBook(ownerId: PublicId, bookId: PublicId): Promise<BookPreferencesRecord | null> {
+    return this.items.get(this.key(ownerId, bookId)) ?? null;
+  }
+  async upsert(
+    ownerId: PublicId,
+    bookId: PublicId,
+    patch: BookPreferencesUpdatePatch,
+  ): Promise<BookPreferencesRecord> {
+    const record: BookPreferencesRecord = { ownerId, bookId, ...patch };
+    this.items.set(this.key(ownerId, bookId), record);
+    return record;
+  }
+  async deleteByBook(ownerId: PublicId, bookId: PublicId): Promise<boolean> {
+    return this.items.delete(this.key(ownerId, bookId));
+  }
+}
+
+class InMemoryCollectionRepo implements CollectionRepository {
+  readonly items = new Map<string, CollectionRecord>();
+  private key(ownerId: PublicId, id: PublicId): string {
+    return `${ownerId}:${id}`;
+  }
+  async listByOwner(ownerId: PublicId): Promise<CursorPage<CollectionRecord>> {
+    return {
+      items: Array.from(this.items.values()).filter((c) => c.ownerId === ownerId),
+      nextCursor: null,
+    };
+  }
+  async findByPublicId(ownerId: PublicId, id: PublicId): Promise<CollectionRecord | null> {
+    return this.items.get(this.key(ownerId, id)) ?? null;
+  }
+  async create(collection: CollectionRecord): Promise<CollectionRecord> {
+    this.items.set(this.key(collection.ownerId, collection.publicId), collection);
+    return collection;
+  }
+  async update(
+    ownerId: PublicId,
+    id: PublicId,
+    patch: CollectionUpdatePatch,
+  ): Promise<CollectionRecord | null> {
+    const existing = this.items.get(this.key(ownerId, id));
+    if (!existing) return null;
+    const updated: CollectionRecord = {
+      ...existing,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.description !== undefined ? { description: patch.description } : {}),
+      updatedAt: patch.updatedAt,
+    };
+    this.items.set(this.key(ownerId, id), updated);
+    return updated;
+  }
+  async delete(ownerId: PublicId, id: PublicId): Promise<boolean> {
+    return this.items.delete(this.key(ownerId, id));
+  }
+}
+
+class InMemoryCollectionMembershipRepo implements CollectionMembershipRepository {
+  readonly items = new Map<string, CollectionMembershipRecord>();
+  private key(ownerId: PublicId, collectionId: PublicId, bookId: PublicId): string {
+    return `${ownerId}:${collectionId}:${bookId}`;
+  }
+  async add(m: CollectionMembershipRecord): Promise<CollectionMembershipRecord> {
+    this.items.set(this.key(m.ownerId, m.collectionId, m.bookId), m);
+    return m;
+  }
+  async remove(ownerId: PublicId, collectionId: PublicId, bookId: PublicId): Promise<boolean> {
+    return this.items.delete(this.key(ownerId, collectionId, bookId));
+  }
+  async deleteByCollection(): Promise<number> {
+    return 0;
+  }
+  async deleteByBook(): Promise<number> {
+    return 0;
+  }
+  async listBookIdsByCollection(
+    ownerId: PublicId,
+    collectionId: PublicId,
+  ): Promise<readonly PublicId[]> {
+    return Array.from(this.items.values())
+      .filter((m) => m.ownerId === ownerId && m.collectionId === collectionId)
+      .map((m) => m.bookId);
+  }
+}
+
+class InMemoryReadingProgressRepo implements ReadingProgressRepository {
+  readonly items = new Map<string, ReadingProgressRecord>();
+  private key(ownerId: PublicId, bookId: PublicId): string {
+    return `${ownerId}:${bookId}`;
+  }
+  async findByBook(ownerId: PublicId, bookId: PublicId): Promise<ReadingProgressRecord | null> {
+    return this.items.get(this.key(ownerId, bookId)) ?? null;
+  }
+  async upsert(record: ReadingProgressRecord): Promise<ReadingProgressRecord> {
+    this.items.set(this.key(record.ownerId, record.bookId), record);
+    return record;
+  }
+  async deleteByBook(ownerId: PublicId, bookId: PublicId): Promise<boolean> {
+    return this.items.delete(this.key(ownerId, bookId));
+  }
+}
+
+class InMemoryAnnotationRepo implements AnnotationRepository {
+  readonly items = new Map<string, AnnotationRecord>();
+  private key(ownerId: PublicId, id: PublicId): string {
+    return `${ownerId}:${id}`;
+  }
+  async listByOwner(ownerId: PublicId): Promise<CursorPage<AnnotationRecord>> {
+    return {
+      items: Array.from(this.items.values()).filter((a) => a.ownerId === ownerId),
+      nextCursor: null,
+    };
+  }
+  async findByPublicId(
+    ownerId: PublicId,
+    annotationId: PublicId,
+    options?: { readonly includeDeleted?: boolean | undefined },
+  ): Promise<AnnotationRecord | null> {
+    const rec = this.items.get(this.key(ownerId, annotationId)) ?? null;
+    if (!rec) return null;
+    if (!options?.includeDeleted && rec.deletedAt) return null;
+    return rec;
+  }
+  async create(annotation: AnnotationRecord): Promise<AnnotationRecord> {
+    this.items.set(this.key(annotation.ownerId, annotation.publicId), annotation);
+    return annotation;
+  }
+  async update(
+    ownerId: PublicId,
+    annotationId: PublicId,
+    patch: AnnotationUpdatePatch,
+  ): Promise<AnnotationRecord | null> {
+    const existing = this.items.get(this.key(ownerId, annotationId));
+    if (!existing) return null;
+    const updated: AnnotationRecord = {
+      ...existing,
+      ...(patch.selectedText !== undefined ? { selectedText: patch.selectedText } : {}),
+      ...(patch.note !== undefined ? { note: patch.note } : {}),
+      ...(patch.location !== undefined ? { location: patch.location } : {}),
+      ...(patch.color !== undefined ? { color: patch.color } : {}),
+      ...(patch.anchorState !== undefined ? { anchorState: patch.anchorState } : {}),
+      ...(patch.anchorConfidence !== undefined ? { anchorConfidence: patch.anchorConfidence } : {}),
+      ...(patch.deletedAt !== undefined ? { deletedAt: patch.deletedAt } : {}),
+      revision: patch.revision,
+      updatedAt: patch.updatedAt,
+    };
+    this.items.set(this.key(ownerId, annotationId), updated);
+    return updated;
+  }
+}
+
+class InMemoryVocabularyRepo implements VocabularyEntryRepository {
+  readonly items = new Map<string, VocabularyEntryRecord>();
+  private key(ownerId: PublicId, id: PublicId): string {
+    return `${ownerId}:${id}`;
+  }
+  async listByOwner(ownerId: PublicId): Promise<CursorPage<VocabularyEntryRecord>> {
+    return {
+      items: Array.from(this.items.values()).filter((v) => v.ownerId === ownerId),
+      nextCursor: null,
+    };
+  }
+  async findByPublicId(
+    ownerId: PublicId,
+    entryId: PublicId,
+    options?: { readonly includeDeleted?: boolean | undefined },
+  ): Promise<VocabularyEntryRecord | null> {
+    const rec = this.items.get(this.key(ownerId, entryId)) ?? null;
+    if (!rec) return null;
+    if (!options?.includeDeleted && rec.deletedAt) return null;
+    return rec;
+  }
+  async create(entry: VocabularyEntryRecord): Promise<VocabularyEntryRecord> {
+    this.items.set(this.key(entry.ownerId, entry.publicId), entry);
+    return entry;
+  }
+  async update(
+    ownerId: PublicId,
+    entryId: PublicId,
+    patch: VocabularyEntryUpdatePatch,
+  ): Promise<VocabularyEntryRecord | null> {
+    const existing = this.items.get(this.key(ownerId, entryId));
+    if (!existing) return null;
+    const updated: VocabularyEntryRecord = {
+      ...existing,
+      ...(patch.bookId !== undefined ? { bookId: patch.bookId } : {}),
+      ...(patch.term !== undefined ? { term: patch.term } : {}),
+      ...(patch.normalizedTerm !== undefined ? { normalizedTerm: patch.normalizedTerm } : {}),
+      ...(patch.language !== undefined ? { language: patch.language } : {}),
+      ...(patch.context !== undefined ? { context: patch.context } : {}),
+      ...(patch.note !== undefined ? { note: patch.note } : {}),
+      ...(patch.sourceAnnotationId !== undefined
+        ? { sourceAnnotationId: patch.sourceAnnotationId }
+        : {}),
+      ...(patch.reviewStatus !== undefined ? { reviewStatus: patch.reviewStatus } : {}),
+      ...(patch.deletedAt !== undefined ? { deletedAt: patch.deletedAt } : {}),
+      revision: patch.revision,
+      updatedAt: patch.updatedAt,
+    };
+    this.items.set(this.key(ownerId, entryId), updated);
+    return updated;
+  }
+}
+
+class InMemoryReadingGoalRepo implements ReadingGoalRepository {
+  readonly items = new Map<PublicId, ReadingGoalRecord>();
+  async findByOwner(ownerId: PublicId): Promise<ReadingGoalRecord | null> {
+    return this.items.get(ownerId) ?? null;
+  }
+  async upsert(goal: ReadingGoalRecord): Promise<ReadingGoalRecord> {
+    this.items.set(goal.ownerId, goal);
+    return goal;
+  }
+}
+
+class InMemoryReadingSessionRepo implements ReadingSessionRepository {
+  readonly items = new Map<string, ReadingSessionRecord>();
+  private key(ownerId: PublicId, id: PublicId): string {
+    return `${ownerId}:${id}`;
+  }
+  async create(session: ReadingSessionRecord): Promise<ReadingSessionRecord> {
+    this.items.set(this.key(session.ownerId, session.publicId), session);
+    return session;
+  }
+  async findByPublicId(ownerId: PublicId, id: PublicId): Promise<ReadingSessionRecord | null> {
+    return this.items.get(this.key(ownerId, id)) ?? null;
+  }
+  async update(
+    ownerId: PublicId,
+    id: PublicId,
+    patch: ReadingSessionUpdatePatch,
+  ): Promise<ReadingSessionRecord | null> {
+    const existing = this.items.get(this.key(ownerId, id));
+    if (!existing) return null;
+    const updated: ReadingSessionRecord = { ...existing, ...patch };
+    this.items.set(this.key(ownerId, id), updated);
+    return updated;
+  }
+  async listByOwner(ownerId: PublicId): Promise<readonly ReadingSessionRecord[]> {
+    return Array.from(this.items.values()).filter((s) => s.ownerId === ownerId);
+  }
+  async listPageByOwner(ownerId: PublicId): Promise<CursorPage<ReadingSessionRecord>> {
+    return { items: await this.listByOwner(ownerId), nextCursor: null };
+  }
+}
+
+class InMemoryReceiptRepo implements SyncReceiptRepository {
+  readonly items = new Map<string, SyncReceiptRecord>();
+  simulateRaceOnCreateOnce = false;
+  raceWinner: SyncReceiptRecord | null = null;
+
+  private key(ownerId: PublicId, opId: PublicId): string {
+    return `${ownerId}:${opId}`;
+  }
+  async findByOwnerOperation(
+    ownerId: PublicId,
+    operationId: PublicId,
+  ): Promise<SyncReceiptRecord | null> {
+    return this.items.get(this.key(ownerId, operationId)) ?? null;
+  }
+  async create(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord> {
+    const k = this.key(receipt.ownerId, receipt.operationId);
+    if (this.simulateRaceOnCreateOnce) {
+      this.simulateRaceOnCreateOnce = false;
+      if (this.raceWinner) {
+        this.items.set(k, this.raceWinner);
+      }
+      throw new ConflictError("Duplicate receipt");
+    }
+    if (this.items.has(k)) {
+      throw new ConflictError("Duplicate receipt");
+    }
+    this.items.set(k, receipt);
+    return receipt;
+  }
+  async getLatestAppliedAt(ownerId: PublicId): Promise<Date | null> {
+    let latest: Date | null = null;
+    for (const r of this.items.values()) {
+      if (r.ownerId !== ownerId || r.status !== "applied") continue;
+      if (!latest || r.completedAt.getTime() > latest.getTime()) {
+        latest = r.completedAt;
+      }
+    }
+    return latest;
+  }
+}
+
+class InMemoryConflictRepo implements SyncConflictRepository {
+  readonly items = new Map<string, SyncConflictRecord>();
+  private key(ownerId: PublicId, id: PublicId): string {
+    return `${ownerId}:${id}`;
+  }
+  async create(conflict: SyncConflictRecord): Promise<SyncConflictRecord> {
+    this.items.set(this.key(conflict.ownerId, conflict.conflictId), conflict);
+    return conflict;
+  }
+  async findByConflictId(
+    ownerId: PublicId,
+    conflictId: PublicId,
+  ): Promise<SyncConflictRecord | null> {
+    return this.items.get(this.key(ownerId, conflictId)) ?? null;
+  }
+  async listByOwner(
+    ownerId: PublicId,
+    options?: ListSyncConflictsOptions,
+  ): Promise<CursorPage<SyncConflictRecord>> {
+    const limit = options?.limit ?? 50;
+    const filtered = Array.from(this.items.values())
+      .filter((c) => c.ownerId === ownerId)
+      .filter((c) => (options?.status ? c.status === options.status : true))
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    const offset = options?.cursor ? Number(options.cursor) : 0;
+    const page = filtered.slice(offset, offset + limit);
+    const nextCursor = offset + limit < filtered.length ? String(offset + limit) : null;
+    return { items: page, nextCursor };
+  }
+  async countOpenByOwner(ownerId: PublicId): Promise<number> {
+    let count = 0;
+    for (const c of this.items.values()) {
+      if (c.ownerId === ownerId && c.status === "open") count += 1;
+    }
+    return count;
+  }
+  async markResolved(
+    ownerId: PublicId,
+    conflictId: PublicId,
+    patch: SyncConflictResolvePatch,
+  ): Promise<SyncConflictRecord | null> {
+    const k = this.key(ownerId, conflictId);
+    const existing = this.items.get(k);
+    if (!existing) return null;
+    const updated: SyncConflictRecord = { ...existing, status: "resolved", ...patch };
+    this.items.set(k, updated);
+    return updated;
+  }
+}
+
+class InMemoryPullRepo implements SyncPullRepository {
+  constructor(
+    private readonly annotations: InMemoryAnnotationRepo,
+    private readonly vocabulary: InMemoryVocabularyRepo,
+    private readonly progress: InMemoryReadingProgressRepo,
+    private readonly books: InMemoryBookRepo,
+  ) {}
+
+  async listEntityChangesAfter(
+    ownerId: PublicId,
+    entityType: SyncEntityType,
+    watermark: SyncEntityWatermark | null,
+    limit: number,
+  ): Promise<readonly SyncPullEntityChange[]> {
+    const wmMs = watermark ? Date.parse(watermark.ts) : -1;
+    const wmId = watermark?.id ?? "";
+    const afterWatermark = (ts: Date, id: string): boolean => {
+      const ms = ts.getTime();
+      if (ms > wmMs) return true;
+      if (ms === wmMs && id > wmId) return true;
+      return false;
+    };
+
+    const changes: SyncPullEntityChange[] = [];
+    if (entityType === "annotation") {
+      for (const a of this.annotations.items.values()) {
+        if (a.ownerId !== ownerId || !afterWatermark(a.updatedAt, a.publicId)) continue;
+        changes.push({
+          entityType: "annotation",
+          entityPublicId: a.publicId,
+          operationType: a.deletedAt ? "delete" : "update",
+          revision: a.revision,
+          updatedAt: a.updatedAt,
+          deletedAt: a.deletedAt ?? null,
+          data: a.deletedAt
+            ? null
+            : { ...a, createdAt: a.createdAt.toISOString(), updatedAt: a.updatedAt.toISOString() },
+        });
+      }
+    } else if (entityType === "vocabulary_entry") {
+      for (const v of this.vocabulary.items.values()) {
+        if (v.ownerId !== ownerId || !afterWatermark(v.updatedAt, v.publicId)) continue;
+        changes.push({
+          entityType: "vocabulary_entry",
+          entityPublicId: v.publicId,
+          operationType: v.deletedAt ? "delete" : "update",
+          revision: v.revision,
+          updatedAt: v.updatedAt,
+          deletedAt: v.deletedAt ?? null,
+          data: v.deletedAt
+            ? null
+            : { ...v, createdAt: v.createdAt.toISOString(), updatedAt: v.updatedAt.toISOString() },
+        });
+      }
+    } else if (entityType === "reading_progress") {
+      for (const p of this.progress.items.values()) {
+        if (p.ownerId !== ownerId || !afterWatermark(p.updatedAt, p.bookId)) continue;
+        changes.push({
+          entityType: "reading_progress",
+          entityPublicId: p.bookId,
+          operationType: "update",
+          revision: p.revision,
+          updatedAt: p.updatedAt,
+          data: {
+            ...p,
+            lastReadAt: p.lastReadAt.toISOString(),
+            updatedAt: p.updatedAt.toISOString(),
+          },
+        });
+      }
+    } else if (entityType === "book") {
+      for (const b of this.books.items.values()) {
+        if (b.ownerId !== ownerId || !afterWatermark(b.updatedAt, b.publicId)) continue;
+        changes.push({
+          entityType: "book",
+          entityPublicId: b.publicId,
+          operationType: b.deletedAt ? "delete" : "update",
+          revision: b.revision ?? 1,
+          updatedAt: b.updatedAt,
+          deletedAt: b.deletedAt ?? null,
+          data: b.deletedAt
+            ? null
+            : { ...b, createdAt: b.createdAt.toISOString(), updatedAt: b.updatedAt.toISOString() },
+        });
+      }
+    }
+
+    changes.sort((a, b) => {
+      const diff = a.updatedAt.getTime() - b.updatedAt.getTime();
+      if (diff !== 0) return diff;
+      return a.entityPublicId < b.entityPublicId ? -1 : a.entityPublicId > b.entityPublicId ? 1 : 0;
+    });
+    return changes.slice(0, limit);
+  }
+}
+
+function createHarness() {
+  const clock = new FakeClock();
+  const idGenerator = new FakeIdGenerator();
+  const logger = new FakeLogger();
+  const books = new InMemoryBookRepo();
+  const bookPreferences = new InMemoryBookPreferencesRepo();
+  const collections = new InMemoryCollectionRepo();
+  const memberships = new InMemoryCollectionMembershipRepo();
+  const progress = new InMemoryReadingProgressRepo();
+  const annotations = new InMemoryAnnotationRepo();
+  const vocabulary = new InMemoryVocabularyRepo();
+  const goals = new InMemoryReadingGoalRepo();
+  const sessions = new InMemoryReadingSessionRepo();
+  const receipts = new InMemoryReceiptRepo();
+  const conflicts = new InMemoryConflictRepo();
+  const pull = new InMemoryPullRepo(annotations, vocabulary, progress, books);
+
+  const deps: SyncUseCaseDeps = {
+    books,
+    bookPreferences,
+    collections,
+    memberships,
+    progress,
+    annotations,
+    vocabulary,
+    goals,
+    sessions,
+    receipts,
+    conflicts,
+    pull,
+    clock,
+    idGenerator,
+    logger,
+  };
+
+  return { deps, clock, books, annotations, vocabulary, progress, receipts, conflicts, pull };
+}
+
+async function seedBook(
+  books: InMemoryBookRepo,
+  ownerId: PublicId,
+  bookId: PublicId,
+  now = new Date("2026-06-01T10:00:00.000Z"),
+): Promise<BookRecord> {
+  return books.create({
+    publicId: bookId,
+    ownerId,
+    title: "Test Book",
+    authors: ["Author"],
+    format: "epub",
+    sources: [{ kind: "web_upload", importedAt: now }],
+    status: "reading",
+    createdAt: now,
+    updatedAt: now,
+    revision: 1,
+    schemaVersion: 1,
+  });
+}
+
+describe("sync-use-cases", () => {
+  it("rejects unauthenticated actors across use cases", async () => {
+    const { deps } = createHarness();
+    const badActor = null as unknown as Actor;
+    await expect(
+      pushSyncOperations(deps, { actor: badActor, operations: [] }),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
+    await expect(pullSyncChanges(deps, { actor: badActor })).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    await expect(getSyncStatus(deps, { actor: badActor })).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    await expect(listSyncConflicts(deps, { actor: badActor })).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    await expect(
+      resolveSyncConflict(deps, {
+        actor: badActor,
+        conflictId: "c-1",
+        choice: "keep_server",
+        expectedServerRevision: 1,
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("rejects push batch larger than SYNC_PUSH_MAX_OPERATIONS", async () => {
+    const { deps } = createHarness();
+    const operations: SyncOperationInput[] = Array.from(
+      { length: SYNC_PUSH_MAX_OPERATIONS + 1 },
+      (_, i) => ({
+        operationId: `op-${i}`,
+        deviceId: "dev-1",
+        sequence: i + 1,
+        entityType: "annotation",
+        entityPublicId: `ann-${i}`,
+        operationType: "create",
+        payload: {},
+        createdAt: "2026-06-01T12:00:00.000Z",
+      }),
+    );
+    await expect(
+      pushSyncOperations(deps, { actor: makeActor(), operations }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("handles idempotent lost-ack retry and ignores payload ownerId", async () => {
+    const { deps, books, annotations } = createHarness();
+    const actor = makeActor("user-a");
+    await seedBook(books, "user-a", "book-1");
+
+    const op: SyncOperationInput = {
+      operationId: "op-create-1",
+      deviceId: "dev-1",
+      sequence: 1,
+      entityType: "annotation",
+      entityPublicId: "ann-1",
+      operationType: "create",
+      payload: {
+        ownerId: "attacker-user",
+        bookId: "book-1",
+        type: "highlight",
+        selectedText: "Hello",
+        note: "First note",
+        location: { cfi: "epubcfi(/6/2)" },
+      },
+      createdAt: "2026-06-01T12:00:00.000Z",
+    };
+
+    const first = await pushSyncOperations(deps, { actor, operations: [op] });
+    expect(first.results).toEqual([
+      { operationId: "op-create-1", status: "applied", serverRevision: 1 },
+    ]);
+
+    const stored = await annotations.findByPublicId("user-a", "ann-1");
+    expect(stored?.ownerId).toBe("user-a");
+    expect(await annotations.findByPublicId("attacker-user", "ann-1")).toBeNull();
+
+    // Retry after lost ack
+    const retry = await pushSyncOperations(deps, { actor, operations: [op] });
+    expect(retry.results[0]?.status).toBe("duplicate");
+    expect(retry.results[0]?.serverRevision).toBe(1);
+    expect(annotations.items.size).toBe(1);
+  });
+
+  it("returns duplicate on concurrent ConflictError race when inserting receipt", async () => {
+    const { deps, books, receipts, clock } = createHarness();
+    const actor = makeActor("user-a");
+    await seedBook(books, "user-a", "book-1");
+
+    receipts.simulateRaceOnCreateOnce = true;
+    receipts.raceWinner = {
+      ownerId: "user-a",
+      operationId: "op-race",
+      deviceId: "dev-1",
+      sequence: 1,
+      entityType: "annotation",
+      entityPublicId: "ann-race",
+      operationType: "create",
+      status: "applied",
+      resultRevision: 1,
+      completedAt: clock.now(),
+      expiresAt: new Date(clock.now().getTime() + 90 * 86_400_000),
+    };
+
+    const res = await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-race",
+          deviceId: "dev-1",
+          sequence: 1,
+          entityType: "annotation",
+          entityPublicId: "ann-race",
+          operationType: "create",
+          payload: {
+            bookId: "book-1",
+            type: "note",
+            note: "Race test",
+            location: { page: 1 },
+          },
+          createdAt: "2026-06-01T12:00:00.000Z",
+        },
+      ],
+    });
+
+    expect(res.results).toEqual([
+      { operationId: "op-race", status: "duplicate", serverRevision: 1 },
+    ]);
+  });
+
+  it("merges independent annotation creates across two devices cleanly", async () => {
+    const { deps, books, annotations } = createHarness();
+    const actor = makeActor("user-a");
+    await seedBook(books, "user-a", "book-1");
+
+    const res = await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-dev1",
+          deviceId: "dev-1",
+          sequence: 1,
+          entityType: "annotation",
+          entityPublicId: "ann-dev1",
+          operationType: "create",
+          payload: { bookId: "book-1", type: "note", note: "From device 1", location: { p: 1 } },
+          createdAt: "2026-06-01T12:00:00.000Z",
+        },
+        {
+          operationId: "op-dev2",
+          deviceId: "dev-2",
+          sequence: 1,
+          entityType: "annotation",
+          entityPublicId: "ann-dev2",
+          operationType: "create",
+          payload: { bookId: "book-1", type: "note", note: "From device 2", location: { p: 2 } },
+          createdAt: "2026-06-01T12:00:01.000Z",
+        },
+      ],
+    });
+
+    expect(res.results.every((r) => r.status === "applied")).toBe(true);
+    expect(annotations.items.size).toBe(2);
+  });
+
+  it("preserves both versions in sync_conflicts on stale baseRevision and edit-vs-tombstone", async () => {
+    const { deps, books, annotations, conflicts, clock } = createHarness();
+    const actor = makeActor("user-a");
+    await seedBook(books, "user-a", "book-1");
+
+    await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-c1",
+          deviceId: "dev-1",
+          sequence: 1,
+          entityType: "annotation",
+          entityPublicId: "ann-1",
+          operationType: "create",
+          payload: { bookId: "book-1", type: "note", note: "Original", location: { p: 1 } },
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+
+    clock.advanceMs(1000);
+    await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-u1",
+          deviceId: "dev-1",
+          sequence: 2,
+          entityType: "annotation",
+          entityPublicId: "ann-1",
+          operationType: "update",
+          baseRevision: 1,
+          payload: { note: "Device 1 edit" },
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+
+    // Stale edit from device 2 with baseRevision: 1 (server is now revision 2)
+    clock.advanceMs(1000);
+    const conflictPush = await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-u2-stale",
+          deviceId: "dev-2",
+          sequence: 1,
+          entityType: "annotation",
+          entityPublicId: "ann-1",
+          operationType: "update",
+          baseRevision: 1,
+          payload: { note: "Device 2 conflicting edit" },
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+
+    expect(conflictPush.results[0]?.status).toBe("conflict");
+    const conflictId = conflictPush.results[0]?.conflictId;
+    expect(conflictId).toBeDefined();
+
+    // Server note was NOT overwritten
+    const current = await annotations.findByPublicId("user-a", "ann-1");
+    expect(current?.note).toBe("Device 1 edit");
+    expect(current?.revision).toBe(2);
+
+    // Conflict preserves both snapshots
+    const storedConflict = await conflicts.findByConflictId("user-a", conflictId!);
+    expect(storedConflict?.serverSnapshot["note"]).toBe("Device 1 edit");
+    expect(storedConflict?.clientPayload["note"]).toBe("Device 2 conflicting edit");
+    expect(storedConflict?.status).toBe("open");
+
+    // Resolve with stale expectedServerRevision -> ConflictError
+    await expect(
+      resolveSyncConflict(deps, {
+        actor,
+        conflictId: conflictId!,
+        choice: "manual_merge",
+        expectedServerRevision: 1,
+        mergedPayload: { note: "Merged" },
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    // Resolve with manual_merge and current expectedServerRevision -> applies revision 3
+    const resolved = await resolveSyncConflict(deps, {
+      actor,
+      conflictId: conflictId!,
+      choice: "manual_merge",
+      expectedServerRevision: 2,
+      mergedPayload: { note: "Merged note" },
+    });
+    expect(resolved.status).toBe("resolved");
+    expect(resolved.resolution).toBe("manual_merge");
+    expect(resolved.resolvedRevision).toBe(3);
+
+    const afterResolve = await annotations.findByPublicId("user-a", "ann-1");
+    expect(afterResolve?.note).toBe("Merged note");
+    expect(afterResolve?.revision).toBe(3);
+
+    // Soft delete tombstone -> edit vs tombstone triggers conflict
+    await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-del",
+          deviceId: "dev-1",
+          sequence: 3,
+          entityType: "annotation",
+          entityPublicId: "ann-1",
+          operationType: "delete",
+          baseRevision: 3,
+          payload: {},
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+    const tombstoned = await annotations.findByPublicId("user-a", "ann-1", {
+      includeDeleted: true,
+    });
+    expect(tombstoned?.deletedAt).toBeInstanceOf(Date);
+    expect(tombstoned?.revision).toBe(4);
+
+    const editAfterDelete = await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-edit-after-del",
+          deviceId: "dev-2",
+          sequence: 2,
+          entityType: "annotation",
+          entityPublicId: "ann-1",
+          operationType: "update",
+          baseRevision: 4,
+          payload: { note: "Resurrect?" },
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+    expect(editAfterDelete.results[0]?.status).toBe("conflict");
+  });
+
+  it("applies reading progress latest-accepted tie-break policy", async () => {
+    const { deps, books, progress, clock } = createHarness();
+    const actor = makeActor("user-a");
+    await seedBook(books, "user-a", "book-1");
+
+    await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-p1",
+          deviceId: "dev-1",
+          sequence: 5,
+          entityType: "reading_progress",
+          entityPublicId: "book-1",
+          operationType: "update",
+          payload: { format: "epub", progress: 0.4 },
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+    expect((await progress.findByBook("user-a", "book-1"))?.progress).toBe(0.4);
+
+    // Same device older sequence -> ignored no-op
+    clock.advanceMs(1000);
+    await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-p-old",
+          deviceId: "dev-1",
+          sequence: 3,
+          entityType: "reading_progress",
+          entityPublicId: "book-1",
+          operationType: "update",
+          payload: { format: "epub", progress: 0.1 },
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+    expect((await progress.findByBook("user-a", "book-1"))?.progress).toBe(0.4);
+
+    // Cross-device later receivedAt -> wins
+    clock.advanceMs(1000);
+    await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-p-dev2",
+          deviceId: "dev-2",
+          sequence: 1,
+          entityType: "reading_progress",
+          entityPublicId: "book-1",
+          operationType: "update",
+          payload: { format: "epub", progress: 0.75 },
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+    expect((await progress.findByBook("user-a", "book-1"))?.progress).toBe(0.75);
+  });
+
+  it("pulls ascending changes with opaque base64url watermark cursor and includes tombstones", async () => {
+    const { deps, books, clock } = createHarness();
+    const actor = makeActor("user-a");
+    await seedBook(books, "user-a", "book-1", new Date("2026-06-01T10:00:00.000Z"));
+
+    clock.setIso("2026-06-01T12:00:01.000Z");
+    await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-a1",
+          deviceId: "dev-1",
+          sequence: 1,
+          entityType: "annotation",
+          entityPublicId: "ann-1",
+          operationType: "create",
+          payload: { bookId: "book-1", type: "note", note: "One", location: { p: 1 } },
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+
+    clock.setIso("2026-06-01T12:00:02.000Z");
+    await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-a2",
+          deviceId: "dev-1",
+          sequence: 2,
+          entityType: "annotation",
+          entityPublicId: "ann-2",
+          operationType: "create",
+          payload: { bookId: "book-1", type: "note", note: "Two", location: { p: 2 } },
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+
+    clock.setIso("2026-06-01T12:00:03.000Z");
+    await pushSyncOperations(deps, {
+      actor,
+      operations: [
+        {
+          operationId: "op-a1-del",
+          deviceId: "dev-1",
+          sequence: 3,
+          entityType: "annotation",
+          entityPublicId: "ann-1",
+          operationType: "delete",
+          baseRevision: 1,
+          payload: {},
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+
+    const page1 = await pullSyncChanges(deps, { actor, limit: 2 });
+    expect(page1.items.map((i) => i.entityPublicId)).toEqual(["book-1", "ann-2"]);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextCursor).toBeTruthy();
+
+    const decoded = decodeSyncCursor(page1.nextCursor!);
+    expect(decoded.v).toBe(1);
+    expect(encodeSyncCursor(decoded)).toBe(page1.nextCursor);
+
+    const page2 = await pullSyncChanges(deps, { actor, cursor: page1.nextCursor!, limit: 2 });
+    expect(page2.items).toHaveLength(1);
+    expect(page2.items[0]?.entityPublicId).toBe("ann-1");
+    expect(page2.items[0]?.operationType).toBe("delete");
+    expect(page2.items[0]?.deletedAt).toBeInstanceOf(Date);
+    expect(page2.hasMore).toBe(false);
+
+    // Invalid cursor rejected
+    await expect(pullSyncChanges(deps, { actor, cursor: "not-valid-base64!!!" })).rejects.toThrow(
+      ValidationError,
+    );
+  });
+
+  it("enforces cross-owner isolation for push, pull, status, and conflicts", async () => {
+    const { deps, books } = createHarness();
+    const userA = makeActor("user-a", "sess-a");
+    const userB = makeActor("user-b", "sess-b");
+    await seedBook(books, "user-a", "book-a");
+
+    // User B tries to attach annotation to User A's book
+    const crossPush = await pushSyncOperations(deps, {
+      actor: userB,
+      operations: [
+        {
+          operationId: "op-b1",
+          deviceId: "dev-b",
+          sequence: 1,
+          entityType: "annotation",
+          entityPublicId: "ann-b1",
+          operationType: "create",
+          payload: { bookId: "book-a", type: "note", note: "Snooping", location: { p: 1 } },
+          createdAt: "2026-06-01T12:00:00.000Z",
+        },
+      ],
+    });
+    expect(crossPush.results[0]?.status).toBe("rejected");
+
+    const pullB = await pullSyncChanges(deps, { actor: userB });
+    expect(pullB.items).toHaveLength(0);
+
+    const statusB = await getSyncStatus(deps, { actor: userB });
+    expect(statusB.openConflictCount).toBe(0);
+
+    const suspendedActor: Actor = { ...userA, status: "suspended" };
+    await expect(getSyncStatus(deps, { actor: suspendedActor })).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+  });
+});
