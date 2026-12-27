@@ -7,17 +7,22 @@ export const AI_REQUEST_LIMITS = {
   defineMaxChars: 120,
   explainMaxChars: 1500,
   translateMaxChars: 1500,
+  summarizeMaxChars: 6000,
+  longPassageThresholdChars: 1200,
   maxContextBeforeChars: 400,
   maxContextAfterChars: 400,
-  maxCombinedInputChars: 2300,
+  maxCombinedInputChars: 6800,
   maxLanguageLength: 16,
 } as const;
 
-export const AiTaskSchema = z.enum(["define", "explain", "translate"]);
+export const AiTaskSchema = z.enum(["define", "explain", "translate", "summarize"]);
 export type AiTask = z.infer<typeof AiTaskSchema>;
 
 export const AiCacheScopeSchema = z.enum(["shared_public", "user_private"]);
 export type AiCacheScope = z.infer<typeof AiCacheScopeSchema>;
+
+export const AiCacheTierSchema = z.enum(["client_idb", "server_shared", "server_private", "none"]);
+export type AiCacheTier = z.infer<typeof AiCacheTierSchema>;
 
 export const AiRetentionClassSchema = z.enum(["safety_only_disclosed", "no_retention_documented"]);
 export type AiRetentionClass = z.infer<typeof AiRetentionClassSchema>;
@@ -30,7 +35,7 @@ export const AiRequestSchema = z
   .object({
     requestId: z.string().uuid(),
     task: AiTaskSchema,
-    selectedText: z.string().trim().min(1).max(AI_REQUEST_LIMITS.explainMaxChars),
+    selectedText: z.string().trim().min(1).max(AI_REQUEST_LIMITS.summarizeMaxChars),
     contextBefore: z.string().max(AI_REQUEST_LIMITS.maxContextBeforeChars).optional(),
     contextAfter: z.string().max(AI_REQUEST_LIMITS.maxContextAfterChars).optional(),
     sourceLanguage: z.string().trim().min(1).max(AI_REQUEST_LIMITS.maxLanguageLength).optional(),
@@ -44,6 +49,23 @@ export const AiRequestSchema = z
         code: z.ZodIssueCode.custom,
         path: ["selectedText"],
         message: `define selectedText must not exceed ${AI_REQUEST_LIMITS.defineMaxChars} characters`,
+      });
+    }
+    if (value.task === "explain" && value.selectedText.length > AI_REQUEST_LIMITS.explainMaxChars) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["selectedText"],
+        message: `explain selectedText must not exceed ${AI_REQUEST_LIMITS.explainMaxChars} characters`,
+      });
+    }
+    if (
+      value.task === "translate" &&
+      value.selectedText.length > AI_REQUEST_LIMITS.translateMaxChars
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["selectedText"],
+        message: `translate selectedText must not exceed ${AI_REQUEST_LIMITS.translateMaxChars} characters`,
       });
     }
     if (value.task === "translate" && !value.targetLanguage) {
@@ -74,6 +96,7 @@ export const AiResponseDataSchema = z
     task: AiTaskSchema,
     outputText: z.string().max(8000),
     cacheScope: AiCacheScopeSchema,
+    cacheTier: AiCacheTierSchema.optional(),
     cacheHit: z.boolean(),
     modelId: z.string().min(1).max(200),
     providerSlug: z.string().min(1).max(100),
@@ -109,6 +132,7 @@ export const AiUsageDataSchema = z
         define: AiTaskUsageBucketSchema,
         explain: AiTaskUsageBucketSchema,
         translate: AiTaskUsageBucketSchema,
+        summarize: AiTaskUsageBucketSchema,
       })
       .strict(),
     tokens: z
@@ -136,6 +160,7 @@ export const AiCapabilitiesDataSchema = z
         define: z.boolean(),
         explain: z.boolean(),
         translate: z.boolean(),
+        summarize: z.boolean(),
       })
       .strict(),
     limits: z
@@ -143,12 +168,15 @@ export const AiCapabilitiesDataSchema = z
         defineMaxChars: z.number().int().positive(),
         explainMaxChars: z.number().int().positive(),
         translateMaxChars: z.number().int().positive(),
+        summarizeMaxChars: z.number().int().positive(),
+        longPassageThresholdChars: z.number().int().positive(),
         maxContextBeforeChars: z.number().int().positive(),
         maxContextAfterChars: z.number().int().positive(),
         maxCombinedInputChars: z.number().int().positive(),
       })
       .strict(),
     retentionDisclosure: z.string().min(1).max(500),
+    disclosureWarnings: z.array(z.string().min(1).max(500)).default([]),
   })
   .strict();
 

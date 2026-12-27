@@ -224,3 +224,51 @@ Book text is untrusted data. The system prompt must clearly delimit it as quoted
 - [OpenRouter Zero Data Retention](https://openrouter.ai/docs/guides/features/zdr)
 - [OpenRouter FAQ and free limits](https://openrouter.ai/docs/faq)
 - [OpenRouter pricing](https://openrouter.ai/pricing/)
+
+## 14. Multi-Provider Waterfall Architecture (Supersedes OpenRouter-Only Sections)
+
+**Effective Date:** 28 December 2026  
+**Status:** Active (OpenRouter removed completely from runtime routing)
+
+This section supersedes the OpenRouter-specific gateway, routing, and credential assumptions in §§1, 3, 4, 6, 7, 12, and 13. All non-negotiable user-consent, bounded-input, server-only key, zero-tool, prompt-injection, and no-paid-fallback rules remain in full force.
+
+### 14.1 Two-Tier Cache and 4-Step Direct Waterfall
+
+All providers expose OpenAI-compatible Chat Completions endpoints and are invoked through a single server-side wrapper iterating ordered `{ baseURL, apiKey, model }` configurations:
+
+| Step | Layer / Provider | Model | Endpoint / Key Env | Routing & Free Quota |
+| --- | --- | --- | --- | --- |
+| **Step 0a** | Client IndexedDB `ai_cache` | Local | Per-account DB `lector_v1_<accountId>` | `0` network/API calls; keyed by normalized text + context + task + lang + promptVersion + policyVersion |
+| **Step 0b** | Server MongoDB `ai_cache` | Server | `ai_cache` collection | `shared_public` (30d, bare `define` only); `user_private` (7d, `ownerId`-scoped for `explain`/`translate`/`summarize`/contextual `define`) |
+| **Step 1** | Google AI Studio | `gemma-4-31b-it` | `https://generativelanguage.googleapis.com/v1beta/openai` / `GEMINI_API_KEY` | Primary for `define`, `explain`, `translate`, short `summarize` (~30 RPM / 14,400 RPD) |
+| **Step 2** | Google AI Studio | `gemma-4-26b-a4b-it` | `https://generativelanguage.googleapis.com/v1beta/openai` / `GEMINI_API_KEY` | First fallback on `429`/`503` (separate ~14,400 RPD bucket) |
+| **Long-passage route** | Google AI Studio | `gemini-3.5-flash-lite` | `https://generativelanguage.googleapis.com/v1beta/openai` / `GEMINI_API_KEY` | Promoted first for `summarize` or `explain` when input `>= 1200` chars (~15 RPM / 500 RPD), then falls through to Steps 3–4 |
+| **Step 3** | Mistral AI (Experiment Plan) | `mistral-small-latest` | `https://api.mistral.ai/v1` / `MISTRAL_API_KEY` | Cross-provider fallback (~30 RPM / ~2,000 RPD) |
+| **Step 4** | Cloudflare Workers AI | `@cf/mistralai/mistral-small-3.1-24b-instruct` | `https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1` / `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_AI_API_TOKEN` | Final edge-hosted fallback (10,000 free Neurons/day resetting 00:00 UTC) |
+
+### 14.2 Fallback and Failure Semantics
+
+- Falls through to the next ordered provider/model on `429`, `5xx`, timeout, or network error.
+- Unconfigured providers (missing API key or account ID) are skipped cleanly.
+- **Never** falls back on `400` or `403` policy/consent/validation errors.
+- Strict HTTPS host allowlist in `packages/domain/src/ai-allowlist.ts`: only `generativelanguage.googleapis.com`, `api.mistral.ai`, and `api.cloudflare.com` (with `{CLOUDFLARE_ACCOUNT_ID}` template placeholder allowed only for Cloudflare).
+- Zero OpenRouter dependencies, routing headers, or credentials in the runtime waterfall.
+
+### 14.3 Tasks and Input Ceilings
+
+- Tasks: `define` (`<= 120` selected chars), `explain` (`<= 1500` selected chars), `translate` (`<= 1500` selected chars, requires `targetLanguage`), `summarize` (`<= 6000` selected chars).
+- Context window: `contextBefore <= 400`, `contextAfter <= 400`, combined input `<= 6800` chars.
+- `longPassageThresholdChars`: `1200` chars.
+- Cache scope: `shared_public` **only** for bare `define`; `user_private` for `explain`, `translate`, `summarize`, and contextual `define`.
+
+### 14.4 Disclosed Free-Tier Privacy Policy
+
+- `config/ai-allowlist.json` uses `trainingPolicy: "disclosed_free_tier"` with a required non-empty `disclosureWarning` per entry (30-day review window: `verifiedAt: "2026-12-28T00:00:00.000Z"`, `expiresAt: "2027-01-27T00:00:00.000Z"`).
+- `trainingPolicy: "yes"` remains strictly rejected by `validateAiAllowlist`.
+- Per-request `AiConsentDialog` surfaces `disclosureWarnings` explicitly stating that unpaid tiers (Google AI Studio, Mistral Free Mode, Cloudflare free) may retain or use submitted snippets to improve services. No full books, no silent sends, zero tool/function calling.
+
+### 14.5 Official Provider Documentation
+
+- [Google AI Studio OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai)
+- [Mistral AI documentation](https://docs.mistral.ai/)
+- [Cloudflare Workers AI documentation](https://developers.cloudflare.com/workers-ai/)

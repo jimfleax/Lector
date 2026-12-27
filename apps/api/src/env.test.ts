@@ -43,6 +43,10 @@ describe("parseApiEnv", () => {
     expect(env.MONGODB_URI).toBeUndefined();
     expect(env.SESSION_SECRET).toBeUndefined();
     expect(env.DRIVE_TOKEN_ENCRYPTION_KEY).toBeUndefined();
+    expect(env.GEMINI_API_KEY).toBeUndefined();
+    expect(env.MISTRAL_API_KEY).toBeUndefined();
+    expect(env.CLOUDFLARE_ACCOUNT_ID).toBeUndefined();
+    expect(env.CLOUDFLARE_AI_API_TOKEN).toBeUndefined();
   });
 
   it("validates non-empty phase-gated fields", () => {
@@ -60,6 +64,10 @@ describe("parseApiEnv", () => {
       GOOGLE_DRIVE_REDIRECT_URI:
         "https://api.lector.example/api/v1/integrations/google-drive/callback",
       DRIVE_TOKEN_ENCRYPTION_KEY: VALID_32_BYTE_BASE64,
+      GEMINI_API_KEY: "gemini-key",
+      MISTRAL_API_KEY: "mistral-key",
+      CLOUDFLARE_ACCOUNT_ID: "cf-account-id",
+      CLOUDFLARE_AI_API_TOKEN: "cf-ai-token",
       OPENROUTER_API_KEY: "or-key",
       OPENROUTER_BASE_URL: "https://openrouter.ai/api/v1",
       R2_ACCOUNT_ID: "acct",
@@ -73,6 +81,10 @@ describe("parseApiEnv", () => {
     expect(env.MONGODB_URI).toContain("lector_prod");
     expect(env.DRIVE_TOKEN_ENCRYPTION_KEY).toBe(VALID_32_BYTE_BASE64);
     expect(env.DRIVE_TOKEN_KEY_VERSION).toBe("v1");
+    expect(env.GEMINI_API_KEY).toBe("gemini-key");
+    expect(env.MISTRAL_API_KEY).toBe("mistral-key");
+    expect(env.CLOUDFLARE_ACCOUNT_ID).toBe("cf-account-id");
+    expect(env.CLOUDFLARE_AI_API_TOKEN).toBe("cf-ai-token");
   });
 
   it("validates DRIVE_TOKEN_KEY_VERSION and DRIVE_TOKEN_ENCRYPTION_KEY_PREV without echoing secrets", () => {

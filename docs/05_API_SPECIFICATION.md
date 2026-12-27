@@ -184,11 +184,13 @@ The protocol is specified in [07_OFFLINE_SYNC_SPEC.md](./07_OFFLINE_SYNC_SPEC.md
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/ai/requests` | Execute one explicitly requested AI task |
+| POST | `/ai/requests` | Execute one explicitly requested AI task (`define`, `explain`, `translate`, `summarize`) |
 | GET | `/ai/usage` | Read current user task quotas and availability |
-| GET | `/ai/capabilities` | Return currently available tasks without revealing secrets |
+| GET | `/ai/capabilities` | Return currently available tasks, input limits, and explicit free-tier `disclosureWarnings` without revealing secrets |
 
-Request body includes task, selected text, optional limited context, source language, target language if applicable, consent payload/version and a request UUID. Do not trust client-supplied model IDs or provider route. Backend chooses approved route.
+Request body includes task (`define` | `explain` | `translate` | `summarize`), selected text (`define <= 120`, `explain <= 1500`, `translate <= 1500`, `summarize <= 6000`), optional limited context (`contextBefore <= 400`, `contextAfter <= 400`, combined `<= 6800`), source language, target language (required for `translate`), consent payload/version (`2026-12-v1`), and a request UUID. Do not trust client-supplied model IDs or provider route; backend selects from the verified direct Gemini → Mistral → Cloudflare Workers AI waterfall (with `gemini-3.5-flash-lite` promoted first for `summarize`/`explain` inputs `>= 1200` chars).
+
+Responses include `cacheScope` (`shared_public` for bare `define` only; `user_private` for `explain`, `translate`, `summarize`, and contextual `define`), optional `cacheTier` (`client_idb` | `server_shared` | `server_private` | `none`), `cacheHit`, `modelId`, `providerSlug`, and `retentionClass`. `GET /ai/capabilities` surfaces `disclosureWarnings` for per-request consent UI stating that unpaid free-tier providers may retain or use submitted snippets to improve services.
 
 ### 3.9 Operations and health
 

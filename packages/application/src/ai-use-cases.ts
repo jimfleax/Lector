@@ -47,6 +47,7 @@ export const DEFAULT_AI_QUOTA_LIMITS: AiQuotaLimits = {
     define: 20,
     explain: 10,
     translate: 10,
+    summarize: 10,
   },
   perUserDailyTokens: 12_000,
   systemDailyRequests: 40,
@@ -57,6 +58,7 @@ const TASK_MAX_OUTPUT_TOKENS: Readonly<Record<AiTask, number>> = {
   define: 256,
   explain: 512,
   translate: 512,
+  summarize: 512,
 };
 
 const MAX_OUTPUT_TEXT_CHARS = 8_000;
@@ -157,11 +159,16 @@ function assertActiveActor(actor: Actor | null | undefined): PublicId {
 
 function isVerifiedFreeEntry(entry: AiAllowlistEntry, nowMs: number): boolean {
   const expiresAtMs = Date.parse(entry.expiresAt);
+  const trainingAllowed =
+    entry.trainingPolicy === "no" ||
+    (entry.trainingPolicy === "disclosed_free_tier" &&
+      typeof entry.disclosureWarning === "string" &&
+      entry.disclosureWarning.trim().length > 0);
   return (
     entry.verified === true &&
     entry.priceInputUsd === 0 &&
     entry.priceOutputUsd === 0 &&
-    entry.trainingPolicy === "no" &&
+    trainingAllowed &&
     Number.isFinite(expiresAtMs) &&
     expiresAtMs > nowMs
   );
@@ -185,6 +192,9 @@ function buildSystemInstruction(task: AiTask, targetLanguage?: string | undefine
   }
   if (task === "explain") {
     return `You are a concise reading assistant. Explain the meaning of the selected passage clearly in context. ${safety}`;
+  }
+  if (task === "summarize") {
+    return `You are a concise reading assistant. Summarize the key points of the selected passage clearly. ${safety}`;
   }
   return `You are a concise translation assistant. Translate the selected text into ${targetLanguage ?? "the target language"}. ${safety}`;
 }
@@ -297,7 +307,9 @@ function validateAndNormalizeInput(input: ExecuteAiRequestInput): {
       ? AI_LIMITS.defineMaxSelectedChars
       : input.task === "explain"
         ? AI_LIMITS.explainMaxSelectedChars
-        : AI_LIMITS.translateMaxSelectedChars;
+        : input.task === "summarize"
+          ? AI_LIMITS.summarizeMaxSelectedChars
+          : AI_LIMITS.translateMaxSelectedChars;
 
   if (selectedText.length > maxSelectedChars) {
     throw new AiPayloadTooLargeError(
@@ -668,7 +680,10 @@ export async function getAiCapabilities(
   const translateEnabled = deps.allowlistProvider
     .getEligibleEntries("translate", now)
     .some((entry) => isVerifiedFreeEntry(entry, nowMs));
-  const available = defineEnabled || explainEnabled || translateEnabled;
+  const summarizeEnabled = deps.allowlistProvider
+    .getEligibleEntries("summarize", now)
+    .some((entry) => isVerifiedFreeEntry(entry, nowMs));
+  const available = defineEnabled || explainEnabled || translateEnabled || summarizeEnabled;
   const policyVersion = deps.allowlistProvider.policyVersion;
 
   return {
@@ -681,6 +696,7 @@ export async function getAiCapabilities(
       define: defineEnabled,
       explain: explainEnabled,
       translate: translateEnabled,
+      summarize: summarizeEnabled,
     },
   };
 }
@@ -697,7 +713,7 @@ export async function getAiUsage(
   const nowMs = now.getTime();
   const limits = deps.quotaLimits ?? DEFAULT_AI_QUOTA_LIMITS;
   const summary = await deps.usageRepo.getUsageSummary(ownerId, now, limits);
-  const available = (["define", "explain", "translate"] as const).some((task) =>
+  const available = (["define", "explain", "translate", "summarize"] as const).some((task) =>
     deps.allowlistProvider
       .getEligibleEntries(task, now)
       .some((entry) => isVerifiedFreeEntry(entry, nowMs)),
