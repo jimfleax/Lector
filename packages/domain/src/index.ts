@@ -11,6 +11,7 @@ import type { BookFormat, PublicId, ThemePreference } from "./library.js";
 export * from "./activity.js";
 export * from "./annotations.js";
 export * from "./library.js";
+export * from "./sync.js";
 export * from "./vocabulary.js";
 
 export type DevicePlatform = "web" | "desktop";

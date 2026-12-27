@@ -45,6 +45,8 @@ export interface BookRecord {
   readonly status: ReadingStatus;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  readonly deletedAt?: Date | null | undefined;
+  readonly revision?: number | undefined;
   readonly schemaVersion: number;
 }
 
@@ -72,6 +74,8 @@ export interface CollectionRecord {
   readonly description?: string | undefined;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  readonly deletedAt?: Date | null | undefined;
+  readonly revision?: number | undefined;
   readonly schemaVersion: number;
 }
 
