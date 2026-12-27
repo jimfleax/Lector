@@ -12,12 +12,14 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
     "clean": "rm -rf dist"
   },
   "dependencies": {
     "@lector/application": "workspace:*"
   },
   "devDependencies": {
-    "@lector/config": "workspace:*"
+    "@lector/config": "workspace:*",
+    "fake-indexeddb": "^6.2.9"
   }
 }
