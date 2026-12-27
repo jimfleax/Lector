@@ -1,10 +1,12 @@
 import { migration0001IdentityIndexes } from "./0001_identity_indexes.js";
 import { migration0002LibraryIndexes } from "./0002_library_indexes.js";
 import { migration0003AnnotationsVocabActivityIndexes } from "./0003_annotations_vocab_activity_indexes.js";
+import { migration0004SyncIndexes } from "./0004_sync_indexes.js";
 import type { MigrationDefinition } from "./types.js";
 
 export const MIGRATIONS: readonly MigrationDefinition[] = [
   migration0001IdentityIndexes,
   migration0002LibraryIndexes,
   migration0003AnnotationsVocabActivityIndexes,
+  migration0004SyncIndexes,
 ];

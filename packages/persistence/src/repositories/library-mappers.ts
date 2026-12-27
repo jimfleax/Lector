@@ -114,6 +114,8 @@ export function toBookRecord(doc: Omit<BookDoc, "_id"> & { _id?: unknown }): Boo
     status: BookRecord["status"];
     createdAt: Date;
     updatedAt: Date;
+    deletedAt?: Date | null;
+    revision?: number;
     schemaVersion: number;
   } = {
     publicId: doc.publicId,
@@ -127,6 +129,14 @@ export function toBookRecord(doc: Omit<BookDoc, "_id"> & { _id?: unknown }): Boo
     updatedAt: new Date(doc.updatedAt.getTime()),
     schemaVersion: doc.schemaVersion,
   };
+  if (doc.deletedAt instanceof Date) {
+    record.deletedAt = new Date(doc.deletedAt.getTime());
+  } else if (doc.deletedAt === null) {
+    record.deletedAt = null;
+  }
+  if (doc.revision !== undefined) {
+    record.revision = doc.revision;
+  }
   if (doc.description !== undefined) {
     record.description = doc.description;
   }
@@ -207,6 +217,8 @@ export function toCollectionRecord(
     description?: string;
     createdAt: Date;
     updatedAt: Date;
+    deletedAt?: Date | null;
+    revision?: number;
     schemaVersion: number;
   } = {
     publicId: doc.publicId,
@@ -216,6 +228,14 @@ export function toCollectionRecord(
     updatedAt: new Date(doc.updatedAt.getTime()),
     schemaVersion: doc.schemaVersion,
   };
+  if (doc.deletedAt instanceof Date) {
+    record.deletedAt = new Date(doc.deletedAt.getTime());
+  } else if (doc.deletedAt === null) {
+    record.deletedAt = null;
+  }
+  if (doc.revision !== undefined) {
+    record.revision = doc.revision;
+  }
   if (doc.description !== undefined) {
     record.description = doc.description;
   }

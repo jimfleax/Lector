@@ -8,6 +8,8 @@ export interface CollectionDoc {
   description?: string;
   createdAt: Date;
   updatedAt: Date;
+  deletedAt?: Date | null;
+  revision?: number;
   schemaVersion: number;
 }
 
@@ -19,6 +21,8 @@ export const collectionSchema = new Schema<CollectionDoc>(
     description: { type: String, maxlength: 2000 },
     createdAt: { type: Date, required: true },
     updatedAt: { type: Date, required: true },
+    deletedAt: { type: Date, default: null },
+    revision: { type: Number, min: 0, default: 1 },
     schemaVersion: { type: Number, required: true, default: 1 },
   },
   {

@@ -11,6 +11,9 @@ import { decodeCursor, encodeCursor, toCollectionRecord } from "./library-mapper
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+const NOT_DELETED_FILTER = {
+  $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+};
 
 function normalizeLimit(limit: number | undefined): number {
   if (limit === undefined) {
@@ -26,14 +29,18 @@ export class MongoCollectionRepository implements CollectionRepository {
   ): Promise<CursorPage<CollectionRecord>> {
     const limit = normalizeLimit(options.limit);
     const filter: Record<string, unknown> = { ownerId };
+    const andClauses: unknown[] = [NOT_DELETED_FILTER];
 
     if (options.cursor !== undefined) {
       const cursor = decodeCursor(options.cursor);
-      filter.$or = [
-        { updatedAt: { $lt: cursor.updatedAt } },
-        { updatedAt: cursor.updatedAt, publicId: { $lt: cursor.publicId } },
-      ];
+      andClauses.push({
+        $or: [
+          { updatedAt: { $lt: cursor.updatedAt } },
+          { updatedAt: cursor.updatedAt, publicId: { $lt: cursor.publicId } },
+        ],
+      });
     }
+    filter.$and = andClauses;
 
     const docs = await CollectionModel.find(filter)
       .sort({ updatedAt: -1, publicId: -1 })
@@ -56,7 +63,11 @@ export class MongoCollectionRepository implements CollectionRepository {
     ownerId: PublicId,
     collectionId: PublicId,
   ): Promise<CollectionRecord | null> {
-    const doc = await CollectionModel.findOne({ ownerId, publicId: collectionId })
+    const doc = await CollectionModel.findOne({
+      ownerId,
+      publicId: collectionId,
+      ...NOT_DELETED_FILTER,
+    })
       .lean<CollectionDoc>()
       .exec();
     return doc === null ? null : toCollectionRecord(doc);

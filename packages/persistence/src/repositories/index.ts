@@ -30,5 +30,33 @@ export { MongoReadingGoalRepository } from "./reading-goal.repository.js";
 export { MongoReadingProgressRepository } from "./reading-progress.repository.js";
 export { MongoReadingSessionRepository } from "./reading-session.repository.js";
 export { MongoSessionRepository } from "./session.repository.js";
+export {
+  MongoSyncConflictRepository,
+  toSyncConflictRecord,
+  type CreateSyncConflictInput,
+  type ListSyncConflictsOptions,
+  type ResolveSyncConflictInput,
+  type SyncConflictPage,
+  type SyncConflictRecord,
+} from "./sync-conflict.repository.js";
+export {
+  decodeSyncCursor,
+  encodeSyncCursor,
+  type SyncCursorWatermark,
+  type SyncEntityWatermark,
+  type SyncEntityWatermarks,
+} from "./sync-cursor.js";
+export {
+  MongoSyncPullRepository,
+  type SyncPullEntityItem,
+  type SyncPullOptions,
+  type SyncPullResult,
+} from "./sync-pull.repository.js";
+export {
+  MongoSyncReceiptRepository,
+  toSyncReceiptRecord,
+  type CreateSyncReceiptInput,
+  type SyncReceiptRecord,
+} from "./sync-receipt.repository.js";
 export { MongoUserRepository } from "./user.repository.js";
 export { MongoVocabularyEntryRepository } from "./vocabulary-entry.repository.js";
