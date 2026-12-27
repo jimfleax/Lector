@@ -3,17 +3,13 @@
  * Infrastructure adapter for MongoDB Atlas via Mongoose.
  * MongoDB ObjectIds and Mongoose models remain encapsulated in this package.
  */
-import mongoose from "mongoose";
-
-export async function connectDatabase(uri: string): Promise<typeof mongoose> {
-  if (mongoose.connection.readyState === 1) {
-    return mongoose;
-  }
-  return mongoose.connect(uri);
-}
-
-export async function disconnectDatabase(): Promise<void> {
-  if (mongoose.connection.readyState !== 0) {
-    await mongoose.disconnect();
-  }
-}
+export { connectDatabase, disconnectDatabase } from "./connection.js";
+export {
+  pingDatabase,
+  type DatabaseHealthStatus,
+  type PingableConnection,
+  type PingableDb,
+} from "./health.js";
+export * from "./migrations/index.js";
+export * from "./models/index.js";
+export * from "./repositories/index.js";
