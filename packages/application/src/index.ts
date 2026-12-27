@@ -5,6 +5,8 @@
  */
 export * from "./activity-ports.js";
 export * from "./activity-use-cases.js";
+export * from "./ai-ports.js";
+export * from "./ai-use-cases.js";
 export * from "./annotation-ports.js";
 export * from "./annotation-use-cases.js";
 export * from "./authz.js";

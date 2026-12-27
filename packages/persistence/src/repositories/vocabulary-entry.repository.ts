@@ -117,6 +117,9 @@ export class MongoVocabularyEntryRepository implements VocabularyEntryRepository
     if (entry.note !== undefined) {
       payload.note = entry.note;
     }
+    if (entry.aiDefinition !== undefined) {
+      payload.aiDefinition = entry.aiDefinition;
+    }
     if (entry.sourceAnnotationId !== undefined) {
       payload.sourceAnnotationId = entry.sourceAnnotationId;
     }
@@ -135,12 +138,13 @@ export class MongoVocabularyEntryRepository implements VocabularyEntryRepository
   async update(
     ownerId: PublicId,
     entryId: PublicId,
-    patch: VocabularyEntryUpdatePatch,
+    patch: VocabularyEntryUpdatePatch & { readonly aiDefinition?: string | null | undefined },
   ): Promise<VocabularyEntryRecord | null> {
     const setFields: Record<string, unknown> = {
       revision: patch.revision,
       updatedAt: patch.updatedAt,
     };
+    const unsetFields: Record<string, unknown> = {};
     if (patch.bookId !== undefined) {
       setFields.bookId = patch.bookId;
     }
@@ -159,6 +163,11 @@ export class MongoVocabularyEntryRepository implements VocabularyEntryRepository
     if (patch.note !== undefined) {
       setFields.note = patch.note;
     }
+    if (patch.aiDefinition === null) {
+      unsetFields.aiDefinition = 1;
+    } else if (patch.aiDefinition !== undefined) {
+      setFields.aiDefinition = patch.aiDefinition;
+    }
     if (patch.sourceAnnotationId !== undefined) {
       setFields.sourceAnnotationId = patch.sourceAnnotationId;
     }
@@ -169,9 +178,14 @@ export class MongoVocabularyEntryRepository implements VocabularyEntryRepository
       setFields.deletedAt = patch.deletedAt;
     }
 
+    const updateDoc: Record<string, unknown> = { $set: setFields };
+    if (Object.keys(unsetFields).length > 0) {
+      updateDoc.$unset = unsetFields;
+    }
+
     const updated = await VocabularyEntryModel.findOneAndUpdate(
       { ownerId, publicId: entryId },
-      { $set: setFields },
+      updateDoc,
       { returnDocument: "after", runValidators: true },
     )
       .lean<VocabularyEntryDoc>()

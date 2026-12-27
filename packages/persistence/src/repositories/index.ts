@@ -1,3 +1,15 @@
+export {
+  MongoAiCacheRepository,
+  toAiCacheRecord,
+  type AiCacheRecord,
+} from "./ai-cache.repository.js";
+export {
+  MongoAiUsageRepository,
+  toAiUsageRecord,
+  type AdjustAiUsageInput,
+  type AiUsageRecord,
+  type ReserveAiUsageInput,
+} from "./ai-usage.repository.js";
 export { MongoAnnotationRepository } from "./annotation.repository.js";
 export { MongoBookRepository } from "./book.repository.js";
 export { MongoBookPreferencesRepository } from "./book-preferences.repository.js";
