@@ -20,6 +20,7 @@ export interface AuthPanelProps {
   readonly autoLoadSession?: boolean;
   readonly alphaPolicyVersion?: string;
   readonly initialUser?: UserProfile | null;
+  readonly onAuthStateChange?: (view: AuthView, user: UserProfile | null) => void;
 }
 
 interface GoogleAccountsIdApi {
@@ -197,6 +198,7 @@ export function AuthPanel({
   autoLoadSession = false,
   alphaPolicyVersion = ALPHA_POLICY_VERSION,
   initialUser = null,
+  onAuthStateChange,
 }: AuthPanelProps) {
   const apiClient = useMemo(
     () => client ?? createAuthApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
@@ -357,6 +359,10 @@ export function AuthPanel({
 
   const view = deriveAuthView({ status, user });
   const configured = isGoogleSignInConfigured(googleClientId);
+
+  useEffect(() => {
+    onAuthStateChange?.(view, user);
+  }, [onAuthStateChange, user, view]);
 
   if (view === "loading") {
     return (
