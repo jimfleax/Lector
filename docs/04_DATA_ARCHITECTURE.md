@@ -197,7 +197,13 @@ Unique key: `(ownerId, operationId)`. Store operation type, result resource ID, 
 
 ### 3.14 `deletion_jobs`
 
-Purpose: resumable account deletion workflow. Store account ID, lifecycle state, step status, retry metadata and completion time. Avoid storing unnecessary user content in the job record.
+Purpose: resumable account deletion workflow. Store account ID, lifecycle state, step status, retry metadata, hashed single-purpose `deletionResumeToken`, and completion time. Avoid storing unnecessary user content in the job record.
+
+### 3.14a `export_jobs`
+
+Purpose: metadata/status record for serverless streamed `fflate` ZIP user data exports (ADR `0015`). No archive binary blobs are stored in MongoDB or object storage.
+
+Suggested fields: `_id`, `publicId` (UUID), `ownerId`, `state` (`pending` | `streaming` | `completed` | `failed`), `counts` (per-section exported row counts), `byteSize` (optional final archive byte size), `excludesCommercialBinaries: true` (`D-53`, `D-59`), `includeAiHistory`, `createdAt`, `completedAt`, `errorCode`. Indexes: `(ownerId, createdAt desc)` and unique `(ownerId, publicId)`.
 
 ### 3.15 `migration_history`
 
@@ -223,6 +229,7 @@ Indexes must be derived from actual endpoint queries and measured explain plans.
 | `ai_cache` | Unique cache key; TTL on `expiresAt` |
 | `sync_receipts` | Unique `(ownerId, operationId)`; TTL/retention index only after retry window is defined |
 | `deletion_jobs` | `(accountId, state)`; `(state, updatedAt)` for resumable job polling |
+| `export_jobs` | `(ownerId, createdAt desc)`; unique `(ownerId, publicId)` |
 | `migration_history` | Unique `migrationId` |
 
 Do not add indexes speculatively. Every index consumes storage and write work. Validate with query plans and the alpha test workload.

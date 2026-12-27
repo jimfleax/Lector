@@ -24,8 +24,23 @@ export const ReaderSettingsSchema = z
 
 export type ReaderSettings = z.infer<typeof ReaderSettingsSchema>;
 
+/**
+ * Backward-compatible privacy preferences record.
+ * Accepts canonical Phase 7 boolean keys (`personalizedHome`, `includeAiHistoryInExport`,
+ * `minimalDiagnosticsOnly`, `shareAnonymousCrashReports`) as well as existing legacy boolean keys.
+ */
 export const PrivacyPreferencesSchema = z
   .record(z.string().min(1).max(64), z.boolean())
+  .and(
+    z
+      .object({
+        personalizedHome: z.boolean().optional(),
+        includeAiHistoryInExport: z.boolean().optional(),
+        minimalDiagnosticsOnly: z.boolean().optional(),
+        shareAnonymousCrashReports: z.boolean().optional(),
+      })
+      .passthrough(),
+  )
   .refine((value) => Object.keys(value).length <= MAX_PRIVACY_KEYS, {
     message: `privacy must have at most ${MAX_PRIVACY_KEYS} keys`,
   });
