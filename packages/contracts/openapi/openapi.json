@@ -4033,6 +4033,10 @@
                                   "minLength": 1,
                                   "type": "string"
                                 },
+                                "contentFingerprint": {
+                                  "pattern": "^[a-fA-F0-9]{64}$",
+                                  "type": "string"
+                                },
                                 "cssSelector": {
                                   "maxLength": 2048,
                                   "minLength": 1,
@@ -4085,6 +4089,10 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "contentFingerprint": {
+                                  "pattern": "^[a-fA-F0-9]{64}$",
+                                  "type": "string"
+                                },
                                 "kind": {
                                   "enum": [
                                     "pdf"
@@ -4164,6 +4172,14 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "contentFingerprint": {
+                                  "pattern": "^[a-fA-F0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "endOffset": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
                                 "kind": {
                                   "enum": [
                                     "txt"
@@ -4171,6 +4187,10 @@
                                   "type": "string"
                                 },
                                 "offset": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "startOffset": {
                                   "minimum": 0,
                                   "type": "integer"
                                 },
@@ -4206,6 +4226,14 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "contentFingerprint": {
+                                  "pattern": "^[a-fA-F0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "endOffset": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
                                 "kind": {
                                   "enum": [
                                     "html"
@@ -4216,6 +4244,10 @@
                                   "maxLength": 2048,
                                   "minLength": 1,
                                   "type": "string"
+                                },
+                                "startOffset": {
+                                  "minimum": 0,
+                                  "type": "integer"
                                 },
                                 "textQuote": {
                                   "additionalProperties": false,
@@ -4518,6 +4550,10 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "contentFingerprint": {
+                            "pattern": "^[a-fA-F0-9]{64}$",
+                            "type": "string"
+                          },
                           "cssSelector": {
                             "maxLength": 2048,
                             "minLength": 1,
@@ -4570,6 +4606,10 @@
                       {
                         "additionalProperties": false,
                         "properties": {
+                          "contentFingerprint": {
+                            "pattern": "^[a-fA-F0-9]{64}$",
+                            "type": "string"
+                          },
                           "kind": {
                             "enum": [
                               "pdf"
@@ -4649,6 +4689,14 @@
                       {
                         "additionalProperties": false,
                         "properties": {
+                          "contentFingerprint": {
+                            "pattern": "^[a-fA-F0-9]{64}$",
+                            "type": "string"
+                          },
+                          "endOffset": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
                           "kind": {
                             "enum": [
                               "txt"
@@ -4656,6 +4704,10 @@
                             "type": "string"
                           },
                           "offset": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "startOffset": {
                             "minimum": 0,
                             "type": "integer"
                           },
@@ -4691,6 +4743,14 @@
                       {
                         "additionalProperties": false,
                         "properties": {
+                          "contentFingerprint": {
+                            "pattern": "^[a-fA-F0-9]{64}$",
+                            "type": "string"
+                          },
+                          "endOffset": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
                           "kind": {
                             "enum": [
                               "html"
@@ -4701,6 +4761,10 @@
                             "maxLength": 2048,
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "startOffset": {
+                            "minimum": 0,
+                            "type": "integer"
                           },
                           "textQuote": {
                             "additionalProperties": false,
@@ -4784,6 +4848,10 @@
                                   "minLength": 1,
                                   "type": "string"
                                 },
+                                "contentFingerprint": {
+                                  "pattern": "^[a-fA-F0-9]{64}$",
+                                  "type": "string"
+                                },
                                 "cssSelector": {
                                   "maxLength": 2048,
                                   "minLength": 1,
@@ -4836,6 +4904,10 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "contentFingerprint": {
+                                  "pattern": "^[a-fA-F0-9]{64}$",
+                                  "type": "string"
+                                },
                                 "kind": {
                                   "enum": [
                                     "pdf"
@@ -4915,6 +4987,14 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "contentFingerprint": {
+                                  "pattern": "^[a-fA-F0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "endOffset": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
                                 "kind": {
                                   "enum": [
                                     "txt"
@@ -4922,6 +5002,10 @@
                                   "type": "string"
                                 },
                                 "offset": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "startOffset": {
                                   "minimum": 0,
                                   "type": "integer"
                                 },
@@ -4957,6 +5041,14 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "contentFingerprint": {
+                                  "pattern": "^[a-fA-F0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "endOffset": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
                                 "kind": {
                                   "enum": [
                                     "html"
@@ -4967,6 +5059,10 @@
                                   "maxLength": 2048,
                                   "minLength": 1,
                                   "type": "string"
+                                },
+                                "startOffset": {
+                                  "minimum": 0,
+                                  "type": "integer"
                                 },
                                 "textQuote": {
                                   "additionalProperties": false,
