@@ -1,0 +1,700 @@
+/**
+ * PDF.js display-layer reader engine adapter implementing @lector/reader-core contracts.
+ *
+ * Security invariants (ADR 0010):
+ * - Local bundled workerSrc required; external http(s)/CDN worker URLs rejected.
+ * - Passes `isEvalSupported: false`, `disableAutoFetch: true`, `enableXfa: false`.
+ * - Never auto-launches external links, PDF JavaScript actions, or embedded files.
+ * - Enforces page-count and canvas-dimension safety bounds.
+ * - Zero `node:*`, electron, mongoose, hono, or persistence imports.
+ */
+import type {
+  NavigableReaderEngine,
+  PdfAnchorPayload,
+  PdfZoomMode,
+  ReadableBinarySource,
+  ReaderAnchor,
+  ReaderCapabilities,
+  ReaderEngine,
+  ReaderEvent,
+  ReaderLocator,
+  ReaderPresentationSettings,
+  ReaderSelection,
+  SelectableReaderEngine,
+  TocItem,
+  ZoomableReaderEngine,
+} from "@lector/reader-core";
+import {
+  type NormalizedRect,
+  type PdfCropBox,
+  type PdfPageGeometry,
+  normalizeRotation,
+} from "./coordinates.js";
+
+export const DEFAULT_MAX_PAGE_COUNT = 5000;
+export const DEFAULT_MAX_CANVAS_DIMENSION = 4096;
+export const DEFAULT_MAX_CANVAS_AREA = 16_777_216;
+export const MIN_ZOOM_SCALE = 0.25;
+export const MAX_ZOOM_SCALE = 5.0;
+
+export interface PdfTextItemLike {
+  readonly str: string;
+}
+
+export interface PdfTextContentLike {
+  readonly items: ReadonlyArray<PdfTextItemLike | Record<string, unknown>>;
+}
+
+export interface PdfOutlineNodeLike {
+  readonly title: string;
+  readonly dest?: unknown;
+  readonly items?: readonly PdfOutlineNodeLike[] | undefined;
+}
+
+export interface PdfViewportLike {
+  readonly width: number;
+  readonly height: number;
+  readonly scale: number;
+  readonly rotation: number;
+  readonly viewBox?: readonly [number, number, number, number] | undefined;
+}
+
+export interface PdfRenderTaskLike {
+  readonly promise: Promise<void>;
+  cancel(): void;
+}
+
+export interface PdfCanvasLike {
+  width: number;
+  height: number;
+  getContext(contextId: "2d"): unknown;
+}
+
+export interface PdfPageLike {
+  readonly pageNumber?: number | undefined;
+  readonly rotate?: number | undefined;
+  readonly view?: readonly [number, number, number, number] | undefined;
+  getViewport(params: { scale: number; rotation?: number | undefined }): PdfViewportLike;
+  getTextContent(): Promise<PdfTextContentLike>;
+  render?(params: Record<string, unknown>): PdfRenderTaskLike;
+  cleanup?(): void;
+}
+
+export interface PdfDocumentLike {
+  readonly numPages: number;
+  getPage(pageNumber: number): Promise<PdfPageLike>;
+  getOutline(): Promise<readonly PdfOutlineNodeLike[] | null>;
+  getDestination?(id: string): Promise<readonly unknown[] | null>;
+  getPageIndex?(ref: unknown): Promise<number>;
+  destroy?(): Promise<void>;
+}
+
+export interface PdfLoadingTaskLike {
+  readonly promise: Promise<PdfDocumentLike>;
+  destroy?(): Promise<void>;
+}
+
+export interface PdfjsModuleLike {
+  GlobalWorkerOptions?: { workerSrc: string } | undefined;
+  getDocument(params: Record<string, unknown>): PdfLoadingTaskLike;
+}
+
+export interface PdfReaderEngineOptions {
+  /** Local worker URL (relative, blob:, data:, or explicit same-origin Vite bundled URL). */
+  readonly workerSrc: string;
+  /** Optional injectable PDF.js module loader for testing or custom bundlers. */
+  readonly pdfjsLoader?: (() => Promise<PdfjsModuleLike>) | undefined;
+  /** Optional explicit origin used to permit same-origin http(s) worker URLs. */
+  readonly sameOrigin?: string | undefined;
+  readonly maxPageCount?: number | undefined;
+  readonly maxCanvasDimension?: number | undefined;
+  readonly maxCanvasArea?: number | undefined;
+  readonly initialZoom?: PdfZoomMode | undefined;
+}
+
+export interface PdfWorkerUrlOptions {
+  readonly sameOrigin?: string | undefined;
+}
+
+export interface PdfSelectionInput {
+  readonly text: string;
+  readonly rects?: readonly NormalizedRect[] | undefined;
+  readonly prefix?: string | undefined;
+  readonly suffix?: string | undefined;
+}
+
+export interface PdfContainerSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+function resolveRuntimeOrigin(explicitOrigin?: string): string | null {
+  if (explicitOrigin && explicitOrigin !== "null") {
+    try {
+      const parsed = new URL(explicitOrigin);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.origin;
+      }
+    } catch {
+      return null;
+    }
+  }
+  const maybeLocation = (globalThis as { location?: { origin?: string } }).location;
+  const origin = maybeLocation?.origin;
+  if (typeof origin === "string" && origin.length > 0 && origin !== "null") {
+    return origin;
+  }
+  return null;
+}
+
+/**
+ * Validates that a PDF.js workerSrc points to a local/bundled asset and never
+ * loads from an external CDN or dangerous URL scheme.
+ */
+export function assertLocalWorkerUrl(workerSrc: string, options?: PdfWorkerUrlOptions): string {
+  const trimmed = workerSrc.trim();
+  if (trimmed.length === 0) {
+    throw new Error("PDF workerSrc must be a non-empty local asset URL.");
+  }
+
+  // Reject protocol-relative URLs (e.g. //cdn.example.com/pdf.worker.mjs).
+  if (trimmed.startsWith("//")) {
+    throw new Error(`Rejected external protocol-relative PDF worker URL: ${trimmed}`);
+  }
+
+  // Allow relative paths (Vite base paths, ./, ../, /assets/...).
+  if (trimmed.startsWith("/") || trimmed.startsWith("./") || trimmed.startsWith("../")) {
+    return trimmed;
+  }
+
+  // Allow explicit safe local inline/blob schemes.
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("blob:") || lower.startsWith("data:")) {
+    return trimmed;
+  }
+
+  // Reject any URL with an explicit scheme unless it is same-origin http(s).
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error(`Invalid PDF worker URL: ${trimmed}`);
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error(`Rejected disallowed PDF worker URL scheme: ${parsed.protocol}`);
+    }
+    const allowedOrigin = resolveRuntimeOrigin(options?.sameOrigin);
+    if (!allowedOrigin || parsed.origin !== allowedOrigin) {
+      throw new Error(`Rejected external PDF worker URL (CDN workers forbidden): ${trimmed}`);
+    }
+    return trimmed;
+  }
+
+  // Plain relative path without leading dot/slash (e.g. "assets/pdf.worker.min.mjs").
+  return trimmed;
+}
+
+function defaultPdfjsLoader(): Promise<PdfjsModuleLike> {
+  return import("pdfjs-dist") as unknown as Promise<PdfjsModuleLike>;
+}
+
+function isTextItemWithStr(item: unknown): item is PdfTextItemLike {
+  return (
+    typeof item === "object" &&
+    item !== null &&
+    "str" in item &&
+    typeof (item as { str: unknown }).str === "string"
+  );
+}
+
+function viewBoxToCropBox(view?: readonly [number, number, number, number]): PdfCropBox {
+  if (!view || view.length < 4) {
+    return { x: 0, y: 0, width: 612, height: 792 };
+  }
+  const minX = Math.min(view[0], view[2]);
+  const minY = Math.min(view[1], view[3]);
+  const maxX = Math.max(view[0], view[2]);
+  const maxY = Math.max(view[1], view[3]);
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY),
+  };
+}
+
+function validateZoomMode(zoom: PdfZoomMode): PdfZoomMode {
+  if (zoom.mode === "custom") {
+    if (
+      !Number.isFinite(zoom.scale) ||
+      zoom.scale < MIN_ZOOM_SCALE ||
+      zoom.scale > MAX_ZOOM_SCALE
+    ) {
+      throw new RangeError(
+        `PDF zoom scale must be between ${MIN_ZOOM_SCALE} and ${MAX_ZOOM_SCALE}, got ${zoom.scale}`,
+      );
+    }
+    return { mode: "custom", scale: zoom.scale };
+  }
+  return { mode: zoom.mode };
+}
+
+function clampPage(page: number, numPages: number): number {
+  if (numPages <= 0) return 1;
+  const rounded = Math.round(page);
+  if (!Number.isFinite(rounded) || rounded < 1) return 1;
+  if (rounded > numPages) return numPages;
+  return rounded;
+}
+
+export class PdfReaderEngine
+  implements ReaderEngine, SelectableReaderEngine, NavigableReaderEngine, ZoomableReaderEngine
+{
+  readonly format = "pdf" as const;
+
+  private readonly workerSrc: string;
+  private readonly pdfjsLoader: () => Promise<PdfjsModuleLike>;
+  private readonly maxPageCount: number;
+  private readonly maxCanvasDimension: number;
+  private readonly maxCanvasArea: number;
+
+  private doc: PdfDocumentLike | null = null;
+  private loadingTask: PdfLoadingTaskLike | null = null;
+  private activeRenderTask: PdfRenderTaskLike | null = null;
+  private numPages = 0;
+  private currentPage = 1;
+  private zoom: PdfZoomMode;
+  private presentation: ReaderPresentationSettings = {};
+  private toc: readonly TocItem[] = [];
+  private currentSelection: ReaderSelection | null = null;
+  private listeners = new Set<(event: ReaderEvent) => void>();
+
+  private currentCapabilities: ReaderCapabilities = {
+    reflowable: false,
+    pagination: true,
+    fontAdjustment: false,
+    themeAdjustment: true,
+    textSelection: true,
+    zoom: true,
+    toc: false,
+  };
+
+  constructor(options: PdfReaderEngineOptions) {
+    this.workerSrc = assertLocalWorkerUrl(options.workerSrc, {
+      sameOrigin: options.sameOrigin,
+    });
+    this.pdfjsLoader = options.pdfjsLoader ?? defaultPdfjsLoader;
+    this.maxPageCount = options.maxPageCount ?? DEFAULT_MAX_PAGE_COUNT;
+    this.maxCanvasDimension = options.maxCanvasDimension ?? DEFAULT_MAX_CANVAS_DIMENSION;
+    this.maxCanvasArea = options.maxCanvasArea ?? DEFAULT_MAX_CANVAS_AREA;
+    this.zoom = options.initialZoom ? validateZoomMode(options.initialZoom) : { mode: "fit-width" };
+  }
+
+  get capabilities(): ReaderCapabilities {
+    return this.currentCapabilities;
+  }
+
+  getPageCount(): number {
+    return this.numPages;
+  }
+
+  getCurrentPage(): number {
+    return this.currentPage;
+  }
+
+  getZoom(): PdfZoomMode {
+    return this.zoom;
+  }
+
+  getPresentation(): ReaderPresentationSettings {
+    return this.presentation;
+  }
+
+  subscribe(listener: (event: ReaderEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  async open(source: ReadableBinarySource): Promise<void> {
+    await this.close();
+
+    const data = await source.readAll();
+    const pdfjs = await this.pdfjsLoader();
+    if (pdfjs.GlobalWorkerOptions) {
+      pdfjs.GlobalWorkerOptions.workerSrc = this.workerSrc;
+    }
+
+    const loadingTask = pdfjs.getDocument({
+      data,
+      isEvalSupported: false,
+      disableAutoFetch: true,
+      enableXfa: false,
+      stopAtErrors: true,
+      useSystemFonts: false,
+    });
+    this.loadingTask = loadingTask;
+
+    let doc: PdfDocumentLike;
+    try {
+      doc = await loadingTask.promise;
+    } catch (error) {
+      await this.close();
+      throw error;
+    }
+
+    if (!Number.isInteger(doc.numPages) || doc.numPages <= 0 || doc.numPages > this.maxPageCount) {
+      if (typeof doc.destroy === "function") {
+        await doc.destroy().catch(() => {});
+      }
+      await this.close();
+      throw new RangeError(
+        `PDF page count (${doc.numPages}) outside safety bound [1, ${this.maxPageCount}].`,
+      );
+    }
+
+    this.doc = doc;
+    this.numPages = doc.numPages;
+    this.currentPage = 1;
+    this.currentSelection = null;
+
+    this.toc = await this.extractOutlineSafely(doc);
+    const hasTextOnFirstPage = await this.inspectPageHasText(doc, 1);
+
+    this.currentCapabilities = {
+      reflowable: false,
+      pagination: true,
+      fontAdjustment: false,
+      themeAdjustment: true,
+      textSelection: hasTextOnFirstPage,
+      zoom: true,
+      toc: this.toc.length > 0,
+    };
+
+    this.emit({ type: "ready", capabilities: this.currentCapabilities });
+    this.emitLocation();
+  }
+
+  async close(): Promise<void> {
+    this.cancelRender();
+    const doc = this.doc;
+    const task = this.loadingTask;
+    this.doc = null;
+    this.loadingTask = null;
+    this.numPages = 0;
+    this.currentPage = 1;
+    this.toc = [];
+    this.currentSelection = null;
+
+    if (doc && typeof doc.destroy === "function") {
+      await doc.destroy().catch(() => {});
+    }
+    if (task?.destroy) {
+      await task.destroy().catch(() => {});
+    }
+  }
+
+  async goTo(anchor: ReaderAnchor): Promise<void> {
+    const doc = this.requireDoc();
+    if (anchor.format !== "pdf" || anchor.payload.kind !== "pdf") {
+      throw new Error(
+        `PdfReaderEngine cannot navigate to ${anchor.format}/${anchor.payload.kind} anchor.`,
+      );
+    }
+
+    const nextPage = clampPage(anchor.payload.page, this.numPages);
+    this.currentPage = nextPage;
+    this.currentSelection = null;
+
+    const hasText = await this.inspectPageHasText(doc, nextPage);
+    if (hasText !== this.currentCapabilities.textSelection) {
+      this.currentCapabilities = {
+        ...this.currentCapabilities,
+        textSelection: hasText,
+      };
+      this.emit({ type: "capabilitieschange", capabilities: this.currentCapabilities });
+    }
+
+    this.emitLocation(anchor.payload.rects);
+  }
+
+  async getCurrentLocation(): Promise<ReaderLocator | null> {
+    if (!this.doc) return null;
+    return this.buildLocator(this.currentPage);
+  }
+
+  async getProgress(): Promise<number | null> {
+    if (!this.doc || this.numPages <= 0) return null;
+    if (this.numPages === 1) return 1;
+    return Math.min(1, Math.max(0, (this.currentPage - 1) / (this.numPages - 1)));
+  }
+
+  async applyPresentation(settings: ReaderPresentationSettings): Promise<void> {
+    this.presentation = { ...this.presentation, ...settings };
+  }
+
+  async getSelection(): Promise<ReaderSelection | null> {
+    if (!this.currentCapabilities.textSelection) return null;
+    return this.currentSelection;
+  }
+
+  setSelection(input: PdfSelectionInput | null): void {
+    if (!input || !this.doc || !this.currentCapabilities.textSelection) {
+      this.currentSelection = null;
+      this.emit({ type: "selectionchange", selection: null });
+      return;
+    }
+    const quote = {
+      exact: input.text,
+      ...(input.prefix !== undefined ? { prefix: input.prefix } : {}),
+      ...(input.suffix !== undefined ? { suffix: input.suffix } : {}),
+    };
+    const locator = this.buildLocator(this.currentPage, input.rects, quote);
+    const selection: ReaderSelection = {
+      locator,
+      text: input.text,
+      ...(input.prefix !== undefined ? { prefix: input.prefix } : {}),
+      ...(input.suffix !== undefined ? { suffix: input.suffix } : {}),
+    };
+    this.currentSelection = selection;
+    this.emit({ type: "selectionchange", selection });
+  }
+
+  async getToc(): Promise<readonly TocItem[]> {
+    return this.toc;
+  }
+
+  async setZoom(zoom: PdfZoomMode): Promise<void> {
+    this.zoom = validateZoomMode(zoom);
+  }
+
+  async getPageGeometry(pageNumber = this.currentPage, scale?: number): Promise<PdfPageGeometry> {
+    const doc = this.requireDoc();
+    const clampedPage = clampPage(pageNumber, this.numPages);
+    const page = await doc.getPage(clampedPage);
+    const effectiveScale = scale ?? (this.zoom.mode === "custom" ? this.zoom.scale : 1);
+    const viewport = page.getViewport({ scale: effectiveScale });
+    const rawBox = viewport.viewBox ?? page.view;
+    const cropBox = viewBoxToCropBox(rawBox);
+    const rotation = normalizeRotation(viewport.rotation ?? page.rotate ?? 0);
+    return {
+      cropBox,
+      rotation,
+      scale: effectiveScale,
+    };
+  }
+
+  async getPageText(pageNumber = this.currentPage): Promise<string> {
+    const doc = this.requireDoc();
+    const clampedPage = clampPage(pageNumber, this.numPages);
+    const page = await doc.getPage(clampedPage);
+    const content = await page.getTextContent();
+    return content.items
+      .filter(isTextItemWithStr)
+      .map((item) => item.str)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  async pageHasTextLayer(pageNumber = this.currentPage): Promise<boolean> {
+    const doc = this.requireDoc();
+    return this.inspectPageHasText(doc, clampPage(pageNumber, this.numPages));
+  }
+
+  cancelRender(): void {
+    const active = this.activeRenderTask;
+    this.activeRenderTask = null;
+    if (active) {
+      try {
+        active.cancel();
+      } catch {
+        // Ignore cancellation errors from already-settled render tasks.
+      }
+    }
+  }
+
+  async renderPageToCanvas(
+    pageNumber: number,
+    canvas: PdfCanvasLike,
+    container?: PdfContainerSize,
+  ): Promise<void> {
+    const doc = this.requireDoc();
+    this.cancelRender();
+
+    const clampedPage = clampPage(pageNumber, this.numPages);
+    const page = await doc.getPage(clampedPage);
+    if (!page.render) {
+      throw new Error("PDF page does not expose a display-layer render() method.");
+    }
+
+    const baseViewport = page.getViewport({ scale: 1 });
+    let targetScale = this.computeTargetScale(baseViewport, container);
+    let viewport = page.getViewport({ scale: targetScale });
+
+    // Clamp canvas dimensions and total area to prevent OOM DoS on crafted pages.
+    const maxDimScale = Math.min(
+      1,
+      this.maxCanvasDimension / Math.max(1, viewport.width),
+      this.maxCanvasDimension / Math.max(1, viewport.height),
+    );
+    const area = Math.max(1, viewport.width * viewport.height);
+    const maxAreaScale = Math.min(1, Math.sqrt(this.maxCanvasArea / area));
+    const safetyFactor = Math.min(maxDimScale, maxAreaScale);
+    if (safetyFactor < 1) {
+      targetScale = Math.max(MIN_ZOOM_SCALE / 4, targetScale * safetyFactor);
+      viewport = page.getViewport({ scale: targetScale });
+    }
+
+    canvas.width = Math.max(1, Math.ceil(viewport.width));
+    canvas.height = Math.max(1, Math.ceil(viewport.height));
+    const canvasContext = canvas.getContext("2d");
+
+    const task = page.render({ canvasContext, canvas, viewport });
+    this.activeRenderTask = task;
+    try {
+      await task.promise;
+    } finally {
+      if (this.activeRenderTask === task) {
+        this.activeRenderTask = null;
+      }
+    }
+  }
+
+  private computeTargetScale(baseViewport: PdfViewportLike, container?: PdfContainerSize): number {
+    if (this.zoom.mode === "custom") {
+      return this.zoom.scale;
+    }
+    if (!container || !(container.width > 0) || !(container.height > 0)) {
+      return 1;
+    }
+    const widthScale = container.width / Math.max(1, baseViewport.width);
+    const heightScale = container.height / Math.max(1, baseViewport.height);
+    const raw = this.zoom.mode === "fit-width" ? widthScale : Math.min(widthScale, heightScale);
+    return Math.min(MAX_ZOOM_SCALE, Math.max(MIN_ZOOM_SCALE, raw));
+  }
+
+  private requireDoc(): PdfDocumentLike {
+    if (!this.doc) {
+      throw new Error("PdfReaderEngine is not open.");
+    }
+    return this.doc;
+  }
+
+  private async inspectPageHasText(doc: PdfDocumentLike, pageNumber: number): Promise<boolean> {
+    try {
+      const page = await doc.getPage(pageNumber);
+      const content = await page.getTextContent();
+      for (const item of content.items) {
+        if (isTextItemWithStr(item) && item.str.trim().length > 0) {
+          return true;
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  private async extractOutlineSafely(doc: PdfDocumentLike): Promise<readonly TocItem[]> {
+    try {
+      const outline = await doc.getOutline();
+      if (!outline || outline.length === 0) return [];
+      return await this.convertOutlineNodes(doc, outline, "toc");
+    } catch {
+      return [];
+    }
+  }
+
+  private async convertOutlineNodes(
+    doc: PdfDocumentLike,
+    nodes: readonly PdfOutlineNodeLike[],
+    prefix: string,
+  ): Promise<readonly TocItem[]> {
+    const items: TocItem[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (!node) continue;
+      // Ignore external URL-only outline actions (never auto-launch external links).
+      const pageNumber = await this.resolveDestToPageNumber(doc, node.dest);
+      if (pageNumber === null) continue;
+      const id = `${prefix}-${i}`;
+      const children =
+        node.items && node.items.length > 0
+          ? await this.convertOutlineNodes(doc, node.items, id)
+          : undefined;
+      const item: TocItem = {
+        id,
+        label: node.title.trim() || `Page ${pageNumber}`,
+        anchor: {
+          format: "pdf",
+          version: 1,
+          payload: { kind: "pdf", page: pageNumber },
+        },
+        ...(children && children.length > 0 ? { children } : {}),
+      };
+      items.push(item);
+    }
+    return items;
+  }
+
+  private async resolveDestToPageNumber(
+    doc: PdfDocumentLike,
+    dest: unknown,
+  ): Promise<number | null> {
+    if (!dest) return null;
+    try {
+      let resolved: unknown = dest;
+      if (typeof dest === "string") {
+        if (!doc.getDestination) return null;
+        resolved = await doc.getDestination(dest);
+      }
+      if (!Array.isArray(resolved) || resolved.length === 0) return null;
+      const ref: unknown = resolved[0];
+      if (typeof ref === "number" && Number.isFinite(ref)) {
+        return clampPage(ref + 1, doc.numPages);
+      }
+      if (doc.getPageIndex && ref !== null && typeof ref === "object") {
+        const index = await doc.getPageIndex(ref);
+        return clampPage(index + 1, doc.numPages);
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private buildLocator(
+    page: number,
+    rects?: readonly NormalizedRect[],
+    quote?: { readonly exact: string; readonly prefix?: string; readonly suffix?: string },
+  ): ReaderLocator {
+    const payload: PdfAnchorPayload = {
+      kind: "pdf",
+      page,
+      ...(rects && rects.length > 0 ? { rects } : {}),
+      ...(quote ? { textQuote: quote } : {}),
+    };
+    const progression =
+      this.numPages <= 1 ? 1 : Math.min(1, Math.max(0, (page - 1) / (this.numPages - 1)));
+    return {
+      format: "pdf",
+      engine: "pdfjs",
+      native: payload,
+      ...(quote ? { quote } : {}),
+      progression,
+    };
+  }
+
+  private emitLocation(rects?: readonly NormalizedRect[]): void {
+    this.emit({ type: "locationchange", locator: this.buildLocator(this.currentPage, rects) });
+  }
+
+  private emit(event: ReaderEvent): void {
+    for (const listener of this.listeners) {
+      listener(event);
+    }
+  }
+}
