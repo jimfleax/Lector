@@ -17,9 +17,9 @@ Test at the lowest layer that can prove a behavior, then add integration/end-to-
 | Integration | Repository, ODM, service, storage adapter and provider adapter behavior | Vitest + isolated test DB/fakes |
 | API contract | Zod validation, OpenAPI registration, error contracts and authorization | Hono test client + Vitest |
 | Web E2E | Full workflows in browser | Playwright |
-| Desktop integration/smoke | Electron main/preload/renderer and OS storage/session behavior | Electron test tooling + Playwright where suitable |
+| Desktop integration/smoke | Electron main/preload/renderer and OS storage/session behavior | Electron test tooling + Playwright (TBD — select during Phase 9 implementation) |
 | Regression corpus | Format parsing/rendering, navigation, selections and anchors | Versioned fixture corpus and automated assertions |
-| Security | Dependency analysis, static checks, adversarial fixture tests and targeted manual review | Tooling selected in implementation |
+| Security | Dependency analysis, static checks, adversarial fixture tests and targeted manual review | TBD — select during implementation |
 | Operational drills | Backups, restore, migration and incident workflows | Scripts and isolated infrastructure |
 
 ## 3. Unit test priorities
@@ -134,7 +134,7 @@ Minimum categories:
 - PDF with text layer, scanned image-only pages, annotations, page rotation and large page count.
 - TXT with UTF-8, BOM, UTF-16 where supported, unusual line endings and large files.
 - HTML with unsafe scripts/events/URLs and external resources.
-- DOCX/RTF/FB2/MOBI/AZW3 supported samples.
+- DOCX/RTF/FB2/MOBI/AZW3 supported samples (**Post-Alpha**; Alpha formats are TXT/PDF/EPUB/HTML).
 - ZIP/EPUB path traversal and archive bomb fixtures.
 - Corrupted/truncated files.
 

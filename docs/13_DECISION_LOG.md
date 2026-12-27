@@ -26,8 +26,8 @@
 | D-09 | Reading interaction adapts to the format, e.g. paginated PDF and configurable EPUB | Confirmed |
 | D-10 | Collections are used to organize books | Confirmed |
 | D-11 | Full annotation system is part of product direction | Confirmed |
-| D-12 | Exact historical decision statement was not preserved in the consolidated decision record | Historical text missing — recover from discovery transcript |
-| D-13 | Exact historical decision statement was not preserved in the consolidated decision record | Historical text missing — recover from discovery transcript |
+| D-12 | Exact historical decision statement was not preserved in the consolidated decision record | Historical text missing — tracked in [R-01](./14_RISKS_OPEN_ITEMS.md) (non-release-blocker; recover from discovery transcript) |
+| D-13 | Exact historical decision statement was not preserved in the consolidated decision record | Historical text missing — tracked in [R-01](./14_RISKS_OPEN_ITEMS.md) (non-release-blocker; recover from discovery transcript) |
 | D-14 | Balanced first-release direction | Confirmed |
 | D-15 | Detailed reading metrics/statistics | Confirmed |
 | D-16 | Contextual AI tasks include definitions, explanations, translation, simplification, summarization and rewriting as product-direction capabilities | Confirmed; initial implementation narrowed by D-45 |
@@ -108,7 +108,7 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 | T-04 | Hono modular monolith with domain-oriented modules | Confirmed |
 | T-05 | REST APIs with OpenAPI contracts | Confirmed |
 | T-06 | Share domain logic, data models, validation, reader interfaces and reusable UI; use platform adapters | Confirmed |
-| T-07 | Use a MongoDB ODM; Mongoose is the recommended implementation | Confirmed direction; version/library details still validate |
+| T-07 | Use MongoDB ODM: Mongoose (confirmed implementation) | Confirmed |
 | T-08 | Hybrid embedding/referencing based on access patterns and growth | Confirmed |
 | T-09 | Zod runtime validation/shared schemas | Confirmed |
 | T-10 | ObjectId internally and UUID/opaque public IDs; support client-generated offline UUIDs | Confirmed |
@@ -160,7 +160,6 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 
 ## 4. Technical recommendations that are not separate owner decisions
 
-- Mongoose as the ODM implementation for T-07.
 - `@hono/zod-openapi` or a maintained compatible integration for T-09/T-05.
 - `navigator.storage.persist()` and browser storage quota checks for T-21.
 - A versioned annotation `location` discriminated union.

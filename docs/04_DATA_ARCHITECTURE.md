@@ -75,9 +75,9 @@ Do not use email as the stable identity key. Google documents `sub` as the uniqu
 
 ### 3.3 `sessions`
 
-Purpose: server-managed application session lifecycle where server-side session tracking is selected.
+Purpose: server-managed application session lifecycle.
 
-Suggested fields: session public ID/hash, user ID, platform, issued/last-used/expiry/revocation timestamps, session version and limited device label. Store only what is needed for lifecycle and security; do not store raw bearer tokens if a token-hash design is appropriate.
+Suggested fields: session public ID, hashed session token (unique), user ID, platform, issued/last-used/expiry/revocation timestamps, session version and limited device label. Store only what is needed for lifecycle and security; never store raw bearer tokens.
 
 ### 3.4 `drive_credentials`
 
@@ -115,7 +115,7 @@ interface BookDocument {
     isLectorManaged?: boolean;
     importedAt: Date;
   }>;
-  status: string;
+  status: string;                // constrained built-in reading status enum; define in Zod/domain contract
   createdAt: Date;
   updatedAt: Date;
   schemaVersion: number;
@@ -175,7 +175,7 @@ This is illustrative. Format packages should export strongly typed anchor payloa
 
 ### 3.10 `vocabulary_entries`
 
-Purpose: user-saved words/phrases and their learning metadata. Fields may include owner ID, book ID, term, normalized term, language, optional context snippet, user note, AI definition, source annotation ID, review status and timestamps. Vocabulary entries grow independently and should not be embedded in the user document.
+Purpose: user-saved words/phrases and their learning metadata. Fields may include owner ID, book ID, public UUID, term, normalized term, language, optional context snippet, user note, AI definition, source annotation ID, review status, timestamps, `deletedAt` tombstone and `revision` (required for offline synchronization per `02_TECHNICAL_PRD.md` and `07_OFFLINE_SYNC_SPEC.md`). Vocabulary entries grow independently and should not be embedded in the user document.
 
 ### 3.11 `reviews`
 
@@ -212,15 +212,18 @@ Indexes must be derived from actual endpoint queries and measured explain plans.
 | `external_identities` | Unique `(provider, providerSubject)` |
 | `sessions` | Unique session hash; `(userId, expiresAt)`; TTL only if lifecycle semantics allow |
 | `books` | `(ownerId, updatedAt desc)`; unique `(ownerId, publicId)` |
+| `book_preferences` | Unique `(ownerId, bookId)` |
 | `collections` | `(ownerId, updatedAt desc)` |
 | `collection_memberships` | Unique `(ownerId, collectionId, bookId)`; `(ownerId, bookId)` |
 | `reading_progress` | Unique `(ownerId, bookId)`; `(ownerId, lastReadAt desc)` if queried |
 | `reading_sessions` | `(ownerId, startedAt desc)`; `(ownerId, bookId, startedAt desc)` |
-| `annotations` | `(ownerId, bookId, updatedAt desc)`; `(ownerId, publicId)` unique |
-| `vocabulary_entries` | `(ownerId, normalizedTerm)`; `(ownerId, createdAt desc)` |
+| `annotations` | `(ownerId, bookId, updatedAt desc)`; `(ownerId, updatedAt)` / `(ownerId, revision)` (cross-book sync pull); `(ownerId, publicId)` unique |
+| `vocabulary_entries` | `(ownerId, normalizedTerm)`; `(ownerId, createdAt desc)`; `(ownerId, updatedAt)` / `(ownerId, revision)` (sync pull) |
 | `reviews` | Unique `(ownerId, bookId)` |
 | `ai_cache` | Unique cache key; TTL on `expiresAt` |
 | `sync_receipts` | Unique `(ownerId, operationId)`; TTL/retention index only after retry window is defined |
+| `deletion_jobs` | `(accountId, state)`; `(state, updatedAt)` for resumable job polling |
+| `migration_history` | Unique `migrationId` |
 
 Do not add indexes speculatively. Every index consumes storage and write work. Validate with query plans and the alpha test workload.
 

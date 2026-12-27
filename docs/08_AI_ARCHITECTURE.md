@@ -96,7 +96,7 @@ For every task requiring book text, the UI should show:
 - Destination category: external AI provider.
 - Whether the output may be stored in the user's vocabulary or notes if that action is part of the request.
 
-A request may include a consent version and request ID. The backend verifies that the task has a valid consent record associated with this request. Consent to one request must not be treated as consent to future requests.
+A request MUST include a consent version and request ID. The backend verifies that the task has a valid consent record associated with this request. Consent to one request must not be treated as consent to future requests.
 
 Do not place the entire book in the prompt. Default contextual window should be the selected text plus a narrowly bounded surrounding sentence/paragraph. Enforce character/token ceilings on the server even when the client already limits selection size.
 

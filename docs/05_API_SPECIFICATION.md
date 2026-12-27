@@ -34,7 +34,7 @@ Hono's Zod OpenAPI integration supports schema validation and API documentation 
 
 ### 2.3 Standard response envelope
 
-Success responses may return the resource directly or use a stable envelope. Recommended envelope for list/action endpoints:
+Success responses MUST use the stable `{ data }` envelope (or `{ data, meta }` for list/paginated/action endpoints):
 
 ```json
 {
@@ -46,7 +46,7 @@ Success responses may return the resource directly or use a stable envelope. Rec
 }
 ```
 
-Do not wrap every response in a complex abstraction if a simple resource body is clearer. The important requirement is consistency and OpenAPI documentation.
+Single-resource endpoints return `{ "data": { ... } }` with optional `meta` when metadata (such as `requestId`) is included. Do not return unwrapped resource objects on some routes and wrapped envelopes on others.
 
 ### 2.4 Standard error envelope
 
@@ -89,7 +89,8 @@ The following is the initial endpoint map. Exact DTO property names and validati
 | GET | `/users/me` | Read current user profile |
 | PATCH | `/users/me` | Update allowed profile/preferences |
 | DELETE | `/users/me` | Begin account deletion workflow |
-| GET | `/users/me/export` | Create or retrieve data export job |
+| POST | `/users/me/export` | Create a data export job |
+| GET | `/users/me/export` | Retrieve current data export job status and download reference |
 
 The identity endpoint MUST verify the token on the server, including signature, issuer, audience and expiry. Use Google's stable `sub` claim to identify the external account. See [Google ID token verification](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token).
 
@@ -172,12 +173,12 @@ No public review feed is implied by these endpoints.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/sync/push` | Submit a bounded batch of durable operations |
-| GET | `/sync/pull` | Fetch changes after cursor |
-| POST | `/sync/ack` | Acknowledge server changes if protocol requires explicit acknowledgement |
+| GET | `/sync/pull` | Fetch changes after cursor (client persists cursor after local apply; no server ack step) |
 | GET | `/sync/status` | Return pending/cursor/conflict summary |
-| POST | `/sync/conflicts/:conflictId/resolve` | Submit user-selected conflict resolution |
+| GET | `/sync/conflicts` | List unresolved conflict records for the authenticated user |
+| POST | `/sync/conflicts/:conflictId/resolve` | Resolve a conflict by creating a new mutation against the current server revision |
 
-The protocol is specified in `07_OFFLINE_SYNC_SPEC.md`. Push must be safe to retry. Batch limits are required to avoid serverless timeouts and memory pressure.
+The protocol is specified in [07_OFFLINE_SYNC_SPEC.md](./07_OFFLINE_SYNC_SPEC.md). Push must be safe to retry. Batch limits are required to avoid serverless timeouts and memory pressure. Conflict resolution must not silently overwrite a newer server revision; it creates a new mutation against the current server revision.
 
 ### 3.8 AI
 
@@ -195,8 +196,8 @@ Request body includes task, selected text, optional limited context, source lang
 |---|---|---|
 | GET | `/health/live` | Process/function is running |
 | GET | `/health/ready` | Required dependencies are reachable (with safe timeout) |
-| POST | Internal/scheduled route | Start backup/export task with authenticated scheduler secret |
-| GET | Restricted admin route | Read operational status where an admin capability is approved |
+| POST | `TBD` (internal/scheduled route) | Start backup/export task with authenticated scheduler secret |
+| GET | `TBD` (restricted admin route) | Read operational status where an admin capability is approved |
 
 Do not expose database connection details, environment variables or verbose stack traces in health responses.
 

@@ -12,8 +12,8 @@ This guide tells an AI coding agent how to use the Lector PRD package safely and
 When instructions conflict, apply this hierarchy:
 
 1. Explicit, current product-owner instruction in the active task.
-2. Confirmed product decisions D-01–D-73 in `13_DECISION_LOG.md`.
-3. Confirmed technical decisions T-01–T-55 in `13_DECISION_LOG.md`.
+2. Confirmed product decisions D-01–D-73 (excluding D-12 and D-13, whose historical text is missing and tracked under [R-01](./14_RISKS_OPEN_ITEMS.md)) in [13_DECISION_LOG.md](./13_DECISION_LOG.md).
+3. Technical decisions T-01–T-55 (confirmed, except T-14 which is Provisional pending bake-off) in [13_DECISION_LOG.md](./13_DECISION_LOG.md).
 4. Relevant specialist specification (reader, sync, AI, security, data, API, operations).
 5. Technical PRD and system architecture.
 6. Roadmap and implementation suggestions.
@@ -90,7 +90,7 @@ Before choosing/updating a library or provider:
 - Record the exact version/endpoint and date verified.
 - Add an ADR when the decision affects architecture or stored data.
 
-For the EPUB engine, the agent MUST perform the Readium/epub.js comparison described in `06_READER_ARCHITECTURE.md` rather than picking one from preference alone.
+For the EPUB engine, the agent MUST perform the Readium/epub.js comparison described in [06_READER_ARCHITECTURE.md](./06_READER_ARCHITECTURE.md) rather than picking one from preference alone.
 
 ## 7. Data and migration safety
 
