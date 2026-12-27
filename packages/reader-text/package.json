@@ -12,12 +12,15 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@lector/reader-core": "workspace:*"
+    "@lector/reader-core": "workspace:*",
+    "dompurify": "^3.5.2"
   },
   "devDependencies": {
-    "@lector/config": "workspace:*"
+    "@lector/config": "workspace:*",
+    "@types/dompurify": "^3.2.0"
   }
 }

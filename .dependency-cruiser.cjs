@@ -90,10 +90,10 @@ module.exports = {
     {
       name: "reader-sync-no-electron-db",
       comment:
-        "packages/reader-core and packages/sync-core must not depend on Electron, Mongoose, persistence, or Hono.",
+        "packages/reader-{core,epub,pdf,text} and packages/sync-core must not depend on Electron, Mongoose, persistence, or Hono.",
       severity: "error",
       from: {
-        path: "^packages/(reader-core|sync-core)/src/",
+        path: "^packages/(reader-core|reader-epub|reader-pdf|reader-text|sync-core)/src/",
       },
       to: {
         path: ["(^|/)node_modules/(electron|mongoose|hono|@hono/)", "^packages/persistence/"],
