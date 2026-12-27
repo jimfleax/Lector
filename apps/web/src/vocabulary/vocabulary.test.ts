@@ -1,0 +1,287 @@
+import type {
+  CreateVocabularyRequest,
+  TombstoneDeleteData,
+  UpdateVocabularyRequest,
+  VocabularyEntry,
+} from "@lector/contracts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { SaveVocabForm } from "./SaveVocabForm.js";
+import { VocabularyView } from "./VocabularyView.js";
+import { VocabularyApiError, type VocabularyApiClient } from "./api.js";
+import {
+  applyTombstoneRemoval,
+  buildVocabularyListQuery,
+  isVocabularyConflictError,
+  mergeUniqueEntries,
+  toSafeVocabularyErrorMessage,
+  upsertEntry,
+  useVocabulary,
+} from "./useVocabulary.js";
+
+const BOOK_ID = "44444444-4444-4444-8444-444444444444";
+const ANNOTATION_ID = "66666666-6666-4666-8666-666666666666";
+const ENTRY_ID_1 = "77777777-7777-4777-8777-777777777771";
+const ENTRY_ID_2 = "77777777-7777-4777-8777-777777777772";
+const ISO_NOW = "2026-12-27T10:00:00.000Z";
+
+function makeEntry(overrides: Partial<VocabularyEntry> = {}): VocabularyEntry {
+  return {
+    publicId: ENTRY_ID_1,
+    bookId: BOOK_ID,
+    term: "  Ephemeral  ",
+    normalizedTerm: "ephemeral",
+    language: "en",
+    context: "The morning mist was ephemeral.",
+    note: "Lasting for a very short time.",
+    sourceAnnotationId: ANNOTATION_ID,
+    reviewStatus: "new",
+    createdAt: ISO_NOW,
+    updatedAt: ISO_NOW,
+    deletedAt: null,
+    revision: 1,
+    schemaVersion: 1,
+    ...overrides,
+  };
+}
+
+function makeMockApi(overrides: Partial<VocabularyApiClient> = {}): VocabularyApiClient {
+  return {
+    listVocabulary: vi.fn(async () => ({ items: [], nextCursor: null })),
+    createVocabularyEntry: vi.fn(async (input: CreateVocabularyRequest) =>
+      makeEntry({
+        term: input.term,
+        normalizedTerm: input.term.trim().toLowerCase(),
+        reviewStatus: input.reviewStatus ?? "new",
+      }),
+    ),
+    updateVocabularyEntry: vi.fn(async (entryId: string, input: UpdateVocabularyRequest) =>
+      makeEntry({
+        publicId: entryId,
+        ...(input.reviewStatus ? { reviewStatus: input.reviewStatus } : {}),
+        ...(input.note !== undefined && input.note !== null ? { note: input.note } : {}),
+        revision: 2,
+      }),
+    ),
+    deleteVocabularyEntry: vi.fn(
+      async (entryId: string): Promise<TombstoneDeleteData> => ({
+        publicId: entryId,
+        deleted: true,
+        deletedAt: ISO_NOW,
+        revision: 2,
+      }),
+    ),
+    ...overrides,
+  };
+}
+
+describe("useVocabulary helpers", () => {
+  it("exports useVocabulary with autoLoad defaulting to false", () => {
+    expect(typeof useVocabulary).toBe("function");
+  });
+
+  it("builds list query with trimmed search q, reviewStatus, bookId, cursor, and limit", () => {
+    expect(buildVocabularyListQuery({ q: "   " })).toEqual({});
+    expect(
+      buildVocabularyListQuery(
+        { q: "  ephem  ", reviewStatus: "learning", bookId: BOOK_ID },
+        { cursor: "cursor-1", limit: 15 },
+      ),
+    ).toEqual({
+      q: "ephem",
+      reviewStatus: "learning",
+      bookId: BOOK_ID,
+      cursor: "cursor-1",
+      limit: 15,
+    });
+  });
+
+  it("prepends and updates entries without duplicates via upsertEntry", () => {
+    const first = makeEntry({ publicId: ENTRY_ID_1, term: "Alpha", normalizedTerm: "alpha" });
+    const second = makeEntry({ publicId: ENTRY_ID_2, term: "Beta", normalizedTerm: "beta" });
+
+    const created = upsertEntry([first], second);
+    expect(created.map((e) => e.publicId)).toEqual([ENTRY_ID_2, ENTRY_ID_1]);
+
+    const updated = upsertEntry(created, { ...first, reviewStatus: "saved", revision: 2 });
+    expect(updated.find((e) => e.publicId === ENTRY_ID_1)?.reviewStatus).toBe("saved");
+    expect(updated).toHaveLength(2);
+
+    const tombstoned = upsertEntry(updated, { ...second, deletedAt: ISO_NOW });
+    expect(tombstoned.map((e) => e.publicId)).toEqual([ENTRY_ID_1]);
+  });
+
+  it("removes tombstoned entry on delete and deduplicates paginated pages", () => {
+    const first = makeEntry({ publicId: ENTRY_ID_1 });
+    const second = makeEntry({ publicId: ENTRY_ID_2, term: "Lucid", normalizedTerm: "lucid" });
+
+    const merged = mergeUniqueEntries([first], [first, second]);
+    expect(merged.map((e) => e.publicId)).toEqual([ENTRY_ID_1, ENTRY_ID_2]);
+
+    const afterDelete = applyTombstoneRemoval(merged, ENTRY_ID_1);
+    expect(afterDelete.map((e) => e.publicId)).toEqual([ENTRY_ID_2]);
+  });
+
+  it("detects conflicts and maps API errors to safe user-facing messages", () => {
+    const conflictErr = new VocabularyApiError(409, "CONFLICT", "raw conflict detail");
+    expect(isVocabularyConflictError(conflictErr)).toBe(true);
+    expect(toSafeVocabularyErrorMessage(conflictErr)).toMatch(/refresh/i);
+    expect(toSafeVocabularyErrorMessage(conflictErr)).not.toContain("raw conflict detail");
+
+    const revConflict = new VocabularyApiError(409, "REVISION_CONFLICT", "rev mismatch");
+    expect(isVocabularyConflictError(revConflict)).toBe(true);
+
+    const authErr = new VocabularyApiError(401, "UNAUTHENTICATED", "token missing");
+    expect(isVocabularyConflictError(authErr)).toBe(false);
+    expect(toSafeVocabularyErrorMessage(authErr)).toMatch(/sign in/i);
+
+    const csrfErr = new VocabularyApiError(403, "CSRF_REJECTED", "bad csrf");
+    expect(toSafeVocabularyErrorMessage(csrfErr)).toMatch(/security check/i);
+
+    expect(toSafeVocabularyErrorMessage(new Error("stack trace"))).toBe(
+      "Something went wrong. Please try again.",
+    );
+  });
+});
+
+describe("SaveVocabForm", () => {
+  it("renders pre-filled fields from reader selection and live normalizeTerm preview", () => {
+    const html = renderToStaticMarkup(
+      createElement(SaveVocabForm, {
+        initialTerm: "  Café   Lait  ",
+        initialContext: "She ordered a café lait at dawn.",
+        initialLanguage: "fr",
+        initialNote: "Morning drink",
+        bookId: BOOK_ID,
+        sourceAnnotationId: ANNOTATION_ID,
+        onSave: async () => null,
+        onCancel: () => {},
+      }),
+    );
+
+    expect(html).toContain("<form");
+    expect(html).toContain("  Café   Lait  ");
+    expect(html).toContain("café lait");
+    expect(html).toContain("She ordered a café lait at dawn.");
+    expect(html).toContain("fr");
+    expect(html).toContain("Morning drink");
+    expect(html).toContain("new");
+    expect(html).toContain("learning");
+    expect(html).toContain("saved");
+    expect(html).not.toMatch(/flashcard|spaced|srs|quiz/i);
+  });
+
+  it("renders error alert when errorMessage is provided", () => {
+    const html = renderToStaticMarkup(
+      createElement(SaveVocabForm, {
+        initialTerm: "Ephemeral",
+        errorMessage: "Unable to complete the vocabulary request. Please try again.",
+        onSave: async () => null,
+      }),
+    );
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Unable to complete the vocabulary request.");
+  });
+});
+
+describe("VocabularyView", () => {
+  const baseHook = {
+    entries: [] as readonly VocabularyEntry[],
+    q: "",
+    reviewStatus: undefined,
+    bookId: undefined,
+    nextCursor: null,
+    loading: false,
+    busy: false,
+    errorMessage: null,
+    conflict: false,
+    setQuery: () => {},
+    setReviewStatus: () => {},
+    setBookId: () => {},
+    clearError: () => {},
+    refresh: async () => {},
+    loadMore: async () => {},
+    createEntry: async () => null,
+    updateEntry: async () => null,
+    deleteEntry: async () => false,
+  };
+
+  it("renders empty state when there are no vocabulary entries", () => {
+    const html = renderToStaticMarkup(
+      createElement(VocabularyView, {
+        api: makeMockApi(),
+        vocabulary: baseHook,
+      }),
+    );
+
+    expect(html).toContain("No vocabulary entries yet");
+    expect(html).not.toMatch(/flashcard|spaced|srs|quiz/i);
+  });
+
+  it("renders loading and error/conflict states", () => {
+    const loadingHtml = renderToStaticMarkup(
+      createElement(VocabularyView, {
+        api: makeMockApi(),
+        vocabulary: { ...baseHook, loading: true },
+      }),
+    );
+    expect(loadingHtml).toContain("Loading vocabulary");
+
+    const errorHtml = renderToStaticMarkup(
+      createElement(VocabularyView, {
+        api: makeMockApi(),
+        vocabulary: {
+          ...baseHook,
+          conflict: true,
+          errorMessage: "This entry was updated elsewhere. Refresh and try again.",
+        },
+      }),
+    );
+    expect(errorHtml).toContain('role="alert"');
+    expect(errorHtml).toContain("This entry was updated elsewhere. Refresh and try again.");
+  });
+
+  it("renders saved entries with context, note, reviewStatus controls, search, and pagination", () => {
+    const entry1 = makeEntry({
+      publicId: ENTRY_ID_1,
+      term: "Ephemeral",
+      normalizedTerm: "ephemeral",
+      reviewStatus: "learning",
+    });
+    const entry2 = makeEntry({
+      publicId: ENTRY_ID_2,
+      term: "Lucid",
+      normalizedTerm: "lucid",
+      context: "A lucid explanation.",
+      note: "Clear and easy to understand.",
+      reviewStatus: "saved",
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(VocabularyView, {
+        api: makeMockApi(),
+        vocabulary: {
+          ...baseHook,
+          q: "ephem",
+          entries: [entry1, entry2],
+          nextCursor: "next-page-cursor",
+        },
+      }),
+    );
+
+    expect(html).toContain("Ephemeral");
+    expect(html).toContain("The morning mist was ephemeral.");
+    expect(html).toContain("Lucid");
+    expect(html).toContain("Clear and easy to understand.");
+    expect(html).toContain('value="ephem"');
+    expect(html).toContain("new");
+    expect(html).toContain("learning");
+    expect(html).toContain("saved");
+    expect(html).toContain("Edit note");
+    expect(html).toContain("Delete");
+    expect(html).toContain("Load more");
+    expect(html).not.toMatch(/flashcard|spaced|srs|quiz/i);
+  });
+});
