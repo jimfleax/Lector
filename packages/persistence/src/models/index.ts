@@ -1,4 +1,26 @@
 export {
+  BookModel,
+  bookSchema,
+  type BookCoverDoc,
+  type BookDoc,
+  type BookSourceDoc,
+} from "./book.model.js";
+export {
+  BookPreferencesModel,
+  bookPreferencesSchema,
+  type BookPreferencesDoc,
+} from "./book-preferences.model.js";
+export {
+  CollectionModel,
+  collectionSchema,
+  type CollectionDoc,
+} from "./collection.model.js";
+export {
+  CollectionMembershipModel,
+  collectionMembershipSchema,
+  type CollectionMembershipDoc,
+} from "./collection-membership.model.js";
+export {
   ExternalIdentityModel,
   externalIdentitySchema,
   type ExternalIdentityDoc,
@@ -14,6 +36,11 @@ export {
   migrationLockSchema,
   type MigrationLockDoc,
 } from "./migration-lock.model.js";
+export {
+  ReadingProgressModel,
+  readingProgressSchema,
+  type ReadingProgressDoc,
+} from "./reading-progress.model.js";
 export { SessionModel, sessionSchema, type SessionDoc } from "./session.model.js";
 export {
   UserModel,
