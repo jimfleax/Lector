@@ -21,10 +21,7 @@ export interface TextAnchorPayload {
   readonly endOffset: number;
 }
 
-export type ReaderAnchorPayload =
-  | EpubAnchorPayload
-  | PdfAnchorPayload
-  | TextAnchorPayload;
+export type ReaderAnchorPayload = EpubAnchorPayload | PdfAnchorPayload | TextAnchorPayload;
 
 export interface ReaderAnchor {
   readonly format: BookFormat;
