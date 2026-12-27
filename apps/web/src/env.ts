@@ -1,0 +1,114 @@
+export const DEFAULT_API_BASE_URL = "/api/v1";
+
+export interface WebEnv {
+  readonly apiBaseUrl: string;
+  readonly googleClientId?: string;
+}
+
+const FORBIDDEN_VITE_KEY_PATTERNS: readonly RegExp[] = [
+  /SECRET/i,
+  /PRIVATE/i,
+  /TOKEN_ENCRYPTION/i,
+  /API_KEY/i,
+  /MONGODB_URI/i,
+  /PASSWORD/i,
+  /ACCESS_KEY/i,
+  /ENCRYPTION_KEY/i,
+];
+
+export const SERVER_SECRET_KEY_NAMES = [
+  "BACKUP_ENCRYPTION_KEY",
+  "DRIVE_TOKEN_ENCRYPTION_KEY",
+  "GOOGLE_CLIENT_SECRET",
+  "MONGODB_URI",
+  "OPENROUTER_API_KEY",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+  "SESSION_SECRET",
+] as const;
+
+function assertValidApiBaseUrl(rawValue: unknown): string {
+  if (rawValue === undefined) {
+    return DEFAULT_API_BASE_URL;
+  }
+  if (typeof rawValue !== "string") {
+    throw new Error("Invalid web environment variable: VITE_API_BASE_URL must be a string");
+  }
+  const trimmed = rawValue.trim();
+  if (trimmed === "") {
+    return DEFAULT_API_BASE_URL;
+  }
+  if (trimmed.startsWith("/")) {
+    if (trimmed.startsWith("//") || /\s/.test(trimmed)) {
+      throw new Error(
+        "Invalid web environment variable: VITE_API_BASE_URL must be a relative path starting with / or an http(s) URL",
+      );
+    }
+    return trimmed;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(
+      "Invalid web environment variable: VITE_API_BASE_URL must be a relative path starting with / or an http(s) URL",
+    );
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(
+      "Invalid web environment variable: VITE_API_BASE_URL must use http: or https: protocol",
+    );
+  }
+  return trimmed;
+}
+
+function assertValidOptionalString(key: string, rawValue: unknown): string | undefined {
+  if (rawValue === undefined) {
+    return undefined;
+  }
+  if (typeof rawValue !== "string") {
+    throw new Error(`Invalid web environment variable: ${key} must be a string`);
+  }
+  const trimmed = rawValue.trim();
+  return trimmed === "" ? undefined : trimmed;
+}
+
+export function parseWebEnv(raw: Record<string, unknown>): WebEnv {
+  for (const [key, value] of Object.entries(raw)) {
+    if (
+      key.startsWith("VITE_") &&
+      value !== undefined &&
+      FORBIDDEN_VITE_KEY_PATTERNS.some((pattern) => pattern.test(key))
+    ) {
+      throw new Error(
+        `Forbidden public environment variable: ${key} must never be prefixed with VITE_`,
+      );
+    }
+  }
+
+  const apiBaseUrl = assertValidApiBaseUrl(raw.VITE_API_BASE_URL);
+  const googleClientId = assertValidOptionalString(
+    "VITE_GOOGLE_CLIENT_ID",
+    raw.VITE_GOOGLE_CLIENT_ID,
+  );
+
+  if (googleClientId === undefined) {
+    return { apiBaseUrl };
+  }
+  return { apiBaseUrl, googleClientId };
+}
+
+export function getWebEnv(): WebEnv {
+  const metaEnv = (import.meta as { env?: Record<string, unknown> }).env ?? {};
+  return parseWebEnv(metaEnv);
+}
+
+export function scanTextForSecretKeys(text: string): string[] {
+  const found: string[] = [];
+  for (const key of SERVER_SECRET_KEY_NAMES) {
+    if (text.includes(key)) {
+      found.push(key);
+    }
+  }
+  return found.sort();
+}
