@@ -1,9 +1,64 @@
-import type { BookRecord } from "@lector/contracts";
-import type { ChangeEvent } from "react";
+import type { AnnotationRecord, BookRecord, CreateVocabularyRequest } from "@lector/contracts";
+import { type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ActivityTracker } from "../activity/ActivityTracker.js";
+import type { ActivityApiClient } from "../activity/api.js";
+import { AnnotationPanel } from "../annotations/AnnotationPanel.js";
+import {
+  type SelectableHighlightColor,
+  SelectionPopover,
+} from "../annotations/SelectionPopover.js";
+import type { AnnotationsApiClient } from "../annotations/api.js";
+import { type UseAnnotationsResult, useAnnotations } from "../annotations/useAnnotations.js";
 import type { LibraryApiClient } from "../library/api.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
+import { SaveVocabForm } from "../vocabulary/SaveVocabForm.js";
+import type { VocabularyApiClient } from "../vocabulary/api.js";
+import { type UseVocabularyResult, useVocabulary } from "../vocabulary/useVocabulary.js";
 import { ReaderSettingsPanel } from "./ReaderSettingsPanel.js";
-import { type UseReaderControllerResult, useReaderController } from "./useReaderController.js";
+import {
+  type ReaderActivityEvent,
+  type UseReaderControllerResult,
+  fromContractAnchor,
+  toContractAnchor,
+  useReaderController,
+} from "./useReaderController.js";
+
+const NOOP_ANNOTATIONS_API: AnnotationsApiClient = {
+  listAnnotations: async () => ({ items: [], nextCursor: null }),
+  listBookAnnotations: async () => ({ items: [], nextCursor: null }),
+  createAnnotation: async () => {
+    throw new Error("Annotations API not configured");
+  },
+  updateAnnotation: async () => {
+    throw new Error("Annotations API not configured");
+  },
+  deleteAnnotation: async () => {
+    throw new Error("Annotations API not configured");
+  },
+};
+
+const NOOP_VOCABULARY_API: VocabularyApiClient = {
+  listVocabulary: async () => ({ items: [], nextCursor: null }),
+  createVocabularyEntry: async () => {
+    throw new Error("Vocabulary API not configured");
+  },
+  updateVocabularyEntry: async () => {
+    throw new Error("Vocabulary API not configured");
+  },
+  deleteVocabularyEntry: async () => {
+    throw new Error("Vocabulary API not configured");
+  },
+};
+
+interface NoteDraft {
+  readonly location: AnnotationRecord["location"];
+  readonly selectedText?: string;
+}
+
+interface VocabDraft {
+  readonly term: string;
+  readonly context: string;
+}
 
 export interface ReaderShellProps {
   readonly book: BookRecord;
@@ -13,17 +68,128 @@ export interface ReaderShellProps {
   readonly pdfWorkerSrc?: string;
   /** Optional externally-managed controller result for tests or custom shells. */
   readonly controller?: UseReaderControllerResult;
+  readonly annotationsApi?: AnnotationsApiClient;
+  readonly vocabularyApi?: VocabularyApiClient;
+  readonly activityApi?: Pick<ActivityApiClient, "startReadingSession" | "updateReadingSession">;
+  /** Optional externally-managed annotations hook result for tests or custom shells. */
+  readonly annotations?: UseAnnotationsResult;
+  /** Optional externally-managed vocabulary hook result for tests or custom shells. */
+  readonly vocabulary?: UseVocabularyResult;
+  /** Defaults to false so callers opt in to fetching annotations on mount. */
+  readonly autoLoadAnnotations?: boolean;
+  /** Optional initial visibility for the annotations side panel. */
+  readonly defaultShowAnnotations?: boolean;
 }
 
 export function ReaderShell(props: ReaderShellProps) {
-  const { book, api, fileStore, onBack, pdfWorkerSrc, controller: externalController } = props;
+  const {
+    book,
+    api,
+    fileStore,
+    onBack,
+    pdfWorkerSrc,
+    controller: externalController,
+    annotationsApi,
+    vocabularyApi,
+    activityApi,
+    annotations: externalAnnotations,
+    vocabulary: externalVocabulary,
+    autoLoadAnnotations = false,
+    defaultShowAnnotations = false,
+  } = props;
+
+  const annotationsEnabled = externalAnnotations !== undefined || annotationsApi !== undefined;
+  const vocabularyEnabled = externalVocabulary !== undefined || vocabularyApi !== undefined;
+
+  const internalAnnotations = useAnnotations(annotationsApi ?? NOOP_ANNOTATIONS_API, {
+    bookId: book.publicId,
+    autoLoad: annotationsEnabled && externalAnnotations === undefined ? autoLoadAnnotations : false,
+  });
+  const annotations = externalAnnotations ?? internalAnnotations;
+
+  const internalVocabulary = useVocabulary(vocabularyApi ?? NOOP_VOCABULARY_API, {
+    autoLoad: false,
+    initialBookId: book.publicId,
+  });
+  const vocabulary = externalVocabulary ?? internalVocabulary;
+
+  const trackerRef = useRef<ActivityTracker | null>(null);
+  const lastPdfPageRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!activityApi) {
+      trackerRef.current = null;
+      return;
+    }
+    const tracker = new ActivityTracker({
+      api: activityApi,
+      bookId: book.publicId,
+      source: "web",
+    });
+    trackerRef.current = tracker;
+    lastPdfPageRef.current = null;
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined") {
+        tracker.setHidden(document.hidden);
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
+
+    return () => {
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+      void tracker.dispose().catch(() => {});
+      if (trackerRef.current === tracker) {
+        trackerRef.current = null;
+      }
+    };
+  }, [activityApi, book.publicId]);
+
+  const handleActivityEvent = useCallback((event: ReaderActivityEvent) => {
+    const tracker = trackerRef.current;
+    if (!tracker) {
+      return;
+    }
+    if (event.type === "locationchange") {
+      let pagesDelta: number | undefined;
+      if (event.locator.native.kind === "pdf") {
+        const currentPage = event.locator.native.page;
+        if (lastPdfPageRef.current !== null && currentPage > lastPdfPageRef.current) {
+          pagesDelta = currentPage - lastPdfPageRef.current;
+        }
+        lastPdfPageRef.current = currentPage;
+      }
+      tracker.recordEvent(event.locator.progression, pagesDelta);
+    } else if (event.type === "selectionchange" && event.selection !== null) {
+      tracker.recordEvent(event.selection.locator.progression);
+    }
+  }, []);
+
   const internalController = useReaderController({
     book,
     api,
     fileStore,
+    onActivityEvent: handleActivityEvent,
     ...(pdfWorkerSrc !== undefined ? { pdfWorkerSrc } : {}),
   });
   const controller = externalController ?? internalController;
+
+  const [showAnnotations, setShowAnnotations] = useState(defaultShowAnnotations);
+  const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [vocabDraft, setVocabDraft] = useState<VocabDraft | null>(null);
+
+  const handleBack = () => {
+    const tracker = trackerRef.current;
+    if (tracker) {
+      void tracker.dispose().catch(() => {});
+    }
+    onBack();
+  };
 
   const handleReselect = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -34,7 +200,108 @@ export function ReaderShell(props: ReaderShellProps) {
     void controller.reselectFile(file);
   };
 
+  const handleBookmark = () => {
+    if (!annotationsEnabled || !controller.locator) {
+      return;
+    }
+    const exactQuote = controller.locator.native.textQuote?.exact;
+    void annotations.createAnnotation({
+      bookId: book.publicId,
+      type: "bookmark",
+      color: "none",
+      location: toContractAnchor(controller.locator.native),
+      ...(exactQuote !== undefined && exactQuote !== "" ? { selectedText: exactQuote } : {}),
+    });
+  };
+
+  const handleHighlight = (color: SelectableHighlightColor) => {
+    if (!annotationsEnabled || !controller.selection) {
+      return;
+    }
+    const selection = controller.selection;
+    void annotations
+      .createAnnotation({
+        bookId: book.publicId,
+        type: "highlight",
+        color,
+        location: toContractAnchor(selection.locator.native),
+        ...(selection.text !== "" ? { selectedText: selection.text } : {}),
+      })
+      .then((created) => {
+        if (created !== null) {
+          controller.clearSelection();
+        }
+      });
+  };
+
+  const handleStartNote = () => {
+    if (!annotationsEnabled || !controller.selection) {
+      return;
+    }
+    setNoteDraft({
+      location: toContractAnchor(controller.selection.locator.native),
+      ...(controller.selection.text !== "" ? { selectedText: controller.selection.text } : {}),
+    });
+    setNoteText("");
+    controller.clearSelection();
+  };
+
+  const handleSaveNote = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!noteDraft) {
+      return;
+    }
+    const trimmed = noteText.trim();
+    if (trimmed === "") {
+      return;
+    }
+    void annotations
+      .createAnnotation({
+        bookId: book.publicId,
+        type: "note",
+        color: "none",
+        location: noteDraft.location,
+        ...(noteDraft.selectedText !== undefined ? { selectedText: noteDraft.selectedText } : {}),
+        note: trimmed,
+      })
+      .then((created) => {
+        if (created !== null) {
+          setNoteDraft(null);
+          setNoteText("");
+        }
+      });
+  };
+
+  const handleStartSaveWord = () => {
+    if (!vocabularyEnabled || !controller.selection) {
+      return;
+    }
+    setVocabDraft({
+      term: controller.selection.text,
+      context: controller.selection.text,
+    });
+    controller.clearSelection();
+  };
+
+  const handleSaveVocab = async (input: CreateVocabularyRequest) => {
+    const created = await vocabulary.createEntry(input);
+    if (created !== null) {
+      setVocabDraft(null);
+    }
+    return created;
+  };
+
+  const handleToggleAnnotations = () => {
+    const next = !showAnnotations;
+    setShowAnnotations(next);
+    if (next && annotationsEnabled && externalAnnotations === undefined) {
+      void annotations.load();
+    }
+  };
+
   const progressPercent = Math.round(controller.progress * 100);
+  const showSelectionPopover =
+    (annotationsEnabled || vocabularyEnabled) && controller.selection !== null;
 
   return (
     <section aria-label={`Reader: ${book.title}`} style={{ marginTop: "1.5rem", width: "100%" }}>
@@ -49,14 +316,34 @@ export function ReaderShell(props: ReaderShellProps) {
         }}
       >
         <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
-          <button type="button" onClick={onBack}>
+          <button type="button" onClick={handleBack}>
             Back to library
           </button>
           <h2 style={{ margin: 0, fontSize: "1.15rem" }}>{book.title}</h2>
         </div>
-        <span aria-live="polite" style={{ fontSize: "0.9rem", color: "#52525b" }}>
-          {progressPercent}%
-        </span>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+          {annotationsEnabled && (
+            <>
+              <button
+                type="button"
+                disabled={controller.locator === null || annotations.busy}
+                onClick={handleBookmark}
+              >
+                Bookmark
+              </button>
+              <button
+                type="button"
+                aria-pressed={showAnnotations}
+                onClick={handleToggleAnnotations}
+              >
+                {showAnnotations ? "Hide annotations" : "Annotations"}
+              </button>
+            </>
+          )}
+          <span aria-live="polite" style={{ fontSize: "0.9rem", color: "#52525b" }}>
+            {progressPercent}%
+          </span>
+        </div>
       </header>
 
       {controller.errorMessage !== null && (
@@ -131,6 +418,65 @@ export function ReaderShell(props: ReaderShellProps) {
             </nav>
           )}
 
+          {showSelectionPopover && (
+            <div style={{ margin: "0.5rem 0" }}>
+              <SelectionPopover
+                selectedText={controller.selection?.text}
+                disabled={annotations.busy || vocabulary.busy}
+                onHighlight={handleHighlight}
+                onAddNote={handleStartNote}
+                onSaveWord={handleStartSaveWord}
+                onDismiss={() => controller.clearSelection()}
+              />
+            </div>
+          )}
+
+          {noteDraft !== null && (
+            <form aria-label="Add note" onSubmit={handleSaveNote} style={{ margin: "0.5rem 0" }}>
+              {noteDraft.selectedText !== undefined && (
+                <blockquote style={{ margin: "0.25rem 0" }}>{noteDraft.selectedText}</blockquote>
+              )}
+              <label htmlFor="lector-new-note">Note</label>
+              <textarea
+                id="lector-new-note"
+                rows={3}
+                value={noteText}
+                disabled={annotations.busy}
+                onChange={(event) => setNoteText(event.target.value)}
+                style={{ display: "block", width: "100%", margin: "0.25rem 0" }}
+              />
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <button type="submit" disabled={annotations.busy || noteText.trim() === ""}>
+                  Save note
+                </button>
+                <button
+                  type="button"
+                  disabled={annotations.busy}
+                  onClick={() => {
+                    setNoteDraft(null);
+                    setNoteText("");
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
+          {vocabDraft !== null && vocabularyEnabled && (
+            <div style={{ margin: "0.5rem 0" }}>
+              <SaveVocabForm
+                initialTerm={vocabDraft.term}
+                initialContext={vocabDraft.context}
+                bookId={book.publicId}
+                busy={vocabulary.busy}
+                errorMessage={vocabulary.errorMessage}
+                onSave={handleSaveVocab}
+                onCancel={() => setVocabDraft(null)}
+              />
+            </div>
+          )}
+
           {controller.status === "loading" && <p>Opening book…</p>}
         </>
       )}
@@ -148,6 +494,30 @@ export function ReaderShell(props: ReaderShellProps) {
           overflowWrap: "break-word",
         }}
       />
+
+      {showAnnotations && annotationsEnabled && (
+        <div style={{ marginTop: "1rem" }}>
+          <AnnotationPanel
+            items={annotations.items}
+            loading={annotations.loading}
+            busy={annotations.busy}
+            errorMessage={annotations.errorMessage}
+            nextCursor={annotations.nextCursor}
+            loadingMore={annotations.loadingMore}
+            onRefresh={() => annotations.load()}
+            onLoadMore={() => annotations.loadMore()}
+            onJumpToAnchor={(annotation) => {
+              if (annotation.location.kind !== "normalized") {
+                void controller.goTo(fromContractAnchor(annotation.location));
+              }
+            }}
+            onUpdateNote={(annotationId, note, baseRevision) =>
+              annotations.updateAnnotation(annotationId, { note, baseRevision })
+            }
+            onDelete={(annotationId) => annotations.deleteAnnotation(annotationId)}
+          />
+        </div>
+      )}
     </section>
   );
 }
