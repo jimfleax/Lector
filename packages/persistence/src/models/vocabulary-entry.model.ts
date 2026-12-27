@@ -11,6 +11,7 @@ export interface VocabularyEntryDoc {
   language?: string;
   context?: string;
   note?: string;
+  aiDefinition?: string;
   sourceAnnotationId?: string;
   reviewStatus: VocabReviewStatus;
   createdAt: Date;
@@ -30,6 +31,7 @@ export const vocabularyEntrySchema = new Schema<VocabularyEntryDoc>(
     language: { type: String, maxlength: 16 },
     context: { type: String, maxlength: 500 },
     note: { type: String, maxlength: 5000 },
+    aiDefinition: { type: String, maxlength: 2000 },
     sourceAnnotationId: { type: String, maxlength: 128 },
     reviewStatus: {
       type: String,

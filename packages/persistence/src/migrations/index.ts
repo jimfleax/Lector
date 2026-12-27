@@ -3,6 +3,7 @@ export { migration0002LibraryIndexes } from "./0002_library_indexes.js";
 export { migration0003AnnotationsVocabActivityIndexes } from "./0003_annotations_vocab_activity_indexes.js";
 export { migration0004SyncIndexes } from "./0004_sync_indexes.js";
 export { migration0005DriveCredentialsIndexes } from "./0005_drive_credentials_indexes.js";
+export { migration0006AiIndexes } from "./0006_ai_indexes.js";
 export { computeMigrationChecksum } from "./checksum.js";
 export { MIGRATIONS } from "./registry.js";
 export {

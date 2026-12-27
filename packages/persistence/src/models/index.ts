@@ -1,4 +1,14 @@
 export {
+  AiCacheModel,
+  aiCacheSchema,
+  type AiCacheDoc,
+} from "./ai-cache.model.js";
+export {
+  AiUsageModel,
+  aiUsageSchema,
+  type AiUsageDoc,
+} from "./ai-usage.model.js";
+export {
   AnnotationModel,
   annotationSchema,
   type AnnotationDoc,
