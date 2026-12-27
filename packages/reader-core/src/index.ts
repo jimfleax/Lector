@@ -3,5 +3,6 @@
  * Shared reader lifecycle, capabilities, format-native typed anchors, and
  * untrusted import validation.
  */
+export * from "./anchor-reattach.js";
 export * from "./contracts.js";
 export * from "./import-validator.js";

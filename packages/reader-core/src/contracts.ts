@@ -12,6 +12,24 @@ export interface TextQuoteAnchor {
   readonly suffix?: string | undefined;
 }
 
+/**
+ * Normalized PDF page-space rectangle `[x1, y1, x2, y2]` relative to the
+ * page's unrotated cropBox bottom-left origin in `[0, 1] x [0, 1]`.
+ *
+ * Matches `packages/reader-pdf/src/coordinates.ts` (`NormalizedRect`).
+ * Use `pdfRectTupleToBox` / `pdfRectBoxToTuple` when converting to or from
+ * `{ x, y, width, height }` wire boxes.
+ */
+export type NormalizedPdfRect = readonly [x1: number, y1: number, x2: number, y2: number];
+
+/** Box representation of a normalized PDF rectangle (`[0, 1]` bounds). */
+export interface PdfAnchorRectBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface EpubAnchorPayload {
   readonly kind: "epub";
   readonly cfi?: string | undefined;
@@ -19,13 +37,16 @@ export interface EpubAnchorPayload {
   readonly progression?: number | undefined;
   readonly cssSelector?: string | undefined;
   readonly textQuote?: TextQuoteAnchor | undefined;
+  readonly contentFingerprint?: string | undefined;
 }
 
 export interface PdfAnchorPayload {
   readonly kind: "pdf";
   readonly page: number;
-  readonly rects?: ReadonlyArray<readonly [number, number, number, number]> | undefined;
+  /** Corner-coordinate normalized rects `[x1, y1, x2, y2]` in unrotated cropBox `[0, 1]` space. */
+  readonly rects?: ReadonlyArray<NormalizedPdfRect> | undefined;
   readonly textQuote?: TextQuoteAnchor | undefined;
+  readonly contentFingerprint?: string | undefined;
 }
 
 export interface TxtAnchorPayload {
@@ -33,6 +54,7 @@ export interface TxtAnchorPayload {
   readonly startOffset: number;
   readonly endOffset: number;
   readonly textQuote?: TextQuoteAnchor | undefined;
+  readonly contentFingerprint?: string | undefined;
 }
 
 export interface HtmlAnchorPayload {
@@ -41,6 +63,7 @@ export interface HtmlAnchorPayload {
   readonly endOffset: number;
   readonly cssSelector?: string | undefined;
   readonly textQuote?: TextQuoteAnchor | undefined;
+  readonly contentFingerprint?: string | undefined;
 }
 
 export type TextAnchorPayload = TxtAnchorPayload | HtmlAnchorPayload;
@@ -142,11 +165,14 @@ export interface ZoomableReaderEngine extends ReaderEngine {
   setZoom(zoom: PdfZoomMode): Promise<void>;
 }
 
+export type DecorationAnchorState = "resolved" | "reanchored" | "unresolved";
+
 export interface ReaderDecoration {
   readonly id: string;
   readonly anchor: ReaderAnchor;
   readonly kind: "highlight" | "note" | "search";
   readonly color?: string | undefined;
+  readonly anchorState?: DecorationAnchorState | undefined;
 }
 
 export interface DecoratableReaderEngine extends ReaderEngine {
