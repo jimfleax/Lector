@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
 import {
+  AiServiceError,
   getMyProfile,
   getSession,
   logout,
@@ -21,6 +22,7 @@ import {
 } from "@lector/contracts";
 import type { Context } from "hono";
 import { registerActivityRoutes } from "./activity-routes.js";
+import { registerAiRoutes } from "./ai-routes.js";
 import { registerAnnotationRoutes } from "./annotation-routes.js";
 import { registerDriveRoutes } from "./drive-routes.js";
 import { registerLibraryRoutes } from "./library-routes.js";
@@ -347,6 +349,30 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
 
   instance.onError((err, c) => {
     const requestId = resolveRequestId(c);
+    if (err instanceof AiServiceError) {
+      if (err.retryAfterSeconds !== undefined) {
+        c.header("Retry-After", String(err.retryAfterSeconds));
+      }
+      const status =
+        err.statusCode === 400 ||
+        err.statusCode === 413 ||
+        err.statusCode === 429 ||
+        err.statusCode === 502 ||
+        err.statusCode === 503 ||
+        err.statusCode === 504
+          ? err.statusCode
+          : 502;
+      return c.json(
+        {
+          error: {
+            code: err.code,
+            message: err.message,
+            requestId,
+          },
+        },
+        status,
+      );
+    }
     const scope = c.req.path.startsWith("/api/v1/integrations/google-drive")
       ? "drive"
       : c.req.path.startsWith("/api/v1/books") ||
@@ -857,6 +883,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   registerActivityRoutes(instance, routeHelpers);
   registerSyncRoutes(instance, routeHelpers);
   registerDriveRoutes(instance, routeHelpers);
+  registerAiRoutes(instance, routeHelpers);
 
   instance.doc("/api/v1/openapi.json", OPENAPI_DOCUMENT_CONFIG);
 

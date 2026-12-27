@@ -51,6 +51,9 @@ describe("generate-openapi", () => {
     };
     expect(parsed.openapi).toBe("3.1.0");
     expect(Object.keys(parsed.paths)).toEqual([
+      "/api/v1/ai/capabilities",
+      "/api/v1/ai/requests",
+      "/api/v1/ai/usage",
       "/api/v1/annotations",
       "/api/v1/annotations/{annotationId}",
       "/api/v1/auth/google",

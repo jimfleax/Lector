@@ -95,6 +95,9 @@ export function toVocabularyEntryDto(record: VocabularyEntryRecord): VocabularyE
   if (record.note !== undefined) {
     dto.note = record.note;
   }
+  if (record.aiDefinition !== undefined) {
+    dto.aiDefinition = record.aiDefinition;
+  }
   if (record.sourceAnnotationId !== undefined) {
     dto.sourceAnnotationId = record.sourceAnnotationId;
   }

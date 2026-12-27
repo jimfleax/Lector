@@ -10,6 +10,1051 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/ai/capabilities": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "available": {
+                          "type": "boolean"
+                        },
+                        "consentVersion": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "disclosureWarnings": {
+                          "default": [],
+                          "items": {
+                            "maxLength": 500,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "limits": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "defineMaxChars": {
+                              "exclusiveMinimum": true,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "explainMaxChars": {
+                              "exclusiveMinimum": true,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "longPassageThresholdChars": {
+                              "exclusiveMinimum": true,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "maxCombinedInputChars": {
+                              "exclusiveMinimum": true,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "maxContextAfterChars": {
+                              "exclusiveMinimum": true,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "maxContextBeforeChars": {
+                              "exclusiveMinimum": true,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "summarizeMaxChars": {
+                              "exclusiveMinimum": true,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "translateMaxChars": {
+                              "exclusiveMinimum": true,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "defineMaxChars",
+                            "explainMaxChars",
+                            "translateMaxChars",
+                            "summarizeMaxChars",
+                            "longPassageThresholdChars",
+                            "maxContextBeforeChars",
+                            "maxContextAfterChars",
+                            "maxCombinedInputChars"
+                          ],
+                          "type": "object"
+                        },
+                        "policyVersion": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "retentionDisclosure": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "tasks": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "define": {
+                              "type": "boolean"
+                            },
+                            "explain": {
+                              "type": "boolean"
+                            },
+                            "summarize": {
+                              "type": "boolean"
+                            },
+                            "translate": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "define",
+                            "explain",
+                            "translate",
+                            "summarize"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "available",
+                        "consentVersion",
+                        "policyVersion",
+                        "tasks",
+                        "limits",
+                        "retentionDisclosure"
+                      ],
+                      "type": "object"
+                    },
+                    "meta": {
+                      "properties": {
+                        "nextCursor": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "AI capability flags and limits"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service not configured"
+          }
+        },
+        "summary": "Get non-secret AI capability flags, limits, and disclosure warnings",
+        "tags": [
+          "AI"
+        ]
+      }
+    },
+    "/api/v1/ai/requests": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "consentVersion": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "contextAfter": {
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "contextBefore": {
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "selectedText": {
+                    "maxLength": 6000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "sourceLanguage": {
+                    "maxLength": 16,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "targetLanguage": {
+                    "maxLength": 16,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "task": {
+                    "enum": [
+                      "define",
+                      "explain",
+                      "translate",
+                      "summarize"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "requestId",
+                  "task",
+                  "selectedText",
+                  "consentVersion"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "cacheHit": {
+                          "type": "boolean"
+                        },
+                        "cacheScope": {
+                          "enum": [
+                            "shared_public",
+                            "user_private"
+                          ],
+                          "type": "string"
+                        },
+                        "cacheTier": {
+                          "enum": [
+                            "client_idb",
+                            "server_shared",
+                            "server_private",
+                            "none"
+                          ],
+                          "type": "string"
+                        },
+                        "latencyMs": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "modelId": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "outputText": {
+                          "maxLength": 8000,
+                          "type": "string"
+                        },
+                        "providerSlug": {
+                          "maxLength": 100,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "remainingDailyForTask": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "retentionClass": {
+                          "enum": [
+                            "safety_only_disclosed",
+                            "no_retention_documented"
+                          ],
+                          "type": "string"
+                        },
+                        "task": {
+                          "enum": [
+                            "define",
+                            "explain",
+                            "translate",
+                            "summarize"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "requestId",
+                        "task",
+                        "outputText",
+                        "cacheScope",
+                        "cacheHit",
+                        "modelId",
+                        "providerSlug",
+                        "retentionClass"
+                      ],
+                      "type": "object"
+                    },
+                    "meta": {
+                      "properties": {
+                        "nextCursor": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "AI response with cache tier, provider metadata, and remaining daily budget"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation error or consent required"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "CSRF rejected or account unavailable"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Payload exceeds AI limits"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "AI quota exceeded"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "AI provider error or policy rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "AI service unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "AI provider timed out"
+          }
+        },
+        "summary": "Execute a contextual AI reading tool request (define, explain, translate, summarize)",
+        "tags": [
+          "AI"
+        ]
+      }
+    },
+    "/api/v1/ai/usage": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "available": {
+                          "type": "boolean"
+                        },
+                        "dateUtc": {
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                          "type": "string"
+                        },
+                        "policyVersion": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "tasks": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "define": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cacheHits": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "limit": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "remaining": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "used": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "used",
+                                "limit",
+                                "remaining",
+                                "cacheHits"
+                              ],
+                              "type": "object"
+                            },
+                            "explain": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cacheHits": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "limit": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "remaining": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "used": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "used",
+                                "limit",
+                                "remaining",
+                                "cacheHits"
+                              ],
+                              "type": "object"
+                            },
+                            "summarize": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cacheHits": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "limit": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "remaining": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "used": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "used",
+                                "limit",
+                                "remaining",
+                                "cacheHits"
+                              ],
+                              "type": "object"
+                            },
+                            "translate": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cacheHits": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "limit": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "remaining": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "used": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "used",
+                                "limit",
+                                "remaining",
+                                "cacheHits"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "define",
+                            "explain",
+                            "translate",
+                            "summarize"
+                          ],
+                          "type": "object"
+                        },
+                        "tokens": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "limit": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "remaining": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "used": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "used",
+                            "limit",
+                            "remaining"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "available",
+                        "policyVersion",
+                        "dateUtc",
+                        "tasks",
+                        "tokens"
+                      ],
+                      "type": "object"
+                    },
+                    "meta": {
+                      "properties": {
+                        "nextCursor": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Per-task and token daily AI usage buckets"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service not configured"
+          }
+        },
+        "summary": "Get authenticated user's daily AI usage and remaining budgets",
+        "tags": [
+          "AI"
+        ]
+      }
+    },
     "/api/v1/annotations": {
       "get": {
         "parameters": [

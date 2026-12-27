@@ -1,39 +1,55 @@
-import { randomUUID } from "node:crypto";
-import type {
-  AnnotationRepository,
-  BookPreferencesRepository,
-  BookRepository,
-  Clock,
-  CollectionMembershipRepository,
-  CollectionRepository,
-  DriveBookSourceRepository,
-  DriveCredentialRepository,
-  DriveDownloadTicketService,
-  DriveOAuthStateService,
-  DriveTokenCipher,
-  DriveUseCaseDeps,
-  ExternalIdentityRepository,
-  GoogleDriveProvider,
-  GoogleIdTokenVerifier,
-  IdGenerator,
-  LoggerPort,
-  PullSyncChangesResult,
-  ReadingGoalRepository,
-  ReadingProgressRepository,
-  ReadingSessionRepository,
-  SessionRepository,
-  SessionTokenService,
-  SyncConflictRecord,
-  SyncConflictRepository,
-  SyncPullRepository,
-  SyncReceiptRecord,
-  SyncReceiptRepository,
-  UserRepository,
-  VocabularyEntryRepository,
+import { createHash, randomUUID } from "node:crypto";
+import {
+  AiCircuitBreaker,
+  AiUnavailableError,
+  type AiAllowlistProvider,
+  type AiCacheRepository,
+  type AiProvider,
+  type AiQuotaLimits,
+  type AiUsageRepository,
+  type AnnotationRepository,
+  type BookPreferencesRepository,
+  type BookRepository,
+  type Clock,
+  type CollectionMembershipRepository,
+  type CollectionRepository,
+  type DriveBookSourceRepository,
+  type DriveCredentialRepository,
+  type DriveDownloadTicketService,
+  type DriveOAuthStateService,
+  type DriveTokenCipher,
+  type DriveUseCaseDeps,
+  type ExternalIdentityRepository,
+  type GoogleDriveProvider,
+  type GoogleIdTokenVerifier,
+  type HashService,
+  type IdGenerator,
+  type LoggerPort,
+  type PullSyncChangesResult,
+  type ReadingGoalRepository,
+  type ReadingProgressRepository,
+  type ReadingSessionRepository,
+  type SessionRepository,
+  type SessionTokenService,
+  type SyncConflictRecord,
+  type SyncConflictRepository,
+  type SyncPullRepository,
+  type SyncReceiptRecord,
+  type SyncReceiptRepository,
+  type UserRepository,
+  type VocabularyEntryRepository,
 } from "@lector/application";
-import { DRIVE_BOOKS_FOLDER_NAME, DRIVE_ROOT_FOLDER_NAME } from "@lector/domain";
+import {
+  AI_CONSENT_VERSION,
+  DRIVE_BOOKS_FOLDER_NAME,
+  DRIVE_ROOT_FOLDER_NAME,
+  type AiAllowlist,
+  type AiRetentionClass,
+} from "@lector/domain";
 import {
   BookModel,
+  MongoAiCacheRepository,
+  MongoAiUsageRepository,
   MongoAnnotationRepository,
   MongoBookPreferencesRepository,
   MongoBookRepository,
@@ -57,6 +73,13 @@ import {
   type SyncConflictRecord as PersistedSyncConflictRecord,
   type SyncReceiptRecord as PersistedSyncReceiptRecord,
 } from "@lector/persistence";
+import {
+  createDisabledAiAllowlist,
+  createStaticAiAllowlistProvider,
+  defaultAllowlistPath,
+  loadAiAllowlistFromFile,
+} from "./ai/allowlist-loader.js";
+import { WaterfallAiClient } from "./ai/waterfall-client.js";
 import { GoogleDriveClientError, createGoogleDriveClient } from "./drive/google-drive-client.js";
 import {
   DriveTokenCryptoError,
@@ -84,6 +107,11 @@ export interface AppConfig {
   readonly driveTokenEncryptionKey?: string | undefined;
   readonly driveTokenKeyVersion?: number | undefined;
   readonly driveTokenEncryptionKeyPrev?: string | undefined;
+  readonly geminiApiKey?: string | undefined;
+  readonly mistralApiKey?: string | undefined;
+  readonly cloudflareAccountId?: string | undefined;
+  readonly cloudflareAiApiToken?: string | undefined;
+  readonly aiAllowlistPath?: string | undefined;
   readonly isSecureCookies?: boolean | undefined;
 }
 
@@ -111,6 +139,14 @@ export interface CreateAppDeps {
   readonly driveOAuthStateService?: DriveOAuthStateService | undefined;
   readonly driveDownloadTicketService?: DriveDownloadTicketService | undefined;
   readonly driveProvider?: GoogleDriveProvider | undefined;
+  readonly aiProvider?: AiProvider | undefined;
+  readonly aiAllowlistProvider?: AiAllowlistProvider | undefined;
+  readonly aiCacheRepo?: AiCacheRepository | undefined;
+  readonly aiUsageRepo?: AiUsageRepository | undefined;
+  readonly aiHashService?: HashService | undefined;
+  readonly aiCircuitBreaker?: AiCircuitBreaker | undefined;
+  readonly aiQuotaLimits?: AiQuotaLimits | undefined;
+  readonly aiDisclosureWarnings?: readonly string[] | undefined;
   readonly tokenService?: SessionTokenService | undefined;
   readonly pingDb?: ((timeoutMs: number) => Promise<"ok" | "unavailable">) | undefined;
   readonly ensureDbConnected?: ((uri: string) => Promise<unknown>) | undefined;
@@ -168,6 +204,282 @@ export interface ResolvedSyncDeps {
 }
 
 export type ResolvedDriveDeps = DriveUseCaseDeps;
+
+export interface ResolvedAiDeps {
+  readonly aiProvider: AiProvider;
+  readonly allowlistProvider: AiAllowlistProvider;
+  readonly cacheRepo: AiCacheRepository;
+  readonly usageRepo: AiUsageRepository;
+  readonly hashService: HashService;
+  readonly circuitBreaker: AiCircuitBreaker;
+  readonly consentVersion: string;
+  readonly quotaLimits?: AiQuotaLimits | undefined;
+  readonly disclosureWarnings: readonly string[];
+}
+
+const defaultHashService: HashService = {
+  sha256Hex: (input: string) => createHash("sha256").update(input, "utf8").digest("hex"),
+};
+
+function secondsUntilNextUtcMidnight(now: Date): number {
+  const nextMidnightMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return Math.max(1, Math.ceil((nextMidnightMs - now.getTime()) / 1000));
+}
+
+function secondsUntilNextUtcMinute(now: Date): number {
+  return Math.max(1, 60 - now.getUTCSeconds());
+}
+
+function utcDayExpiresAt(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 2));
+}
+
+function collectDisclosureWarnings(allowlist: AiAllowlist): readonly string[] {
+  const seen = new Set<string>();
+  const warnings: string[] = [];
+  for (const entry of allowlist.entries) {
+    const warning = entry.disclosureWarning?.trim();
+    if (warning && !seen.has(warning)) {
+      seen.add(warning);
+      warnings.push(warning);
+    }
+  }
+  return warnings;
+}
+
+function createMongoAiCacheAdapter(
+  repo: MongoAiCacheRepository,
+  retentionLookup: (modelId: string, providerSlug: string) => AiRetentionClass,
+): AiCacheRepository {
+  return {
+    async findValid(lookup) {
+      const ownerId = lookup.ownerId ?? undefined;
+      const found = await repo.findValid(lookup.cacheKey, lookup.scope, ownerId, lookup.now);
+      if (found === null) return null;
+      return {
+        cacheKey: found.cacheKey,
+        scope: found.scope,
+        ownerId: found.ownerId ?? null,
+        task: found.task,
+        ...(found.sourceLanguage.length > 0 ? { sourceLanguage: found.sourceLanguage } : {}),
+        ...(found.targetLanguage.length > 0 ? { targetLanguage: found.targetLanguage } : {}),
+        modelId: found.modelId,
+        providerSlug: found.providerSlug,
+        retentionClass: retentionLookup(found.modelId, found.providerSlug),
+        promptVersion: found.promptVersion,
+        policyVersion: found.policyVersion,
+        normalizedInputHash: found.normalizedInputHash,
+        responseText: found.responseText,
+        createdAt: found.createdAt,
+        expiresAt: found.expiresAt,
+      };
+    },
+    async upsert(entry) {
+      await repo.upsert({
+        cacheKey: entry.cacheKey,
+        scope: entry.scope,
+        ...(entry.ownerId !== null ? { ownerId: entry.ownerId } : {}),
+        task: entry.task,
+        sourceLanguage: entry.sourceLanguage ?? "",
+        targetLanguage: entry.targetLanguage ?? "",
+        modelId: entry.modelId,
+        providerSlug: entry.providerSlug,
+        promptVersion: entry.promptVersion,
+        policyVersion: entry.policyVersion,
+        normalizedInputHash: entry.normalizedInputHash,
+        responseText: entry.responseText,
+        createdAt: entry.createdAt,
+        expiresAt: entry.expiresAt,
+      });
+    },
+  };
+}
+
+function createMongoAiUsageAdapter(repo: MongoAiUsageRepository): AiUsageRepository {
+  return {
+    async reserveQuota(input) {
+      const dateUtc = input.now.toISOString().slice(0, 10);
+      const minuteUtc = input.now.toISOString().slice(0, 16);
+      const dayExpiresAt = utcDayExpiresAt(input.now);
+      const minuteExpiresAt = new Date(input.now.getTime() + 120_000);
+      const taskKey = `user:${input.ownerId}:day:${dateUtc}:task:${input.task}`;
+      const tokenKey = `user:${input.ownerId}:day:${dateUtc}:tokens`;
+      const sysDayKey = `system:day:${dateUtc}`;
+      const sysRpmKey = `system:min:${minuteUtc}`;
+      const taskLimit = input.limits.perUserDailyTasks[input.task];
+
+      const [existingTask, existingTokens] = await Promise.all([
+        repo.getUsage(taskKey),
+        repo.getUsage(tokenKey),
+      ]);
+      const currentTaskRemaining = Math.max(0, taskLimit - (existingTask?.requestCount ?? 0));
+
+      if (
+        (existingTokens?.tokenCount ?? 0) + input.estimatedTokens >
+        input.limits.perUserDailyTokens
+      ) {
+        return {
+          allowed: false,
+          remainingDailyForTask: currentTaskRemaining,
+          retryAfterSeconds: secondsUntilNextUtcMidnight(input.now),
+          reason: "user_token_daily",
+        };
+      }
+
+      const reservedRpm = await repo.tryReserveQuota({
+        bucketKey: sysRpmKey,
+        maxRequests: input.limits.systemRpm,
+        expiresAt: minuteExpiresAt,
+      });
+      if (reservedRpm === null) {
+        return {
+          allowed: false,
+          remainingDailyForTask: currentTaskRemaining,
+          retryAfterSeconds: secondsUntilNextUtcMinute(input.now),
+          reason: "system_rpm",
+        };
+      }
+
+      const reservedSysDay = await repo.tryReserveQuota({
+        bucketKey: sysDayKey,
+        maxRequests: input.limits.systemDailyRequests,
+        expiresAt: dayExpiresAt,
+      });
+      if (reservedSysDay === null) {
+        await repo.adjustUsage({
+          bucketKey: sysRpmKey,
+          expiresAt: minuteExpiresAt,
+          requestDelta: -1,
+        });
+        return {
+          allowed: false,
+          remainingDailyForTask: currentTaskRemaining,
+          retryAfterSeconds: secondsUntilNextUtcMidnight(input.now),
+          reason: "system_daily",
+        };
+      }
+
+      const reservedTask = await repo.tryReserveQuota({
+        bucketKey: taskKey,
+        maxRequests: taskLimit,
+        expiresAt: dayExpiresAt,
+      });
+      if (reservedTask === null) {
+        await Promise.all([
+          repo.adjustUsage({ bucketKey: sysRpmKey, expiresAt: minuteExpiresAt, requestDelta: -1 }),
+          repo.adjustUsage({ bucketKey: sysDayKey, expiresAt: dayExpiresAt, requestDelta: -1 }),
+        ]);
+        return {
+          allowed: false,
+          remainingDailyForTask: 0,
+          retryAfterSeconds: secondsUntilNextUtcMidnight(input.now),
+          reason: "user_task_daily",
+        };
+      }
+
+      return {
+        allowed: true,
+        remainingDailyForTask: Math.max(0, taskLimit - reservedTask.requestCount),
+      };
+    },
+    async recordUsage(input) {
+      const dateUtc = input.now.toISOString().slice(0, 10);
+      const dayExpiresAt = utcDayExpiresAt(input.now);
+      if (input.cacheHit) {
+        await repo.adjustUsage({
+          bucketKey: `user:${input.ownerId}:day:${dateUtc}:task:${input.task}`,
+          expiresAt: dayExpiresAt,
+          cacheHitDelta: 1,
+        });
+        return;
+      }
+      const totalTokens = Math.max(0, input.inputTokens + input.outputTokens);
+      if (totalTokens > 0) {
+        await repo.adjustUsage({
+          bucketKey: `user:${input.ownerId}:day:${dateUtc}:tokens`,
+          expiresAt: dayExpiresAt,
+          tokenDelta: totalTokens,
+        });
+      }
+    },
+    async getUsageSummary(ownerId, now, limits) {
+      const dateUtc = now.toISOString().slice(0, 10);
+      const [defineRec, explainRec, translateRec, summarizeRec, tokenRec] = await Promise.all([
+        repo.getUsage(`user:${ownerId}:day:${dateUtc}:task:define`),
+        repo.getUsage(`user:${ownerId}:day:${dateUtc}:task:explain`),
+        repo.getUsage(`user:${ownerId}:day:${dateUtc}:task:translate`),
+        repo.getUsage(`user:${ownerId}:day:${dateUtc}:task:summarize`),
+        repo.getUsage(`user:${ownerId}:day:${dateUtc}:tokens`),
+      ]);
+      const toBucket = (
+        rec: { requestCount: number; cacheHitCount: number } | null,
+        limit: number,
+      ) => {
+        const used = rec?.requestCount ?? 0;
+        return {
+          used,
+          limit,
+          remaining: Math.max(0, limit - used),
+          cacheHits: rec?.cacheHitCount ?? 0,
+        };
+      };
+      const tokensUsed = tokenRec?.tokenCount ?? 0;
+      return {
+        dateUtc,
+        tasks: {
+          define: toBucket(defineRec, limits.perUserDailyTasks.define),
+          explain: toBucket(explainRec, limits.perUserDailyTasks.explain),
+          translate: toBucket(translateRec, limits.perUserDailyTasks.translate),
+          summarize: toBucket(summarizeRec, limits.perUserDailyTasks.summarize),
+        },
+        tokens: {
+          used: tokensUsed,
+          limit: limits.perUserDailyTokens,
+          remaining: Math.max(0, limits.perUserDailyTokens - tokensUsed),
+        },
+      };
+    },
+  };
+}
+
+function createUnavailableAiCacheRepo(): AiCacheRepository {
+  return {
+    async findValid() {
+      return null;
+    },
+    async upsert() {
+      // Fail-closed no-op when DB is not configured.
+    },
+  };
+}
+
+function createUnavailableAiUsageRepo(): AiUsageRepository {
+  return {
+    async reserveQuota() {
+      throw new AiUnavailableError("AI usage store is not configured");
+    },
+    async recordUsage() {
+      // Fail-closed no-op when DB is not configured.
+    },
+    async getUsageSummary(_ownerId, now, limits) {
+      const empty = (limit: number) => ({ used: 0, limit, remaining: limit, cacheHits: 0 });
+      return {
+        dateUtc: now.toISOString().slice(0, 10),
+        tasks: {
+          define: empty(limits.perUserDailyTasks.define),
+          explain: empty(limits.perUserDailyTasks.explain),
+          translate: empty(limits.perUserDailyTasks.translate),
+          summarize: empty(limits.perUserDailyTasks.summarize),
+        },
+        tokens: {
+          used: 0,
+          limit: limits.perUserDailyTokens,
+          remaining: limits.perUserDailyTokens,
+        },
+      };
+    },
+  };
+}
 
 function createMongoDriveCredentialAdapter(
   repo: MongoDriveCredentialRepository,
@@ -705,6 +1017,13 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     overrides?.driveTokenKeyVersion ?? parsePositiveInt(process.env.DRIVE_TOKEN_KEY_VERSION);
   const driveTokenEncryptionKeyPrev =
     overrides?.driveTokenEncryptionKeyPrev ?? nonEmpty(process.env.DRIVE_TOKEN_ENCRYPTION_KEY_PREV);
+  const geminiApiKey = overrides?.geminiApiKey ?? nonEmpty(process.env.GEMINI_API_KEY);
+  const mistralApiKey = overrides?.mistralApiKey ?? nonEmpty(process.env.MISTRAL_API_KEY);
+  const cloudflareAccountId =
+    overrides?.cloudflareAccountId ?? nonEmpty(process.env.CLOUDFLARE_ACCOUNT_ID);
+  const cloudflareAiApiToken =
+    overrides?.cloudflareAiApiToken ?? nonEmpty(process.env.CLOUDFLARE_AI_API_TOKEN);
+  const aiAllowlistPath = overrides?.aiAllowlistPath;
 
   return {
     nodeEnv,
@@ -719,6 +1038,11 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     driveTokenEncryptionKey,
     driveTokenKeyVersion,
     driveTokenEncryptionKeyPrev,
+    geminiApiKey,
+    mistralApiKey,
+    cloudflareAccountId,
+    cloudflareAiApiToken,
+    aiAllowlistPath,
     isSecureCookies: overrides?.isSecureCookies,
   };
 }
@@ -765,6 +1089,7 @@ export interface LazyRuntime {
   readonly resolvePhase3Deps: () => Promise<ResolvedPhase3Deps | null>;
   readonly resolveSyncDeps: () => Promise<ResolvedSyncDeps | null>;
   readonly resolveDriveDeps: () => Promise<ResolvedDriveDeps | null>;
+  readonly resolveAiDeps: () => Promise<ResolvedAiDeps>;
   readonly checkDatabaseHealth: (
     timeoutMs: number,
   ) => Promise<"ok" | "unavailable" | "unconfigured">;
@@ -816,6 +1141,9 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     | { secret: string; service: DriveDownloadTicketService }
     | undefined;
   let cachedDriveProvider: { cacheKey: string; provider: GoogleDriveProvider } | undefined;
+  let cachedMongoAiCacheRepo: AiCacheRepository | undefined;
+  let cachedMongoAiUsageRepo: AiUsageRepository | undefined;
+  const aiCircuitBreaker = deps.aiCircuitBreaker ?? new AiCircuitBreaker();
   let cachedTokenService: { secret: string; service: SessionTokenService } | undefined;
   let cachedVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
 
@@ -1251,6 +1579,77 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     };
   };
 
+  const resolveAiDeps = async (): Promise<ResolvedAiDeps> => {
+    const config = getConfig();
+    let allowlist: AiAllowlist;
+    try {
+      allowlist = loadAiAllowlistFromFile(
+        config.aiAllowlistPath ?? defaultAllowlistPath(),
+        clock.now(),
+      );
+    } catch {
+      allowlist = createDisabledAiAllowlist();
+    }
+
+    const allowlistProvider =
+      deps.aiAllowlistProvider ?? createStaticAiAllowlistProvider(allowlist);
+
+    const retentionLookup = (modelId: string, providerSlug: string): AiRetentionClass => {
+      const match = allowlist.entries.find(
+        (entry) => entry.modelId === modelId && entry.providerSlug === providerSlug,
+      );
+      return match?.retentionClass ?? "safety_only_disclosed";
+    };
+
+    const aiProvider =
+      deps.aiProvider ??
+      new WaterfallAiClient({
+        allowlist,
+        env: {
+          GEMINI_API_KEY: config.geminiApiKey,
+          MISTRAL_API_KEY: config.mistralApiKey,
+          CLOUDFLARE_ACCOUNT_ID: config.cloudflareAccountId,
+          CLOUDFLARE_AI_API_TOKEN: config.cloudflareAiApiToken,
+        },
+        now: () => clock.now(),
+      });
+
+    let cacheRepo = deps.aiCacheRepo;
+    let usageRepo = deps.aiUsageRepo;
+    const needsMongo = cacheRepo === undefined || usageRepo === undefined;
+    if (needsMongo) {
+      if (config.mongodbUri !== undefined) {
+        await ensureDbConnected(config.mongodbUri);
+        if (cacheRepo === undefined) {
+          cachedMongoAiCacheRepo ??= createMongoAiCacheAdapter(
+            new MongoAiCacheRepository(),
+            retentionLookup,
+          );
+          cacheRepo = cachedMongoAiCacheRepo;
+        }
+        if (usageRepo === undefined) {
+          cachedMongoAiUsageRepo ??= createMongoAiUsageAdapter(new MongoAiUsageRepository());
+          usageRepo = cachedMongoAiUsageRepo;
+        }
+      } else {
+        cacheRepo ??= createUnavailableAiCacheRepo();
+        usageRepo ??= createUnavailableAiUsageRepo();
+      }
+    }
+
+    return {
+      aiProvider,
+      allowlistProvider,
+      cacheRepo: cacheRepo ?? createUnavailableAiCacheRepo(),
+      usageRepo: usageRepo ?? createUnavailableAiUsageRepo(),
+      hashService: deps.aiHashService ?? defaultHashService,
+      circuitBreaker: aiCircuitBreaker,
+      consentVersion: AI_CONSENT_VERSION,
+      quotaLimits: deps.aiQuotaLimits,
+      disclosureWarnings: deps.aiDisclosureWarnings ?? collectDisclosureWarnings(allowlist),
+    };
+  };
+
   const checkDatabaseHealth = async (
     timeoutMs: number,
   ): Promise<"ok" | "unavailable" | "unconfigured"> => {
@@ -1286,6 +1685,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     resolvePhase3Deps,
     resolveSyncDeps,
     resolveDriveDeps,
+    resolveAiDeps,
     checkDatabaseHealth,
   };
 }
