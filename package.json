@@ -14,11 +14,21 @@
     "dev:api": "pnpm --filter @lector/api dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
-    "lint": "turbo run lint",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "check:boundaries": "depcruise --config .dependency-cruiser.cjs apps packages",
+    "openapi:generate": "tsx tooling/scripts/generate-openapi.ts",
+    "openapi:check": "tsx tooling/scripts/generate-openapi.ts --check",
     "test": "turbo run test",
+    "test:e2e": "playwright test",
     "clean": "turbo run clean && rm -rf node_modules"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@playwright/test": "^1.66.1",
+    "dependency-cruiser": "^18.9.1",
+    "tsx": "^4.23.16",
     "turbo": "^2.5.4",
     "typescript": "^5.8.3",
     "vitest": "^3.1.4"
