@@ -20,6 +20,7 @@ import {
   UserProfileEnvelopeSchema,
 } from "@lector/contracts";
 import type { Context } from "hono";
+import { registerLibraryRoutes } from "./library-routes.js";
 import { mapErrorToHttp, toSessionSummary, toUserProfile } from "./mappers.js";
 import {
   type CreateAppDeps,
@@ -341,7 +342,11 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
 
   instance.onError((err, c) => {
     const requestId = resolveRequestId(c);
-    const mapped = mapErrorToHttp(err);
+    const scope =
+      c.req.path.startsWith("/api/v1/books") || c.req.path.startsWith("/api/v1/collections")
+        ? "library"
+        : "auth";
+    const mapped = mapErrorToHttp(err, scope);
     if (mapped !== null) {
       return c.json(
         {
@@ -820,6 +825,16 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       },
       200,
     );
+  });
+
+  registerLibraryRoutes(instance, {
+    runtime,
+    resolveRequestId,
+    requireActiveSession,
+    checkDoubleSubmitCsrf,
+    csrfRejectedResponse: (c) =>
+      errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification."),
+    configUnavailableResponse: (c, message) => errorResponse(c, 503, "CONFIG_UNAVAILABLE", message),
   });
 
   instance.doc("/api/v1/openapi.json", OPENAPI_DOCUMENT_CONFIG);

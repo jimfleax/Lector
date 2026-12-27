@@ -6,8 +6,28 @@ import {
   UnauthorizedError,
   ValidationError,
 } from "@lector/application";
-import type { ErrorCode, SessionSummary, UserProfile } from "@lector/contracts";
-import { type SessionRecord, type UserRecord, isAdultAttested } from "@lector/domain";
+import type {
+  BookPreferences,
+  BookRecord as BookDto,
+  Collection,
+  CollectionMembership,
+  ErrorCode,
+  ReaderAnchor,
+  ReadingProgress,
+  SessionSummary,
+  UserProfile,
+} from "@lector/contracts";
+import { ReaderAnchorSchema } from "@lector/contracts";
+import {
+  type BookPreferencesRecord,
+  type BookRecord,
+  type CollectionMembershipRecord,
+  type CollectionRecord,
+  type ReadingProgressRecord,
+  type SessionRecord,
+  type UserRecord,
+  isAdultAttested,
+} from "@lector/domain";
 import { CsrfError, InvalidIdTokenError } from "./security/index.js";
 
 /**
@@ -80,6 +100,185 @@ export function toSessionSummary(session: SessionRecord): SessionSummary {
   return summary;
 }
 
+/**
+ * Maps a domain BookRecord to the public Book DTO.
+ * Never exposes ownerId, _id, local paths, or schemaVersion.
+ */
+export function toBookDto(book: BookRecord): BookDto {
+  const dto: BookDto = {
+    publicId: book.publicId,
+    title: book.title,
+    authors: [...book.authors],
+    format: book.format,
+    sources: book.sources.map((source) => {
+      const mapped: BookDto["sources"][number] = {
+        kind: source.kind,
+        importedAt: source.importedAt.toISOString(),
+      };
+      if (source.deviceId !== undefined) {
+        mapped.deviceId = source.deviceId;
+      }
+      if (source.driveFileId !== undefined) {
+        mapped.driveFileId = source.driveFileId;
+      }
+      if (source.driveRevisionId !== undefined) {
+        mapped.driveRevisionId = source.driveRevisionId;
+      }
+      if (source.isLectorManaged !== undefined) {
+        mapped.isLectorManaged = source.isLectorManaged;
+      }
+      return mapped;
+    }),
+    status: book.status,
+    createdAt: book.createdAt.toISOString(),
+    updatedAt: book.updatedAt.toISOString(),
+  };
+
+  if (book.description !== undefined) {
+    dto.description = book.description;
+  }
+  if (book.language !== undefined) {
+    dto.language = book.language;
+  }
+  if (book.originalFileName !== undefined) {
+    dto.originalFileName = book.originalFileName;
+  }
+  if (book.fileSizeBytes !== undefined) {
+    dto.fileSizeBytes = book.fileSizeBytes;
+  }
+  if (book.contentFingerprint !== undefined) {
+    dto.contentFingerprint = book.contentFingerprint;
+  }
+  if (book.cover !== undefined) {
+    const cover: NonNullable<BookDto["cover"]> = {
+      source: book.cover.source,
+    };
+    if (book.cover.driveFileId !== undefined) {
+      cover.driveFileId = book.cover.driveFileId;
+    }
+    dto.cover = cover;
+  }
+
+  return dto;
+}
+
+/**
+ * Maps a domain BookPreferencesRecord to the public BookPreferences DTO.
+ */
+export function toBookPreferencesDto(record: BookPreferencesRecord): BookPreferences {
+  const dto: BookPreferences = {
+    bookId: record.bookId,
+    format: record.format,
+    updatedAt: record.updatedAt.toISOString(),
+  };
+
+  if (record.epubLayout !== undefined) {
+    dto.layout = record.epubLayout;
+  }
+  if (record.fontFamily !== undefined) {
+    dto.fontFamily = record.fontFamily;
+  }
+  if (record.fontSize !== undefined) {
+    dto.fontSize = record.fontSize;
+  }
+  if (record.lineHeight !== undefined) {
+    dto.lineHeight = record.lineHeight;
+  }
+  if (record.margins !== undefined) {
+    dto.margin = record.margins;
+  }
+  if (record.theme !== undefined) {
+    dto.theme = record.theme;
+  }
+
+  return dto;
+}
+
+/**
+ * Returns default BookPreferences DTO when a book exists but has no saved preferences yet.
+ */
+export function toDefaultBookPreferencesDto(book: BookRecord): BookPreferences {
+  return {
+    bookId: book.publicId,
+    format: book.format,
+    updatedAt: book.updatedAt.toISOString(),
+  };
+}
+
+/**
+ * Maps a domain CollectionRecord to the public Collection DTO.
+ * Never exposes ownerId, _id, or schemaVersion.
+ */
+export function toCollectionDto(collection: CollectionRecord): Collection {
+  const dto: Collection = {
+    publicId: collection.publicId,
+    name: collection.name,
+    createdAt: collection.createdAt.toISOString(),
+    updatedAt: collection.updatedAt.toISOString(),
+  };
+
+  if (collection.description !== undefined) {
+    dto.description = collection.description;
+  }
+
+  return dto;
+}
+
+/**
+ * Maps a domain CollectionMembershipRecord to the public CollectionMembership DTO.
+ * Never exposes ownerId or internal fields.
+ */
+export function toCollectionMembershipDto(
+  membership: CollectionMembershipRecord,
+): CollectionMembership {
+  return {
+    collectionId: membership.collectionId,
+    bookId: membership.bookId,
+    addedAt: membership.addedAt.toISOString(),
+  };
+}
+
+/**
+ * Maps a domain ReadingProgressRecord to the public ReadingProgress DTO.
+ * Never exposes ownerId or schemaVersion.
+ */
+export function toReadingProgressDto(record: ReadingProgressRecord): ReadingProgress {
+  const dto: ReadingProgress = {
+    bookId: record.bookId,
+    format: record.format,
+    progress: record.progress,
+    revision: record.revision,
+    lastReadAt: record.lastReadAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+
+  if (record.location !== undefined) {
+    const parsedAnchor = ReaderAnchorSchema.safeParse(record.location);
+    if (parsedAnchor.success) {
+      dto.anchor = parsedAnchor.data as ReaderAnchor;
+    }
+  }
+  if (record.sourceDeviceId !== undefined) {
+    dto.sourceDeviceId = record.sourceDeviceId;
+  }
+
+  return dto;
+}
+
+/**
+ * Returns default ReadingProgress DTO when a book exists but has no saved progress yet.
+ */
+export function toDefaultReadingProgressDto(book: BookRecord): ReadingProgress {
+  return {
+    bookId: book.publicId,
+    format: book.format,
+    progress: 0,
+    revision: 0,
+    lastReadAt: book.createdAt.toISOString(),
+    updatedAt: book.updatedAt.toISOString(),
+  };
+}
+
 export interface MappedHttpError {
   readonly status: 400 | 401 | 403 | 404 | 409 | 500;
   readonly code: ErrorCode;
@@ -88,9 +287,12 @@ export interface MappedHttpError {
 
 /**
  * Maps known security and application errors to safe HTTP status/code/message tuples.
- * Unknown errors return a generic 500 without leaking internal messages or secrets.
+ * Unknown errors return null so callers produce a generic 500 without leaking internals.
  */
-export function mapErrorToHttp(error: unknown): MappedHttpError | null {
+export function mapErrorToHttp(
+  error: unknown,
+  scope: "auth" | "library" = "auth",
+): MappedHttpError | null {
   if (error instanceof InvalidIdTokenError) {
     return {
       status: 401,
@@ -118,8 +320,8 @@ export function mapErrorToHttp(error: unknown): MappedHttpError | null {
     if (error instanceof ForbiddenError) {
       return {
         status: 403,
-        code: "ACCOUNT_UNAVAILABLE",
-        message: "Account is unavailable.",
+        code: scope === "library" ? "FORBIDDEN" : "ACCOUNT_UNAVAILABLE",
+        message: scope === "library" ? "Access denied." : "Account is unavailable.",
       };
     }
     if (error instanceof ValidationError) {
@@ -137,6 +339,13 @@ export function mapErrorToHttp(error: unknown): MappedHttpError | null {
       };
     }
     if (error instanceof ConflictError) {
+      if (scope === "library") {
+        return {
+          status: 409,
+          code: "CONFLICT",
+          message: "Resource state conflict.",
+        };
+      }
       return {
         status: 409,
         code: "ACCOUNT_UNAVAILABLE",

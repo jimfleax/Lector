@@ -1,16 +1,26 @@
 import { randomUUID } from "node:crypto";
 import type {
+  BookPreferencesRepository,
+  BookRepository,
   Clock,
+  CollectionMembershipRepository,
+  CollectionRepository,
   ExternalIdentityRepository,
   GoogleIdTokenVerifier,
   IdGenerator,
   LoggerPort,
+  ReadingProgressRepository,
   SessionRepository,
   SessionTokenService,
   UserRepository,
 } from "@lector/application";
 import {
+  MongoBookPreferencesRepository,
+  MongoBookRepository,
+  MongoCollectionMembershipRepository,
+  MongoCollectionRepository,
   MongoExternalIdentityRepository,
+  MongoReadingProgressRepository,
   MongoSessionRepository,
   MongoUserRepository,
   connectDatabase,
@@ -40,6 +50,11 @@ export interface CreateAppDeps {
   readonly userRepo?: UserRepository | undefined;
   readonly identityRepo?: ExternalIdentityRepository | undefined;
   readonly sessionRepo?: SessionRepository | undefined;
+  readonly bookRepo?: BookRepository | undefined;
+  readonly bookPreferencesRepo?: BookPreferencesRepository | undefined;
+  readonly collectionRepo?: CollectionRepository | undefined;
+  readonly collectionMembershipRepo?: CollectionMembershipRepository | undefined;
+  readonly readingProgressRepo?: ReadingProgressRepository | undefined;
   readonly tokenService?: SessionTokenService | undefined;
   readonly pingDb?: ((timeoutMs: number) => Promise<"ok" | "unavailable">) | undefined;
   readonly ensureDbConnected?: ((uri: string) => Promise<unknown>) | undefined;
@@ -57,6 +72,14 @@ export interface ResolvedAuthDeps {
 export interface ResolvedGoogleAuthDeps extends ResolvedAuthDeps {
   readonly externalIdentities: ExternalIdentityRepository;
   readonly googleVerifier: GoogleIdTokenVerifier;
+}
+
+export interface ResolvedLibraryDeps {
+  readonly books: BookRepository;
+  readonly preferences: BookPreferencesRepository;
+  readonly collections: CollectionRepository;
+  readonly memberships: CollectionMembershipRepository;
+  readonly progress: ReadingProgressRepository;
 }
 
 function readNodeEnv(value: string | undefined): "development" | "test" | "production" {
@@ -148,6 +171,7 @@ export interface LazyRuntime {
   readonly logger: LoggerPort;
   readonly resolveAuthDeps: () => Promise<ResolvedAuthDeps | null>;
   readonly resolveGoogleAuthDeps: () => Promise<ResolvedGoogleAuthDeps | null>;
+  readonly resolveLibraryDeps: () => Promise<ResolvedLibraryDeps | null>;
   readonly checkDatabaseHealth: (
     timeoutMs: number,
   ) => Promise<"ok" | "unavailable" | "unconfigured">;
@@ -178,6 +202,11 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   let cachedMongoUserRepo: UserRepository | undefined;
   let cachedMongoIdentityRepo: ExternalIdentityRepository | undefined;
   let cachedMongoSessionRepo: SessionRepository | undefined;
+  let cachedMongoBookRepo: BookRepository | undefined;
+  let cachedMongoBookPreferencesRepo: BookPreferencesRepository | undefined;
+  let cachedMongoCollectionRepo: CollectionRepository | undefined;
+  let cachedMongoCollectionMembershipRepo: CollectionMembershipRepository | undefined;
+  let cachedMongoReadingProgressRepo: ReadingProgressRepository | undefined;
   let cachedTokenService: { secret: string; service: SessionTokenService } | undefined;
   let cachedVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
 
@@ -220,6 +249,46 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     }
     cachedMongoSessionRepo ??= new MongoSessionRepository();
     return cachedMongoSessionRepo;
+  };
+
+  const getBookRepo = (): BookRepository => {
+    if (deps.bookRepo !== undefined) {
+      return deps.bookRepo;
+    }
+    cachedMongoBookRepo ??= new MongoBookRepository();
+    return cachedMongoBookRepo;
+  };
+
+  const getBookPreferencesRepo = (): BookPreferencesRepository => {
+    if (deps.bookPreferencesRepo !== undefined) {
+      return deps.bookPreferencesRepo;
+    }
+    cachedMongoBookPreferencesRepo ??= new MongoBookPreferencesRepository();
+    return cachedMongoBookPreferencesRepo;
+  };
+
+  const getCollectionRepo = (): CollectionRepository => {
+    if (deps.collectionRepo !== undefined) {
+      return deps.collectionRepo;
+    }
+    cachedMongoCollectionRepo ??= new MongoCollectionRepository();
+    return cachedMongoCollectionRepo;
+  };
+
+  const getCollectionMembershipRepo = (): CollectionMembershipRepository => {
+    if (deps.collectionMembershipRepo !== undefined) {
+      return deps.collectionMembershipRepo;
+    }
+    cachedMongoCollectionMembershipRepo ??= new MongoCollectionMembershipRepository();
+    return cachedMongoCollectionMembershipRepo;
+  };
+
+  const getReadingProgressRepo = (): ReadingProgressRepository => {
+    if (deps.readingProgressRepo !== undefined) {
+      return deps.readingProgressRepo;
+    }
+    cachedMongoReadingProgressRepo ??= new MongoReadingProgressRepository();
+    return cachedMongoReadingProgressRepo;
   };
 
   const getTokenService = (config: AppConfig): SessionTokenService | null => {
@@ -298,6 +367,30 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     };
   };
 
+  const resolveLibraryDeps = async (): Promise<ResolvedLibraryDeps | null> => {
+    const config = getConfig();
+    const needsMongo =
+      deps.bookRepo === undefined ||
+      deps.bookPreferencesRepo === undefined ||
+      deps.collectionRepo === undefined ||
+      deps.collectionMembershipRepo === undefined ||
+      deps.readingProgressRepo === undefined;
+    if (needsMongo) {
+      if (config.mongodbUri === undefined) {
+        return null;
+      }
+      await ensureDbConnected(config.mongodbUri);
+    }
+
+    return {
+      books: getBookRepo(),
+      preferences: getBookPreferencesRepo(),
+      collections: getCollectionRepo(),
+      memberships: getCollectionMembershipRepo(),
+      progress: getReadingProgressRepo(),
+    };
+  };
+
   const checkDatabaseHealth = async (
     timeoutMs: number,
   ): Promise<"ok" | "unavailable" | "unconfigured"> => {
@@ -329,6 +422,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     logger,
     resolveAuthDeps,
     resolveGoogleAuthDeps,
+    resolveLibraryDeps,
     checkDatabaseHealth,
   };
 }
