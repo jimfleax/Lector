@@ -1,4 +1,5 @@
 import type { BookRecord } from "@lector/contracts";
+import type { ReaderEvent } from "@lector/reader-core";
 import { epubCapabilities } from "@lector/reader-epub";
 import { pdfCapabilities } from "@lector/reader-pdf";
 import { textCapabilities } from "@lector/reader-text";
@@ -11,6 +12,9 @@ import { ReaderShell } from "./ReaderShell.js";
 import { createEngineForFormat, defaultPdfWorkerUrl } from "./createEngineForFormat.js";
 import {
   EMPTY_CAPABILITIES,
+  type ReaderActivityEvent,
+  applyEngineDecorations,
+  bindReaderEngineEvents,
   createProgressSyncScheduler,
   deriveControlVisibility,
   fromContractAnchor,
@@ -97,6 +101,7 @@ describe("resolveSessionBookFile & missing-file prompt", () => {
           locator: null,
           progress: 0,
           toc: [],
+          selection: null,
           presentation: {},
           zoom: { mode: "fit-width" },
           errorMessage: null,
@@ -108,6 +113,8 @@ describe("resolveSessionBookFile & missing-file prompt", () => {
           applyPresentation: async () => {},
           setZoom: async () => {},
           stepPage: async () => {},
+          clearSelection: () => {},
+          applyDecorations: async () => {},
         },
       }),
     );
@@ -241,22 +248,35 @@ describe("anchor conversion adapters", () => {
     const pdfContract = toContractAnchor({
       kind: "pdf",
       page: 3,
-      rects: [[0.1, 0.2, 0.3, 0.4]],
+      rects: [[0.1, 0.2, 0.4, 0.6]],
     });
-    expect(pdfContract).toEqual({
-      kind: "pdf",
-      page: 3,
-      rects: [{ x: 0.1, y: 0.2, width: 0.3, height: 0.4 }],
-    });
-    expect(fromContractAnchor(pdfContract)).toEqual({
-      format: "pdf",
-      version: 1,
-      payload: { kind: "pdf", page: 3, rects: [[0.1, 0.2, 0.3, 0.4]] },
-    });
+    expect(pdfContract.kind).toBe("pdf");
+    if (pdfContract.kind === "pdf") {
+      expect(pdfContract.page).toBe(3);
+      expect(pdfContract.rects?.[0]?.x).toBeCloseTo(0.1, 10);
+      expect(pdfContract.rects?.[0]?.y).toBeCloseTo(0.2, 10);
+      expect(pdfContract.rects?.[0]?.width).toBeCloseTo(0.3, 10);
+      expect(pdfContract.rects?.[0]?.height).toBeCloseTo(0.4, 10);
+    }
+    const pdfRoundTrip = fromContractAnchor(pdfContract);
+    expect(pdfRoundTrip.format).toBe("pdf");
+    expect(pdfRoundTrip.version).toBe(1);
+    expect(pdfRoundTrip.payload.kind).toBe("pdf");
+    if (pdfRoundTrip.payload.kind === "pdf") {
+      expect(pdfRoundTrip.payload.page).toBe(3);
+      expect(pdfRoundTrip.payload.rects?.[0]?.[0]).toBeCloseTo(0.1, 10);
+      expect(pdfRoundTrip.payload.rects?.[0]?.[1]).toBeCloseTo(0.2, 10);
+      expect(pdfRoundTrip.payload.rects?.[0]?.[2]).toBeCloseTo(0.4, 10);
+      expect(pdfRoundTrip.payload.rects?.[0]?.[3]).toBeCloseTo(0.6, 10);
+    }
 
     const txtContract = toContractAnchor({ kind: "txt", startOffset: 42, endOffset: 50 });
-    expect(txtContract).toEqual({ kind: "txt", offset: 42 });
-    expect(fromContractAnchor(txtContract).payload).toMatchObject({ kind: "txt", startOffset: 42 });
+    expect(txtContract).toEqual({ kind: "txt", offset: 42, startOffset: 42, endOffset: 50 });
+    expect(fromContractAnchor(txtContract).payload).toMatchObject({
+      kind: "txt",
+      startOffset: 42,
+      endOffset: 50,
+    });
 
     const htmlContract = toContractAnchor({
       kind: "html",
@@ -264,9 +284,16 @@ describe("anchor conversion adapters", () => {
       endOffset: 20,
       cssSelector: "p:nth-of-type(2)",
     });
-    expect(htmlContract).toEqual({ kind: "html", selector: "p:nth-of-type(2)" });
+    expect(htmlContract).toEqual({
+      kind: "html",
+      selector: "p:nth-of-type(2)",
+      startOffset: 10,
+      endOffset: 20,
+    });
     expect(fromContractAnchor(htmlContract).payload).toMatchObject({
       kind: "html",
+      startOffset: 10,
+      endOffset: 20,
       cssSelector: "p:nth-of-type(2)",
     });
 
@@ -281,5 +308,127 @@ describe("anchor conversion adapters", () => {
       href: "chapter1.xhtml",
       progression: 0.5,
     });
+  });
+});
+
+describe("reader event bridge (selection, activity, decorations)", () => {
+  it("emits zero activity events on idle mount/ready and fires on real locationchange/selectionchange", () => {
+    const events: ReaderActivityEvent[] = [];
+    const schedule = vi.fn();
+    const onSelectionChange = vi.fn();
+    const onCapabilitiesChange = vi.fn();
+    const onLocatorChange = vi.fn();
+    const onProgressChange = vi.fn();
+    const onError = vi.fn();
+
+    const listeners = new Set<(event: ReaderEvent) => void>();
+    const fakeEngine = {
+      format: "txt" as const,
+      capabilities: textCapabilities,
+      open: async () => {},
+      close: async () => {},
+      goTo: async () => {},
+      getCurrentLocation: async () => null,
+      getProgress: async () => null,
+      applyPresentation: async () => {},
+      subscribe: (listener: (event: ReaderEvent) => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+
+    const unsubscribe = bindReaderEngineEvents({
+      bookId: BOOK_ID,
+      engine: fakeEngine,
+      scheduler: { schedule, flush: async () => {}, cancel: () => {} },
+      onCapabilitiesChange,
+      onLocatorChange,
+      onProgressChange,
+      onSelectionChange,
+      onError,
+      onActivityEvent: (evt) => events.push(evt),
+    });
+
+    for (const l of listeners) {
+      l({ type: "ready", capabilities: textCapabilities });
+      l({ type: "capabilitieschange", capabilities: textCapabilities });
+    }
+    expect(events).toHaveLength(0);
+    expect(schedule).not.toHaveBeenCalled();
+
+    const locator = {
+      format: "txt" as const,
+      engine: "reader-text",
+      native: { kind: "txt" as const, startOffset: 10, endOffset: 25 },
+      progression: 0.25,
+    };
+    for (const l of listeners) {
+      l({ type: "locationchange", locator });
+    }
+    expect(events).toHaveLength(1);
+    expect(events[0]?.type).toBe("locationchange");
+    expect(schedule).toHaveBeenCalledTimes(1);
+
+    const selection = {
+      locator,
+      text: "selected phrase",
+      prefix: "before ",
+      suffix: " after",
+    };
+    for (const l of listeners) {
+      l({ type: "selectionchange", selection });
+    }
+    expect(onSelectionChange).toHaveBeenCalledWith(selection);
+    expect(events).toHaveLength(2);
+    expect(events[1]?.type).toBe("selectionchange");
+
+    for (const l of listeners) {
+      l({ type: "selectionchange", selection: null });
+    }
+    expect(onSelectionChange).toHaveBeenCalledWith(null);
+    expect(events).toHaveLength(3);
+
+    unsubscribe();
+    expect(listeners.size).toBe(0);
+  });
+
+  it("applies decorations when engine implements DecoratableReaderEngine and no-ops otherwise", async () => {
+    const decorations = [
+      {
+        id: "dec-1",
+        anchor: {
+          format: "txt" as const,
+          version: 1,
+          payload: { kind: "txt" as const, startOffset: 0, endOffset: 5 },
+        },
+        kind: "highlight" as const,
+        color: "yellow",
+      },
+    ];
+
+    const nonDecoratable = {
+      format: "txt" as const,
+      capabilities: textCapabilities,
+      open: async () => {},
+      close: async () => {},
+      goTo: async () => {},
+      getCurrentLocation: async () => null,
+      getProgress: async () => null,
+      applyPresentation: async () => {},
+      subscribe: () => () => {},
+    };
+    await expect(applyEngineDecorations(nonDecoratable, decorations)).resolves.toBeUndefined();
+    await expect(applyEngineDecorations(null, decorations)).resolves.toBeUndefined();
+
+    const applySpy = vi.fn().mockResolvedValue(undefined);
+    const decoratable = {
+      ...nonDecoratable,
+      applyDecorations: applySpy,
+    };
+    await applyEngineDecorations(decoratable, decorations);
+    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(applySpy).toHaveBeenCalledWith(decorations);
   });
 });
