@@ -21,6 +21,7 @@ export interface AuthPanelProps {
   readonly alphaPolicyVersion?: string;
   readonly initialUser?: UserProfile | null;
   readonly onAuthStateChange?: (view: AuthView, user: UserProfile | null) => void;
+  readonly onBeforeLogout?: () => Promise<boolean> | boolean;
 }
 
 export interface PromptMomentNotification {
@@ -244,6 +245,7 @@ export function AuthPanel({
   alphaPolicyVersion = ALPHA_POLICY_VERSION,
   initialUser = null,
   onAuthStateChange,
+  onBeforeLogout,
 }: AuthPanelProps) {
   const apiClient = useMemo(
     () => client ?? createAuthApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
@@ -481,6 +483,12 @@ export function AuthPanel({
 
   const handleSignOut = useCallback(async () => {
     setErrorMessage(null);
+    if (onBeforeLogout) {
+      const allowed = await onBeforeLogout();
+      if (!allowed) {
+        return;
+      }
+    }
     setBusy(true);
     try {
       await apiClient.logout();
@@ -492,7 +500,7 @@ export function AuthPanel({
     } finally {
       setBusy(false);
     }
-  }, [apiClient]);
+  }, [apiClient, onBeforeLogout]);
 
   useEffect(() => {
     onAuthStateChange?.(view, user);
