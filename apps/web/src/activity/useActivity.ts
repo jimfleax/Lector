@@ -1,0 +1,141 @@
+import type {
+  ActivityStatsSummary,
+  ReadingActivityQuery,
+  ReadingGoal,
+  ReadingSession,
+  UpsertReadingGoalRequest,
+} from "@lector/contracts";
+import { useCallback, useEffect, useState } from "react";
+import { type ActivityApiClient, ActivityApiError } from "./api.js";
+
+export function toSafeActivityErrorMessage(error: unknown): string {
+  if (error instanceof ActivityApiError) {
+    switch (error.code) {
+      case "CSRF_REJECTED":
+        return "Security check failed. Please refresh the page and try again.";
+      case "UNAUTHENTICATED":
+        return "Your session expired. Please sign in again.";
+      case "NOT_FOUND":
+        return "Reading activity data was not found.";
+      case "VALIDATION_ERROR":
+        return "Invalid reading activity or goal values. Please check your input.";
+      default:
+        return "Unable to load or save reading activity. Please try again.";
+    }
+  }
+  return "Something went wrong while accessing reading activity. Please try again.";
+}
+
+export interface UseActivityOptions {
+  readonly autoLoad?: boolean;
+  readonly query?: Partial<ReadingActivityQuery>;
+}
+
+export interface UseActivityResult {
+  readonly summary: ActivityStatsSummary | null;
+  readonly sessions: readonly ReadingSession[];
+  readonly nextCursor: string | null;
+  readonly goals: ReadingGoal | null;
+  readonly loading: boolean;
+  readonly savingGoals: boolean;
+  readonly errorMessage: string | null;
+  refresh(queryOverride?: Partial<ReadingActivityQuery>): Promise<void>;
+  loadGoals(): Promise<ReadingGoal | null>;
+  saveGoals(input: UpsertReadingGoalRequest): Promise<ReadingGoal | null>;
+  clearError(): void;
+}
+
+export function useActivity(
+  api: ActivityApiClient,
+  options: UseActivityOptions = {},
+): UseActivityResult {
+  const { autoLoad = false, query: initialQuery } = options;
+
+  const [summary, setSummary] = useState<ActivityStatsSummary | null>(null);
+  const [sessions, setSessions] = useState<readonly ReadingSession[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [goals, setGoals] = useState<ReadingGoal | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [savingGoals, setSavingGoals] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const clearError = useCallback(() => {
+    setErrorMessage(null);
+  }, []);
+
+  const refresh = useCallback(
+    async (queryOverride?: Partial<ReadingActivityQuery>) => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const [activityPage, currentGoals] = await Promise.all([
+          api.getReadingActivity(queryOverride ?? initialQuery),
+          api.getReadingGoals(),
+        ]);
+        setSummary(activityPage.summary);
+        setSessions(activityPage.sessions);
+        setNextCursor(activityPage.nextCursor);
+        setGoals(currentGoals);
+      } catch (error) {
+        setErrorMessage(toSafeActivityErrorMessage(error));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api, initialQuery],
+  );
+
+  const loadGoals = useCallback(async (): Promise<ReadingGoal | null> => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const currentGoals = await api.getReadingGoals();
+      setGoals(currentGoals);
+      return currentGoals;
+    } catch (error) {
+      setErrorMessage(toSafeActivityErrorMessage(error));
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  const saveGoals = useCallback(
+    async (input: UpsertReadingGoalRequest): Promise<ReadingGoal | null> => {
+      setSavingGoals(true);
+      setErrorMessage(null);
+      try {
+        const saved = await api.upsertReadingGoals(input);
+        setGoals(saved);
+        return saved;
+      } catch (error) {
+        setErrorMessage(toSafeActivityErrorMessage(error));
+        return null;
+      } finally {
+        setSavingGoals(false);
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    if (!autoLoad) {
+      return;
+    }
+    void refresh();
+  }, [autoLoad, refresh]);
+
+  return {
+    summary,
+    sessions,
+    nextCursor,
+    goals,
+    loading,
+    savingGoals,
+    errorMessage,
+    refresh,
+    loadGoals,
+    saveGoals,
+    clearError,
+  };
+}
