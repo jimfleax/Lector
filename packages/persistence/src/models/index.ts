@@ -1,4 +1,9 @@
 export {
+  AnnotationModel,
+  annotationSchema,
+  type AnnotationDoc,
+} from "./annotation.model.js";
+export {
   BookModel,
   bookSchema,
   type BookCoverDoc,
@@ -37,10 +42,20 @@ export {
   type MigrationLockDoc,
 } from "./migration-lock.model.js";
 export {
+  ReadingGoalModel,
+  readingGoalSchema,
+  type ReadingGoalDoc,
+} from "./reading-goal.model.js";
+export {
   ReadingProgressModel,
   readingProgressSchema,
   type ReadingProgressDoc,
 } from "./reading-progress.model.js";
+export {
+  ReadingSessionModel,
+  readingSessionSchema,
+  type ReadingSessionDoc,
+} from "./reading-session.model.js";
 export { SessionModel, sessionSchema, type SessionDoc } from "./session.model.js";
 export {
   UserModel,
@@ -49,3 +64,8 @@ export {
   type UserEligibilityDoc,
   type UserPreferencesDoc,
 } from "./user.model.js";
+export {
+  VocabularyEntryModel,
+  vocabularyEntrySchema,
+  type VocabularyEntryDoc,
+} from "./vocabulary-entry.model.js";
