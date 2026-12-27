@@ -10,7 +10,7 @@ const FORBIDDEN_VITE_KEY_PATTERNS: readonly RegExp[] = [
   /PRIVATE/i,
   /TOKEN_ENCRYPTION/i,
   /API_KEY/i,
-  /MONGODB_URI/i,
+  /MONGODB_/i,
   /PASSWORD/i,
   /ACCESS_KEY/i,
   /ENCRYPTION_KEY/i,
