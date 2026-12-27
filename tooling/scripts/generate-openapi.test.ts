@@ -1,0 +1,73 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  canonicalizeJson,
+  runGenerateOpenApi,
+  serializeOpenApiDocument,
+} from "./generate-openapi.js";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe("generate-openapi", () => {
+  it("canonicalizes nested object keys recursively while keeping array order", () => {
+    const input = {
+      z: 1,
+      a: {
+        d: "x",
+        b: [{ y: 2, a: 1 }, "keep"],
+      },
+    };
+    expect(JSON.stringify(canonicalizeJson(input))).toBe(
+      JSON.stringify({
+        a: {
+          b: [{ a: 1, y: 2 }, "keep"],
+          d: "x",
+        },
+        z: 1,
+      }),
+    );
+  });
+
+  it("serializes deterministically with 2-space indent and trailing newline", () => {
+    const first = serializeOpenApiDocument();
+    const second = serializeOpenApiDocument();
+    expect(first).toBe(second);
+    expect(first.endsWith("\n")).toBe(true);
+
+    const parsed = JSON.parse(first) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+    };
+    expect(parsed.openapi).toBe("3.1.0");
+    expect(Object.keys(parsed.paths)).toEqual([
+      "/api/v1/health",
+      "/api/v1/health/live",
+      "/api/v1/health/ready",
+    ]);
+  });
+
+  it("exits 0 on matching --check and 1 on drifted file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lector-openapi-"));
+    tempDirs.push(dir);
+    const outFile = join(dir, "openapi.json");
+
+    expect(runGenerateOpenApi([], outFile)).toBe(0);
+    const written = readFileSync(outFile, "utf8");
+    expect(written).toBe(serializeOpenApiDocument());
+    expect(runGenerateOpenApi(["--check"], outFile)).toBe(0);
+
+    writeFileSync(outFile, `${written}\n`, "utf8");
+    expect(runGenerateOpenApi(["--check"], outFile)).toBe(1);
+  });
+});

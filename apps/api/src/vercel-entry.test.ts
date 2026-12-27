@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { HealthEnvelopeSchema, PublicIdSchema } from "@lector/contracts";
 import { describe, expect, it } from "vitest";
 import vercelApp from "./app.js";
 
@@ -47,7 +48,7 @@ describe("vercel.json services configuration", () => {
     expect(config.services?.web).toBeDefined();
 
     for (const key of DISALLOWED_TOP_LEVEL_KEYS) {
-      expect(Object.prototype.hasOwnProperty.call(config, key)).toBe(false);
+      expect(Object.hasOwn(config, key)).toBe(false);
     }
 
     expect(config.services?.api?.bindings).toBeUndefined();
@@ -74,12 +75,16 @@ describe("vercel.json services configuration", () => {
 });
 
 describe("vercel default Hono app export", () => {
-  it("handles GET /api/v1/health via default export", async () => {
+  it("handles GET /api/v1/health/live with A2 envelope via default export", async () => {
     expect(vercelApp).toBeDefined();
-    const res = await vercelApp.request("/api/v1/health");
+    const res = await vercelApp.request("/api/v1/health/live");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { status: string; service: string };
-    expect(body.status).toBe("ok");
-    expect(body.service).toBe("lector-api");
+    const headerId = res.headers.get("X-Request-Id");
+    expect(PublicIdSchema.safeParse(headerId).success).toBe(true);
+
+    const body = HealthEnvelopeSchema.parse(await res.json());
+    expect(body.data.status).toBe("ok");
+    expect(body.data.service).toBe("lector-api");
+    expect(body.meta?.requestId).toBe(headerId);
   });
 });

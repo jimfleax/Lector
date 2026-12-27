@@ -1,12 +1,13 @@
 import { serve } from "@hono/node-server";
 import { app } from "./app.js";
+import { parseApiEnv } from "./env.js";
 
-const port = Number(process.env.PORT ?? 3001);
+const env = parseApiEnv(process.env);
 
 serve(
   {
     fetch: app.fetch,
-    port,
+    port: env.PORT,
   },
   (info) => {
     console.log(`Lector API listening on http://localhost:${info.port}`);
