@@ -38,3 +38,6 @@ scratch/*
 # Electron / packaging
 release/
 out/
+
+# Vercel
+.vercel/
