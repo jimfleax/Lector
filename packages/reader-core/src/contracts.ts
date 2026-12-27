@@ -103,8 +103,8 @@ export interface ReaderCapabilities {
   readonly fontAdjustment: boolean;
   readonly themeAdjustment: boolean;
   readonly textSelection: boolean;
-  readonly zoom: boolean;
-  readonly toc: boolean;
+  readonly zoom?: boolean | undefined;
+  readonly toc?: boolean | undefined;
 }
 
 export type ReaderEvent =
