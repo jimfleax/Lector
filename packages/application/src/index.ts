@@ -8,6 +8,8 @@ export * from "./activity-use-cases.js";
 export * from "./annotation-ports.js";
 export * from "./annotation-use-cases.js";
 export * from "./authz.js";
+export * from "./drive-ports.js";
+export * from "./drive-use-cases.js";
 export * from "./errors.js";
 export * from "./library-ports.js";
 export * from "./library-use-cases.js";
