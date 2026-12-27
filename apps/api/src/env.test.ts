@@ -13,6 +13,8 @@ describe("parseApiEnv", () => {
     expect(dev.API_BASE_URL).toBe("http://localhost:3001");
     expect(dev.WEB_ORIGIN).toBe("http://localhost:5173");
     expect(dev.OPENROUTER_BASE_URL).toBe("https://openrouter.ai/api/v1");
+    expect(dev.DRIVE_TOKEN_KEY_VERSION).toBe("v1");
+    expect(dev.DRIVE_TOKEN_ENCRYPTION_KEY_PREV).toBeUndefined();
 
     const test = parseApiEnv({ NODE_ENV: "test" });
     expect(test.NODE_ENV).toBe("test");
@@ -70,6 +72,33 @@ describe("parseApiEnv", () => {
     expect(env.VERCEL_ENV).toBe("production");
     expect(env.MONGODB_URI).toContain("lector_prod");
     expect(env.DRIVE_TOKEN_ENCRYPTION_KEY).toBe(VALID_32_BYTE_BASE64);
+    expect(env.DRIVE_TOKEN_KEY_VERSION).toBe("v1");
+  });
+
+  it("validates DRIVE_TOKEN_KEY_VERSION and DRIVE_TOKEN_ENCRYPTION_KEY_PREV without echoing secrets", () => {
+    const prevKey = Buffer.alloc(32, 9).toString("base64");
+    const env = parseApiEnv({
+      NODE_ENV: "development",
+      DRIVE_TOKEN_ENCRYPTION_KEY: VALID_32_BYTE_BASE64,
+      DRIVE_TOKEN_KEY_VERSION: "v2",
+      DRIVE_TOKEN_ENCRYPTION_KEY_PREV: prevKey,
+    });
+    expect(env.DRIVE_TOKEN_KEY_VERSION).toBe("v2");
+    expect(env.DRIVE_TOKEN_ENCRYPTION_KEY_PREV).toBe(prevKey);
+
+    const badPrevKey = "bad-prev-encryption-key-secret!!";
+    let caught: Error | undefined;
+    try {
+      parseApiEnv({
+        NODE_ENV: "development",
+        DRIVE_TOKEN_ENCRYPTION_KEY_PREV: badPrevKey,
+      });
+    } catch (err) {
+      caught = err as Error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught?.message).toContain("DRIVE_TOKEN_ENCRYPTION_KEY_PREV");
+    expect(caught?.message).not.toContain(badPrevKey);
   });
 
   it("rejects invalid MONGODB_URI, SESSION_SECRET, and DRIVE_TOKEN_ENCRYPTION_KEY without echoing secrets", () => {

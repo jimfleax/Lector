@@ -41,3 +41,20 @@ export {
   type MetadataLogger,
 } from "./logger.js";
 export { generateOpaqueToken, hashSessionToken, verifyTokenHash } from "./session-crypto.js";
+export {
+  DriveTokenCryptoError,
+  createDriveDownloadTicketService,
+  createDriveOAuthStateService,
+  createDriveTokenCipher,
+  type CreateDriveTokenCipherOptions,
+  type DriveDownloadTicketClaims,
+  type DriveDownloadTicketService,
+  type DriveOAuthStateClaims,
+  type DriveOAuthStateService,
+  type DriveTokenCipher,
+  type DriveTokenCryptoErrorCode,
+  type EncryptedDriveTokenEnvelope,
+  type SignDriveDownloadTicketInput,
+  type SignDriveOAuthStateInput,
+  type VerifyDriveDownloadTicketExpected,
+} from "./drive-crypto.js";
