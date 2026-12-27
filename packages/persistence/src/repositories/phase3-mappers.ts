@@ -122,6 +122,7 @@ export function toVocabularyEntryRecord(
     language?: string;
     context?: string;
     note?: string;
+    aiDefinition?: string;
     sourceAnnotationId?: PublicId;
     reviewStatus: VocabularyEntryRecord["reviewStatus"];
     createdAt: Date;
@@ -151,6 +152,9 @@ export function toVocabularyEntryRecord(
   }
   if (doc.note !== undefined) {
     record.note = doc.note;
+  }
+  if (doc.aiDefinition !== undefined) {
+    record.aiDefinition = doc.aiDefinition;
   }
   if (doc.sourceAnnotationId !== undefined) {
     record.sourceAnnotationId = doc.sourceAnnotationId;

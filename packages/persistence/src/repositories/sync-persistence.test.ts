@@ -68,6 +68,7 @@ describe("sync Mongoose schemas & indexes", () => {
       "0003_annotations_vocab_activity_indexes",
       "0004_sync_indexes",
       "0005_drive_credentials_indexes",
+      "0006_ai_indexes",
     ]);
   });
 });
