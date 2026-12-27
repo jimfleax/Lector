@@ -1,6 +1,6 @@
 /**
  * @lector/reader-pdf
- * PDF.js adapter boundary (Phase 2).
+ * PDF.js display-layer adapter boundary (Phase 2).
  */
 import type { ReaderCapabilities } from "@lector/reader-core";
 
@@ -10,4 +10,9 @@ export const pdfCapabilities: ReaderCapabilities = {
   fontAdjustment: false,
   themeAdjustment: true,
   textSelection: true,
+  zoom: true,
+  toc: true,
 };
+
+export * from "./coordinates.js";
+export * from "./pdf-engine.js";
