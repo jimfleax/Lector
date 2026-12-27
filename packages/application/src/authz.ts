@@ -9,7 +9,23 @@ export interface Actor {
   readonly platform: DevicePlatform;
 }
 
-export type AuthzAction = "user:read_self" | "user:update_self" | "session:revoke_self";
+export type AuthzAction =
+  | "user:read_self"
+  | "user:update_self"
+  | "session:revoke_self"
+  | "book:read"
+  | "book:create"
+  | "book:update"
+  | "book:delete"
+  | "book_preferences:read"
+  | "book_preferences:update"
+  | "collection:read"
+  | "collection:create"
+  | "collection:update"
+  | "collection:delete"
+  | "collection_membership:write"
+  | "progress:read"
+  | "progress:write";
 
 export interface AuthzResource {
   readonly ownerId?: PublicId | undefined;
@@ -19,6 +35,19 @@ const OWNER_SCOPED_ACTIONS: ReadonlySet<string> = new Set<AuthzAction>([
   "user:read_self",
   "user:update_self",
   "session:revoke_self",
+  "book:read",
+  "book:create",
+  "book:update",
+  "book:delete",
+  "book_preferences:read",
+  "book_preferences:update",
+  "collection:read",
+  "collection:create",
+  "collection:update",
+  "collection:delete",
+  "collection_membership:write",
+  "progress:read",
+  "progress:write",
 ]);
 
 /**
