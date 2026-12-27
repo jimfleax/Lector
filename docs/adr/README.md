@@ -17,6 +17,7 @@ Lightweight records capturing Phase 0 tooling, contract, deployment, and testing
 | [0009](./0009-epub-engine-readium-web.md) | EPUB Engine — Readium Web + Safe `fflate` ZIP→RWPM Bridge | Provisional | `D-06`, `D-07`, `D-20`, `D-40`, `D-42`, `T-14`, `T-17`, `T-19`, `T-20`, `T-42`, `T-43`, `T-49`, `T-51`, `R-02`, `R-23` |
 | [0010](./0010-pdfjs-and-html-sanitization.md) | PDF.js Local Worker and DOMPurify Sandboxed HTML | Accepted | `D-06`, `D-07`, `D-20`, `D-40`, `T-15`, `T-17`, `T-20`, `T-42`, `T-43`, `T-49`, `R-23` |
 | [0011](./0011-format-capability-matrix-and-import-validation.md) | Format Capability Matrix and Untrusted Import Validation Limits | Accepted | `D-03`, `D-07`, `D-09`, `D-20`, `D-21`, `D-22`, `D-24`, `D-40`, `D-43`, `T-13`, `T-18`, `T-42`, `T-43`, `T-49`, `R-03`, `R-04`, `R-23` |
+| [0012](./0012-offline-storage-and-sync-protocol.md) | Offline Storage and Synchronization Protocol | Accepted | `D-25`, `D-32`, `D-40`, `D-52`, `D-58`, `T-10`, `T-13`, `T-21`, `T-24`, `T-25`, `T-26`, `T-27`, `R-05`, `R-06`, `R-07`, `R-08`, `R-28` |
 
 ## Format
 
