@@ -13,7 +13,11 @@ import {
   type VocabularyListQuery,
   VocabularyListQuerySchema,
 } from "@lector/contracts";
-import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, readCookieValue } from "../auth/api-client.js";
+import {
+  CSRF_HEADER_NAME,
+  readCookieValue,
+  resolveCsrfTokenFromCookies,
+} from "../auth/api-client.js";
 import type { PaginatedResult } from "../library/api.js";
 
 export class VocabularyApiError extends Error {
@@ -105,17 +109,7 @@ export function createVocabularyApiClient(
   const readCookie = options.getCookie ?? defaultGetCookie;
 
   function resolveCsrfToken(): string | undefined {
-    const cookieValue = readCookie(CSRF_COOKIE_NAME);
-    if (cookieValue !== undefined && cookieValue !== "") {
-      if (cookieValue.includes("=")) {
-        const extracted = readCookieValue(cookieValue, CSRF_COOKIE_NAME);
-        if (extracted !== undefined) {
-          return extracted;
-        }
-      }
-      return cookieValue;
-    }
-    return options.getCsrfToken?.();
+    return resolveCsrfTokenFromCookies(readCookie, options.getCsrfToken);
   }
 
   async function requestJson(

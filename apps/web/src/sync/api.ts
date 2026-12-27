@@ -19,7 +19,11 @@ import {
   type SyncStatusData,
   SyncStatusResponseEnvelopeSchema,
 } from "@lector/contracts";
-import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, readCookieValue } from "../auth/api-client.js";
+import {
+  CSRF_HEADER_NAME,
+  readCookieValue,
+  resolveCsrfTokenFromCookies,
+} from "../auth/api-client.js";
 
 /**
  * Typed HTTP client for Phase 4 sync endpoints (NO /sync/ack).
@@ -119,17 +123,7 @@ export function createSyncApiClient(options: CreateSyncApiClientOptions): SyncAp
   const readCookie = options.getCookie ?? defaultGetCookie;
 
   function resolveCsrfToken(): string | undefined {
-    const cookieValue = readCookie(CSRF_COOKIE_NAME);
-    if (cookieValue !== undefined && cookieValue !== "") {
-      if (cookieValue.includes("=")) {
-        const extracted = readCookieValue(cookieValue, CSRF_COOKIE_NAME);
-        if (extracted !== undefined) {
-          return extracted;
-        }
-      }
-      return cookieValue;
-    }
-    return options.getCsrfToken?.();
+    return resolveCsrfTokenFromCookies(readCookie, options.getCsrfToken);
   }
 
   async function requestJson(

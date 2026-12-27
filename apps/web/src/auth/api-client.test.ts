@@ -1,6 +1,14 @@
 import type { AuthenticatedSessionData, UserProfile } from "@lector/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { AuthApiError, createAuthApiClient, readCookieValue } from "./api-client.js";
+import {
+  AuthApiError,
+  CSRF_COOKIE_INSECURE,
+  CSRF_COOKIE_NAMES,
+  CSRF_COOKIE_SECURE,
+  createAuthApiClient,
+  readCookieValue,
+  resolveCsrfTokenFromCookies,
+} from "./api-client.js";
 
 const REQUEST_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -56,6 +64,61 @@ function getFetchCall(
   }
   return [call[0], call[1]];
 }
+
+describe("resolveCsrfTokenFromCookies", () => {
+  it("exports secure and insecure CSRF cookie names in preference order", () => {
+    expect(CSRF_COOKIE_SECURE).toBe("__Host-lector_csrf");
+    expect(CSRF_COOKIE_INSECURE).toBe("lector_csrf");
+    expect(CSRF_COOKIE_NAMES).toEqual(["__Host-lector_csrf", "lector_csrf"]);
+  });
+
+  it("prefers __Host-lector_csrf over lector_csrf and fallback", () => {
+    const token = resolveCsrfTokenFromCookies(
+      (name) => (name === "__Host-lector_csrf" ? "secure-tok" : "dev-tok"),
+      () => "fallback-tok",
+    );
+    expect(token).toBe("secure-tok");
+  });
+
+  it("extracts __Host-lector_csrf from full cookie header string", () => {
+    const token = resolveCsrfTokenFromCookies(
+      () => "other=1; __Host-lector_csrf=secure-tok; extra=2",
+      () => "fallback-tok",
+    );
+    expect(token).toBe("secure-tok");
+  });
+
+  it("falls through to lector_csrf when full cookie header string only contains lector_csrf", () => {
+    const token = resolveCsrfTokenFromCookies(
+      () => "other=1; lector_csrf=dev-tok; extra=2",
+      () => "fallback-tok",
+    );
+    expect(token).toBe("dev-tok");
+  });
+
+  it("returns raw cookie value when no equals sign is present", () => {
+    const token = resolveCsrfTokenFromCookies(
+      (name) => (name === "lector_csrf" ? "raw-dev-tok" : undefined),
+      () => "fallback-tok",
+    );
+    expect(token).toBe("raw-dev-tok");
+  });
+
+  it("returns normalized fallback when neither cookie exists", () => {
+    expect(
+      resolveCsrfTokenFromCookies(
+        () => undefined,
+        () => "fallback-tok",
+      ),
+    ).toBe("fallback-tok");
+    expect(
+      resolveCsrfTokenFromCookies(
+        () => "",
+        () => "",
+      ),
+    ).toBeUndefined();
+  });
+});
 
 describe("readCookieValue", () => {
   it("extracts URL-decoded cookie value by exact name", () => {
@@ -162,6 +225,36 @@ describe("createAuthApiClient", () => {
 
     const [, refreshInit] = getFetchCall(fetchFn, 1);
     expect(new Headers(refreshInit?.headers).get("X-CSRF-Token")).toBe("cookie-csrf-token-999");
+  });
+
+  it("prefers __Host-lector_csrf cookie over lector_csrf and cached session csrfToken", async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: makeAuthData({ csrfToken: "old-cached-token" }),
+          meta: { requestId: REQUEST_ID },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: makeAuthData({ csrfToken: "rotated-csrf" }),
+          meta: { requestId: REQUEST_ID },
+        }),
+      );
+
+    const client = createAuthApiClient({
+      baseUrl: "/api/v1",
+      fetchFn,
+      getCookie: (name) =>
+        name === "__Host-lector_csrf" ? "secure-cookie-token" : "insecure-cookie-token",
+    });
+
+    await client.getSession();
+    await client.refreshSession();
+
+    const [, refreshInit] = getFetchCall(fetchFn, 1);
+    expect(new Headers(refreshInit?.headers).get("X-CSRF-Token")).toBe("secure-cookie-token");
   });
 
   it("sends X-CSRF-Protection: 1 and credentials include on POST /auth/google", async () => {

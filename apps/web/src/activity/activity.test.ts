@@ -13,7 +13,7 @@ import { GoalsEditor } from "./GoalsEditor.js";
 import type { ActivityApiClient } from "./api.js";
 import type { UseActivityResult } from "./useActivity.js";
 import { saveGoalsWithActivityRefresh, toSafeActivityErrorMessage } from "./useActivity.js";
-import { ActivityApiError } from "./api.js";
+import { ActivityApiError, createActivityApiClient } from "./api.js";
 
 const BOOK_ID = "44444444-4444-4444-8444-444444444444";
 const SESSION_ID = "66666666-6666-4666-8666-666666666666";
@@ -109,6 +109,37 @@ function createMockActivityApi(): {
     updateReadingSession,
   };
 }
+
+describe("createActivityApiClient CSRF header", () => {
+  it("sends X-CSRF-Token from __Host-lector_csrf cookie on startReadingSession", async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: makeSession(),
+          meta: { requestId: "11111111-1111-4111-8111-111111111111" },
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const api = createActivityApiClient({
+      baseUrl: "/api/v1",
+      fetchFn,
+      getCookie: () => "__Host-lector_csrf=secure-activity-csrf",
+    });
+
+    await api.startReadingSession({
+      bookId: BOOK_ID,
+      source: "web",
+      durationMs: 60_000,
+      activeEventCount: 2,
+      idleCapSeconds: 120,
+    });
+
+    const init = fetchFn.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("secure-activity-csrf");
+  });
+});
 
 describe("ActivityTracker", () => {
   beforeEach(() => {
