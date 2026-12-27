@@ -4,8 +4,11 @@ export const DEFAULT_AUTO_LOAD_SESSION = true;
 export interface WebEnv {
   readonly apiBaseUrl: string;
   readonly googleClientId?: string;
+  readonly googlePickerApiKey?: string;
   readonly autoLoadSession: boolean;
 }
+
+const ALLOWED_VITE_PUBLIC_KEYS = new Set(["VITE_GOOGLE_PICKER_API_KEY"]);
 
 const FORBIDDEN_VITE_KEY_PATTERNS: readonly RegExp[] = [
   /SECRET/i,
@@ -106,6 +109,7 @@ export function parseWebEnv(raw: Record<string, unknown>): WebEnv {
     if (
       key.startsWith("VITE_") &&
       value !== undefined &&
+      !ALLOWED_VITE_PUBLIC_KEYS.has(key) &&
       FORBIDDEN_VITE_KEY_PATTERNS.some((pattern) => pattern.test(key))
     ) {
       throw new Error(
@@ -119,16 +123,22 @@ export function parseWebEnv(raw: Record<string, unknown>): WebEnv {
     "VITE_GOOGLE_CLIENT_ID",
     raw.VITE_GOOGLE_CLIENT_ID,
   );
+  const googlePickerApiKey = assertValidOptionalString(
+    "VITE_GOOGLE_PICKER_API_KEY",
+    raw.VITE_GOOGLE_PICKER_API_KEY,
+  );
   const autoLoadSession = assertValidOptionalBoolean(
     "VITE_AUTO_LOAD_SESSION",
     raw.VITE_AUTO_LOAD_SESSION,
     DEFAULT_AUTO_LOAD_SESSION,
   );
 
-  if (googleClientId === undefined) {
-    return { apiBaseUrl, autoLoadSession };
-  }
-  return { apiBaseUrl, googleClientId, autoLoadSession };
+  return {
+    apiBaseUrl,
+    ...(googleClientId !== undefined ? { googleClientId } : {}),
+    ...(googlePickerApiKey !== undefined ? { googlePickerApiKey } : {}),
+    autoLoadSession,
+  };
 }
 
 export function getWebEnv(): WebEnv {
