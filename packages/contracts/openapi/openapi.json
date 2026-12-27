@@ -23,6 +23,12 @@
                       "properties": {
                         "checks": {
                           "additionalProperties": {
+                            "enum": [
+                              "ok",
+                              "degraded",
+                              "unconfigured",
+                              "unavailable"
+                            ],
                             "type": "string"
                           },
                           "type": "object"
@@ -101,6 +107,12 @@
                       "properties": {
                         "checks": {
                           "additionalProperties": {
+                            "enum": [
+                              "ok",
+                              "degraded",
+                              "unconfigured",
+                              "unavailable"
+                            ],
                             "type": "string"
                           },
                           "type": "object"
@@ -179,6 +191,12 @@
                       "properties": {
                         "checks": {
                           "additionalProperties": {
+                            "enum": [
+                              "ok",
+                              "degraded",
+                              "unconfigured",
+                              "unavailable"
+                            ],
                             "type": "string"
                           },
                           "type": "object"

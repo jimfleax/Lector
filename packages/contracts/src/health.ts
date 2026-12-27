@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { createDataEnvelopeSchema } from "./envelope.js";
 
+export const HealthCheckStatusSchema = z.enum(["ok", "degraded", "unconfigured", "unavailable"]);
+
+export type HealthCheckStatus = z.infer<typeof HealthCheckStatusSchema>;
+
 export const HealthDataSchema = z.object({
   status: z.enum(["ok", "degraded"]),
   service: z.literal("lector-api"),
   version: z.string(),
   timestamp: z.string().datetime(),
-  checks: z.record(z.string(), z.string()).optional(),
+  checks: z.record(z.string(), HealthCheckStatusSchema).optional(),
 });
 
 export type HealthData = z.infer<typeof HealthDataSchema>;
