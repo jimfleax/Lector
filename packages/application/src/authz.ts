@@ -25,7 +25,19 @@ export type AuthzAction =
   | "collection:delete"
   | "collection_membership:write"
   | "progress:read"
-  | "progress:write";
+  | "progress:write"
+  | "annotation:read"
+  | "annotation:create"
+  | "annotation:update"
+  | "annotation:delete"
+  | "vocabulary:read"
+  | "vocabulary:create"
+  | "vocabulary:update"
+  | "vocabulary:delete"
+  | "activity:read"
+  | "activity:write"
+  | "goal:read"
+  | "goal:write";
 
 export interface AuthzResource {
   readonly ownerId?: PublicId | undefined;
@@ -48,6 +60,18 @@ const OWNER_SCOPED_ACTIONS: ReadonlySet<string> = new Set<AuthzAction>([
   "collection_membership:write",
   "progress:read",
   "progress:write",
+  "annotation:read",
+  "annotation:create",
+  "annotation:update",
+  "annotation:delete",
+  "vocabulary:read",
+  "vocabulary:create",
+  "vocabulary:update",
+  "vocabulary:delete",
+  "activity:read",
+  "activity:write",
+  "goal:read",
+  "goal:write",
 ]);
 
 /**
