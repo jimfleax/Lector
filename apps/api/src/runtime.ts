@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  AnnotationRepository,
   BookPreferencesRepository,
   BookRepository,
   Clock,
@@ -9,20 +10,27 @@ import type {
   GoogleIdTokenVerifier,
   IdGenerator,
   LoggerPort,
+  ReadingGoalRepository,
   ReadingProgressRepository,
+  ReadingSessionRepository,
   SessionRepository,
   SessionTokenService,
   UserRepository,
+  VocabularyEntryRepository,
 } from "@lector/application";
 import {
+  MongoAnnotationRepository,
   MongoBookPreferencesRepository,
   MongoBookRepository,
   MongoCollectionMembershipRepository,
   MongoCollectionRepository,
   MongoExternalIdentityRepository,
+  MongoReadingGoalRepository,
   MongoReadingProgressRepository,
+  MongoReadingSessionRepository,
   MongoSessionRepository,
   MongoUserRepository,
+  MongoVocabularyEntryRepository,
   connectDatabase,
   pingDatabase,
 } from "@lector/persistence";
@@ -55,6 +63,10 @@ export interface CreateAppDeps {
   readonly collectionRepo?: CollectionRepository | undefined;
   readonly collectionMembershipRepo?: CollectionMembershipRepository | undefined;
   readonly readingProgressRepo?: ReadingProgressRepository | undefined;
+  readonly annotationRepo?: AnnotationRepository | undefined;
+  readonly vocabularyRepo?: VocabularyEntryRepository | undefined;
+  readonly readingSessionRepo?: ReadingSessionRepository | undefined;
+  readonly readingGoalRepo?: ReadingGoalRepository | undefined;
   readonly tokenService?: SessionTokenService | undefined;
   readonly pingDb?: ((timeoutMs: number) => Promise<"ok" | "unavailable">) | undefined;
   readonly ensureDbConnected?: ((uri: string) => Promise<unknown>) | undefined;
@@ -80,6 +92,14 @@ export interface ResolvedLibraryDeps {
   readonly collections: CollectionRepository;
   readonly memberships: CollectionMembershipRepository;
   readonly progress: ReadingProgressRepository;
+}
+
+export interface ResolvedPhase3Deps {
+  readonly books: BookRepository;
+  readonly annotations: AnnotationRepository;
+  readonly vocabulary: VocabularyEntryRepository;
+  readonly readingSessions: ReadingSessionRepository;
+  readonly readingGoals: ReadingGoalRepository;
 }
 
 function readNodeEnv(value: string | undefined): "development" | "test" | "production" {
@@ -172,6 +192,7 @@ export interface LazyRuntime {
   readonly resolveAuthDeps: () => Promise<ResolvedAuthDeps | null>;
   readonly resolveGoogleAuthDeps: () => Promise<ResolvedGoogleAuthDeps | null>;
   readonly resolveLibraryDeps: () => Promise<ResolvedLibraryDeps | null>;
+  readonly resolvePhase3Deps: () => Promise<ResolvedPhase3Deps | null>;
   readonly checkDatabaseHealth: (
     timeoutMs: number,
   ) => Promise<"ok" | "unavailable" | "unconfigured">;
@@ -207,6 +228,10 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   let cachedMongoCollectionRepo: CollectionRepository | undefined;
   let cachedMongoCollectionMembershipRepo: CollectionMembershipRepository | undefined;
   let cachedMongoReadingProgressRepo: ReadingProgressRepository | undefined;
+  let cachedMongoAnnotationRepo: AnnotationRepository | undefined;
+  let cachedMongoVocabularyRepo: VocabularyEntryRepository | undefined;
+  let cachedMongoReadingSessionRepo: ReadingSessionRepository | undefined;
+  let cachedMongoReadingGoalRepo: ReadingGoalRepository | undefined;
   let cachedTokenService: { secret: string; service: SessionTokenService } | undefined;
   let cachedVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
 
@@ -289,6 +314,38 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     }
     cachedMongoReadingProgressRepo ??= new MongoReadingProgressRepository();
     return cachedMongoReadingProgressRepo;
+  };
+
+  const getAnnotationRepo = (): AnnotationRepository => {
+    if (deps.annotationRepo !== undefined) {
+      return deps.annotationRepo;
+    }
+    cachedMongoAnnotationRepo ??= new MongoAnnotationRepository();
+    return cachedMongoAnnotationRepo;
+  };
+
+  const getVocabularyRepo = (): VocabularyEntryRepository => {
+    if (deps.vocabularyRepo !== undefined) {
+      return deps.vocabularyRepo;
+    }
+    cachedMongoVocabularyRepo ??= new MongoVocabularyEntryRepository();
+    return cachedMongoVocabularyRepo;
+  };
+
+  const getReadingSessionRepo = (): ReadingSessionRepository => {
+    if (deps.readingSessionRepo !== undefined) {
+      return deps.readingSessionRepo;
+    }
+    cachedMongoReadingSessionRepo ??= new MongoReadingSessionRepository();
+    return cachedMongoReadingSessionRepo;
+  };
+
+  const getReadingGoalRepo = (): ReadingGoalRepository => {
+    if (deps.readingGoalRepo !== undefined) {
+      return deps.readingGoalRepo;
+    }
+    cachedMongoReadingGoalRepo ??= new MongoReadingGoalRepository();
+    return cachedMongoReadingGoalRepo;
   };
 
   const getTokenService = (config: AppConfig): SessionTokenService | null => {
@@ -391,6 +448,30 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     };
   };
 
+  const resolvePhase3Deps = async (): Promise<ResolvedPhase3Deps | null> => {
+    const config = getConfig();
+    const needsMongo =
+      deps.bookRepo === undefined ||
+      deps.annotationRepo === undefined ||
+      deps.vocabularyRepo === undefined ||
+      deps.readingSessionRepo === undefined ||
+      deps.readingGoalRepo === undefined;
+    if (needsMongo) {
+      if (config.mongodbUri === undefined) {
+        return null;
+      }
+      await ensureDbConnected(config.mongodbUri);
+    }
+
+    return {
+      books: getBookRepo(),
+      annotations: getAnnotationRepo(),
+      vocabulary: getVocabularyRepo(),
+      readingSessions: getReadingSessionRepo(),
+      readingGoals: getReadingGoalRepo(),
+    };
+  };
+
   const checkDatabaseHealth = async (
     timeoutMs: number,
   ): Promise<"ok" | "unavailable" | "unconfigured"> => {
@@ -423,6 +504,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     resolveAuthDeps,
     resolveGoogleAuthDeps,
     resolveLibraryDeps,
+    resolvePhase3Deps,
     checkDatabaseHealth,
   };
 }
