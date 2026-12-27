@@ -26,6 +26,7 @@ export const VocabularyEntrySchema = z
     language: z.string().min(1).max(16).optional(),
     context: z.string().max(500).optional(),
     note: z.string().max(5000).optional(),
+    aiDefinition: z.string().max(2000).optional(),
     sourceAnnotationId: PublicIdSchema.optional(),
     reviewStatus: VocabReviewStatusSchema,
     createdAt: z.string().datetime(),
@@ -55,6 +56,7 @@ export const CreateVocabularyRequestSchema = z
     language: z.string().trim().min(1).max(16).optional(),
     context: z.string().max(500).optional(),
     note: z.string().max(5000).optional(),
+    aiDefinition: z.string().max(2000).optional(),
     sourceAnnotationId: PublicIdSchema.optional(),
     reviewStatus: VocabReviewStatusSchema.default("new"),
   })
@@ -72,6 +74,7 @@ export const UpdateVocabularyRequestSchema = z
     language: z.string().trim().min(1).max(16).nullable().optional(),
     context: z.string().max(500).nullable().optional(),
     note: z.string().max(5000).nullable().optional(),
+    aiDefinition: z.string().max(2000).nullable().optional(),
     sourceAnnotationId: PublicIdSchema.nullable().optional(),
     reviewStatus: VocabReviewStatusSchema.optional(),
     baseRevision: z.number().int().min(1).optional(),

@@ -13,6 +13,7 @@ export type VocabReviewStatus = (typeof VOCAB_REVIEW_STATUSES)[number];
 export const MAX_VOCAB_TERM_LENGTH = 200;
 export const MAX_VOCAB_CONTEXT_LENGTH = 500;
 export const MAX_VOCAB_NOTE_LENGTH = 5000;
+export const MAX_VOCAB_AI_DEFINITION_LENGTH = 2000;
 export const MAX_VOCAB_LANGUAGE_LENGTH = 16;
 export const VOCABULARY_SCHEMA_VERSION = 1;
 
@@ -25,6 +26,7 @@ export interface VocabularyEntryRecord {
   readonly language?: string | undefined;
   readonly context?: string | undefined;
   readonly note?: string | undefined;
+  readonly aiDefinition?: string | undefined;
   readonly sourceAnnotationId?: PublicId | undefined;
   readonly reviewStatus: VocabReviewStatus;
   readonly createdAt: Date;
@@ -103,4 +105,17 @@ export function validateVocabNote(note: string): ValidationResult<string> {
     };
   }
   return { ok: true, value: note };
+}
+
+export function validateVocabAiDefinition(aiDefinition: string): ValidationResult<string> {
+  if (hasDisallowedControlChars(aiDefinition)) {
+    return { ok: false, reason: "AI definition must not contain control characters" };
+  }
+  if (aiDefinition.length > MAX_VOCAB_AI_DEFINITION_LENGTH) {
+    return {
+      ok: false,
+      reason: `AI definition must not exceed ${MAX_VOCAB_AI_DEFINITION_LENGTH} characters`,
+    };
+  }
+  return { ok: true, value: aiDefinition };
 }

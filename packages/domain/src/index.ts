@@ -9,6 +9,8 @@
 import type { BookFormat, PublicId, ThemePreference } from "./library.js";
 
 export * from "./activity.js";
+export * from "./ai.js";
+export * from "./ai-allowlist.js";
 export * from "./annotations.js";
 export * from "./drive.js";
 export * from "./library.js";
