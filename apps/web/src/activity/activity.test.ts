@@ -1,0 +1,329 @@
+import type {
+  ActivityStatsSummary,
+  ReadingGoal,
+  ReadingSession,
+  UpsertReadingGoalRequest,
+} from "@lector/contracts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ActivityTracker } from "./ActivityTracker.js";
+import { ActivityView } from "./ActivityView.js";
+import { GoalsEditor } from "./GoalsEditor.js";
+import type { ActivityApiClient } from "./api.js";
+import type { UseActivityResult } from "./useActivity.js";
+import { toSafeActivityErrorMessage } from "./useActivity.js";
+import { ActivityApiError } from "./api.js";
+
+const BOOK_ID = "44444444-4444-4444-8444-444444444444";
+const SESSION_ID = "66666666-6666-4666-8666-666666666666";
+const ISO_NOW = "2026-12-27T10:00:00.000Z";
+
+function makeSession(overrides: Partial<ReadingSession> = {}): ReadingSession {
+  return {
+    publicId: SESSION_ID,
+    bookId: BOOK_ID,
+    startedAt: ISO_NOW,
+    endedAt: "2026-12-27T10:05:00.000Z",
+    durationMs: 180_000,
+    activeEventCount: 5,
+    idleCapSeconds: 120,
+    estimationMethod: "active_events_capped_idle_v1",
+    startProgress: 0.1,
+    endProgress: 0.25,
+    pagesRead: 12,
+    source: "web",
+    createdAt: ISO_NOW,
+    updatedAt: "2026-12-27T10:05:00.000Z",
+    schemaVersion: 1,
+    ...overrides,
+  };
+}
+
+function makeGoal(overrides: Partial<ReadingGoal> = {}): ReadingGoal {
+  return {
+    dailyTargetMinutes: 30,
+    weeklyTargetMinutes: 180,
+    dailyTargetPages: 20,
+    weeklyTargetPages: 120,
+    timezone: "UTC",
+    updatedAt: ISO_NOW,
+    revision: 1,
+    ...overrides,
+  };
+}
+
+function makeSummary(overrides: Partial<ActivityStatsSummary> = {}): ActivityStatsSummary {
+  return {
+    totalDurationMs: 180_000,
+    totalSessions: 1,
+    totalPagesRead: 12,
+    totalProgressDelta: 0.15,
+    activeDays: 1,
+    currentStreakDays: 1,
+    dailyBuckets: [
+      {
+        date: "2026-12-27",
+        durationMs: 180_000,
+        sessionCount: 1,
+        pagesRead: 12,
+        progressDelta: 0.15,
+      },
+    ],
+    goalProgress: {
+      dailyMinutes: { target: 30, actual: 3, ratio: 0.1, met: false },
+      weeklyMinutes: { target: 180, actual: 3, ratio: 3 / 180, met: false },
+    },
+    ...overrides,
+  };
+}
+
+function createMockActivityApi(): {
+  api: Pick<ActivityApiClient, "startReadingSession" | "updateReadingSession">;
+  startReadingSession: ReturnType<typeof vi.fn<ActivityApiClient["startReadingSession"]>>;
+  updateReadingSession: ReturnType<typeof vi.fn<ActivityApiClient["updateReadingSession"]>>;
+} {
+  const startReadingSession = vi
+    .fn<ActivityApiClient["startReadingSession"]>()
+    .mockImplementation(async (input) =>
+      makeSession({
+        durationMs: input.durationMs ?? 0,
+        activeEventCount: input.activeEventCount ?? 0,
+        startedAt: input.startedAt ?? ISO_NOW,
+        endedAt: input.endedAt ?? null,
+      }),
+    );
+  const updateReadingSession = vi
+    .fn<ActivityApiClient["updateReadingSession"]>()
+    .mockImplementation(async (sessionId, input) =>
+      makeSession({
+        publicId: sessionId,
+        durationMs: input.durationMs ?? 0,
+        activeEventCount: input.activeEventCount ?? 0,
+        endedAt: input.endedAt ?? null,
+      }),
+    );
+  return {
+    api: { startReadingSession, updateReadingSession },
+    startReadingSession,
+    updateReadingSession,
+  };
+}
+
+describe("ActivityTracker", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(ISO_NOW));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("records zero active time and makes no API calls when tab stays open with 0 events", async () => {
+    const { api, startReadingSession, updateReadingSession } = createMockActivityApi();
+    const tracker = new ActivityTracker({ api, bookId: BOOK_ID });
+
+    vi.advanceTimersByTime(60 * 60 * 1000);
+    const flushed = await tracker.dispose();
+
+    expect(flushed).toBeNull();
+    expect(tracker.getSnapshot()).toMatchObject({
+      activeEventCount: 0,
+      durationMs: 0,
+      estimationMethod: "active_events_capped_idle_v1",
+      disposed: true,
+    });
+    expect(startReadingSession).not.toHaveBeenCalled();
+    expect(updateReadingSession).not.toHaveBeenCalled();
+  });
+
+  it("counts real events and caps idle gaps at idleCapSeconds (default 120s)", async () => {
+    const { api, startReadingSession, updateReadingSession } = createMockActivityApi();
+    const tracker = new ActivityTracker({ api, bookId: BOOK_ID });
+
+    tracker.recordEvent(0.1, 1); // t=0s
+    vi.advanceTimersByTime(45_000);
+    tracker.recordEvent(0.12, 1); // t=45s -> +45_000ms
+    vi.advanceTimersByTime(600_000); // 10 min idle gap
+    tracker.recordEvent(0.15, 2); // capped to +120_000ms
+
+    const snapshot = tracker.getSnapshot();
+    expect(snapshot.activeEventCount).toBe(3);
+    expect(snapshot.durationMs).toBe(165_000);
+    expect(snapshot.startProgress).toBe(0.1);
+    expect(snapshot.endProgress).toBe(0.15);
+    expect(snapshot.pagesRead).toBe(4);
+    expect(snapshot.idleCapSeconds).toBe(120);
+
+    await tracker.flush();
+    expect(startReadingSession).toHaveBeenCalledTimes(1);
+    expect(startReadingSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bookId: BOOK_ID,
+        source: "web",
+        durationMs: 165_000,
+        activeEventCount: 3,
+        idleCapSeconds: 120,
+        startProgress: 0.1,
+        endProgress: 0.15,
+        pagesRead: 4,
+      }),
+    );
+
+    vi.advanceTimersByTime(30_000);
+    tracker.recordEvent(0.18, 1);
+    await tracker.dispose();
+
+    expect(startReadingSession).toHaveBeenCalledTimes(1);
+    expect(updateReadingSession).toHaveBeenCalledTimes(1);
+    expect(updateReadingSession).toHaveBeenCalledWith(
+      SESSION_ID,
+      expect.objectContaining({
+        durationMs: 195_000,
+        activeEventCount: 4,
+        endProgress: 0.18,
+        pagesRead: 5,
+      }),
+    );
+  });
+
+  it("ignores events and elapsed time while tab is hidden and flushes on hide", async () => {
+    const { api, startReadingSession, updateReadingSession } = createMockActivityApi();
+    const tracker = new ActivityTracker({ api, bookId: BOOK_ID });
+
+    tracker.recordEvent(0.2); // t=0
+    vi.advanceTimersByTime(20_000);
+    tracker.recordEvent(0.21); // t=20s -> +20_000ms
+
+    tracker.setHidden(true);
+    await Promise.resolve();
+    expect(startReadingSession).toHaveBeenCalledTimes(1);
+    expect(startReadingSession.mock.calls[0]?.[0]).toMatchObject({
+      durationMs: 20_000,
+      activeEventCount: 2,
+    });
+
+    vi.advanceTimersByTime(15 * 60 * 1000); // hidden for 15 min
+    tracker.recordEvent(0.99); // ignored while hidden
+    tracker.setHidden(false);
+
+    vi.advanceTimersByTime(10_000);
+    tracker.recordEvent(0.22); // gap after unhide is NOT counted
+    expect(tracker.getSnapshot().durationMs).toBe(20_000);
+    expect(tracker.getSnapshot().activeEventCount).toBe(3);
+
+    vi.advanceTimersByTime(15_000);
+    tracker.recordEvent(0.23); // +15_000ms
+    expect(tracker.getSnapshot().durationMs).toBe(35_000);
+
+    await tracker.dispose();
+    expect(updateReadingSession).toHaveBeenCalledTimes(1);
+    expect(updateReadingSession.mock.calls[0]?.[1]).toMatchObject({
+      durationMs: 35_000,
+      activeEventCount: 4,
+    });
+  });
+
+  it("does not double-start a session when setHidden and dispose flush concurrently", async () => {
+    let resolveStart!: (session: ReadingSession) => void;
+    const startReadingSession = vi.fn<ActivityApiClient["startReadingSession"]>().mockReturnValue(
+      new Promise<ReadingSession>((resolve) => {
+        resolveStart = resolve;
+      }),
+    );
+    const updateReadingSession = vi
+      .fn<ActivityApiClient["updateReadingSession"]>()
+      .mockResolvedValue(makeSession());
+    const tracker = new ActivityTracker({
+      api: { startReadingSession, updateReadingSession },
+      bookId: BOOK_ID,
+    });
+
+    tracker.recordEvent(0.1);
+    tracker.setHidden(true);
+    const disposePromise = tracker.dispose();
+
+    resolveStart(makeSession({ durationMs: 0, activeEventCount: 1 }));
+    await disposePromise;
+
+    expect(startReadingSession).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ActivityView & GoalsEditor", () => {
+  const baseActivity: UseActivityResult = {
+    summary: null,
+    sessions: [],
+    nextCursor: null,
+    goals: null,
+    loading: false,
+    savingGoals: false,
+    errorMessage: null,
+    refresh: async () => {},
+    loadGoals: async () => null,
+    saveGoals: async () => null,
+    clearError: () => {},
+  };
+
+  it("renders honest zero-state without fabricated stats and explains active_events_capped_idle_v1", () => {
+    const html = renderToStaticMarkup(
+      createElement(ActivityView, {
+        api: {} as ActivityApiClient,
+        activity: baseActivity,
+      }),
+    );
+
+    expect(html).toContain("active_events_capped_idle_v1");
+    expect(html).toContain("No active reading sessions recorded yet");
+    expect(html).not.toContain("<table");
+  });
+
+  it("renders summary metrics, daily table, and recent session history from real data", () => {
+    const html = renderToStaticMarkup(
+      createElement(ActivityView, {
+        api: {} as ActivityApiClient,
+        activity: {
+          ...baseActivity,
+          summary: makeSummary(),
+          sessions: [makeSession()],
+        },
+      }),
+    );
+
+    expect(html).toContain("active_events_capped_idle_v1");
+    expect(html).toContain("3m");
+    expect(html).toContain("2026-12-27");
+    expect(html).toContain("<table");
+    expect(html).toContain("12");
+    expect(html).toContain(BOOK_ID);
+  });
+
+  it("renders GoalsEditor form with verbatim ReadingGoal field names", () => {
+    const onSave = vi.fn<(input: UpsertReadingGoalRequest) => Promise<ReadingGoal | null>>();
+    const html = renderToStaticMarkup(
+      createElement(GoalsEditor, {
+        goals: makeGoal(),
+        onSave,
+      }),
+    );
+
+    expect(html).toContain("<form");
+    expect(html).toContain('name="dailyTargetMinutes"');
+    expect(html).toContain('name="weeklyTargetMinutes"');
+    expect(html).toContain('name="dailyTargetPages"');
+    expect(html).toContain('name="weeklyTargetPages"');
+    expect(html).toContain('name="timezone"');
+    expect(html).toContain('value="30"');
+    expect(html).toContain('value="180"');
+    expect(html).toContain('value="20"');
+    expect(html).toContain('value="120"');
+    expect(html).toContain('value="UTC"');
+  });
+
+  it("maps API errors to safe user-facing messages", () => {
+    expect(
+      toSafeActivityErrorMessage(new ActivityApiError(401, "UNAUTHENTICATED", "secret trace")),
+    ).not.toContain("secret trace");
+  });
+});
