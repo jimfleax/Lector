@@ -36,3 +36,5 @@ app.doc("/api/v1/openapi.json", {
     description: "Modular monolith REST API for Lector",
   },
 });
+
+export default app;
