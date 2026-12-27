@@ -26,6 +26,12 @@ export {
   type CollectionMembershipDoc,
 } from "./collection-membership.model.js";
 export {
+  DriveCredentialModel,
+  driveCredentialSchema,
+  type DriveCredentialDoc,
+  type EncryptedTokenEnvelopeDoc,
+} from "./drive-credential.model.js";
+export {
   ExternalIdentityModel,
   externalIdentitySchema,
   type ExternalIdentityDoc,

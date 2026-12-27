@@ -3,6 +3,12 @@ export { MongoBookRepository } from "./book.repository.js";
 export { MongoBookPreferencesRepository } from "./book-preferences.repository.js";
 export { MongoCollectionRepository } from "./collection.repository.js";
 export { MongoCollectionMembershipRepository } from "./collection-membership.repository.js";
+export {
+  MongoDriveCredentialRepository,
+  toDriveCredentialRecord,
+  type UpdateDriveCredentialStatusInput,
+  type UpsertDriveCredentialInput,
+} from "./drive-credential.repository.js";
 export { isDuplicateKeyError, translatePersistenceError } from "./errors.js";
 export { MongoExternalIdentityRepository } from "./external-identity.repository.js";
 export {
