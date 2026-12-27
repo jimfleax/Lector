@@ -11,6 +11,16 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval \"db.adminCommand('ping')\""
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -28,6 +38,8 @@ jobs:
       - run: pnpm build
       - run: pnpm openapi:check
       - run: pnpm test
+        env:
+          TEST_MONGODB_URI: mongodb://127.0.0.1:27017/lector_ci_test
       - run: pnpm vitest run tooling/scripts/check-boundaries.test.ts tooling/scripts/generate-openapi.test.ts
       - run: pnpm audit --prod --audit-level=critical
       - run: pnpm audit --prod --audit-level=high
