@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   isVocabReviewStatus,
+  MAX_VOCAB_AI_DEFINITION_LENGTH,
   MAX_VOCAB_CONTEXT_LENGTH,
   MAX_VOCAB_NOTE_LENGTH,
   MAX_VOCAB_TERM_LENGTH,
   normalizeTerm,
+  validateVocabAiDefinition,
   validateVocabContext,
   validateVocabNote,
   validateVocabTerm,
@@ -87,5 +89,13 @@ describe("vocabulary field validation", () => {
     expect(validateVocabNote("Personal note").ok).toBe(true);
     expect(validateVocabNote("bad\u0007note").ok).toBe(false);
     expect(validateVocabNote("a".repeat(MAX_VOCAB_NOTE_LENGTH + 1)).ok).toBe(false);
+
+    expect(MAX_VOCAB_AI_DEFINITION_LENGTH).toBe(2000);
+    expect(validateVocabAiDefinition("Short AI definition.").ok).toBe(true);
+    expect(validateVocabAiDefinition("bad\u0000def").ok).toBe(false);
+    expect(validateVocabAiDefinition("a".repeat(MAX_VOCAB_AI_DEFINITION_LENGTH)).ok).toBe(true);
+    expect(validateVocabAiDefinition("a".repeat(MAX_VOCAB_AI_DEFINITION_LENGTH + 1)).ok).toBe(
+      false,
+    );
   });
 });

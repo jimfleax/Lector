@@ -18571,6 +18571,10 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "aiDefinition": {
+                            "maxLength": 2000,
+                            "type": "string"
+                          },
                           "bookId": {
                             "format": "uuid",
                             "type": "string"
@@ -18854,6 +18858,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "aiDefinition": {
+                    "maxLength": 2000,
+                    "type": "string"
+                  },
                   "bookId": {
                     "format": "uuid",
                     "type": "string"
@@ -18912,6 +18920,10 @@
                     "data": {
                       "additionalProperties": false,
                       "properties": {
+                        "aiDefinition": {
+                          "maxLength": 2000,
+                          "type": "string"
+                        },
                         "bookId": {
                           "format": "uuid",
                           "type": "string"
@@ -19622,6 +19634,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "aiDefinition": {
+                    "maxLength": 2000,
+                    "nullable": true,
+                    "type": "string"
+                  },
                   "baseRevision": {
                     "minimum": 1,
                     "type": "integer"
@@ -19681,6 +19698,10 @@
                     "data": {
                       "additionalProperties": false,
                       "properties": {
+                        "aiDefinition": {
+                          "maxLength": 2000,
+                          "type": "string"
+                        },
                         "bookId": {
                           "format": "uuid",
                           "type": "string"
