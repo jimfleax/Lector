@@ -278,14 +278,15 @@ export function AppWorkspace(props: AppWorkspaceProps) {
 }
 
 export interface AppProps {
-  /** Defaults to false so unconfigured CI e2e emits 0 unexpected session fetches. */
+  /** Defaults to getWebEnv().autoLoadSession (true unless VITE_AUTO_LOAD_SESSION=false/0). */
   readonly autoLoadSession?: boolean;
   /** Defaults to false so unconfigured CI e2e emits 0 unexpected sync fetches. */
   readonly autoLoadSync?: boolean;
 }
 
-export function App({ autoLoadSession = false, autoLoadSync = false }: AppProps = {}) {
-  const { apiBaseUrl, googleClientId } = getWebEnv();
+export function App({ autoLoadSession, autoLoadSync = false }: AppProps = {}) {
+  const { apiBaseUrl, googleClientId, autoLoadSession: envAutoLoadSession } = getWebEnv();
+  const resolvedAutoLoadSession = autoLoadSession ?? envAutoLoadSession;
   const [authView, setAuthView] = useState<AuthView>("signed_out");
   const [authUser, setAuthUser] = useState<UserProfile | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>("library");
@@ -406,9 +407,9 @@ export function App({ autoLoadSession = false, autoLoadSync = false }: AppProps 
         <p style={{ marginBottom: "1.5rem", color: "#52525b" }}>
           India-first, non-commercial alpha reading workspace.
         </p>
-        {/* autoLoadSession and autoLoadSync stay false by default because unconfigured CI e2e API returns 503 */}
+        {/* autoLoadSession defaults to true via getWebEnv() (CI e2e sets VITE_AUTO_LOAD_SESSION=false); autoLoadSync stays false by default */}
         <AuthPanel
-          autoLoadSession={autoLoadSession}
+          autoLoadSession={resolvedAutoLoadSession}
           onAuthStateChange={handleAuthStateChange}
           onBeforeLogout={handleBeforeLogout}
           {...(googleClientId !== undefined ? { googleClientId } : {})}

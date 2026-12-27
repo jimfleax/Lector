@@ -608,7 +608,7 @@ describe("auth and user routes (T1.8)", () => {
         pingDb: () => new Promise<"ok">(() => {}),
       }).testApp;
       const slowPromise = slowApp.request("/api/v1/health/ready");
-      await vi.advanceTimersByTimeAsync(2005);
+      await vi.advanceTimersByTimeAsync(5005);
       const slowRes = await slowPromise;
       expect(slowRes.status).toBe(503);
       expect(HealthEnvelopeSchema.parse(await slowRes.json()).data.checks).toEqual({

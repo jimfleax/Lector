@@ -47,7 +47,7 @@ import {
 
 const SERVICE_NAME = "lector-api" as const;
 const API_VERSION = "0.1.0";
-const DB_PING_TIMEOUT_MS = 2000;
+const DB_PING_TIMEOUT_MS = 5000;
 
 export type { AppConfig, CreateAppDeps } from "./runtime.js";
 

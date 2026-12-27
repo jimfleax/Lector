@@ -1,8 +1,10 @@
 export const DEFAULT_API_BASE_URL = "/api/v1";
+export const DEFAULT_AUTO_LOAD_SESSION = true;
 
 export interface WebEnv {
   readonly apiBaseUrl: string;
   readonly googleClientId?: string;
+  readonly autoLoadSession: boolean;
 }
 
 const FORBIDDEN_VITE_KEY_PATTERNS: readonly RegExp[] = [
@@ -73,6 +75,32 @@ function assertValidOptionalString(key: string, rawValue: unknown): string | und
   return trimmed === "" ? undefined : trimmed;
 }
 
+function assertValidOptionalBoolean(
+  key: string,
+  rawValue: unknown,
+  defaultValue: boolean,
+): boolean {
+  if (rawValue === undefined) {
+    return defaultValue;
+  }
+  if (typeof rawValue !== "string") {
+    throw new Error(
+      `Invalid web environment variable: ${key} must be "true", "false", "1", or "0"`,
+    );
+  }
+  const normalized = rawValue.trim().toLowerCase();
+  if (normalized === "") {
+    return defaultValue;
+  }
+  if (normalized === "true" || normalized === "1") {
+    return true;
+  }
+  if (normalized === "false" || normalized === "0") {
+    return false;
+  }
+  throw new Error(`Invalid web environment variable: ${key} must be "true", "false", "1", or "0"`);
+}
+
 export function parseWebEnv(raw: Record<string, unknown>): WebEnv {
   for (const [key, value] of Object.entries(raw)) {
     if (
@@ -91,11 +119,16 @@ export function parseWebEnv(raw: Record<string, unknown>): WebEnv {
     "VITE_GOOGLE_CLIENT_ID",
     raw.VITE_GOOGLE_CLIENT_ID,
   );
+  const autoLoadSession = assertValidOptionalBoolean(
+    "VITE_AUTO_LOAD_SESSION",
+    raw.VITE_AUTO_LOAD_SESSION,
+    DEFAULT_AUTO_LOAD_SESSION,
+  );
 
   if (googleClientId === undefined) {
-    return { apiBaseUrl };
+    return { apiBaseUrl, autoLoadSession };
   }
-  return { apiBaseUrl, googleClientId };
+  return { apiBaseUrl, googleClientId, autoLoadSession };
 }
 
 export function getWebEnv(): WebEnv {

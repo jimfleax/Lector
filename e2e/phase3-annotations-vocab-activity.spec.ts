@@ -823,6 +823,7 @@ test.describe("Phase 3 annotations, vocabulary, activity, goals, home, and reloa
         env: {
           ...process.env,
           VITE_GOOGLE_CLIENT_ID: TEST_GOOGLE_CLIENT_ID,
+          VITE_AUTO_LOAD_SESSION: "false",
         },
         stdio: "ignore",
       },

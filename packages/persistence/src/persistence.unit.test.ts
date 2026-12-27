@@ -165,6 +165,12 @@ describe("pingDatabase", () => {
     expect(command).toHaveBeenCalledWith({ ping: 1 }, { timeoutMS: 500 });
   });
 
+  it("uses a 5000ms default timeout when timeoutMs is omitted", async () => {
+    const command = vi.fn().mockResolvedValue({ ok: 1 });
+    expect(await pingDatabase(undefined, { readyState: 1, db: { command } })).toBe("ok");
+    expect(command).toHaveBeenCalledWith({ ping: 1 }, { timeoutMS: 5000 });
+  });
+
   it("swallows errors without leaking sensitive details", async () => {
     const command = vi
       .fn()
