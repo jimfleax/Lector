@@ -17,7 +17,7 @@
   "dependencies": {
     "@lector/application": "workspace:*",
     "@lector/domain": "workspace:*",
-    "mongoose": "^8.12.1"
+    "mongoose": "^9.13.6"
   },
   "devDependencies": {
     "@lector/config": "workspace:*",
