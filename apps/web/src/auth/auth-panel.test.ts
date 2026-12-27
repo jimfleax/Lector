@@ -2,12 +2,16 @@ import type { UserProfile } from "@lector/contracts";
 import { ALPHA_POLICY_VERSION } from "@lector/domain";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AuthPanel,
+  GOOGLE_SIGN_IN_BUTTON_OPTIONS,
+  type GoogleAccountsIdApi,
   buildOnboardingPatch,
   deriveAuthView,
   isGoogleSignInConfigured,
+  promptGoogleSignIn,
+  shouldResetPromptBusy,
   toSafeErrorMessage,
 } from "./AuthPanel.js";
 import { AuthApiError } from "./api-client.js";
@@ -144,5 +148,78 @@ describe("AuthPanel SSR rendering", () => {
     expect(html).toMatch(/dark/i);
     expect(html).toMatch(/system/i);
     expect(html).toMatch(/Google Drive/i);
+  });
+
+  it("renders dedicated Google button container when googleClientId is configured", () => {
+    const html = renderToStaticMarkup(
+      createElement(AuthPanel, {
+        autoLoadSession: false,
+        googleClientId: "12345.apps.googleusercontent.com",
+      }),
+    );
+    expect(html).toContain('data-testid="google-signin-button-container"');
+    expect(html).toContain("Sign in with Google");
+  });
+});
+
+describe("GIS button and prompt moment handling", () => {
+  it("uses official standard outline large signin_with button config", () => {
+    expect(GOOGLE_SIGN_IN_BUTTON_OPTIONS).toEqual({
+      type: "standard",
+      theme: "outline",
+      size: "large",
+      text: "signin_with",
+    });
+  });
+
+  it("resets busy when moment is not displayed, skipped, or dismissed", () => {
+    expect(
+      shouldResetPromptBusy({
+        isNotDisplayed: () => true,
+        isSkippedMoment: () => false,
+        isDismissedMoment: () => false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetPromptBusy({
+        isNotDisplayed: () => false,
+        isSkippedMoment: () => true,
+        isDismissedMoment: () => false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetPromptBusy({
+        isNotDisplayed: () => false,
+        isSkippedMoment: () => false,
+        isDismissedMoment: () => true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetPromptBusy({
+        isNotDisplayed: () => false,
+        isSkippedMoment: () => false,
+        isDismissedMoment: () => false,
+      }),
+    ).toBe(false);
+  });
+
+  it("attaches momentListener when calling promptGoogleSignIn and triggers onUnavailable on notDisplayed", () => {
+    const onUnavailable = vi.fn();
+    const idApi: GoogleAccountsIdApi = {
+      initialize: vi.fn(),
+      prompt: (listener) => {
+        listener?.({
+          isNotDisplayed: () => true,
+          isSkippedMoment: () => false,
+          isDismissedMoment: () => false,
+        });
+      },
+    };
+
+    promptGoogleSignIn(idApi, onUnavailable);
+    expect(onUnavailable).toHaveBeenCalledTimes(1);
+    expect(onUnavailable).toHaveBeenCalledWith(
+      expect.stringMatching(/Google Sign-In could not be displayed/i),
+    );
   });
 });
