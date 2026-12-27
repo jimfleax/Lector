@@ -559,6 +559,7 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
         env: {
           ...process.env,
           VITE_GOOGLE_CLIENT_ID: TEST_GOOGLE_CLIENT_ID,
+          VITE_AUTO_LOAD_SESSION: "false",
         },
         stdio: "ignore",
       },

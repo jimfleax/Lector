@@ -11,7 +11,7 @@ export interface PingableConnection {
   readonly db?: PingableDb | undefined;
 }
 
-const DEFAULT_PING_TIMEOUT_MS = 2000;
+const DEFAULT_PING_TIMEOUT_MS = 5000;
 
 /**
  * Ping the active MongoDB connection with a hard timeout.

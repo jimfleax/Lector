@@ -111,6 +111,7 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
         env: {
           ...process.env,
           VITE_GOOGLE_CLIENT_ID: TEST_GOOGLE_CLIENT_ID,
+          VITE_AUTO_LOAD_SESSION: "false",
         },
         stdio: "ignore",
       },

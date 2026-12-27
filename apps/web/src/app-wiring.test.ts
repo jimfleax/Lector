@@ -2,7 +2,7 @@ import type { AnnotationRecord, BookRecord, VocabularyEntry } from "@lector/cont
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { App, AppWorkspace, type AppTab } from "./App.js";
+import { App, type AppProps, AppWorkspace, type AppTab } from "./App.js";
 import type { ActivityApiClient } from "./activity/api.js";
 import type { AnnotationsApiClient } from "./annotations/api.js";
 import type { UseAnnotationsResult } from "./annotations/useAnnotations.js";
@@ -278,13 +278,21 @@ function makeStubSync(overrides: Partial<UseSyncResult> = {}): UseSyncResult {
 }
 
 describe("App wiring", () => {
-  it("renders Lector heading on default logged-out view with zero API calls", () => {
+  it("renders Lector heading and defaults autoLoadSession to getWebEnv() (true) with zero SSR fetches", () => {
     const fetchSpy = vi.fn();
     const originalFetch = globalThis.fetch;
     globalThis.fetch = fetchSpy as typeof fetch;
     try {
       const html = renderToStaticMarkup(createElement(App));
       expect(html).toContain("<h1>Lector</h1>");
+      expect(html).toContain("Checking your session");
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      const signedOutHtml = renderToStaticMarkup(
+        createElement<AppProps>(App, { autoLoadSession: false }),
+      );
+      expect(signedOutHtml).toContain("<h1>Lector</h1>");
+      expect(signedOutHtml).toContain('aria-label="Sign in to Lector"');
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = originalFetch;

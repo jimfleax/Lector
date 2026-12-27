@@ -2,19 +2,30 @@ import { describe, expect, it } from "vitest";
 import { getWebEnv, parseWebEnv, scanTextForSecretKeys } from "./env.js";
 
 describe("parseWebEnv", () => {
-  it("defaults VITE_API_BASE_URL to same-origin /api/v1 when omitted or empty", () => {
-    expect(parseWebEnv({})).toEqual({ apiBaseUrl: "/api/v1" });
-    expect(parseWebEnv({ VITE_API_BASE_URL: "" })).toEqual({ apiBaseUrl: "/api/v1" });
-    expect(parseWebEnv({ VITE_API_BASE_URL: "   " })).toEqual({ apiBaseUrl: "/api/v1" });
+  it("defaults VITE_API_BASE_URL to same-origin /api/v1 and autoLoadSession to true when omitted or empty", () => {
+    expect(parseWebEnv({})).toEqual({ apiBaseUrl: "/api/v1", autoLoadSession: true });
+    expect(parseWebEnv({ VITE_API_BASE_URL: "" })).toEqual({
+      apiBaseUrl: "/api/v1",
+      autoLoadSession: true,
+    });
+    expect(parseWebEnv({ VITE_API_BASE_URL: "   " })).toEqual({
+      apiBaseUrl: "/api/v1",
+      autoLoadSession: true,
+    });
   });
 
   it("accepts valid relative path and absolute http(s) URL for VITE_API_BASE_URL", () => {
-    expect(parseWebEnv({ VITE_API_BASE_URL: "/api/v1" })).toEqual({ apiBaseUrl: "/api/v1" });
+    expect(parseWebEnv({ VITE_API_BASE_URL: "/api/v1" })).toEqual({
+      apiBaseUrl: "/api/v1",
+      autoLoadSession: true,
+    });
     expect(parseWebEnv({ VITE_API_BASE_URL: "https://api.lector.example/api/v1" })).toEqual({
       apiBaseUrl: "https://api.lector.example/api/v1",
+      autoLoadSession: true,
     });
     expect(parseWebEnv({ VITE_API_BASE_URL: "http://localhost:3001/api/v1" })).toEqual({
       apiBaseUrl: "http://localhost:3001/api/v1",
+      autoLoadSession: true,
     });
   });
 
@@ -47,17 +58,47 @@ describe("parseWebEnv", () => {
     expect(parseWebEnv({ VITE_GOOGLE_CLIENT_ID: "client-123.apps.googleusercontent.com" })).toEqual(
       {
         apiBaseUrl: "/api/v1",
+        autoLoadSession: true,
         googleClientId: "client-123.apps.googleusercontent.com",
       },
     );
 
     const empty = parseWebEnv({ VITE_GOOGLE_CLIENT_ID: "   " });
-    expect(empty).toEqual({ apiBaseUrl: "/api/v1" });
+    expect(empty).toEqual({ apiBaseUrl: "/api/v1", autoLoadSession: true });
     expect("googleClientId" in empty).toBe(false);
   });
 
   it("rejects non-string VITE_GOOGLE_CLIENT_ID without echoing value", () => {
     expect(() => parseWebEnv({ VITE_GOOGLE_CLIENT_ID: 42 })).toThrow(/VITE_GOOGLE_CLIENT_ID/);
+  });
+
+  it("parses VITE_AUTO_LOAD_SESSION with default true and accepts true/false/1/0", () => {
+    expect(parseWebEnv({}).autoLoadSession).toBe(true);
+    expect(parseWebEnv({ VITE_AUTO_LOAD_SESSION: "" }).autoLoadSession).toBe(true);
+    expect(parseWebEnv({ VITE_AUTO_LOAD_SESSION: "   " }).autoLoadSession).toBe(true);
+    expect(parseWebEnv({ VITE_AUTO_LOAD_SESSION: "true" }).autoLoadSession).toBe(true);
+    expect(parseWebEnv({ VITE_AUTO_LOAD_SESSION: "TRUE" }).autoLoadSession).toBe(true);
+    expect(parseWebEnv({ VITE_AUTO_LOAD_SESSION: "1" }).autoLoadSession).toBe(true);
+    expect(parseWebEnv({ VITE_AUTO_LOAD_SESSION: "false" }).autoLoadSession).toBe(false);
+    expect(parseWebEnv({ VITE_AUTO_LOAD_SESSION: " False " }).autoLoadSession).toBe(false);
+    expect(parseWebEnv({ VITE_AUTO_LOAD_SESSION: "0" }).autoLoadSession).toBe(false);
+  });
+
+  it("rejects invalid VITE_AUTO_LOAD_SESSION values without echoing them", () => {
+    const badValues = ["yes", "no", "maybe", 0, false];
+    for (const bad of badValues) {
+      let caught: Error | undefined;
+      try {
+        parseWebEnv({ VITE_AUTO_LOAD_SESSION: bad });
+      } catch (err) {
+        caught = err as Error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught?.message).toContain("VITE_AUTO_LOAD_SESSION");
+      if (typeof bad === "string" && bad.length > 0) {
+        expect(caught?.message).not.toContain(bad);
+      }
+    }
   });
 
   it("rejects forbidden secret-like VITE_* keys and never echoes secret values", () => {
@@ -93,13 +134,15 @@ describe("parseWebEnv", () => {
         OPENROUTER_API_KEY: "backend-only-secret",
         MONGODB_URI: "mongodb://localhost:27017/lector",
       }),
-    ).toEqual({ apiBaseUrl: "/api/v1" });
+    ).toEqual({ apiBaseUrl: "/api/v1", autoLoadSession: true });
   });
 });
 
 describe("getWebEnv", () => {
-  it("returns validated env from import.meta.env with default apiBaseUrl", () => {
-    expect(getWebEnv().apiBaseUrl).toBe("/api/v1");
+  it("returns validated env from import.meta.env with default apiBaseUrl and autoLoadSession", () => {
+    const env = getWebEnv();
+    expect(env.apiBaseUrl).toBe("/api/v1");
+    expect(env.autoLoadSession).toBe(true);
   });
 });
 

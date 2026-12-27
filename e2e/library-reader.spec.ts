@@ -372,6 +372,7 @@ test.describe("Phase 2 library, reader formats, reload re-select, and adversaria
         env: {
           ...process.env,
           VITE_GOOGLE_CLIENT_ID: TEST_GOOGLE_CLIENT_ID,
+          VITE_AUTO_LOAD_SESSION: "false",
         },
         stdio: "ignore",
       },
