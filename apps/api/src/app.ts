@@ -22,6 +22,7 @@ import {
 import type { Context } from "hono";
 import { registerActivityRoutes } from "./activity-routes.js";
 import { registerAnnotationRoutes } from "./annotation-routes.js";
+import { registerDriveRoutes } from "./drive-routes.js";
 import { registerLibraryRoutes } from "./library-routes.js";
 import { mapErrorToHttp, toSessionSummary, toUserProfile } from "./mappers.js";
 import { registerSyncRoutes } from "./sync-routes.js";
@@ -346,15 +347,16 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
 
   instance.onError((err, c) => {
     const requestId = resolveRequestId(c);
-    const scope =
-      c.req.path.startsWith("/api/v1/books") ||
-      c.req.path.startsWith("/api/v1/collections") ||
-      c.req.path.startsWith("/api/v1/annotations") ||
-      c.req.path.startsWith("/api/v1/vocabulary") ||
-      c.req.path.startsWith("/api/v1/reading-sessions") ||
-      c.req.path.startsWith("/api/v1/reading-activity") ||
-      c.req.path.startsWith("/api/v1/reading-goals") ||
-      c.req.path.startsWith("/api/v1/sync")
+    const scope = c.req.path.startsWith("/api/v1/integrations/google-drive")
+      ? "drive"
+      : c.req.path.startsWith("/api/v1/books") ||
+          c.req.path.startsWith("/api/v1/collections") ||
+          c.req.path.startsWith("/api/v1/annotations") ||
+          c.req.path.startsWith("/api/v1/vocabulary") ||
+          c.req.path.startsWith("/api/v1/reading-sessions") ||
+          c.req.path.startsWith("/api/v1/reading-activity") ||
+          c.req.path.startsWith("/api/v1/reading-goals") ||
+          c.req.path.startsWith("/api/v1/sync")
         ? "library"
         : "auth";
     const mapped = mapErrorToHttp(err, scope);
@@ -854,6 +856,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   registerVocabularyRoutes(instance, routeHelpers);
   registerActivityRoutes(instance, routeHelpers);
   registerSyncRoutes(instance, routeHelpers);
+  registerDriveRoutes(instance, routeHelpers);
 
   instance.doc("/api/v1/openapi.json", OPENAPI_DOCUMENT_CONFIG);
 

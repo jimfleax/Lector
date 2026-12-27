@@ -28,7 +28,8 @@ import {
   type UserRecord,
   isAdultAttested,
 } from "@lector/domain";
-import { CsrfError, InvalidIdTokenError } from "./security/index.js";
+import { GoogleDriveClientError } from "./drive/google-drive-client.js";
+import { CsrfError, DriveTokenCryptoError, InvalidIdTokenError } from "./security/index.js";
 
 /**
  * Maps a domain UserRecord to the public UserProfile DTO.
@@ -280,9 +281,46 @@ export function toDefaultReadingProgressDto(book: BookRecord): ReadingProgress {
 }
 
 export interface MappedHttpError {
-  readonly status: 400 | 401 | 403 | 404 | 409 | 500;
+  readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 500 | 502;
   readonly code: ErrorCode;
   readonly message: string;
+}
+
+function mapDriveForbidden(message: string): MappedHttpError {
+  const lower = message.toLowerCase();
+  if (lower.includes("drive.file") || lower.includes("scope")) {
+    return {
+      status: 403,
+      code: "DRIVE_SCOPE_DENIED",
+      message: "Google Drive scope must be restricted to drive.file.",
+    };
+  }
+  if (lower.includes("lector-managed") || lower.includes("managed")) {
+    return {
+      status: 403,
+      code: "FORBIDDEN_MANAGED_ONLY",
+      message: "Only Lector-managed Google Drive files may be deleted.",
+    };
+  }
+  if (lower.includes("not connected")) {
+    return {
+      status: 403,
+      code: "DRIVE_NOT_CONNECTED",
+      message: "Google Drive is not connected.",
+    };
+  }
+  if (lower.includes("revocation_pending")) {
+    return {
+      status: 403,
+      code: "DRIVE_REVOCATION_PENDING",
+      message: "Google Drive connection is pending revocation.",
+    };
+  }
+  return {
+    status: 403,
+    code: "FORBIDDEN",
+    message: "Access denied.",
+  };
 }
 
 /**
@@ -291,7 +329,7 @@ export interface MappedHttpError {
  */
 export function mapErrorToHttp(
   error: unknown,
-  scope: "auth" | "library" = "auth",
+  scope: "auth" | "library" | "drive" = "auth",
 ): MappedHttpError | null {
   if (error instanceof InvalidIdTokenError) {
     return {
@@ -309,6 +347,57 @@ export function mapErrorToHttp(
     };
   }
 
+  if (error instanceof GoogleDriveClientError) {
+    if (error.code === "INVALID_SCOPE") {
+      return {
+        status: 403,
+        code: "DRIVE_SCOPE_DENIED",
+        message: "Google Drive scope must be restricted to drive.file.",
+      };
+    }
+    if (error.code === "PAYLOAD_TOO_LARGE") {
+      return {
+        status: 413,
+        code: "PAYLOAD_TOO_LARGE",
+        message: "Google Drive file exceeds maximum allowed size (50 MiB).",
+      };
+    }
+    if (error.code === "INVALID_INPUT") {
+      return {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: error.message,
+      };
+    }
+    return {
+      status: 502,
+      code: "DRIVE_UPSTREAM_ERROR",
+      message: "Google Drive request failed.",
+    };
+  }
+
+  if (error instanceof DriveTokenCryptoError) {
+    if (error.code === "INVALID_STATE" || error.code === "STATE_EXPIRED") {
+      return {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid or expired OAuth state.",
+      };
+    }
+    if (error.code === "INVALID_TICKET" || error.code === "TICKET_EXPIRED") {
+      return {
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Invalid or expired download ticket.",
+      };
+    }
+    return {
+      status: 502,
+      code: "DRIVE_UPSTREAM_ERROR",
+      message: "Google Drive credential error.",
+    };
+  }
+
   if (error instanceof AppError) {
     if (error instanceof UnauthorizedError) {
       return {
@@ -318,6 +407,9 @@ export function mapErrorToHttp(
       };
     }
     if (error instanceof ForbiddenError) {
+      if (scope === "drive") {
+        return mapDriveForbidden(error.message);
+      }
       return {
         status: 403,
         code: scope === "library" ? "FORBIDDEN" : "ACCOUNT_UNAVAILABLE",
@@ -325,6 +417,23 @@ export function mapErrorToHttp(
       };
     }
     if (error instanceof ValidationError) {
+      if (scope === "drive") {
+        const lower = error.message.toLowerCase();
+        if (lower.includes("scope") || lower.includes("drive.file")) {
+          return {
+            status: 403,
+            code: "DRIVE_SCOPE_DENIED",
+            message: "Google Drive scope must be restricted to drive.file.",
+          };
+        }
+        if (lower.includes("exceeds maximum size")) {
+          return {
+            status: 413,
+            code: "PAYLOAD_TOO_LARGE",
+            message: "Google Drive file exceeds maximum allowed size (50 MiB).",
+          };
+        }
+      }
       return {
         status: 400,
         code: "VALIDATION_ERROR",
@@ -339,7 +448,7 @@ export function mapErrorToHttp(
       };
     }
     if (error instanceof ConflictError) {
-      if (scope === "library") {
+      if (scope === "library" || scope === "drive") {
         return {
           status: 409,
           code: "CONFLICT",

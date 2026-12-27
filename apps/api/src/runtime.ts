@@ -6,7 +6,14 @@ import type {
   Clock,
   CollectionMembershipRepository,
   CollectionRepository,
+  DriveBookSourceRepository,
+  DriveCredentialRepository,
+  DriveDownloadTicketService,
+  DriveOAuthStateService,
+  DriveTokenCipher,
+  DriveUseCaseDeps,
   ExternalIdentityRepository,
+  GoogleDriveProvider,
   GoogleIdTokenVerifier,
   IdGenerator,
   LoggerPort,
@@ -24,12 +31,15 @@ import type {
   UserRepository,
   VocabularyEntryRepository,
 } from "@lector/application";
+import { DRIVE_BOOKS_FOLDER_NAME, DRIVE_ROOT_FOLDER_NAME } from "@lector/domain";
 import {
+  BookModel,
   MongoAnnotationRepository,
   MongoBookPreferencesRepository,
   MongoBookRepository,
   MongoCollectionMembershipRepository,
   MongoCollectionRepository,
+  MongoDriveCredentialRepository,
   MongoExternalIdentityRepository,
   MongoReadingGoalRepository,
   MongoReadingProgressRepository,
@@ -42,9 +52,18 @@ import {
   MongoVocabularyEntryRepository,
   connectDatabase,
   pingDatabase,
+  toBookRecord,
+  type BookDoc,
   type SyncConflictRecord as PersistedSyncConflictRecord,
   type SyncReceiptRecord as PersistedSyncReceiptRecord,
 } from "@lector/persistence";
+import { GoogleDriveClientError, createGoogleDriveClient } from "./drive/google-drive-client.js";
+import {
+  DriveTokenCryptoError,
+  createDriveDownloadTicketService,
+  createDriveOAuthStateService,
+  createDriveTokenCipher,
+} from "./security/drive-crypto.js";
 import {
   createGoogleIdTokenVerifier,
   createMetadataLogger,
@@ -60,6 +79,11 @@ export interface AppConfig {
   readonly mongodbUri?: string | undefined;
   readonly sessionSecret?: string | undefined;
   readonly googleClientId?: string | undefined;
+  readonly googleClientSecret?: string | undefined;
+  readonly googleDriveRedirectUri?: string | undefined;
+  readonly driveTokenEncryptionKey?: string | undefined;
+  readonly driveTokenKeyVersion?: number | undefined;
+  readonly driveTokenEncryptionKeyPrev?: string | undefined;
   readonly isSecureCookies?: boolean | undefined;
 }
 
@@ -81,6 +105,12 @@ export interface CreateAppDeps {
   readonly syncReceiptRepo?: SyncReceiptRepository | undefined;
   readonly syncConflictRepo?: SyncConflictRepository | undefined;
   readonly syncPullRepo?: SyncPullRepository | undefined;
+  readonly driveCredentialRepo?: DriveCredentialRepository | undefined;
+  readonly driveBookSourceRepo?: DriveBookSourceRepository | undefined;
+  readonly driveTokenCipher?: DriveTokenCipher | undefined;
+  readonly driveOAuthStateService?: DriveOAuthStateService | undefined;
+  readonly driveDownloadTicketService?: DriveDownloadTicketService | undefined;
+  readonly driveProvider?: GoogleDriveProvider | undefined;
   readonly tokenService?: SessionTokenService | undefined;
   readonly pingDb?: ((timeoutMs: number) => Promise<"ok" | "unavailable">) | undefined;
   readonly ensureDbConnected?: ((uri: string) => Promise<unknown>) | undefined;
@@ -135,6 +165,326 @@ export interface ResolvedSyncDeps {
         options: { readonly cursor?: string | undefined; readonly limit?: number | undefined },
       ) => Promise<PullSyncChangesResult>)
     | undefined;
+}
+
+export type ResolvedDriveDeps = DriveUseCaseDeps;
+
+function createMongoDriveCredentialAdapter(
+  repo: MongoDriveCredentialRepository,
+): DriveCredentialRepository {
+  return {
+    findByUserProvider: (userId, provider) => repo.findByUser(userId, provider),
+    upsertConnected: (input) =>
+      repo.upsert({
+        userId: input.userId,
+        provider: input.provider,
+        encryptedRefreshToken: input.encryptedRefreshToken,
+        grantedScopes: input.grantedScopes,
+        status: "connected",
+        connectedAt: input.connectedAt,
+        updatedAt: input.updatedAt,
+        revocationAttempts: 0,
+        lastRevocationErrorCode: null,
+        lastErrorCode: null,
+        schemaVersion: input.schemaVersion,
+      }),
+    updateFolders: (userId, provider, folders) =>
+      repo.updateStatus(userId, provider, {
+        status: "connected",
+        lectorFolderId: folders.lectorFolderId,
+        lectorBooksFolderId: folders.lectorBooksFolderId,
+        updatedAt: folders.updatedAt,
+      }),
+    async touchLastUsed(userId, provider, usedAt) {
+      const existing = await repo.findByUser(userId, provider);
+      if (existing === null) return;
+      await repo.updateStatus(userId, provider, {
+        status: existing.status,
+        lastUsedAt: usedAt,
+        updatedAt: usedAt,
+      });
+    },
+    markRevocationPending: (userId, provider, requestedAt, errorCode) =>
+      repo.updateStatus(userId, provider, {
+        status: "revocation_pending",
+        revocationRequestedAt: requestedAt,
+        ...(errorCode !== undefined ? { lastRevocationErrorCode: errorCode } : {}),
+        updatedAt: requestedAt,
+      }),
+    async incrementRevocationAttempt(userId, provider, attemptedAt, errorCode) {
+      const existing = await repo.findByUser(userId, provider);
+      if (existing === null) return null;
+      return repo.updateStatus(userId, provider, {
+        status: "revocation_pending",
+        revocationAttempts: existing.revocationAttempts + 1,
+        lastRevocationErrorCode: errorCode,
+        updatedAt: attemptedAt,
+      });
+    },
+    markError: (userId, provider, updatedAt, errorCode) =>
+      repo.updateStatus(userId, provider, {
+        status: "error",
+        lastErrorCode: errorCode,
+        updatedAt,
+      }),
+    deleteByUserProvider: (userId, provider) => repo.deleteByUser(userId, provider),
+    listPendingRevocations: (limit) => repo.listRevocationPending(limit),
+  };
+}
+
+function createMongoDriveBookSourceAdapter(): DriveBookSourceRepository {
+  return {
+    async updateSources(ownerId, bookId, sources, updatedAt) {
+      const mapped = sources.map((source) => {
+        const entry: Record<string, unknown> = {
+          kind: source.kind,
+          importedAt: source.importedAt,
+        };
+        if (source.deviceId !== undefined) entry.deviceId = source.deviceId;
+        if (source.driveFileId !== undefined) entry.driveFileId = source.driveFileId;
+        if (source.driveRevisionId !== undefined) entry.driveRevisionId = source.driveRevisionId;
+        if (source.isLectorManaged !== undefined) entry.isLectorManaged = source.isLectorManaged;
+        return entry;
+      });
+      const updated = await BookModel.findOneAndUpdate(
+        { ownerId, publicId: bookId },
+        { $set: { sources: mapped, updatedAt } },
+        { returnDocument: "after", runValidators: true },
+      )
+        .lean<BookDoc>()
+        .exec();
+      return updated === null ? null : toBookRecord(updated);
+    },
+  };
+}
+
+function createDriveTokenCipherAdapter(config: {
+  primaryKeyBase64: string;
+  primaryKeyVersion: number;
+  previousKeyBase64?: string | undefined;
+}): DriveTokenCipher {
+  const prevVersion = Math.max(1, config.primaryKeyVersion - 1);
+  const previousKeys =
+    config.previousKeyBase64 !== undefined && prevVersion !== config.primaryKeyVersion
+      ? { [String(prevVersion)]: config.previousKeyBase64 }
+      : undefined;
+  const inner = createDriveTokenCipher({
+    primaryKeyBase64: config.primaryKeyBase64,
+    primaryKeyVersion: String(config.primaryKeyVersion),
+    previousKeys,
+  });
+
+  const extractUserId = (aad: string): string => {
+    const idx = aad.indexOf(":");
+    return idx > 0 ? aad.slice(0, idx) : aad;
+  };
+
+  return {
+    activeKeyVersion: config.primaryKeyVersion,
+    encrypt(plaintext, aad) {
+      const env = inner.encrypt(plaintext, extractUserId(aad));
+      return {
+        alg: env.alg,
+        keyVersion: Number(env.keyVersion),
+        iv: env.iv,
+        authTag: env.authTag,
+        ciphertext: env.ciphertext,
+      };
+    },
+    decrypt(envelope, aad) {
+      return inner.decrypt(
+        {
+          alg: envelope.alg,
+          keyVersion: String(envelope.keyVersion),
+          iv: envelope.iv,
+          authTag: envelope.authTag,
+          ciphertext: envelope.ciphertext,
+        },
+        extractUserId(aad),
+      );
+    },
+  };
+}
+
+function createDriveOAuthStateAdapter(secret: string, clock: Clock): DriveOAuthStateService {
+  const inner = createDriveOAuthStateService(secret);
+  return {
+    sign(payload) {
+      const nowMs = clock.now().getTime();
+      const ttlSeconds = Math.max(1, payload.exp - Math.floor(nowMs / 1000));
+      return inner.sign({
+        userId: payload.userId,
+        ttlSeconds,
+        nowMs,
+      });
+    },
+    verify(token, expectedUserId, now) {
+      try {
+        inner.verify(token, expectedUserId, now.getTime());
+        return { ok: true };
+      } catch (err) {
+        if (err instanceof DriveTokenCryptoError) {
+          return { ok: false, reason: err.message };
+        }
+        return { ok: false, reason: "Invalid OAuth state" };
+      }
+    },
+  };
+}
+
+function createDriveDownloadTicketAdapter(
+  secret: string,
+  clock: Clock,
+): DriveDownloadTicketService {
+  const inner = createDriveDownloadTicketService(secret);
+  return {
+    sign(claims) {
+      const nowMs = clock.now().getTime();
+      const ttlSeconds = Math.max(1, claims.exp - Math.floor(nowMs / 1000));
+      return inner.sign({
+        userId: claims.userId,
+        bookId: claims.bookId,
+        driveFileId: claims.driveFileId,
+        jti: claims.jti,
+        ttlSeconds,
+        nowMs,
+      });
+    },
+    verify(token, expectedUserId, now) {
+      try {
+        const claims = inner.verify(token, { userId: expectedUserId }, now.getTime());
+        return {
+          ok: true,
+          bookId: claims.bookId,
+          driveFileId: claims.driveFileId,
+          jti: claims.jti,
+          exp: claims.exp,
+        };
+      } catch (err) {
+        if (err instanceof DriveTokenCryptoError) {
+          return { ok: false, reason: err.message };
+        }
+        return { ok: false, reason: "Invalid download ticket" };
+      }
+    },
+  };
+}
+
+function createGoogleDriveProviderAdapter(config: {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+}): GoogleDriveProvider {
+  const client = createGoogleDriveClient(config);
+
+  return {
+    buildAuthUrl: ({ state }) => client.buildAuthUrl({ state }),
+    async exchangeCode({ code }) {
+      const res = await client.exchangeCodeForTokens(code);
+      return {
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken ?? null,
+        grantedScopes: res.scope.length > 0 ? res.scope.split(/\s+/) : [],
+        expiresInSeconds: res.expiresIn,
+      };
+    },
+    async refreshAccessToken(refreshToken) {
+      const res = await client.refreshAccessToken(refreshToken);
+      return {
+        accessToken: res.accessToken,
+        expiresInSeconds: res.expiresIn,
+      };
+    },
+    async revokeToken(token) {
+      try {
+        const res = await client.revokeToken(token);
+        return { revoked: res.revoked, alreadyRevoked: res.alreadyRevoked };
+      } catch {
+        return { revoked: false, errorCode: "REVOKE_FAILED" };
+      }
+    },
+    async ensureFolder(accessToken) {
+      const root = await client.ensureFolder({ accessToken, name: DRIVE_ROOT_FOLDER_NAME });
+      const books = await client.ensureFolder({
+        accessToken,
+        name: DRIVE_BOOKS_FOLDER_NAME,
+        parentId: root.id,
+      });
+      return {
+        rootFolderId: root.id,
+        booksFolderId: books.id,
+        created: root.created || books.created,
+      };
+    },
+    async getFileMetadata(accessToken, fileId) {
+      try {
+        const meta = await client.getFileMetadata({ accessToken, fileId });
+        return {
+          id: meta.id,
+          name: meta.name,
+          mimeType: meta.mimeType,
+          sizeBytes: meta.size,
+          trashed: meta.trashed,
+        };
+      } catch (err) {
+        if (err instanceof GoogleDriveClientError && err.status === 404) {
+          return null;
+        }
+        throw err;
+      }
+    },
+    async downloadFileStream(accessToken, fileId, options) {
+      const res = await client.downloadFileStream({
+        accessToken,
+        fileId,
+        maxBytes: options?.maxBytes,
+      });
+      const stream: AsyncIterable<Uint8Array> = {
+        async *[Symbol.asyncIterator]() {
+          const reader = res.stream.getReader();
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value) yield value;
+            }
+          } finally {
+            reader.releaseLock();
+          }
+        },
+      };
+      return {
+        stream,
+        contentType: res.contentType,
+        contentLength: res.contentLength,
+      };
+    },
+    async uploadFile(accessToken, input) {
+      const meta = await client.uploadFile({
+        accessToken,
+        name: input.fileName,
+        mimeType: input.mimeType,
+        parentId: input.folderId,
+        data: input.bytes,
+      });
+      return {
+        fileId: meta.id,
+        sizeBytes: meta.size,
+        mimeType: meta.mimeType,
+      };
+    },
+    async deleteFile(accessToken, fileId) {
+      await client.deleteFile({ accessToken, fileId });
+    },
+  };
+}
+
+function parsePositiveInt(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
 }
 
 function adaptPersistedReceipt(record: PersistedSyncReceiptRecord): SyncReceiptRecord {
@@ -345,6 +695,16 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
   const mongodbUri = overrides?.mongodbUri ?? nonEmpty(process.env.MONGODB_URI);
   const sessionSecret = overrides?.sessionSecret ?? nonEmpty(process.env.SESSION_SECRET);
   const googleClientId = overrides?.googleClientId ?? nonEmpty(process.env.GOOGLE_CLIENT_ID);
+  const googleClientSecret =
+    overrides?.googleClientSecret ?? nonEmpty(process.env.GOOGLE_CLIENT_SECRET);
+  const googleDriveRedirectUri =
+    overrides?.googleDriveRedirectUri ?? nonEmpty(process.env.GOOGLE_DRIVE_REDIRECT_URI);
+  const driveTokenEncryptionKey =
+    overrides?.driveTokenEncryptionKey ?? nonEmpty(process.env.DRIVE_TOKEN_ENCRYPTION_KEY);
+  const driveTokenKeyVersion =
+    overrides?.driveTokenKeyVersion ?? parsePositiveInt(process.env.DRIVE_TOKEN_KEY_VERSION);
+  const driveTokenEncryptionKeyPrev =
+    overrides?.driveTokenEncryptionKeyPrev ?? nonEmpty(process.env.DRIVE_TOKEN_ENCRYPTION_KEY_PREV);
 
   return {
     nodeEnv,
@@ -354,6 +714,11 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     mongodbUri,
     sessionSecret,
     googleClientId,
+    googleClientSecret,
+    googleDriveRedirectUri,
+    driveTokenEncryptionKey,
+    driveTokenKeyVersion,
+    driveTokenEncryptionKeyPrev,
     isSecureCookies: overrides?.isSecureCookies,
   };
 }
@@ -399,6 +764,7 @@ export interface LazyRuntime {
   readonly resolveLibraryDeps: () => Promise<ResolvedLibraryDeps | null>;
   readonly resolvePhase3Deps: () => Promise<ResolvedPhase3Deps | null>;
   readonly resolveSyncDeps: () => Promise<ResolvedSyncDeps | null>;
+  readonly resolveDriveDeps: () => Promise<ResolvedDriveDeps | null>;
   readonly checkDatabaseHealth: (
     timeoutMs: number,
   ) => Promise<"ok" | "unavailable" | "unconfigured">;
@@ -442,6 +808,14 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   let cachedMongoSyncConflictRepo: SyncConflictRepository | undefined;
   let cachedMongoSyncPullRawRepo: MongoSyncPullRepository | undefined;
   let cachedMongoSyncPullRepo: SyncPullRepository | undefined;
+  let cachedMongoDriveCredentialRepo: DriveCredentialRepository | undefined;
+  let cachedMongoDriveBookSourceRepo: DriveBookSourceRepository | undefined;
+  let cachedDriveTokenCipher: { cacheKey: string; cipher: DriveTokenCipher } | undefined;
+  let cachedDriveOAuthState: { secret: string; service: DriveOAuthStateService } | undefined;
+  let cachedDriveDownloadTicket:
+    | { secret: string; service: DriveDownloadTicketService }
+    | undefined;
+  let cachedDriveProvider: { cacheKey: string; provider: GoogleDriveProvider } | undefined;
   let cachedTokenService: { secret: string; service: SessionTokenService } | undefined;
   let cachedVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
 
@@ -760,6 +1134,123 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     };
   };
 
+  const resolveDriveDeps = async (): Promise<ResolvedDriveDeps | null> => {
+    const config = getConfig();
+
+    const needsMongo =
+      deps.driveCredentialRepo === undefined ||
+      deps.bookRepo === undefined ||
+      deps.driveBookSourceRepo === undefined;
+    if (needsMongo) {
+      if (config.mongodbUri === undefined) {
+        return null;
+      }
+      await ensureDbConnected(config.mongodbUri);
+    }
+
+    let tokenCipher = deps.driveTokenCipher;
+    if (tokenCipher === undefined) {
+      if (config.driveTokenEncryptionKey === undefined) {
+        return null;
+      }
+      const keyVersion = config.driveTokenKeyVersion ?? 1;
+      const cacheKey = `${keyVersion}:${config.driveTokenEncryptionKey}:${config.driveTokenEncryptionKeyPrev ?? ""}`;
+      if (cachedDriveTokenCipher?.cacheKey !== cacheKey) {
+        try {
+          cachedDriveTokenCipher = {
+            cacheKey,
+            cipher: createDriveTokenCipherAdapter({
+              primaryKeyBase64: config.driveTokenEncryptionKey,
+              primaryKeyVersion: keyVersion,
+              previousKeyBase64: config.driveTokenEncryptionKeyPrev,
+            }),
+          };
+        } catch {
+          return null;
+        }
+      }
+      tokenCipher = cachedDriveTokenCipher.cipher;
+    }
+
+    let oauthStateService = deps.driveOAuthStateService;
+    if (oauthStateService === undefined) {
+      if (config.sessionSecret === undefined || config.sessionSecret.length < 32) {
+        return null;
+      }
+      if (cachedDriveOAuthState?.secret !== config.sessionSecret) {
+        cachedDriveOAuthState = {
+          secret: config.sessionSecret,
+          service: createDriveOAuthStateAdapter(config.sessionSecret, clock),
+        };
+      }
+      oauthStateService = cachedDriveOAuthState.service;
+    }
+
+    let downloadTicketService = deps.driveDownloadTicketService;
+    if (downloadTicketService === undefined) {
+      if (config.sessionSecret === undefined || config.sessionSecret.length < 32) {
+        return null;
+      }
+      if (cachedDriveDownloadTicket?.secret !== config.sessionSecret) {
+        cachedDriveDownloadTicket = {
+          secret: config.sessionSecret,
+          service: createDriveDownloadTicketAdapter(config.sessionSecret, clock),
+        };
+      }
+      downloadTicketService = cachedDriveDownloadTicket.service;
+    }
+
+    let driveProvider = deps.driveProvider;
+    if (driveProvider === undefined) {
+      if (
+        config.googleClientId === undefined ||
+        config.googleClientSecret === undefined ||
+        config.googleDriveRedirectUri === undefined
+      ) {
+        return null;
+      }
+      const cacheKey = `${config.googleClientId}:${config.googleClientSecret}:${config.googleDriveRedirectUri}`;
+      if (cachedDriveProvider?.cacheKey !== cacheKey) {
+        cachedDriveProvider = {
+          cacheKey,
+          provider: createGoogleDriveProviderAdapter({
+            clientId: config.googleClientId,
+            clientSecret: config.googleClientSecret,
+            redirectUri: config.googleDriveRedirectUri,
+          }),
+        };
+      }
+      driveProvider = cachedDriveProvider.provider;
+    }
+
+    let driveCredentialRepo = deps.driveCredentialRepo;
+    if (driveCredentialRepo === undefined) {
+      cachedMongoDriveCredentialRepo ??= createMongoDriveCredentialAdapter(
+        new MongoDriveCredentialRepository(),
+      );
+      driveCredentialRepo = cachedMongoDriveCredentialRepo;
+    }
+
+    let bookSourceRepo = deps.driveBookSourceRepo;
+    if (bookSourceRepo === undefined) {
+      cachedMongoDriveBookSourceRepo ??= createMongoDriveBookSourceAdapter();
+      bookSourceRepo = cachedMongoDriveBookSourceRepo;
+    }
+
+    return {
+      driveCredentialRepo,
+      bookRepo: getBookRepo(),
+      bookSourceRepo,
+      tokenCipher,
+      oauthStateService,
+      downloadTicketService,
+      driveProvider,
+      clock,
+      idGenerator,
+      logger,
+    };
+  };
+
   const checkDatabaseHealth = async (
     timeoutMs: number,
   ): Promise<"ok" | "unavailable" | "unconfigured"> => {
@@ -794,6 +1285,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     resolveLibraryDeps,
     resolvePhase3Deps,
     resolveSyncDeps,
+    resolveDriveDeps,
     checkDatabaseHealth,
   };
 }
