@@ -1,6 +1,7 @@
-import type { BookRecord } from "@lector/contracts";
+import type { BookRecord, UserProfile } from "@lector/contracts";
+import type { BinaryMetaRecord, StorageQuotaInfo } from "@lector/platform-web";
 import { AppShell } from "@lector/ui";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityView } from "./activity/ActivityView.js";
 import { GoalsEditor } from "./activity/GoalsEditor.js";
 import { type ActivityApiClient, createActivityApiClient } from "./activity/api.js";
@@ -13,8 +14,19 @@ import { getWebEnv } from "./env.js";
 import { HomeView } from "./home/HomeView.js";
 import { LibraryView } from "./library/LibraryView.js";
 import { type LibraryApiClient, createLibraryApiClient } from "./library/api.js";
-import { type SessionFileStore, createSessionFileStore } from "./library/session-file-store.js";
+import {
+  type PersistentFileStore,
+  createPersistentFileStore,
+} from "./library/persistent-file-store.js";
+import type { SessionFileStore } from "./library/session-file-store.js";
+import { useLibrary } from "./library/useLibrary.js";
 import { ReaderShell } from "./reader/ReaderShell.js";
+import { ConflictResolutionPanel } from "./sync/ConflictResolutionPanel.js";
+import { LogoutWarningDialog } from "./sync/LogoutWarningDialog.js";
+import { type OfflineStorageEntry, OfflineStoragePanel } from "./sync/OfflineStoragePanel.js";
+import { SyncStatusBar } from "./sync/SyncStatusBar.js";
+import { type SyncApiClient, createSyncApiClient } from "./sync/api.js";
+import { type UseSyncResult, runLogoutGate, useSync } from "./sync/useSync.js";
 import { VocabularyView } from "./vocabulary/VocabularyView.js";
 import { type VocabularyApiClient, createVocabularyApiClient } from "./vocabulary/api.js";
 
@@ -38,9 +50,21 @@ export interface AppWorkspaceProps {
   readonly annotationsApi: AnnotationsApiClient;
   readonly vocabularyApi: VocabularyApiClient;
   readonly activityApi: ActivityApiClient;
-  readonly fileStore: SessionFileStore;
+  readonly syncApi?: SyncApiClient;
+  readonly sync?: UseSyncResult;
+  readonly accountId?: string | null;
+  readonly fileStore: SessionFileStore | PersistentFileStore;
+  readonly initialBooks?: readonly BookRecord[];
   /** Defaults to false until e2e mocks POST /reading-sessions (unconfigured API returns 503). */
   readonly trackReadingActivity?: boolean;
+  /** Defaults to false so unconfigured CI e2e emits 0 unexpected sync fetches. */
+  readonly autoLoadSync?: boolean;
+}
+
+function isPersistentFileStore(
+  store: SessionFileStore | PersistentFileStore,
+): store is PersistentFileStore {
+  return "saveFile" in store && "clearCachedFile" in store && "getStorageQuota" in store;
 }
 
 export function AppWorkspace(props: AppWorkspaceProps) {
@@ -54,15 +78,121 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     annotationsApi,
     vocabularyApi,
     activityApi,
+    syncApi,
+    sync: externalSync,
+    accountId = null,
     fileStore,
+    initialBooks,
     trackReadingActivity = false,
+    autoLoadSync = false,
   } = props;
 
+  const fallbackSyncApi = useMemo(
+    () => syncApi ?? createSyncApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
+    [syncApi],
+  );
+  const internalSync = useSync({
+    api: fallbackSyncApi,
+    accountId,
+    autoLoadSync: externalSync ? false : autoLoadSync,
+  });
+  const sync = externalSync ?? internalSync;
+
+  const library = useLibrary({
+    api: libraryApi,
+    fileStore,
+    autoLoad: false,
+  });
   const annotations = useAnnotations(annotationsApi, { autoLoad: false });
   const activity = useActivity(activityApi, { autoLoad: false });
 
+  const homeBooks = library.books.length > 0 ? library.books : (initialBooks ?? []);
+
+  const [quota, setQuota] = useState<StorageQuotaInfo | null>(null);
+  const [persisted, setPersisted] = useState<boolean | "unsupported" | null>(null);
+  const [binaryMetaList, setBinaryMetaList] = useState<readonly BinaryMetaRecord[]>([]);
+
+  const refreshStorageState = useCallback(async () => {
+    if (!isPersistentFileStore(fileStore)) {
+      return;
+    }
+    const [nextQuota, nextMeta] = await Promise.all([
+      fileStore.getStorageQuota(),
+      fileStore.listBinaryMeta(),
+    ]);
+    setQuota(nextQuota);
+    setBinaryMetaList(nextMeta);
+  }, [fileStore]);
+
+  useEffect(() => {
+    if (!autoLoadSync) {
+      return;
+    }
+    void refreshStorageState();
+  }, [autoLoadSync, refreshStorageState]);
+
+  const storageEntries: readonly OfflineStorageEntry[] = useMemo(() => {
+    const titleById = new Map(homeBooks.map((book) => [book.publicId, book.title]));
+    return binaryMetaList.map((meta) => ({
+      publicId: meta.publicId,
+      title: titleById.get(meta.publicId) ?? meta.publicId,
+      status: meta.status,
+      sizeBytes: meta.sizeBytes,
+      updatedAt: meta.updatedAt,
+    }));
+  }, [binaryMetaList, homeBooks]);
+
+  const handleRequestPersist = useCallback(() => {
+    if (!isPersistentFileStore(fileStore)) {
+      setPersisted("unsupported");
+      return;
+    }
+    void fileStore.requestPersistentStorage().then((result) => {
+      setPersisted(result);
+    });
+  }, [fileStore]);
+
+  const handleClearCachedFile = useCallback(
+    (publicId: string) => {
+      if (!isPersistentFileStore(fileStore)) {
+        fileStore.delete(publicId);
+        return;
+      }
+      void fileStore.clearCachedFile(publicId).then(() => refreshStorageState());
+    },
+    [fileStore, refreshStorageState],
+  );
+
+  const handleReselectFile = useCallback(
+    (publicId: string, file: File) => {
+      if (!isPersistentFileStore(fileStore)) {
+        void library.attachFileForBook(publicId, file);
+        return;
+      }
+      void fileStore.saveFile(publicId, file).then(() => refreshStorageState());
+    },
+    [fileStore, library, refreshStorageState],
+  );
+
   return (
     <>
+      <SyncStatusBar
+        status={sync.status}
+        pendingCount={sync.pendingCount}
+        conflictCount={sync.conflicts.length}
+        lastSyncAt={sync.lastSyncAt}
+        errorMessage={sync.errorMessage}
+        onSyncNow={() => void sync.syncNow()}
+      />
+
+      <ConflictResolutionPanel
+        conflicts={sync.conflicts}
+        busy={sync.busy}
+        onResolve={(conflictId, choice, expectedServerRevision, mergedPayload) => {
+          void sync.resolveConflict(conflictId, choice, expectedServerRevision, mergedPayload);
+        }}
+      />
+
       <nav
         aria-label="Primary"
         style={{
@@ -100,7 +230,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         />
       ) : activeTab === "home" ? (
         <HomeView
-          books={[]}
+          books={homeBooks}
           summary={activity.summary}
           goals={activity.goals}
           onOpenBook={onOpenBook}
@@ -110,6 +240,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         <LibraryView
           api={libraryApi}
           fileStore={fileStore}
+          library={library}
           onOpenBook={onOpenBook}
           autoLoad={false}
         />
@@ -126,17 +257,36 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             errorMessage={activity.errorMessage}
             onSave={activity.saveGoals}
           />
+          <OfflineStoragePanel
+            quota={quota}
+            persisted={persisted}
+            entries={storageEntries}
+            onRequestPersist={handleRequestPersist}
+            onClearCachedFile={handleClearCachedFile}
+            onReselectFile={handleReselectFile}
+          />
         </>
       )}
     </>
   );
 }
 
-export function App() {
+export interface AppProps {
+  /** Defaults to false so unconfigured CI e2e emits 0 unexpected session fetches. */
+  readonly autoLoadSession?: boolean;
+  /** Defaults to false so unconfigured CI e2e emits 0 unexpected sync fetches. */
+  readonly autoLoadSync?: boolean;
+}
+
+export function App({ autoLoadSession = false, autoLoadSync = false }: AppProps = {}) {
   const { apiBaseUrl, googleClientId } = getWebEnv();
   const [authView, setAuthView] = useState<AuthView>("signed_out");
+  const [authUser, setAuthUser] = useState<UserProfile | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>("library");
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
+  const [logoutWarningOpen, setLogoutWarningOpen] = useState(false);
+
+  const logoutResolverRef = useRef<((proceed: boolean) => void) | null>(null);
 
   const libraryApi = useMemo(() => createLibraryApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const annotationsApi = useMemo(
@@ -148,14 +298,45 @@ export function App() {
     [apiBaseUrl],
   );
   const activityApi = useMemo(() => createActivityApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const sessionFileStore = useMemo(() => createSessionFileStore(), []);
+  const syncApi = useMemo(() => createSyncApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  const fileStore = useMemo(() => createPersistentFileStore(), []);
 
-  const handleAuthStateChange = useCallback((view: AuthView) => {
+  const sync = useSync({
+    api: syncApi,
+    accountId: authUser?.id ?? null,
+    autoLoadSync: authView === "ready" && autoLoadSync,
+  });
+
+  const handleAuthStateChange = useCallback((view: AuthView, user: UserProfile | null) => {
     setAuthView(view);
+    setAuthUser(user);
     if (view !== "ready") {
       setActiveBook(null);
       setActiveTab("library");
     }
+  }, []);
+
+  const handleBeforeLogout = useCallback(async (): Promise<boolean> => {
+    return runLogoutGate(sync.pendingCount, () => {
+      return new Promise<boolean>((resolve) => {
+        logoutResolverRef.current = resolve;
+        setLogoutWarningOpen(true);
+      });
+    });
+  }, [sync.pendingCount]);
+
+  const handleCancelLogout = useCallback(() => {
+    setLogoutWarningOpen(false);
+    const resolve = logoutResolverRef.current;
+    logoutResolverRef.current = null;
+    resolve?.(false);
+  }, []);
+
+  const handleConfirmLogout = useCallback(() => {
+    setLogoutWarningOpen(false);
+    const resolve = logoutResolverRef.current;
+    logoutResolverRef.current = null;
+    resolve?.(true);
   }, []);
 
   return (
@@ -172,11 +353,19 @@ export function App() {
         <p style={{ marginBottom: "1.5rem", color: "#52525b" }}>
           India-first, non-commercial alpha reading workspace.
         </p>
-        {/* autoLoadSession stays false because unconfigured CI e2e API returns 503 on GET /auth/session */}
+        {/* autoLoadSession and autoLoadSync stay false by default because unconfigured CI e2e API returns 503 */}
         <AuthPanel
-          autoLoadSession={false}
+          autoLoadSession={autoLoadSession}
           onAuthStateChange={handleAuthStateChange}
+          onBeforeLogout={handleBeforeLogout}
           {...(googleClientId !== undefined ? { googleClientId } : {})}
+        />
+
+        <LogoutWarningDialog
+          open={logoutWarningOpen}
+          pendingCount={sync.pendingCount}
+          onCancel={handleCancelLogout}
+          onConfirm={handleConfirmLogout}
         />
 
         {authView === "ready" && (
@@ -190,7 +379,11 @@ export function App() {
             annotationsApi={annotationsApi}
             vocabularyApi={vocabularyApi}
             activityApi={activityApi}
-            fileStore={sessionFileStore}
+            syncApi={syncApi}
+            sync={sync}
+            accountId={authUser?.id ?? null}
+            fileStore={fileStore}
+            autoLoadSync={autoLoadSync}
           />
         )}
       </main>

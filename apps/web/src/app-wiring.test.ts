@@ -16,6 +16,8 @@ import {
 } from "./reader/useReaderController.js";
 import type { VocabularyApiClient } from "./vocabulary/api.js";
 import type { UseVocabularyResult } from "./vocabulary/useVocabulary.js";
+import type { SyncApiClient } from "./sync/api.js";
+import type { UseSyncResult } from "./sync/useSync.js";
 
 const BOOK_ID = "44444444-4444-4444-8444-444444444444";
 const ANNOTATION_ID = "55555555-5555-4555-8555-555555555555";
@@ -236,6 +238,45 @@ function makeStubActivityApi(): ActivityApiClient {
   };
 }
 
+function makeStubSyncApi(): SyncApiClient {
+  return {
+    pushSyncOperations: vi.fn(async () => ({ results: [], serverTime: ISO_NOW })),
+    pullSyncChanges: vi.fn(async () => ({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+      serverTime: ISO_NOW,
+    })),
+    getSyncStatus: vi.fn(async () => ({
+      serverTime: ISO_NOW,
+      openConflictCount: 0,
+      lastAppliedAt: null,
+      serverSchemaVersion: 1,
+    })),
+    listSyncConflicts: vi.fn(async () => ({ items: [], nextCursor: null })),
+    resolveSyncConflict: vi.fn(async () => {
+      throw new Error("not expected");
+    }),
+  };
+}
+
+function makeStubSync(overrides: Partial<UseSyncResult> = {}): UseSyncResult {
+  return {
+    status: "idle",
+    pendingCount: 0,
+    conflicts: [],
+    lastSyncAt: null,
+    pausedReason: null,
+    errorMessage: null,
+    busy: false,
+    syncNow: async () => {},
+    refreshConflicts: async () => {},
+    resolveConflict: async () => true,
+    resume: () => {},
+    ...overrides,
+  };
+}
+
 describe("App wiring", () => {
   it("renders Lector heading on default logged-out view with zero API calls", () => {
     const fetchSpy = vi.fn();
@@ -277,11 +318,14 @@ describe("App wiring", () => {
           annotationsApi,
           vocabularyApi,
           activityApi,
+          syncApi: makeStubSyncApi(),
+          sync: makeStubSync(),
           fileStore,
         }),
       );
 
       expect(html).toContain('aria-label="Primary"');
+      expect(html).toContain('aria-label="Sync status"');
       expect(html).toContain("Home");
       expect(html).toContain("Library");
       expect(html).toContain("Annotations");
@@ -290,6 +334,7 @@ describe("App wiring", () => {
       expect(html).toContain(snippet);
       if (tab === "activity") {
         expect(html).toContain('aria-label="Reading Goals"');
+        expect(html).toContain('aria-label="Offline storage"');
       }
     }
 
@@ -298,6 +343,31 @@ describe("App wiring", () => {
     expect(vocabularyApi.listVocabulary).not.toHaveBeenCalled();
     expect(activityApi.getReadingActivity).not.toHaveBeenCalled();
     expect(activityApi.getReadingGoals).not.toHaveBeenCalled();
+  });
+
+  it("passes loaded books into HomeView instead of an empty array", () => {
+    const book = makeBook({ title: "Gitanjali", authors: ["Rabindranath Tagore"] });
+    const html = renderToStaticMarkup(
+      createElement(AppWorkspace, {
+        activeTab: "home",
+        onSelectTab: () => {},
+        activeBook: null,
+        onOpenBook: () => {},
+        onCloseBook: () => {},
+        libraryApi: makeStubLibraryApi(),
+        annotationsApi: makeStubAnnotationsApi(),
+        vocabularyApi: makeStubVocabularyApi(),
+        activityApi: makeStubActivityApi(),
+        syncApi: makeStubSyncApi(),
+        sync: makeStubSync(),
+        fileStore: createSessionFileStore(),
+        initialBooks: [book],
+      }),
+    );
+
+    expect(html).toContain('aria-label="Home"');
+    expect(html).toContain("Gitanjali");
+    expect(html).toContain("Rabindranath Tagore");
   });
 });
 
