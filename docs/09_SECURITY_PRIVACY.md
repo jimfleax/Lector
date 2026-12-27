@@ -223,7 +223,7 @@ Reference: [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheats
 - No contextual cross-user cache.
 - No automatic paid inference.
 
-See `08_AI_ARCHITECTURE.md`.
+See [08_AI_ARCHITECTURE.md](./08_AI_ARCHITECTURE.md).
 
 ## 12. Account deletion and data lifecycle
 

@@ -41,6 +41,7 @@ A consolidated single-file version is available as `LECTOR_COMPLETE_SPECIFICATIO
 | `15_AI_AGENT_EXECUTION_GUIDE.md` | Instructions for using this package as the source of truth during agent-assisted development |
 | `16_TRACEABILITY_MATRIX.md` | Requirement-to-design-to-test traceability |
 | `17_SOURCES_AND_REFERENCE_LINKS.md` | Official technical and policy references used in the specification |
+| `brand/` | Brand icon suite, asset dimensions, integration prompt and HTML metadata snippet |
 
 ## 3. Recommended reading order
 

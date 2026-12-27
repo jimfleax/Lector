@@ -75,7 +75,7 @@ Format adapter owns:
 
 ## 3. EPUB engine decision
 
-T-14 is provisional. Prototype Readium Web and epub.js before freezing the implementation choice.
+[T-14](./13_DECISION_LOG.md#3-technical-decisions-t-01-to-t-55) (EPUB engine selection: compare Readium Web and epub.js; Readium Web is the provisional preferred candidate) is provisional. Prototype Readium Web and epub.js before freezing the implementation choice.
 
 ### 3.1 Readium Web
 
@@ -126,18 +126,22 @@ PDF-specific controls:
 
 Scanned PDF pages are images. Text selection, vocabulary and contextual AI cannot work reliably until OCR exists. OCR is not a first-release assumption. The UI should explain when selectable text is unavailable rather than pretending extraction succeeded.
 
-## 5. Other format handling
+## 5. Other format handling and support tiers
 
-| Format | Initial strategy | Key validation |
-|---|---|---|
-| TXT | Lightweight reader; detect encoding, normalize line endings, handle large files incrementally | Encoding correctness, offsets, large document memory |
-| HTML | Sanitize and render in isolated context | Script removal, resource restrictions, CSS limits, link handling |
-| DOCX | Convert to normalized reading representation | Headings, paragraphs, lists, tables, images, footnotes and text mapping |
-| RTF | Convert or use maintained parser | Formatting, character encoding and extraction fidelity |
-| FB2 | Native parse or conversion | Metadata, sections, images, styles and nested structures |
-| MOBI | DRM-free parser/conversion | Variants, encoding, images and table of contents |
-| AZW3/KF8 | DRM-free parser/conversion | KF8 support, layout, metadata and unsupported feature reporting |
-| CBZ | Deferred | No initial implementation |
+Alpha-supported formats are **TXT, PDF, EPUB, and HTML**. Legacy converted formats (**DOCX, RTF, FB2, MOBI, AZW3/KF8**) are **Post-Alpha**, and **CBZ** is **Deferred**.
+
+| Format | Support tier | Initial strategy | Key validation |
+|---|---|---|---|
+| EPUB | Alpha | Chosen engine per T-14 bake-off (Readium Web vs epub.js) | EPUB2/3, TOC, anchors, layout, untrusted archive isolation |
+| PDF | Alpha | Mozilla PDF.js display layer | Text layer, zoom, page-space anchors, large/scanned PDF limits |
+| TXT | Alpha | Lightweight reader; detect encoding, normalize line endings, handle large files incrementally | Encoding correctness, offsets, large document memory |
+| HTML | Alpha | Sanitize and render in isolated context | Script removal, resource restrictions, CSS limits, link handling |
+| DOCX | Post-Alpha | Convert to normalized reading representation | Headings, paragraphs, lists, tables, images, footnotes and text mapping |
+| RTF | Post-Alpha | Convert or use maintained parser | Formatting, character encoding and extraction fidelity |
+| FB2 | Post-Alpha | Native parse or conversion | Metadata, sections, images, styles and nested structures |
+| MOBI | Post-Alpha | DRM-free parser/conversion | Variants, encoding, images and table of contents |
+| AZW3/KF8 | Post-Alpha | DRM-free parser/conversion | KF8 support, layout, metadata and unsupported feature reporting |
+| CBZ | Deferred | Deferred | No initial implementation |
 
 A conversion pipeline should produce a common structured reading representation, not flatten every document to PDF or plain text. Suggested representation blocks include heading, paragraph, list, quote, table, image, page break, footnote/reference and source-format location metadata.
 

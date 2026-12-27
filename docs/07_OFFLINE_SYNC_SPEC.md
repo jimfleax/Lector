@@ -137,7 +137,7 @@ Do not assume a web tab or service worker can run continuously in the background
 - Client supplies a server-issued cursor.
 - Server returns a bounded ordered set of changes and a next cursor.
 - Client applies changes idempotently.
-- Client persists the new cursor only after the corresponding changes are safely applied locally.
+- Client persists the new cursor only after the corresponding changes are safely applied locally. (No server `/sync/ack` endpoint is used; cursor persistence is client-side.)
 - Deleted resources are represented by tombstones long enough for offline devices to observe them.
 
 Do not use client timestamps as the sole source of ordering authority. Include server revisions and deterministic conflict behavior.
@@ -159,7 +159,7 @@ The UI offers:
 - Keep this device's version.
 - Manually merge/edit into a new version.
 
-Resolution creates a new mutation against the current server revision. Preserve conflict history for a bounded, documented interval.
+Resolution creates a new mutation against the current server revision (via `POST /sync/conflicts/:conflictId/resolve` in [05_API_SPECIFICATION.md](./05_API_SPECIFICATION.md); unresolved conflicts are listed via `GET /sync/conflicts`). Preserve conflict history for a bounded, documented interval.
 
 ### 7.2 Progress
 

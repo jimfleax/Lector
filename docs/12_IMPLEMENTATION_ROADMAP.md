@@ -40,7 +40,7 @@ Deliverables:
 - Google Identity Services web sign-in.
 - Backend ID token verification and Lector session lifecycle.
 - Secure cookie/CSRF implementation.
-- User preferences and account state.
+- User preferences, account state, and minimal 18+ attestation / alpha policy onboarding entry point.
 - Versioned migration runner and migration history.
 - Centralized authorization policy and ownership-scoped repository patterns.
 
@@ -60,7 +60,7 @@ Before committing to EPUB implementation, perform a bounded technical spike:
 - Verify navigation, reflow, selection, anchors, themes and performance.
 - Confirm licensing and dependency health.
 
-Then implement:
+Then implement Alpha-supported formats (**TXT, PDF, EPUB, HTML**); legacy converted formats (**DOCX, RTF, FB2, MOBI, AZW3**) are **Post-Alpha**:
 - Book metadata and library APIs.
 - Collections and statuses.
 - TXT reader.
@@ -172,11 +172,11 @@ Deliverables:
 - Restore and incident runbooks.
 - Performance baseline and acceptance targets.
 - Security review of auth, file imports, authorization and AI routing.
-- Public alpha onboarding/18+ attestation and India-first launch policy handling.
+- Final verification of public alpha onboarding/18+ attestation (introduced in Phase 1) and India-first launch policy handling.
 - Product and technical documentation.
 
 Exit criteria:
-- All public-alpha gates in `11_TESTING_ACCEPTANCE.md` pass.
+- All public-alpha gates in [11_TESTING_ACCEPTANCE.md](./11_TESTING_ACCEPTANCE.md) pass.
 - RPO/RTO targets demonstrated by a recovery drill.
 - No unresolved critical security/data-loss defects.
 - Hosting and third-party provider terms reviewed for non-commercial alpha.

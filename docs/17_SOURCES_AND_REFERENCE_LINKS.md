@@ -9,6 +9,8 @@
 - [Hono — Zod OpenAPI](https://hono.dev/examples/zod-openapi) — route schemas, runtime validation and OpenAPI generation.
 - [Vite environment variables and modes](https://vite.dev/guide/env-and-mode) — client-exposed environment variable behavior; never place secrets in `VITE_` values.
 - [Turborepo documentation](https://turborepo.com/docs) — workspace task graph and caching.
+- React documentation — TBD (verify official URL before pinning).
+- Zod core documentation — TBD (verify official URL before pinning; see Hono Zod OpenAPI example above).
 
 ## Reader engines and format references
 
@@ -16,6 +18,7 @@
 - [epub.js repository](https://github.com/futurepress/epub.js/) — browser EPUB renderer; evaluate current v0.3 codebase and maintenance status.
 - [PDF.js getting started](https://mozilla.github.io/pdf.js/getting_started/) — Core, Display and Viewer layers and custom viewer integration.
 - [EPUB specification](https://www.w3.org/TR/epub-33/) — EPUB 3.3 publication standard and layout model.
+- Legacy format conversion libraries (D-49: DOCX/RTF/FB2/MOBI/AZW3) — TBD (Post-Alpha; select and record official links after license/security review).
 
 ## Browser storage references
 
@@ -39,6 +42,7 @@
 - [Google Picker API](https://developers.google.com/workspace/drive/picker/guides/overview) — user-selected Drive files.
 - [Google OAuth 2.0 for native apps](https://developers.google.com/identity/protocols/oauth2/native-app) — native-app authorization and redirect patterns; validate the exact desktop client configuration used by Lector.
 - [Google OAuth 2.0 web-server applications](https://developers.google.com/identity/protocols/oauth2/web-server) — authorization-code exchange and refresh-token handling.
+- Google OAuth app verification policy — TBD (recheck official URL during legal/policy review referenced in `14_RISKS_OPEN_ITEMS.md`).
 
 ## Electron security and credentials
 
@@ -60,6 +64,11 @@
 - [Vercel limits](https://vercel.com/docs/limits) — function and deployment limits.
 - [Vercel Cron Jobs](https://vercel.com/docs/cron-jobs) — scheduling behavior and plan constraints; check current successor/recommendation in product docs before implementation.
 - [Cloudflare R2 pricing](https://developers.cloudflare.com/r2/pricing/) — free allowances, request charges and storage pricing.
+- Email alert provider (T-55) — TBD (select provider after deliverability and free-tier review).
+
+## Legal and compliance references (TBD)
+
+- India DPDP Act and Rules — TBD (verify official gazette/MeitY URL and commencement status during legal review referenced in `14_RISKS_OPEN_ITEMS.md`).
 
 ## Testing and secure engineering references
 
@@ -72,5 +81,7 @@
 - [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) — secure session lifecycle.
 
 ## Use of sources
+
+A consolidated single-file edition of the specification is stored at [LECTOR_COMPLETE_SPECIFICATION.md](./LECTOR_COMPLETE_SPECIFICATION.md).
 
 These references support technical design, not legal certification or an assurance that a free tier is suitable for all future usage. Verify exact library versions, provider terms, OAuth policy, region availability, free quotas and commercial-use conditions at the moment of implementation and release.
