@@ -132,21 +132,22 @@ export function ReaderShell(props: ReaderShellProps) {
           )}
 
           {controller.status === "loading" && <p>Opening book…</p>}
-
-          <div
-            ref={controller.mountRef}
-            data-testid="reader-surface"
-            style={{
-              border: "1px solid #d4d4d8",
-              borderRadius: 6,
-              minHeight: 320,
-              width: "100%",
-              boxSizing: "border-box",
-              overflowWrap: "break-word",
-            }}
-          />
         </>
       )}
+
+      <div
+        ref={controller.mountRef}
+        data-testid="reader-surface"
+        hidden={controller.missingFile}
+        style={{
+          border: "1px solid #d4d4d8",
+          borderRadius: 6,
+          minHeight: 320,
+          width: "100%",
+          boxSizing: "border-box",
+          overflowWrap: "break-word",
+        }}
+      />
     </section>
   );
 }
