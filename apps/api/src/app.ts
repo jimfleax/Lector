@@ -24,6 +24,7 @@ import { registerActivityRoutes } from "./activity-routes.js";
 import { registerAnnotationRoutes } from "./annotation-routes.js";
 import { registerLibraryRoutes } from "./library-routes.js";
 import { mapErrorToHttp, toSessionSummary, toUserProfile } from "./mappers.js";
+import { registerSyncRoutes } from "./sync-routes.js";
 import { registerVocabularyRoutes } from "./vocabulary-routes.js";
 import {
   type CreateAppDeps,
@@ -352,7 +353,8 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       c.req.path.startsWith("/api/v1/vocabulary") ||
       c.req.path.startsWith("/api/v1/reading-sessions") ||
       c.req.path.startsWith("/api/v1/reading-activity") ||
-      c.req.path.startsWith("/api/v1/reading-goals")
+      c.req.path.startsWith("/api/v1/reading-goals") ||
+      c.req.path.startsWith("/api/v1/sync")
         ? "library"
         : "auth";
     const mapped = mapErrorToHttp(err, scope);
@@ -851,6 +853,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   registerAnnotationRoutes(instance, routeHelpers);
   registerVocabularyRoutes(instance, routeHelpers);
   registerActivityRoutes(instance, routeHelpers);
+  registerSyncRoutes(instance, routeHelpers);
 
   instance.doc("/api/v1/openapi.json", OPENAPI_DOCUMENT_CONFIG);
 

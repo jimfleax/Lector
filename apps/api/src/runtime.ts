@@ -10,11 +10,17 @@ import type {
   GoogleIdTokenVerifier,
   IdGenerator,
   LoggerPort,
+  PullSyncChangesResult,
   ReadingGoalRepository,
   ReadingProgressRepository,
   ReadingSessionRepository,
   SessionRepository,
   SessionTokenService,
+  SyncConflictRecord,
+  SyncConflictRepository,
+  SyncPullRepository,
+  SyncReceiptRecord,
+  SyncReceiptRepository,
   UserRepository,
   VocabularyEntryRepository,
 } from "@lector/application";
@@ -29,10 +35,15 @@ import {
   MongoReadingProgressRepository,
   MongoReadingSessionRepository,
   MongoSessionRepository,
+  MongoSyncConflictRepository,
+  MongoSyncPullRepository,
+  MongoSyncReceiptRepository,
   MongoUserRepository,
   MongoVocabularyEntryRepository,
   connectDatabase,
   pingDatabase,
+  type SyncConflictRecord as PersistedSyncConflictRecord,
+  type SyncReceiptRecord as PersistedSyncReceiptRecord,
 } from "@lector/persistence";
 import {
   createGoogleIdTokenVerifier,
@@ -67,6 +78,9 @@ export interface CreateAppDeps {
   readonly vocabularyRepo?: VocabularyEntryRepository | undefined;
   readonly readingSessionRepo?: ReadingSessionRepository | undefined;
   readonly readingGoalRepo?: ReadingGoalRepository | undefined;
+  readonly syncReceiptRepo?: SyncReceiptRepository | undefined;
+  readonly syncConflictRepo?: SyncConflictRepository | undefined;
+  readonly syncPullRepo?: SyncPullRepository | undefined;
   readonly tokenService?: SessionTokenService | undefined;
   readonly pingDb?: ((timeoutMs: number) => Promise<"ok" | "unavailable">) | undefined;
   readonly ensureDbConnected?: ((uri: string) => Promise<unknown>) | undefined;
@@ -100,6 +114,197 @@ export interface ResolvedPhase3Deps {
   readonly vocabulary: VocabularyEntryRepository;
   readonly readingSessions: ReadingSessionRepository;
   readonly readingGoals: ReadingGoalRepository;
+}
+
+export interface ResolvedSyncDeps {
+  readonly books: BookRepository;
+  readonly bookPreferences: BookPreferencesRepository;
+  readonly collections: CollectionRepository;
+  readonly memberships: CollectionMembershipRepository;
+  readonly progress: ReadingProgressRepository;
+  readonly annotations: AnnotationRepository;
+  readonly vocabulary: VocabularyEntryRepository;
+  readonly goals: ReadingGoalRepository;
+  readonly sessions: ReadingSessionRepository;
+  readonly receipts: SyncReceiptRepository;
+  readonly conflicts: SyncConflictRepository;
+  readonly pull: SyncPullRepository;
+  readonly directPull?:
+    | ((
+        ownerId: string,
+        options: { readonly cursor?: string | undefined; readonly limit?: number | undefined },
+      ) => Promise<PullSyncChangesResult>)
+    | undefined;
+}
+
+function adaptPersistedReceipt(record: PersistedSyncReceiptRecord): SyncReceiptRecord {
+  return {
+    ownerId: record.ownerId,
+    operationId: record.operationId,
+    deviceId: record.deviceId,
+    sequence: 0,
+    entityType: record.entityType,
+    entityPublicId: record.entityPublicId,
+    operationType: record.operationType,
+    status: record.status,
+    ...(record.serverRevision !== undefined && record.serverRevision !== null
+      ? { resultRevision: record.serverRevision }
+      : {}),
+    ...(record.conflictId !== undefined && record.conflictId !== null
+      ? { conflictId: record.conflictId }
+      : {}),
+    ...(record.reason !== undefined && record.reason !== null ? { errorCode: record.reason } : {}),
+    completedAt: record.appliedAt,
+    expiresAt: record.expiresAt,
+  };
+}
+
+function createMongoSyncReceiptAdapter(repo: MongoSyncReceiptRepository): SyncReceiptRepository {
+  return {
+    async findByOwnerOperation(ownerId, operationId) {
+      const found = await repo.findByOperationId(ownerId, operationId);
+      return found === null ? null : adaptPersistedReceipt(found);
+    },
+    async create(receipt) {
+      const created = await repo.create({
+        ownerId: receipt.ownerId,
+        operationId: receipt.operationId,
+        deviceId: receipt.deviceId,
+        entityType: receipt.entityType,
+        entityPublicId: receipt.entityPublicId,
+        operationType: receipt.operationType,
+        status: receipt.status,
+        serverRevision: receipt.resultRevision ?? null,
+        conflictId: receipt.conflictId ?? null,
+        reason: receipt.errorCode ?? null,
+        appliedAt: receipt.completedAt,
+        expiresAt: receipt.expiresAt,
+      });
+      return {
+        ...adaptPersistedReceipt(created),
+        sequence: receipt.sequence,
+      };
+    },
+    async getLatestAppliedAt(ownerId) {
+      return repo.findLastAppliedAt(ownerId);
+    },
+  };
+}
+
+function adaptPersistedConflict(
+  record: PersistedSyncConflictRecord,
+  overrides?: {
+    readonly operationId?: string | undefined;
+    readonly clientCreatedAt?: Date | undefined;
+    readonly resolvedRevision?: number | undefined;
+    readonly updatedAt?: Date | undefined;
+  },
+): SyncConflictRecord {
+  return {
+    conflictId: record.conflictId,
+    ownerId: record.ownerId,
+    entityType: record.entityType,
+    entityPublicId: record.entityPublicId,
+    operationId: overrides?.operationId ?? record.conflictId,
+    deviceId: record.deviceId ?? "",
+    baseRevision: record.baseRevision ?? null,
+    serverRevision: record.serverRevision,
+    serverSnapshot: record.serverSnapshot,
+    clientPayload: record.clientPayload,
+    clientCreatedAt: overrides?.clientCreatedAt ?? record.createdAt,
+    status: record.status,
+    ...(record.resolution !== undefined && record.resolution !== null
+      ? { resolution: record.resolution }
+      : {}),
+    ...(overrides?.resolvedRevision !== undefined
+      ? { resolvedRevision: overrides.resolvedRevision }
+      : {}),
+    ...(record.resolvedAt instanceof Date ? { resolvedAt: record.resolvedAt } : {}),
+    createdAt: record.createdAt,
+    updatedAt: overrides?.updatedAt ?? record.resolvedAt ?? record.createdAt,
+    ...(record.expiresAt instanceof Date ? { expiresAt: record.expiresAt } : {}),
+  };
+}
+
+function createMongoSyncConflictAdapter(repo: MongoSyncConflictRepository): SyncConflictRepository {
+  return {
+    async create(conflict) {
+      const created = await repo.create({
+        conflictId: conflict.conflictId,
+        ownerId: conflict.ownerId,
+        entityType: conflict.entityType,
+        entityPublicId: conflict.entityPublicId,
+        serverSnapshot: conflict.serverSnapshot,
+        clientPayload: conflict.clientPayload,
+        serverRevision: conflict.serverRevision,
+        baseRevision: conflict.baseRevision ?? null,
+        deviceId: conflict.deviceId,
+        createdAt: conflict.createdAt,
+      });
+      return adaptPersistedConflict(created, {
+        operationId: conflict.operationId,
+        clientCreatedAt: conflict.clientCreatedAt,
+        updatedAt: conflict.updatedAt,
+      });
+    },
+    async findByConflictId(ownerId, conflictId) {
+      const found = await repo.findByConflictId(ownerId, conflictId);
+      return found === null ? null : adaptPersistedConflict(found);
+    },
+    async listByOwner(ownerId, options) {
+      const page = await repo.listByOwner(ownerId, {
+        ...(options?.status !== undefined ? { status: options.status } : {}),
+        ...(options?.cursor !== undefined ? { cursor: options.cursor } : {}),
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+      });
+      return {
+        items: page.items.map((item) => adaptPersistedConflict(item)),
+        nextCursor: page.nextCursor,
+      };
+    },
+    async countOpenByOwner(ownerId) {
+      return repo.countOpen(ownerId);
+    },
+    async markResolved(ownerId, conflictId, patch) {
+      const updated = await repo.resolve(ownerId, conflictId, {
+        resolution: patch.resolution,
+        resolvedAt: patch.resolvedAt,
+        expiresAt: patch.expiresAt,
+      });
+      return updated === null
+        ? null
+        : adaptPersistedConflict(updated, {
+            resolvedRevision: patch.resolvedRevision,
+            updatedAt: patch.updatedAt,
+          });
+    },
+  };
+}
+
+function createMongoSyncPullAdapter(repo: MongoSyncPullRepository): SyncPullRepository {
+  return {
+    async listEntityChangesAfter(ownerId, entityType, watermark, limit) {
+      const cursor =
+        watermark !== null
+          ? Buffer.from(
+              JSON.stringify({ v: 1, watermarks: { [entityType]: watermark } }),
+              "utf8",
+            ).toString("base64url")
+          : undefined;
+      const result = await repo.pull(ownerId, { cursor, limit });
+      return result.items
+        .filter((item) => item.entityType === entityType)
+        .map((item) => ({
+          entityType: item.entityType,
+          entityPublicId: item.entityPublicId,
+          operationType: item.operationType,
+          revision: item.revision,
+          updatedAt: item.updatedAt,
+          deletedAt: item.deletedAt,
+          data: item.data,
+        }));
+    },
+  };
 }
 
 function readNodeEnv(value: string | undefined): "development" | "test" | "production" {
@@ -193,6 +398,7 @@ export interface LazyRuntime {
   readonly resolveGoogleAuthDeps: () => Promise<ResolvedGoogleAuthDeps | null>;
   readonly resolveLibraryDeps: () => Promise<ResolvedLibraryDeps | null>;
   readonly resolvePhase3Deps: () => Promise<ResolvedPhase3Deps | null>;
+  readonly resolveSyncDeps: () => Promise<ResolvedSyncDeps | null>;
   readonly checkDatabaseHealth: (
     timeoutMs: number,
   ) => Promise<"ok" | "unavailable" | "unconfigured">;
@@ -232,6 +438,10 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   let cachedMongoVocabularyRepo: VocabularyEntryRepository | undefined;
   let cachedMongoReadingSessionRepo: ReadingSessionRepository | undefined;
   let cachedMongoReadingGoalRepo: ReadingGoalRepository | undefined;
+  let cachedMongoSyncReceiptRepo: SyncReceiptRepository | undefined;
+  let cachedMongoSyncConflictRepo: SyncConflictRepository | undefined;
+  let cachedMongoSyncPullRawRepo: MongoSyncPullRepository | undefined;
+  let cachedMongoSyncPullRepo: SyncPullRepository | undefined;
   let cachedTokenService: { secret: string; service: SessionTokenService } | undefined;
   let cachedVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
 
@@ -346,6 +556,37 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     }
     cachedMongoReadingGoalRepo ??= new MongoReadingGoalRepository();
     return cachedMongoReadingGoalRepo;
+  };
+
+  const getSyncReceiptRepo = (): SyncReceiptRepository => {
+    if (deps.syncReceiptRepo !== undefined) {
+      return deps.syncReceiptRepo;
+    }
+    cachedMongoSyncReceiptRepo ??= createMongoSyncReceiptAdapter(new MongoSyncReceiptRepository());
+    return cachedMongoSyncReceiptRepo;
+  };
+
+  const getSyncConflictRepo = (): SyncConflictRepository => {
+    if (deps.syncConflictRepo !== undefined) {
+      return deps.syncConflictRepo;
+    }
+    cachedMongoSyncConflictRepo ??= createMongoSyncConflictAdapter(
+      new MongoSyncConflictRepository(),
+    );
+    return cachedMongoSyncConflictRepo;
+  };
+
+  const getSyncPullRawRepo = (): MongoSyncPullRepository => {
+    cachedMongoSyncPullRawRepo ??= new MongoSyncPullRepository();
+    return cachedMongoSyncPullRawRepo;
+  };
+
+  const getSyncPullRepo = (): SyncPullRepository => {
+    if (deps.syncPullRepo !== undefined) {
+      return deps.syncPullRepo;
+    }
+    cachedMongoSyncPullRepo ??= createMongoSyncPullAdapter(getSyncPullRawRepo());
+    return cachedMongoSyncPullRepo;
   };
 
   const getTokenService = (config: AppConfig): SessionTokenService | null => {
@@ -472,6 +713,53 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     };
   };
 
+  const resolveSyncDeps = async (): Promise<ResolvedSyncDeps | null> => {
+    const config = getConfig();
+    const needsMongo =
+      deps.bookRepo === undefined ||
+      deps.bookPreferencesRepo === undefined ||
+      deps.collectionRepo === undefined ||
+      deps.collectionMembershipRepo === undefined ||
+      deps.readingProgressRepo === undefined ||
+      deps.annotationRepo === undefined ||
+      deps.vocabularyRepo === undefined ||
+      deps.readingGoalRepo === undefined ||
+      deps.readingSessionRepo === undefined ||
+      deps.syncReceiptRepo === undefined ||
+      deps.syncConflictRepo === undefined ||
+      deps.syncPullRepo === undefined;
+    if (needsMongo) {
+      if (config.mongodbUri === undefined) {
+        return null;
+      }
+      await ensureDbConnected(config.mongodbUri);
+    }
+
+    const directPull =
+      deps.syncPullRepo === undefined
+        ? (
+            ownerId: string,
+            options: { readonly cursor?: string | undefined; readonly limit?: number | undefined },
+          ) => getSyncPullRawRepo().pull(ownerId, options)
+        : undefined;
+
+    return {
+      books: getBookRepo(),
+      bookPreferences: getBookPreferencesRepo(),
+      collections: getCollectionRepo(),
+      memberships: getCollectionMembershipRepo(),
+      progress: getReadingProgressRepo(),
+      annotations: getAnnotationRepo(),
+      vocabulary: getVocabularyRepo(),
+      goals: getReadingGoalRepo(),
+      sessions: getReadingSessionRepo(),
+      receipts: getSyncReceiptRepo(),
+      conflicts: getSyncConflictRepo(),
+      pull: getSyncPullRepo(),
+      directPull,
+    };
+  };
+
   const checkDatabaseHealth = async (
     timeoutMs: number,
   ): Promise<"ok" | "unavailable" | "unconfigured"> => {
@@ -505,6 +793,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     resolveGoogleAuthDeps,
     resolveLibraryDeps,
     resolvePhase3Deps,
+    resolveSyncDeps,
     checkDatabaseHealth,
   };
 }
