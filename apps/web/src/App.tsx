@@ -52,7 +52,12 @@ export function App() {
               onBack={() => setActiveBook(null)}
             />
           ) : (
-            <LibraryView api={libraryApi} fileStore={sessionFileStore} onOpenBook={setActiveBook} />
+            <LibraryView
+              api={libraryApi}
+              fileStore={sessionFileStore}
+              onOpenBook={setActiveBook}
+              autoLoad={false}
+            />
           ))}
       </main>
     </AppShell>
