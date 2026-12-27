@@ -19,13 +19,20 @@ const healthPaths = ["/api/v1/health/live", "/api/v1/health/ready", "/api/v1/hea
 
 const requiredOpenApiPaths = [
   "/api/v1/auth/google",
+  "/api/v1/auth/logout",
   "/api/v1/auth/session",
   "/api/v1/auth/session/refresh",
-  "/api/v1/auth/logout",
-  "/api/v1/users/me",
+  "/api/v1/books",
+  "/api/v1/books/{bookId}",
+  "/api/v1/books/{bookId}/preferences",
+  "/api/v1/books/{bookId}/progress",
+  "/api/v1/collections",
+  "/api/v1/collections/{collectionId}",
+  "/api/v1/collections/{collectionId}/books/{bookId}",
   "/api/v1/health",
   "/api/v1/health/live",
   "/api/v1/health/ready",
+  "/api/v1/users/me",
 ] as const;
 
 function assertNoLeaks(text: string): void {
@@ -82,7 +89,7 @@ for (const healthPath of healthPaths) {
   });
 }
 
-test("GET /api/v1/openapi.json returns OpenAPI 3.1.0 with all 8 auth, user, and health paths", async ({
+test("GET /api/v1/openapi.json returns OpenAPI 3.1.0 with all 15 Phase 1 and Phase 2 paths", async ({
   request,
 }) => {
   const response = await request.get(`${API_BASE_URL}/api/v1/openapi.json`);
@@ -107,6 +114,27 @@ test("GET /api/v1/users/me fails closed when unauthenticated without leaking sec
   request,
 }) => {
   const response = await request.get(`${API_BASE_URL}/api/v1/users/me`);
+  expect([401, 503]).toContain(response.status());
+
+  const requestIdHeader = response.headers()["x-request-id"];
+  expect(requestIdHeader).toMatch(UUID_REGEX);
+
+  const rawText = await response.text();
+  assertNoLeaks(rawText);
+
+  const body = JSON.parse(rawText) as {
+    error?: { code?: unknown; message?: unknown; requestId?: unknown; stack?: unknown };
+  };
+  const expectedCode = response.status() === 401 ? "UNAUTHENTICATED" : "CONFIG_UNAVAILABLE";
+  expect(body.error?.code).toBe(expectedCode);
+  expect(body.error?.requestId).toBe(requestIdHeader);
+  expect(body.error?.stack).toBeUndefined();
+});
+
+test("GET /api/v1/books fails closed when unauthenticated without leaking secrets", async ({
+  request,
+}) => {
+  const response = await request.get(`${API_BASE_URL}/api/v1/books`);
   expect([401, 503]).toContain(response.status());
 
   const requestIdHeader = response.headers()["x-request-id"];
