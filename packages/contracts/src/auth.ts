@@ -10,6 +10,7 @@ export const ErrorCodeSchema = z.enum([
   "INVALID_ID_TOKEN",
   "ACCOUNT_UNAVAILABLE",
   "CONFIG_UNAVAILABLE",
+  "CONFLICT",
   "NOT_FOUND",
   "INTERNAL_ERROR",
 ]);
