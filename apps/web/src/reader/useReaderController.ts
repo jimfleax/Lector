@@ -1,17 +1,15 @@
+import type { BookRecord, UpsertReadingProgressRequest } from "@lector/contracts";
 import type {
-  BookRecord,
-  ReaderAnchor as ContractReaderAnchor,
-  UpsertReadingProgressRequest,
-} from "@lector/contracts";
-import type {
+  DecoratableReaderEngine,
   NavigableReaderEngine,
   PdfZoomMode,
   ReaderAnchor,
-  ReaderAnchorPayload,
   ReaderCapabilities,
+  ReaderDecoration,
   ReaderEngine,
   ReaderLocator,
   ReaderPresentationSettings,
+  ReaderSelection,
   TocItem,
   ZoomableReaderEngine,
 } from "@lector/reader-core";
@@ -19,11 +17,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { LibraryApiClient } from "../library/api.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
 import { toSafeImportErrorMessage } from "../library/useLibrary.js";
+import { fromContractAnchor, toContractAnchor } from "./anchor-adapters.js";
 import {
   type CreateEngineForFormatOptions,
   createEngineForFormat,
   createReadableBinarySourceFromFile,
 } from "./createEngineForFormat.js";
+
+export { fromContractAnchor, toContractAnchor } from "./anchor-adapters.js";
 
 export const DEFAULT_PROGRESS_DEBOUNCE_MS = 500;
 
@@ -57,102 +58,99 @@ export function deriveControlVisibility(capabilities: ReaderCapabilities): Reade
   };
 }
 
-export function toContractAnchor(payload: ReaderAnchorPayload): ContractReaderAnchor {
-  switch (payload.kind) {
-    case "epub":
-      return {
-        kind: "epub",
-        ...(payload.cfi !== undefined ? { cfi: payload.cfi } : {}),
-        ...(payload.href !== undefined ? { href: payload.href } : {}),
-        ...(payload.progression !== undefined ? { progression: payload.progression } : {}),
-        ...(payload.cssSelector !== undefined ? { cssSelector: payload.cssSelector } : {}),
-        ...(payload.textQuote !== undefined ? { textQuote: payload.textQuote } : {}),
-      };
-    case "pdf":
-      return {
-        kind: "pdf",
-        page: payload.page,
-        ...(payload.rects !== undefined
-          ? {
-              rects: payload.rects.map(([x, y, width, height]) => ({ x, y, width, height })),
-            }
-          : {}),
-        ...(payload.textQuote !== undefined ? { textQuote: payload.textQuote } : {}),
-      };
-    case "txt":
-      return {
-        kind: "txt",
-        offset: payload.startOffset,
-        ...(payload.textQuote !== undefined ? { textQuote: payload.textQuote } : {}),
-      };
-    case "html":
-      return {
-        kind: "html",
-        selector: payload.cssSelector ?? `offset:${payload.startOffset}`,
-        ...(payload.textQuote !== undefined ? { textQuote: payload.textQuote } : {}),
-      };
-  }
+export type ReaderActivityEvent =
+  | {
+      readonly type: "locationchange";
+      readonly locator: ReaderLocator;
+      readonly timestamp: string;
+    }
+  | {
+      readonly type: "selectionchange";
+      readonly selection: ReaderSelection | null;
+      readonly timestamp: string;
+    };
+
+export interface BindReaderEngineEventsOptions {
+  readonly bookId: string;
+  readonly engine: ReaderEngine;
+  readonly scheduler: ProgressSyncScheduler;
+  readonly onCapabilitiesChange: (capabilities: ReaderCapabilities) => void;
+  readonly onLocatorChange: (locator: ReaderLocator) => void;
+  readonly onProgressChange: (progress: number) => void;
+  readonly onSelectionChange: (selection: ReaderSelection | null) => void;
+  readonly onError: (message: string) => void;
+  readonly onActivityEvent?: (event: ReaderActivityEvent) => void;
 }
 
-export function fromContractAnchor(anchor: ContractReaderAnchor): ReaderAnchor {
-  switch (anchor.kind) {
-    case "epub":
-      return {
-        format: "epub",
-        version: 1,
-        payload: {
-          kind: "epub",
-          ...(anchor.cfi !== undefined ? { cfi: anchor.cfi } : {}),
-          ...(anchor.href !== undefined ? { href: anchor.href } : {}),
-          ...(anchor.progression !== undefined ? { progression: anchor.progression } : {}),
-          ...(anchor.cssSelector !== undefined ? { cssSelector: anchor.cssSelector } : {}),
-          ...(anchor.textQuote !== undefined ? { textQuote: anchor.textQuote } : {}),
-        },
-      };
-    case "pdf":
-      return {
-        format: "pdf",
-        version: 1,
-        payload: {
-          kind: "pdf",
-          page: anchor.page,
-          ...(anchor.rects !== undefined
-            ? {
-                rects: anchor.rects.map(
-                  (r) => [r.x, r.y, r.width, r.height] as readonly [number, number, number, number],
-                ),
-              }
-            : {}),
-          ...(anchor.textQuote !== undefined ? { textQuote: anchor.textQuote } : {}),
-        },
-      };
-    case "txt":
-      return {
-        format: "txt",
-        version: 1,
-        payload: {
-          kind: "txt",
-          startOffset: anchor.offset,
-          endOffset: anchor.offset,
-          ...(anchor.textQuote !== undefined ? { textQuote: anchor.textQuote } : {}),
-        },
-      };
-    case "html": {
-      const offsetMatch = /^offset:(\d+)$/.exec(anchor.selector);
-      const offset = offsetMatch ? Number(offsetMatch[1]) : 0;
-      return {
-        format: "html",
-        version: 1,
-        payload: {
-          kind: "html",
-          startOffset: offset,
-          endOffset: offset,
-          cssSelector: anchor.selector,
-          ...(anchor.textQuote !== undefined ? { textQuote: anchor.textQuote } : {}),
-        },
-      };
+export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): () => void {
+  const {
+    bookId,
+    engine,
+    scheduler,
+    onCapabilitiesChange,
+    onLocatorChange,
+    onProgressChange,
+    onSelectionChange,
+    onError,
+    onActivityEvent,
+  } = options;
+
+  return engine.subscribe((event) => {
+    switch (event.type) {
+      case "ready":
+        onCapabilitiesChange(event.capabilities);
+        break;
+      case "capabilitieschange":
+        onCapabilitiesChange(event.capabilities);
+        break;
+      case "locationchange": {
+        const timestamp = new Date().toISOString();
+        onLocatorChange(event.locator);
+        onProgressChange(event.locator.progression);
+        scheduler.schedule(bookId, {
+          progress: event.locator.progression,
+          anchor: toContractAnchor(event.locator.native),
+          clientTimestamp: timestamp,
+        });
+        onActivityEvent?.({
+          type: "locationchange",
+          locator: event.locator,
+          timestamp,
+        });
+        break;
+      }
+      case "selectionchange": {
+        const timestamp = new Date().toISOString();
+        onSelectionChange(event.selection);
+        onActivityEvent?.({
+          type: "selectionchange",
+          selection: event.selection,
+          timestamp,
+        });
+        break;
+      }
+      case "error":
+        onError(event.error.message);
+        break;
     }
+  });
+}
+
+function isDecoratableEngine(engine: ReaderEngine): engine is DecoratableReaderEngine {
+  return (
+    "applyDecorations" in engine &&
+    typeof (engine as DecoratableReaderEngine).applyDecorations === "function"
+  );
+}
+
+export async function applyEngineDecorations(
+  engine: ReaderEngine | null,
+  decorations: readonly ReaderDecoration[],
+): Promise<void> {
+  if (!engine || !isDecoratableEngine(engine)) {
+    return;
   }
+  await engine.applyDecorations(decorations);
 }
 
 export interface ProgressSyncScheduler {
@@ -246,6 +244,7 @@ export interface UseReaderControllerOptions {
     options?: CreateEngineForFormatOptions,
   ) => ReaderEngine;
   readonly pdfWorkerSrc?: string;
+  readonly onActivityEvent?: (event: ReaderActivityEvent) => void;
 }
 
 export interface UseReaderControllerResult {
@@ -256,6 +255,7 @@ export interface UseReaderControllerResult {
   readonly locator: ReaderLocator | null;
   readonly progress: number;
   readonly toc: readonly TocItem[];
+  readonly selection: ReaderSelection | null;
   readonly presentation: ReaderPresentationSettings;
   readonly zoom: PdfZoomMode;
   readonly errorMessage: string | null;
@@ -267,6 +267,8 @@ export interface UseReaderControllerResult {
   applyPresentation(settings: ReaderPresentationSettings): Promise<void>;
   setZoom(zoom: PdfZoomMode): Promise<void>;
   stepPage(delta: -1 | 1): Promise<void>;
+  clearSelection(): void;
+  applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void>;
 }
 
 export function useReaderController(
@@ -279,12 +281,15 @@ export function useReaderController(
     debounceMs = DEFAULT_PROGRESS_DEBOUNCE_MS,
     engineFactory = createEngineForFormat,
     pdfWorkerSrc,
+    onActivityEvent,
   } = options;
 
   const engineRef = useRef<ReaderEngine | null>(null);
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const mountElRef = useRef<HTMLElement | null>(null);
   const schedulerRef = useRef<ProgressSyncScheduler | null>(null);
+  const onActivityEventRef = useRef(onActivityEvent);
+  onActivityEventRef.current = onActivityEvent;
 
   const [status, setStatus] = useState<UseReaderControllerResult["status"]>(() =>
     resolveSessionBookFile(book.publicId, fileStore).missingFile ? "missing_file" : "idle",
@@ -293,6 +298,7 @@ export function useReaderController(
   const [locator, setLocator] = useState<ReaderLocator | null>(null);
   const [progress, setProgress] = useState(0);
   const [toc, setToc] = useState<readonly TocItem[]>([]);
+  const [selection, setSelection] = useState<ReaderSelection | null>(null);
   const [presentation, setPresentation] = useState<ReaderPresentationSettings>({
     layout: book.format === "pdf" || book.format === "epub" ? "paginated" : "scroll",
     theme: "light",
@@ -350,27 +356,18 @@ export function useReaderController(
     const engine = engineFactory(book.format, engineOptions);
     engineRef.current = engine;
 
-    unsubscribeRef.current = engine.subscribe((event) => {
-      switch (event.type) {
-        case "ready":
-          setCapabilities(event.capabilities);
-          break;
-        case "capabilitieschange":
-          setCapabilities(event.capabilities);
-          break;
-        case "locationchange":
-          setLocator(event.locator);
-          setProgress(event.locator.progression);
-          scheduler.schedule(book.publicId, {
-            progress: event.locator.progression,
-            anchor: toContractAnchor(event.locator.native),
-            clientTimestamp: new Date().toISOString(),
-          });
-          break;
-        case "error":
-          setErrorMessage(event.error.message);
-          break;
-      }
+    unsubscribeRef.current = bindReaderEngineEvents({
+      bookId: book.publicId,
+      engine,
+      scheduler,
+      onCapabilitiesChange: setCapabilities,
+      onLocatorChange: setLocator,
+      onProgressChange: setProgress,
+      onSelectionChange: setSelection,
+      onError: setErrorMessage,
+      onActivityEvent: (event) => {
+        onActivityEventRef.current?.(event);
+      },
     });
 
     try {
@@ -482,6 +479,18 @@ export function useReaderController(
     [goTo, locator],
   );
 
+  const clearSelection = useCallback(() => {
+    setSelection(null);
+  }, []);
+
+  const applyDecorations = useCallback(async (decorations: readonly ReaderDecoration[]) => {
+    try {
+      await applyEngineDecorations(engineRef.current, decorations);
+    } catch (error) {
+      setErrorMessage(toSafeImportErrorMessage(error));
+    }
+  }, []);
+
   return {
     status,
     missingFile: status === "missing_file",
@@ -490,6 +499,7 @@ export function useReaderController(
     locator,
     progress,
     toc,
+    selection,
     presentation,
     zoom,
     errorMessage,
@@ -501,5 +511,7 @@ export function useReaderController(
     applyPresentation,
     setZoom,
     stepPage,
+    clearSelection,
+    applyDecorations,
   };
 }
