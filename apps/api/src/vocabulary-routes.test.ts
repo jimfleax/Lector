@@ -242,7 +242,7 @@ function createInMemoryStores() {
       const key = ownerKey(ownerId, entryId);
       const existing = vocabByKey.get(key);
       if (!existing) return null;
-      const next: VocabularyEntryRecord = {
+      const base: VocabularyEntryRecord = {
         ...existing,
         ...(patch.bookId !== undefined ? { bookId: patch.bookId } : {}),
         ...(patch.term !== undefined ? { term: patch.term } : {}),
@@ -258,6 +258,12 @@ function createInMemoryStores() {
         revision: patch.revision,
         updatedAt: patch.updatedAt,
       };
+      const next: VocabularyEntryRecord =
+        patch.aiDefinition === null
+          ? (({ aiDefinition: _removed, ...rest }) => rest)(base)
+          : patch.aiDefinition !== undefined
+            ? { ...base, aiDefinition: patch.aiDefinition }
+            : base;
       vocabByKey.set(key, next);
       return next;
     },
@@ -613,6 +619,48 @@ describe("vocabulary routes (T3-07)", () => {
     );
     expect(deletedList.data).toHaveLength(1);
     expect(deletedList.data[0]?.deletedAt).toBeTruthy();
+  });
+
+  it("creates, updates, and clears optional aiDefinition via POST and PATCH", async () => {
+    const { testApp } = makeTestApp();
+    const alice = await login(testApp, "valid-user-a");
+
+    const createRes = await testApp.request("/api/v1/vocabulary", {
+      method: "POST",
+      headers: alice.headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        term: "Ephemeral",
+        aiDefinition: "  Lasting for a very short time.  ",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = VocabularyEnvelopeSchema.parse(await createRes.json()).data;
+    expect(created.aiDefinition).toBe("Lasting for a very short time.");
+
+    const updateRes = await testApp.request(`/api/v1/vocabulary/${created.publicId}`, {
+      method: "PATCH",
+      headers: alice.headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        aiDefinition: "  Short-lived.  ",
+        baseRevision: 1,
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updated = VocabularyEnvelopeSchema.parse(await updateRes.json()).data;
+    expect(updated.aiDefinition).toBe("Short-lived.");
+
+    const clearRes = await testApp.request(`/api/v1/vocabulary/${created.publicId}`, {
+      method: "PATCH",
+      headers: alice.headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        aiDefinition: null,
+        baseRevision: 2,
+      }),
+    });
+    expect(clearRes.status).toBe(200);
+    const cleared = VocabularyEnvelopeSchema.parse(await clearRes.json()).data;
+    expect(cleared.aiDefinition).toBeUndefined();
+    expect("aiDefinition" in cleared).toBe(false);
   });
 
   it("enforces cross-user isolation (404) and rejects strict/spoofing payloads (400)", async () => {

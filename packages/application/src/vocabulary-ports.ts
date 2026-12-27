@@ -18,6 +18,7 @@ export interface VocabularyEntryUpdatePatch {
   readonly language?: string | undefined;
   readonly context?: string | undefined;
   readonly note?: string | undefined;
+  readonly aiDefinition?: string | null | undefined;
   readonly sourceAnnotationId?: PublicId | undefined;
   readonly reviewStatus?: VocabReviewStatus | undefined;
   readonly deletedAt?: Date | null | undefined;

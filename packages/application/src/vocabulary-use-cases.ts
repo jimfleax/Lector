@@ -8,6 +8,7 @@ import {
   VOCABULARY_SCHEMA_VERSION,
   type VocabularyEntryRecord,
   type VocabReviewStatus,
+  validateVocabAiDefinition,
   validateVocabContext,
   validateVocabNote,
   validateVocabTerm,
@@ -68,6 +69,14 @@ function requireValidNote(note: string): string {
   return result.value;
 }
 
+function requireValidAiDefinition(aiDefinition: string): string {
+  const result = validateVocabAiDefinition(aiDefinition.trim());
+  if (!result.ok) {
+    throw new ValidationError(result.reason);
+  }
+  return result.value;
+}
+
 export interface CreateVocabularyEntryDeps {
   readonly books: BookRepository;
   readonly annotations: AnnotationRepository;
@@ -85,6 +94,7 @@ export interface CreateVocabularyEntryInput {
   readonly language?: string | undefined;
   readonly context?: string | undefined;
   readonly note?: string | undefined;
+  readonly aiDefinition?: string | undefined;
   readonly sourceAnnotationId?: PublicId | undefined;
   readonly reviewStatus?: VocabReviewStatus | undefined;
 }
@@ -106,6 +116,8 @@ export async function createVocabularyEntry(
   const language = input.language !== undefined ? validateLanguage(input.language) : undefined;
   const context = input.context !== undefined ? requireValidContext(input.context) : undefined;
   const note = input.note !== undefined ? requireValidNote(input.note) : undefined;
+  const aiDefinition =
+    input.aiDefinition !== undefined ? requireValidAiDefinition(input.aiDefinition) : undefined;
 
   if (input.bookId !== undefined) {
     const book = await deps.books.findByPublicId(input.actor.userId, input.bookId);
@@ -145,6 +157,7 @@ export async function createVocabularyEntry(
     ...(language !== undefined ? { language } : {}),
     ...(context !== undefined ? { context } : {}),
     ...(note !== undefined ? { note } : {}),
+    ...(aiDefinition !== undefined ? { aiDefinition } : {}),
     ...(input.sourceAnnotationId !== undefined
       ? { sourceAnnotationId: input.sourceAnnotationId }
       : {}),
@@ -245,6 +258,7 @@ export interface UpdateVocabularyEntryInput {
   readonly language?: string | undefined;
   readonly context?: string | undefined;
   readonly note?: string | undefined;
+  readonly aiDefinition?: string | null | undefined;
   readonly sourceAnnotationId?: PublicId | undefined;
   readonly reviewStatus?: VocabReviewStatus | undefined;
 }
@@ -271,6 +285,12 @@ export async function updateVocabularyEntry(
   const language = input.language !== undefined ? validateLanguage(input.language) : undefined;
   const context = input.context !== undefined ? requireValidContext(input.context) : undefined;
   const note = input.note !== undefined ? requireValidNote(input.note) : undefined;
+  const aiDefinition =
+    input.aiDefinition === null
+      ? null
+      : input.aiDefinition !== undefined
+        ? requireValidAiDefinition(input.aiDefinition)
+        : undefined;
 
   if (input.reviewStatus !== undefined && !isVocabReviewStatus(input.reviewStatus)) {
     throw new ValidationError(`Unsupported review status: ${input.reviewStatus}`);
@@ -301,6 +321,7 @@ export async function updateVocabularyEntry(
     ...(language !== undefined ? { language } : {}),
     ...(context !== undefined ? { context } : {}),
     ...(note !== undefined ? { note } : {}),
+    ...(aiDefinition !== undefined ? { aiDefinition } : {}),
     ...(input.sourceAnnotationId !== undefined
       ? { sourceAnnotationId: input.sourceAnnotationId }
       : {}),
