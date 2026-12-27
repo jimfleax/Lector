@@ -127,6 +127,13 @@ export function VocabularyView(props: VocabularyViewProps) {
 
                 {entry.context && <blockquote>{entry.context}</blockquote>}
 
+                {entry.aiDefinition && (
+                  <div>
+                    <span>AI definition (unverified)</span>
+                    <p>{entry.aiDefinition}</p>
+                  </div>
+                )}
+
                 {isEditing ? (
                   <div>
                     <label htmlFor={`vocab-note-${entry.publicId}`}>Note</label>

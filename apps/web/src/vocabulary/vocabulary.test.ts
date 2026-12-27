@@ -314,4 +314,69 @@ describe("VocabularyView", () => {
     expect(html).toContain("Load more");
     expect(html).not.toMatch(/flashcard|spaced|srs|quiz/i);
   });
+
+  it("renders optional aiDefinition as plain text labelled AI definition (unverified)", () => {
+    const entry = makeEntry({
+      publicId: ENTRY_ID_1,
+      term: "Ephemeral",
+      aiDefinition: "<script>alert(1)</script> Short-lived.",
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(VocabularyView, {
+        api: makeMockApi(),
+        vocabulary: {
+          ...baseHook,
+          entries: [entry],
+        },
+      }),
+    );
+
+    expect(html).toContain("AI definition (unverified)");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; Short-lived.");
+    expect(html).not.toContain("<script>alert(1)</script>");
+  });
+});
+
+describe("aiDefinition pass-through", () => {
+  it("renders defaultAiDefinition in SaveVocabForm when provided", () => {
+    const html = renderToStaticMarkup(
+      createElement(SaveVocabForm, {
+        initialTerm: "Ephemeral",
+        defaultAiDefinition: "Lasting briefly.",
+        onSave: async () => null,
+      }),
+    );
+
+    expect(html).toContain("AI definition (unverified)");
+    expect(html).toContain("Lasting briefly.");
+  });
+
+  it("passes aiDefinition through createVocabularyApiClient.createVocabularyEntry", async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: makeEntry({ aiDefinition: "Lasting briefly." }),
+          meta: { requestId: "11111111-1111-4111-8111-111111111111" },
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const api = createVocabularyApiClient({
+      baseUrl: "/api/v1",
+      fetchFn,
+      getCookie: () => "__Host-lector_csrf=secure-vocab-csrf",
+    });
+
+    const created = await api.createVocabularyEntry({
+      term: "Ephemeral",
+      aiDefinition: "Lasting briefly.",
+      reviewStatus: "new",
+    });
+
+    expect(created.aiDefinition).toBe("Lasting briefly.");
+    const sentBody = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body));
+    expect(sentBody.aiDefinition).toBe("Lasting briefly.");
+  });
 });
