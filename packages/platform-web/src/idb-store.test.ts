@@ -1,6 +1,12 @@
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
-import { deleteAccountDatabase, getAccountDatabaseName, openIdbStore } from "./idb-store.js";
+import {
+  IDB_SCHEMA_VERSION,
+  IDB_STORES,
+  deleteAccountDatabase,
+  getAccountDatabaseName,
+  openIdbStore,
+} from "./idb-store.js";
 
 function createTestFactory(): IDBFactory {
   return new IDBFactory();
@@ -279,5 +285,180 @@ describe("IdbStore (per-account IndexedDB + atomic entity/outbox tx)", () => {
     expect(bm?.sha256).toBe("abc123");
 
     store.close();
+  });
+
+  it("upgrades v1 database to v2 preserving existing entities/outbox and creating ai_cache store", async () => {
+    const factory = createTestFactory();
+    const accountId = "user-upgrade-v1-v2";
+    const dbName = getAccountDatabaseName(accountId);
+
+    // Seed a genuine v1 database without ai_cache store.
+    await new Promise<void>((resolve, reject) => {
+      const req = factory.open(dbName, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        const entities = db.createObjectStore(IDB_STORES.entities, {
+          keyPath: ["entityType", "entityPublicId"],
+        });
+        entities.createIndex("by_entityType", "entityType", { unique: false });
+        entities.createIndex("by_updatedAt", "updatedAt", { unique: false });
+        entities.createIndex("by_entity_updatedAt", ["entityType", "updatedAt"], { unique: false });
+
+        const outbox = db.createObjectStore(IDB_STORES.outbox, {
+          keyPath: "operationId",
+        });
+        outbox.createIndex("by_status", "status", { unique: false });
+        outbox.createIndex("by_sequence", "sequence", { unique: true });
+        outbox.createIndex("by_status_sequence", ["status", "sequence"], { unique: false });
+        outbox.createIndex("by_entityPublicId", "entityPublicId", { unique: false });
+
+        db.createObjectStore(IDB_STORES.syncMeta, { keyPath: "key" });
+
+        const binaryMeta = db.createObjectStore(IDB_STORES.binaryMeta, {
+          keyPath: "publicId",
+        });
+        binaryMeta.createIndex("by_status", "status", { unique: false });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(
+          [IDB_STORES.entities, IDB_STORES.outbox, IDB_STORES.syncMeta],
+          "readwrite",
+        );
+        tx.objectStore(IDB_STORES.entities).put({
+          entityType: "annotation",
+          entityPublicId: "v1-note-1",
+          payload: { text: "Survived v1->v2 upgrade" },
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          revision: 1,
+        });
+        tx.objectStore(IDB_STORES.outbox).put({
+          operationId: "v1-op-1",
+          deviceId: "dev-v1",
+          sequence: 1,
+          entityType: "annotation",
+          entityPublicId: "v1-note-1",
+          operationType: "create",
+          payload: { text: "Survived v1->v2 upgrade" },
+          createdAt: "2026-01-01T00:00:00.000Z",
+          status: "pending",
+          retryCount: 0,
+        });
+        tx.objectStore(IDB_STORES.syncMeta).put({ key: "lastSequence", value: 1 });
+        tx.objectStore(IDB_STORES.syncMeta).put({ key: "deviceId", value: "dev-v1" });
+        tx.objectStore(IDB_STORES.syncMeta).put({ key: "schemaVersion", value: 1 });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error ?? new Error("v1 seed failed"));
+      };
+      req.onerror = () => reject(req.error ?? new Error("v1 open failed"));
+    });
+
+    expect(IDB_SCHEMA_VERSION).toBe(2);
+
+    const store = await openIdbStore({ accountId, indexedDB: factory });
+    const meta = await store.getSyncMeta();
+    expect(meta.schemaVersion).toBe(2);
+    expect(meta.deviceId).toBe("dev-v1");
+    expect(meta.lastSequence).toBe(1);
+
+    const preservedEntity = await store.getEntity<{ text: string }>("annotation", "v1-note-1");
+    expect(preservedEntity?.payload.text).toBe("Survived v1->v2 upgrade");
+
+    const preservedOps = await store.listOutbox("pending");
+    expect(preservedOps).toHaveLength(1);
+    expect(preservedOps[0]?.operationId).toBe("v1-op-1");
+
+    // ai_cache store must be usable immediately after upgrade.
+    await store.putAiCache({
+      cacheKey: "k-upgrade",
+      task: "define",
+      responseText: "upgraded",
+      modelId: "m1",
+      providerSlug: "p1",
+      promptVersion: "v1",
+      policyVersion: "p1",
+      createdAt: "2026-02-01T00:00:00.000Z",
+      expiresAt: "2026-03-01T00:00:00.000Z",
+    });
+    expect((await store.getAiCache("k-upgrade", "2026-02-10T00:00:00.000Z"))?.responseText).toBe(
+      "upgraded",
+    );
+
+    store.close();
+  });
+
+  it("supports ai_cache hit, miss, expiration, delete, prune, clear, and account isolation", async () => {
+    const factory = createTestFactory();
+    const storeA = await openIdbStore({ accountId: "ai-acct-a", indexedDB: factory });
+    const storeB = await openIdbStore({ accountId: "ai-acct-b", indexedDB: factory });
+
+    expect(await storeA.getAiCache("missing", "2026-05-01T00:00:00.000Z")).toBeNull();
+
+    await storeA.putAiCache({
+      cacheKey: "k-expired",
+      task: "define",
+      responseText: "old",
+      modelId: "m1",
+      providerSlug: "p1",
+      promptVersion: "v1",
+      policyVersion: "p1",
+      createdAt: "2026-04-01T00:00:00.000Z",
+      expiresAt: "2026-05-01T00:00:00.000Z",
+    });
+    await storeA.putAiCache({
+      cacheKey: "k-fresh",
+      task: "explain",
+      responseText: "new",
+      modelId: "m1",
+      providerSlug: "p1",
+      promptVersion: "v1",
+      policyVersion: "p1",
+      sourceLanguage: "en",
+      targetLanguage: "es",
+      cacheScope: "local",
+      createdAt: "2026-04-25T00:00:00.000Z",
+      expiresAt: "2026-06-01T00:00:00.000Z",
+    });
+    await storeA.putAiCache({
+      cacheKey: "k-delete",
+      task: "summarize",
+      responseText: "temp",
+      modelId: "m1",
+      providerSlug: "p1",
+      promptVersion: "v1",
+      policyVersion: "p1",
+      createdAt: "2026-04-25T00:00:00.000Z",
+      expiresAt: "2026-06-01T00:00:00.000Z",
+    });
+
+    // Account B cannot see Account A's cache
+    expect(await storeB.getAiCache("k-fresh", "2026-04-26T00:00:00.000Z")).toBeNull();
+
+    // Exact boundary expiresAt <= nowIso counts as expired
+    expect(await storeA.getAiCache("k-expired", "2026-05-01T00:00:00.000Z")).toBeNull();
+    expect((await storeA.getAiCache("k-expired", "2026-04-30T23:59:59.999Z"))?.responseText).toBe(
+      "old",
+    );
+
+    // Delete single entry
+    await storeA.deleteAiCache("k-delete");
+    expect(await storeA.getAiCache("k-delete", "2026-04-26T00:00:00.000Z")).toBeNull();
+
+    // Prune expired entries returns count and preserves fresh entries
+    const pruned = await storeA.pruneExpiredAiCache("2026-05-01T00:00:00.000Z");
+    expect(pruned).toBe(1);
+    expect((await storeA.getAiCache("k-fresh", "2026-05-01T00:00:00.000Z"))?.responseText).toBe(
+      "new",
+    );
+
+    // Clear removes remaining entries
+    await storeA.clearAiCache();
+    expect(await storeA.getAiCache("k-fresh", "2026-05-01T00:00:00.000Z")).toBeNull();
+
+    storeA.close();
+    storeB.close();
   });
 });

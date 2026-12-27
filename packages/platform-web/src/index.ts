@@ -5,6 +5,7 @@
  */
 export const PLATFORM_WEB_ADAPTER = "web" as const;
 
+export * from "./ai-cache-store.js";
 export * from "./connectivity.js";
 export * from "./idb-store.js";
 export * from "./opfs-binary-store.js";

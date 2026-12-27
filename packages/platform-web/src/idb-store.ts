@@ -9,14 +9,16 @@
  * - `outbox`: durable sync operations keyed by `operationId`
  * - `sync_meta`: persisted pull cursor, stable `deviceId`, monotonic `lastSequence`
  * - `binary_meta`: offline binary status, SHA-256, byte size (never raw local paths)
+ * - `ai_cache`: per-account local AI response cache keyed by `cacheKey`
  */
 
-export const IDB_SCHEMA_VERSION = 1;
+export const IDB_SCHEMA_VERSION = 2;
 export const IDB_STORES = {
   entities: "entities",
   outbox: "outbox",
   syncMeta: "sync_meta",
   binaryMeta: "binary_meta",
+  aiCache: "ai_cache",
 } as const;
 
 export type OutboxOperationStatus =
@@ -86,6 +88,21 @@ export interface BinaryMetaRecord {
   readonly verifiedAt?: string | undefined;
   readonly updatedAt: string;
   readonly errorCode?: string | undefined;
+}
+
+export interface AiCacheRecord {
+  readonly cacheKey: string;
+  readonly task: string;
+  readonly responseText: string;
+  readonly modelId: string;
+  readonly providerSlug: string;
+  readonly promptVersion: string;
+  readonly policyVersion: string;
+  readonly sourceLanguage?: string | undefined;
+  readonly targetLanguage?: string | undefined;
+  readonly createdAt: string;
+  readonly expiresAt: string;
+  readonly cacheScope?: string | undefined;
 }
 
 export interface SyncMetaState {
@@ -188,6 +205,14 @@ function ensureSchema(db: IDBDatabase): void {
       keyPath: "publicId",
     });
     binaryMeta.createIndex("by_status", "status", { unique: false });
+  }
+
+  if (!db.objectStoreNames.contains(IDB_STORES.aiCache)) {
+    const aiCache = db.createObjectStore(IDB_STORES.aiCache, {
+      keyPath: "cacheKey",
+    });
+    aiCache.createIndex("by_expiresAt", "expiresAt", { unique: false });
+    aiCache.createIndex("by_task", "task", { unique: false });
   }
 }
 
@@ -497,6 +522,78 @@ export class IdbStore {
     const tx = db.transaction(IDB_STORES.binaryMeta, "readwrite");
     const completion = waitForTransaction(tx);
     await requestToPromise(tx.objectStore(IDB_STORES.binaryMeta).delete(publicId));
+    await completion;
+  }
+
+  async getAiCache(cacheKey: string, nowIso?: string): Promise<AiCacheRecord | null> {
+    const db = this.requireDb();
+    const tx = db.transaction(IDB_STORES.aiCache, "readonly");
+    const record = await requestToPromise(
+      tx.objectStore(IDB_STORES.aiCache).get(cacheKey) as IDBRequest<AiCacheRecord | undefined>,
+    );
+    if (!record) {
+      return null;
+    }
+    const effectiveNow = nowIso ?? new Date().toISOString();
+    if (record.expiresAt <= effectiveNow) {
+      return null;
+    }
+    return record;
+  }
+
+  async putAiCache(record: AiCacheRecord): Promise<void> {
+    const db = this.requireDb();
+    const tx = db.transaction(IDB_STORES.aiCache, "readwrite");
+    const completion = waitForTransaction(tx);
+    await requestToPromise(tx.objectStore(IDB_STORES.aiCache).put(record));
+    await completion;
+  }
+
+  async deleteAiCache(cacheKey: string): Promise<void> {
+    const db = this.requireDb();
+    const tx = db.transaction(IDB_STORES.aiCache, "readwrite");
+    const completion = waitForTransaction(tx);
+    await requestToPromise(tx.objectStore(IDB_STORES.aiCache).delete(cacheKey));
+    await completion;
+  }
+
+  async pruneExpiredAiCache(nowIso: string): Promise<number> {
+    const db = this.requireDb();
+    const tx = db.transaction(IDB_STORES.aiCache, "readwrite");
+    const completion = waitForTransaction(tx);
+    const index = tx.objectStore(IDB_STORES.aiCache).index("by_expiresAt");
+    const range =
+      typeof globalThis.IDBKeyRange !== "undefined"
+        ? globalThis.IDBKeyRange.upperBound(nowIso, false)
+        : undefined;
+
+    let deleted = 0;
+    await new Promise<void>((resolve, reject) => {
+      const req = range ? index.openCursor(range) : index.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          resolve();
+          return;
+        }
+        if (typeof cursor.key === "string" && cursor.key <= nowIso) {
+          cursor.delete();
+          deleted += 1;
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error ?? new Error("Failed to prune expired ai_cache rows"));
+    });
+
+    await completion;
+    return deleted;
+  }
+
+  async clearAiCache(): Promise<void> {
+    const db = this.requireDb();
+    const tx = db.transaction(IDB_STORES.aiCache, "readwrite");
+    const completion = waitForTransaction(tx);
+    await requestToPromise(tx.objectStore(IDB_STORES.aiCache).clear());
     await completion;
   }
 }
