@@ -72,6 +72,8 @@ const ApiEnvSchema = z
     GOOGLE_CLIENT_SECRET: optionalString,
     GOOGLE_DRIVE_REDIRECT_URI: optionalUrl,
     DRIVE_TOKEN_ENCRYPTION_KEY: encryptionKey32Schema,
+    DRIVE_TOKEN_KEY_VERSION: z.preprocess(emptyToUndefined, z.string().min(1).default("v1")),
+    DRIVE_TOKEN_ENCRYPTION_KEY_PREV: encryptionKey32Schema,
     OPENROUTER_API_KEY: optionalString,
     OPENROUTER_BASE_URL: z.preprocess(
       emptyToUndefined,
