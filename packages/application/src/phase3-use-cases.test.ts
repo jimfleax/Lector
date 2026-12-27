@@ -260,7 +260,7 @@ class InMemoryVocabularyRepository implements VocabularyEntryRepository {
   ): Promise<VocabularyEntryRecord | null> {
     const existing = this.records.get(this.key(ownerId, entryId));
     if (!existing) return null;
-    const updated: VocabularyEntryRecord = {
+    const base: VocabularyEntryRecord = {
       ...existing,
       ...(patch.bookId !== undefined ? { bookId: patch.bookId } : {}),
       ...(patch.term !== undefined ? { term: patch.term } : {}),
@@ -276,6 +276,12 @@ class InMemoryVocabularyRepository implements VocabularyEntryRepository {
       revision: patch.revision,
       updatedAt: patch.updatedAt,
     };
+    const updated: VocabularyEntryRecord =
+      patch.aiDefinition === null
+        ? (({ aiDefinition: _removed, ...rest }) => rest)(base)
+        : patch.aiDefinition !== undefined
+          ? { ...base, aiDefinition: patch.aiDefinition }
+          : base;
     this.records.set(this.key(ownerId, entryId), updated);
     return updated;
   }
@@ -678,6 +684,51 @@ describe("Phase 3 application use cases", () => {
       expect(
         (await listVocabularyEntries(ctx, { actor: alice, includeDeleted: true })).items,
       ).toHaveLength(1);
+    });
+
+    it("persists, updates, clears, and validates optional aiDefinition", async () => {
+      const ctx = setup();
+
+      const created = await createVocabularyEntry(ctx, {
+        actor: alice,
+        term: "Ephemeral",
+        aiDefinition: "  Lasting for a very short time.  ",
+      });
+      expect(created.aiDefinition).toBe("Lasting for a very short time.");
+
+      await expect(
+        createVocabularyEntry(ctx, {
+          actor: alice,
+          term: "TooLong",
+          aiDefinition: "a".repeat(2001),
+        }),
+      ).rejects.toThrow(ValidationError);
+
+      const updated = await updateVocabularyEntry(ctx, {
+        actor: alice,
+        entryId: created.publicId,
+        aiDefinition: "  Short-lived; transient.  ",
+        baseRevision: 1,
+      });
+      expect(updated.aiDefinition).toBe("Short-lived; transient.");
+
+      await expect(
+        updateVocabularyEntry(ctx, {
+          actor: alice,
+          entryId: created.publicId,
+          aiDefinition: "b".repeat(2001),
+          baseRevision: 2,
+        }),
+      ).rejects.toThrow(ValidationError);
+
+      const cleared = await updateVocabularyEntry(ctx, {
+        actor: alice,
+        entryId: created.publicId,
+        aiDefinition: null,
+        baseRevision: 2,
+      });
+      expect(cleared.aiDefinition).toBeUndefined();
+      expect("aiDefinition" in cleared).toBe(false);
     });
 
     it("rejects cross-user vocabulary access and foreign bookId/sourceAnnotationId", async () => {

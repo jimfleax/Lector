@@ -523,7 +523,7 @@ export async function executeAiRequest(
   });
 
   const candidateEntries = sizedEntries.slice(0, maxAttempts);
-  let lastError: AiProviderError | AiTimeoutError | null = null;
+  let lastError: AiUnavailableError | AiTimeoutError | AiProviderError | null = null;
 
   for (let i = 0; i < candidateEntries.length; i += 1) {
     const entry = candidateEntries[i];
@@ -642,11 +642,13 @@ export async function executeAiRequest(
 
       deps.circuitBreaker.recordFailure(now);
       const mappedError =
-        err instanceof AiTimeoutError
+        err instanceof AiUnavailableError
           ? err
-          : err instanceof AiProviderError
+          : err instanceof AiTimeoutError
             ? err
-            : new AiProviderError("AI provider request failed");
+            : err instanceof AiProviderError
+              ? err
+              : new AiProviderError("AI provider request failed");
       lastError = mappedError;
 
       deps.logger.warn("ai.request.provider_failed", {

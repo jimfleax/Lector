@@ -624,8 +624,8 @@ describe("AI routes", () => {
         consentVersion: AI_CONSENT_VERSION,
       }),
     });
-    expect(rDown.status).toBe(502);
-    expect(ErrorEnvelopeSchema.parse(await rDown.json()).error.code).toBe("AI_PROVIDER_ERROR");
+    expect(rDown.status).toBe(503);
+    expect(ErrorEnvelopeSchema.parse(await rDown.json()).error.code).toBe("AI_UNAVAILABLE");
   });
 
   it("GET /api/v1/ai/capabilities returns disclosureWarnings and available: false when unconfigured", async () => {

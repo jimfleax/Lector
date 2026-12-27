@@ -11,6 +11,7 @@ import {
   AiProviderError,
   AiProviderRejectedError,
   AiQuotaExceededError,
+  AiTimeoutError,
   AiUnavailableError,
   type AiAllowlistProvider,
   type AiCacheEntry,
@@ -699,6 +700,60 @@ describe("executeAiRequest", () => {
       }),
     ).rejects.toBeInstanceOf(AiProviderRejectedError);
     expect(cacheRepo.entries.size).toBe(0);
+  });
+
+  it("preserves AiUnavailableError (503) and AiTimeoutError (504) thrown by provider while recording breaker failures", async () => {
+    const unavailableBreaker = new AiCircuitBreaker(1, 60_000);
+    const { deps: unavailDeps } = makeDeps({
+      entries: [makeEntry()],
+      circuitBreaker: unavailableBreaker,
+      provider: {
+        generate: async () => {
+          throw new AiUnavailableError("all waterfall providers exhausted");
+        },
+        getCapabilities: async () => ({ configured: true, availableTasks: ["define"] }),
+      },
+    });
+
+    await expect(
+      executeAiRequest(unavailDeps, ACTOR_A, {
+        requestId: "req-unavail",
+        task: "define",
+        selectedText: "ephemeral",
+        consentVersion: AI_CONSENT_VERSION,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof AiUnavailableError &&
+        err.code === "AI_UNAVAILABLE" &&
+        err.statusCode === 503,
+    );
+    expect(unavailableBreaker.isOpen(BASE_NOW)).toBe(true);
+
+    const timeoutBreaker = new AiCircuitBreaker(1, 60_000);
+    const { deps: timeoutDeps } = makeDeps({
+      entries: [makeEntry()],
+      circuitBreaker: timeoutBreaker,
+      provider: {
+        generate: async () => {
+          throw new AiTimeoutError("provider timed out");
+        },
+        getCapabilities: async () => ({ configured: true, availableTasks: ["define"] }),
+      },
+    });
+
+    await expect(
+      executeAiRequest(timeoutDeps, ACTOR_A, {
+        requestId: "req-timeout",
+        task: "define",
+        selectedText: "ephemeral",
+        consentVersion: AI_CONSENT_VERSION,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof AiTimeoutError && err.code === "AI_TIMEOUT" && err.statusCode === 504,
+    );
+    expect(timeoutBreaker.isOpen(BASE_NOW)).toBe(true);
   });
 
   it("rejects oversized input with AiPayloadTooLargeError", async () => {
