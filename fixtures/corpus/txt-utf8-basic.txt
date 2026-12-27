@@ -1,0 +1,4 @@
+Lector Synthetic Text Fixture
+
+Paragraph one verifies UTF-8 decoding and progress tracking.
+Paragraph two provides additional selectable text.

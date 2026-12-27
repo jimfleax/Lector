@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title>XSS Test</title>
+    <link rel="stylesheet" href="https://example.invalid/evil.css">
+  </head>
+  <body>
+    <p>Harmless visible text.</p>
+    <script>window.__xss = true;</script>
+    <img src="https://example.invalid/track.png" onerror="window.__xss = true" alt="x">
+    <!-- biome-ignore lint/a11y/useValidAnchor: intentional adversarial XSS fixture -->
+    <!-- biome-ignore lint/security/noScriptUrl: intentional adversarial XSS fixture -->
+    <a href="javascript:window.__xss=true">Click</a>
+  </body>
+</html>
