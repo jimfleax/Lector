@@ -12,18 +12,17 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "clean": "rm -rf dist"
   },
   "dependencies": {
     "@lector/reader-core": "workspace:*",
-    "@readium/css": "^2.0.5",
-    "@readium/decorator": "^1.4.6",
-    "@readium/navigator": "^2.19.1",
-    "@readium/navigator-html-injectables": "^2.11.3",
-    "@readium/shared": "^2.11.0"
+    "dompurify": "^3.5.2",
+    "fflate": "^0.8.4",
+    "foliate-js": "1.0.1"
   },
   "devDependencies": {
-    "@lector/config": "workspace:*"
+    "@lector/config": "workspace:*",
+    "@types/dompurify": "^3.2.0"
   }
 }

@@ -1,0 +1,252 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  ImportValidationError,
+  type ReadableBinarySource,
+  type ReaderEvent,
+} from "@lector/reader-core";
+import { describe, expect, it } from "vitest";
+import {
+  EPUB_CSP_CONTENT,
+  epubCapabilities,
+  FoliateEpubEngine,
+  loadValidatedEpubArchive,
+  sanitizeEpubXhtml,
+} from "./index.js";
+
+const CORPUS_DIR = resolve(import.meta.dirname, "../../../fixtures/corpus");
+
+function loadFixtureSource(fileName: string): ReadableBinarySource {
+  const buf = readFileSync(resolve(CORPUS_DIR, fileName));
+  const bytes = new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  return {
+    fileName,
+    byteLength: bytes.byteLength,
+    mimeType: "application/epub+zip",
+    async readAll() {
+      return bytes;
+    },
+  };
+}
+
+describe("@lector/reader-epub — validated fflate loader & sanitizer", () => {
+  it("parses EPUB3 reflowable fixture with nested nav.xhtml TOC", async () => {
+    const archive = await loadValidatedEpubArchive(
+      loadFixtureSource("epub3-reflow-nested-toc.epub"),
+    );
+    expect(archive.metadata.layout).toBe("reflowable");
+    expect(archive.isFixedLayout).toBe(false);
+    expect(archive.spine.length).toBeGreaterThanOrEqual(2);
+    expect(archive.toc.length).toBeGreaterThanOrEqual(1);
+    const hasNested = archive.toc.some((item) => (item.children?.length ?? 0) > 0);
+    expect(hasNested).toBe(true);
+    expect(archive.contentFingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(archive.parseMs).toBeGreaterThanOrEqual(0);
+    console.info(`[perf-baseline] epub3-reflow-nested-toc open/parse: ${archive.parseMs}ms`);
+    archive.revokeAll();
+  });
+
+  it("parses EPUB2 minimal fixture using NCX TOC", async () => {
+    const archive = await loadValidatedEpubArchive(loadFixtureSource("epub2-minimal.epub"));
+    expect(archive.metadata.layout).toBe("reflowable");
+    expect(archive.spine.length).toBeGreaterThanOrEqual(1);
+    expect(archive.toc.length).toBeGreaterThanOrEqual(1);
+    expect(archive.toc[0]?.label.length).toBeGreaterThan(0);
+    console.info(`[perf-baseline] epub2-minimal open/parse: ${archive.parseMs}ms`);
+    archive.revokeAll();
+  });
+
+  it("detects EPUB3 fixed-layout (pre-paginated) metadata", async () => {
+    const archive = await loadValidatedEpubArchive(loadFixtureSource("epub3-fixed-layout.epub"));
+    expect(archive.metadata.layout).toBe("pre-paginated");
+    expect(archive.isFixedLayout).toBe(true);
+    console.info(`[perf-baseline] epub3-fixed-layout open/parse: ${archive.parseMs}ms`);
+    archive.revokeAll();
+  });
+
+  it("strips scripts, event handlers, and external URLs from adv-xss-script.epub", async () => {
+    const archive = await loadValidatedEpubArchive(loadFixtureSource("adv-xss-script.epub"));
+    for (const item of archive.spine) {
+      expect(item.sanitizedHtml).not.toMatch(/<script\b/i);
+      expect(item.sanitizedHtml).not.toMatch(/\bonload\s*=/i);
+      expect(item.sanitizedHtml).not.toMatch(/\bonerror\s*=/i);
+      expect(item.sanitizedHtml).not.toMatch(/javascript:/i);
+      expect(item.sanitizedHtml).not.toMatch(
+        /\b(?:src|href|poster|data)\s*=\s*["'](?:https?:|\/\/)/i,
+      );
+      expect(item.sanitizedHtml).not.toMatch(/evil\.|example\./i);
+      expect(item.sanitizedHtml).toContain(EPUB_CSP_CONTENT);
+    }
+    const jsBlob = await archive.loadBlob("OEBPS/evil.js", "application/javascript");
+    expect(jsBlob).toBeNull();
+    archive.revokeAll();
+  });
+
+  it("sanitizeEpubXhtml removes dangerous tags, inline handlers, javascript:, and unsafe CSS", () => {
+    const dirty = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline'"><link rel="stylesheet" href="https://evil.example/a.css"></head><body onload="alert(1)"><script>window.__xss=1</script><p style="background:url(https://evil.example/x.png)" onclick="evil()">Hello</p><a href="javascript:alert(2)">Bad</a><iframe src="https://evil.example"></iframe></body></html>`;
+    const result = sanitizeEpubXhtml(dirty);
+    expect(result.html).not.toMatch(/<script\b/i);
+    expect(result.html).not.toMatch(/<iframe\b/i);
+    expect(result.html).not.toMatch(/<link\b/i);
+    expect(result.html).not.toMatch(/\bonload\s*=/i);
+    expect(result.html).not.toMatch(/\bonclick\s*=/i);
+    expect(result.html).not.toMatch(/javascript:/i);
+    expect(result.html).not.toMatch(/evil\.example/i);
+    expect(result.html).toContain(EPUB_CSP_CONTENT);
+    expect(result.html).toContain("Hello");
+    expect(result.sanitizerUsed).toBe("fallback");
+  });
+
+  it.each([
+    ["adv-drm-encrypted.epub", "DRM_PROTECTED"],
+    ["adv-zip-bomb-ratio.epub", "ZIP_BOMB_RATIO"],
+    ["adv-xxe-container.epub", "UNSAFE_XML_ENTITY"],
+    ["adv-path-traversal.epub", "UNSAFE_ARCHIVE_PATH"],
+    ["adv-truncated.epub", "CORRUPT_ARCHIVE"],
+  ] as const)("rejects %s before loader with %s", async (fileName, expectedCode) => {
+    await expect(loadValidatedEpubArchive(loadFixtureSource(fileName))).rejects.toMatchObject({
+      name: ImportValidationError.name,
+      code: expectedCode,
+    });
+  });
+
+  it("tracks and revokes created Blob URLs on revokeAll()", async () => {
+    const archive = await loadValidatedEpubArchive(loadFixtureSource("epub2-minimal.epub"));
+    const url1 = archive.createBlobUrl("<p>one</p>", "application/xhtml+xml");
+    const url2 = archive.createBlobUrl(new Uint8Array([1, 2, 3]), "image/png");
+    expect(url1.startsWith("blob:")).toBe(true);
+    expect(url2.startsWith("blob:")).toBe(true);
+    expect(archive.getActiveBlobCount()).toBe(2);
+    expect(archive.getRevokedCount()).toBe(0);
+
+    archive.revokeAll();
+    expect(archive.getActiveBlobCount()).toBe(0);
+    expect(archive.getRevokedCount()).toBe(2);
+  });
+});
+
+describe("@lector/reader-epub — FoliateEpubEngine", () => {
+  it("exposes expected base capabilities", () => {
+    expect(epubCapabilities).toEqual({
+      reflowable: true,
+      pagination: true,
+      fontAdjustment: true,
+      themeAdjustment: true,
+      textSelection: true,
+      zoom: false,
+      toc: true,
+    });
+  });
+
+  it("updates capabilities to reflowable: false for fixed-layout EPUB", async () => {
+    const engine = new FoliateEpubEngine();
+    const events: ReaderEvent[] = [];
+    const unsubscribe = engine.subscribe((e) => events.push(e));
+
+    await engine.open(loadFixtureSource("epub3-fixed-layout.epub"));
+    expect(engine.capabilities.reflowable).toBe(false);
+    expect(events.some((e) => e.type === "ready")).toBe(true);
+    expect(events.some((e) => e.type === "capabilitieschange" && !e.capabilities.reflowable)).toBe(
+      true,
+    );
+
+    await engine.close();
+    unsubscribe();
+    expect(engine.capabilities.reflowable).toBe(true);
+  });
+
+  it("supports TOC navigation, progress, and TextQuoteAnchor round-trip", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub3-reflow-nested-toc.epub"));
+
+    const toc = await engine.getToc();
+    expect(toc.length).toBeGreaterThanOrEqual(1);
+
+    const initialLoc = await engine.getCurrentLocation();
+    expect(initialLoc?.format).toBe("epub");
+    expect(initialLoc?.engine).toBe("foliate-js");
+    expect(initialLoc?.progression).toBe(0);
+
+    // Jump by progression to second chapter
+    await engine.goTo({
+      format: "epub",
+      version: 1,
+      payload: { kind: "epub", progression: 0.75 },
+    });
+    const secondLoc = await engine.getCurrentLocation();
+    expect(secondLoc?.progression).toBeCloseTo(0.75, 2);
+    expect(await engine.getProgress()).toBeCloseTo(0.75, 2);
+
+    // Jump back using textQuote fallback without href/cfi
+    const quote = initialLoc?.quote;
+    expect(quote?.exact.length).toBeGreaterThan(0);
+    await engine.goTo({
+      format: "epub",
+      version: 1,
+      payload: { kind: "epub", textQuote: quote },
+    });
+    const restoredLoc = await engine.getCurrentLocation();
+    expect(restoredLoc?.native.kind).toBe("epub");
+    if (restoredLoc?.native.kind === "epub") {
+      expect(restoredLoc.native.href).toBe(
+        initialLoc?.native.kind === "epub" ? initialLoc.native.href : undefined,
+      );
+    }
+
+    await engine.close();
+    expect(await engine.getCurrentLocation()).toBeNull();
+    expect(await engine.getProgress()).toBeNull();
+  });
+
+  it("applies per-book presentation settings and decorations, and revokes blobs on close", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub2-minimal.epub"));
+
+    await engine.applyPresentation({
+      layout: "scroll",
+      theme: "sepia",
+      fontSize: 18,
+      lineHeight: 1.6,
+      margins: 24,
+    });
+    expect(engine.getPresentation()).toEqual({
+      layout: "scroll",
+      theme: "sepia",
+      fontSize: 18,
+      lineHeight: 1.6,
+      margins: 24,
+    });
+
+    await engine.applyDecorations([
+      {
+        id: "hl-1",
+        kind: "highlight",
+        color: "#ffeb3b",
+        anchor: { format: "epub", version: 1, payload: { kind: "epub", progression: 0.2 } },
+      },
+    ]);
+    expect(engine.getDecorations()).toHaveLength(1);
+
+    const archive = engine.getArchive();
+    expect(archive).not.toBeNull();
+    archive?.createBlobUrl("<p>chapter</p>", "application/xhtml+xml");
+    expect(archive?.getActiveBlobCount()).toBe(1);
+
+    await engine.close();
+    expect(archive?.getActiveBlobCount()).toBe(0);
+    expect(archive?.getRevokedCount()).toBe(1);
+    expect(engine.getDecorations()).toHaveLength(0);
+  });
+
+  it("emits error event and rejects when opening adversarial EPUB", async () => {
+    const engine = new FoliateEpubEngine();
+    const errors: Error[] = [];
+    engine.subscribe((e) => {
+      if (e.type === "error") errors.push(e.error);
+    });
+
+    await expect(engine.open(loadFixtureSource("adv-drm-encrypted.epub"))).rejects.toThrow();
+    expect(errors).toHaveLength(1);
+    expect(await engine.getCurrentLocation()).toBeNull();
+  });
+});
