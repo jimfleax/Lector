@@ -21,6 +21,7 @@ export interface SaveVocabFormProps {
   readonly initialContext?: string;
   readonly initialLanguage?: string;
   readonly initialNote?: string;
+  readonly defaultAiDefinition?: string;
   readonly initialReviewStatus?: VocabReviewStatus;
   readonly bookId?: string;
   readonly sourceAnnotationId?: string;
@@ -36,6 +37,7 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
     initialContext = "",
     initialLanguage = "",
     initialNote = "",
+    defaultAiDefinition = "",
     initialReviewStatus = "new",
     bookId,
     sourceAnnotationId,
@@ -49,6 +51,7 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
   const [context, setContext] = useState(initialContext);
   const [language, setLanguage] = useState(initialLanguage);
   const [note, setNote] = useState(initialNote);
+  const [aiDefinition, setAiDefinition] = useState(defaultAiDefinition);
   const [reviewStatus, setReviewStatus] = useState<VocabReviewStatus>(initialReviewStatus);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -79,6 +82,7 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
 
     setValidationError(null);
     const trimmedLanguage = language.trim();
+    const trimmedAiDefinition = aiDefinition.trim();
     const payload: CreateVocabularyRequest = {
       term: termResult.value,
       reviewStatus,
@@ -87,6 +91,7 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
       ...(trimmedLanguage !== "" ? { language: trimmedLanguage } : {}),
       ...(context !== "" ? { context } : {}),
       ...(note !== "" ? { note } : {}),
+      ...(trimmedAiDefinition !== "" ? { aiDefinition: trimmedAiDefinition } : {}),
     };
     void onSave(payload);
   };
@@ -151,6 +156,20 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
             onChange={(event) => setNote(event.target.value)}
           />
         </div>
+
+        {defaultAiDefinition !== "" || aiDefinition !== "" ? (
+          <div>
+            <label htmlFor="vocab-ai-definition">AI definition (unverified)</label>
+            <textarea
+              id="vocab-ai-definition"
+              name="aiDefinition"
+              rows={3}
+              maxLength={2000}
+              value={aiDefinition}
+              onChange={(event) => setAiDefinition(event.target.value)}
+            />
+          </div>
+        ) : null}
 
         <div>
           <label htmlFor="vocab-status">Status</label>
