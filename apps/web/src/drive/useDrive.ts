@@ -1,0 +1,460 @@
+import type {
+  BookRecord,
+  DriveConnectBeginRequest,
+  DriveConnectBeginResponseData,
+  DriveConnectCompleteRequest,
+  DriveDeleteFileResponseData,
+  DriveDisconnectResponseData,
+  DriveFolderEnsureData,
+  DriveImportRequest,
+  DriveStatusData,
+  DriveUploadResponseData,
+} from "@lector/contracts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { PersistentFileStore } from "../library/persistent-file-store.js";
+import { type DriveApiClient, DriveApiError } from "./api.js";
+import {
+  DriveDownloadError,
+  type DriveDownloadProgress,
+  type DriveDownloadResult,
+  downloadDriveBook,
+} from "./drive-downloader.js";
+import { type DrivePickerLoader, DrivePickerError } from "./picker-loader.js";
+
+export const REVOCATION_PENDING_MESSAGE =
+  "Google Drive was disconnected locally, but remote revocation is pending. Retry revocation when back online.";
+
+export function formatDriveStatusMessage(status: DriveStatusData | null): string {
+  if (!status) {
+    return "Google Drive status not loaded.";
+  }
+  if (status.status === "revocation_pending" || status.revocationPending) {
+    return REVOCATION_PENDING_MESSAGE;
+  }
+  switch (status.status) {
+    case "connected":
+      return "Google Drive connected.";
+    case "disconnected":
+      return "Google Drive not connected.";
+    case "error":
+      return "Google Drive connection encountered an error. Please reconnect.";
+  }
+}
+
+export function toSafeDriveErrorMessage(error: unknown): string {
+  if (error instanceof DrivePickerError) {
+    switch (error.code) {
+      case "PICKER_NOT_CONFIGURED":
+        return "Google Picker is not configured for this environment.";
+      case "PICKER_LOAD_FAILED":
+        return "Unable to load Google Picker right now. Please try again.";
+      case "PICKER_INVALID_SELECTION":
+        return "Selected Drive file metadata was invalid.";
+    }
+  }
+  if (error instanceof DriveDownloadError) {
+    switch (error.code) {
+      case "DOWNLOAD_CANCELLED":
+        return "Download cancelled. Your previous local copy was kept.";
+      case "DOWNLOAD_TOO_LARGE":
+        return "This file exceeds the maximum allowed download size.";
+      case "LENGTH_MISMATCH":
+      case "HASH_MISMATCH":
+      case "VALIDATION_FAILED":
+        return "Downloaded file failed verification. Your previous local copy was kept.";
+    }
+  }
+  if (error instanceof DriveApiError) {
+    switch (error.code) {
+      case "CSRF_REJECTED":
+        return "Security check failed. Please refresh the page and try again.";
+      case "UNAUTHENTICATED":
+        return "Your session expired. Please sign in again.";
+      case "DRIVE_NOT_CONNECTED":
+        return "Connect Google Drive before performing this action.";
+      case "DRIVE_REVOCATION_PENDING":
+        return REVOCATION_PENDING_MESSAGE;
+      case "DRIVE_FILE_NOT_MANAGED":
+        return "Only Lector-managed Drive files can be deleted.";
+      default:
+        return "Unable to complete the Google Drive request. Please try again.";
+    }
+  }
+  return "Something went wrong with Google Drive. Please try again.";
+}
+
+export interface UseDriveOptions {
+  readonly driveApi: DriveApiClient;
+  readonly fileStore?: PersistentFileStore;
+  readonly pickerLoader?: DrivePickerLoader;
+  readonly autoLoad?: boolean;
+}
+
+export interface UseDriveState {
+  readonly status: DriveStatusData | null;
+  readonly isLoading: boolean;
+  readonly isBusy: boolean;
+  readonly error: string | null;
+  readonly revocationPendingMessage: string | null;
+  readonly downloadProgress: DriveDownloadProgress | null;
+  readonly pickerConfigured: boolean;
+  refreshStatus(): Promise<DriveStatusData | null>;
+  beginConnect(
+    input?: Omit<DriveConnectBeginRequest, "mode">,
+  ): Promise<DriveConnectBeginResponseData | null>;
+  completeConnect(
+    input: Omit<DriveConnectCompleteRequest, "mode">,
+  ): Promise<DriveStatusData | null>;
+  ensureFolder(): Promise<DriveFolderEnsureData | null>;
+  importFile(input: DriveImportRequest): Promise<BookRecord | null>;
+  importFromPicker(options?: { readonly accessToken?: string }): Promise<BookRecord | null>;
+  downloadBook(input: {
+    readonly bookId: string;
+    readonly fileName: string;
+    readonly expectedSha256?: string;
+  }): Promise<DriveDownloadResult | null>;
+  cancelDownload(): void;
+  uploadBook(
+    bookId: string,
+    file: File | Blob,
+    fileName?: string,
+  ): Promise<DriveUploadResponseData | null>;
+  disconnect(): Promise<DriveDisconnectResponseData | null>;
+  retryRevoke(): Promise<DriveDisconnectResponseData | null>;
+  deleteManagedFile(
+    driveFileId: string,
+    options: { readonly confirmed: boolean },
+  ): Promise<DriveDeleteFileResponseData | null>;
+  clearError(): void;
+}
+
+export function useDrive(options: UseDriveOptions): UseDriveState {
+  const { driveApi, fileStore, pickerLoader, autoLoad = false } = options;
+
+  const [status, setStatus] = useState<DriveStatusData | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isBusy, setIsBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [revocationPendingMessage, setRevocationPendingMessage] = useState<string | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<DriveDownloadProgress | null>(null);
+
+  const downloadAbortRef = useRef<AbortController | null>(null);
+
+  const applyStatus = useCallback((next: DriveStatusData) => {
+    setStatus(next);
+    if (next.status === "revocation_pending" || next.revocationPending) {
+      setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
+    } else {
+      setRevocationPendingMessage(null);
+    }
+  }, []);
+
+  const refreshStatus = useCallback(async (): Promise<DriveStatusData | null> => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const next = await driveApi.getStatus();
+      applyStatus(next);
+      return next;
+    } catch (err) {
+      setError(toSafeDriveErrorMessage(err));
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [applyStatus, driveApi]);
+
+  useEffect(() => {
+    if (autoLoad) {
+      void refreshStatus();
+    }
+  }, [autoLoad, refreshStatus]);
+
+  useEffect(() => {
+    return () => {
+      downloadAbortRef.current?.abort();
+    };
+  }, []);
+
+  const beginConnect = useCallback(
+    async (
+      input: Omit<DriveConnectBeginRequest, "mode"> = {},
+    ): Promise<DriveConnectBeginResponseData | null> => {
+      setIsBusy(true);
+      setError(null);
+      try {
+        return await driveApi.beginConnect(input);
+      } catch (err) {
+        setError(toSafeDriveErrorMessage(err));
+        return null;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [driveApi],
+  );
+
+  const completeConnect = useCallback(
+    async (input: Omit<DriveConnectCompleteRequest, "mode">): Promise<DriveStatusData | null> => {
+      setIsBusy(true);
+      setError(null);
+      try {
+        const result = await driveApi.completeConnect(input);
+        applyStatus(result.connection);
+        return result.connection;
+      } catch (err) {
+        setError(toSafeDriveErrorMessage(err));
+        return null;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [applyStatus, driveApi],
+  );
+
+  const ensureFolder = useCallback(async (): Promise<DriveFolderEnsureData | null> => {
+    setIsBusy(true);
+    setError(null);
+    try {
+      const folder = await driveApi.ensureFolder();
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              folderId: folder.rootFolderId,
+              booksFolderId: folder.booksFolderId,
+            }
+          : prev,
+      );
+      return folder;
+    } catch (err) {
+      setError(toSafeDriveErrorMessage(err));
+      return null;
+    } finally {
+      setIsBusy(false);
+    }
+  }, [driveApi]);
+
+  const importFile = useCallback(
+    async (input: DriveImportRequest): Promise<BookRecord | null> => {
+      setIsBusy(true);
+      setError(null);
+      try {
+        return await driveApi.importFile(input);
+      } catch (err) {
+        setError(toSafeDriveErrorMessage(err));
+        return null;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [driveApi],
+  );
+
+  const importFromPicker = useCallback(
+    async (opts: { readonly accessToken?: string } = {}): Promise<BookRecord | null> => {
+      if (!pickerLoader) {
+        setError("Google Picker is not configured for this environment.");
+        return null;
+      }
+      setIsBusy(true);
+      setError(null);
+      try {
+        const selection = await pickerLoader.pickFile(opts);
+        if (selection.status === "cancelled") {
+          return null;
+        }
+        return await driveApi.importFile({
+          driveFileId: selection.file.driveFileId,
+          fileName: selection.file.name,
+          ...(selection.file.mimeType ? { mimeType: selection.file.mimeType } : {}),
+          ...(selection.file.sizeBytes !== undefined
+            ? { sizeBytes: selection.file.sizeBytes }
+            : {}),
+        });
+      } catch (err) {
+        setError(toSafeDriveErrorMessage(err));
+        return null;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [driveApi, pickerLoader],
+  );
+
+  const cancelDownload = useCallback(() => {
+    downloadAbortRef.current?.abort();
+  }, []);
+
+  const downloadBook = useCallback(
+    async (input: {
+      readonly bookId: string;
+      readonly fileName: string;
+      readonly expectedSha256?: string;
+    }): Promise<DriveDownloadResult | null> => {
+      if (!fileStore) {
+        setError("Offline storage is unavailable.");
+        return null;
+      }
+      downloadAbortRef.current?.abort();
+      const controller = new AbortController();
+      downloadAbortRef.current = controller;
+
+      setIsBusy(true);
+      setError(null);
+      setDownloadProgress({ loadedBytes: 0, totalBytes: null, fraction: null });
+
+      try {
+        return await downloadDriveBook({
+          driveApi,
+          fileStore,
+          bookId: input.bookId,
+          fileName: input.fileName,
+          ...(input.expectedSha256 !== undefined ? { expectedSha256: input.expectedSha256 } : {}),
+          signal: controller.signal,
+          onProgress: (progress) => setDownloadProgress(progress),
+        });
+      } catch (err) {
+        setError(toSafeDriveErrorMessage(err));
+        return null;
+      } finally {
+        if (downloadAbortRef.current === controller) {
+          downloadAbortRef.current = null;
+        }
+        setIsBusy(false);
+        setDownloadProgress(null);
+      }
+    },
+    [driveApi, fileStore],
+  );
+
+  const uploadBook = useCallback(
+    async (
+      bookId: string,
+      file: File | Blob,
+      fileName?: string,
+    ): Promise<DriveUploadResponseData | null> => {
+      setIsBusy(true);
+      setError(null);
+      try {
+        return await driveApi.uploadBook(
+          bookId,
+          file,
+          fileName !== undefined ? { fileName } : undefined,
+        );
+      } catch (err) {
+        setError(toSafeDriveErrorMessage(err));
+        return null;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [driveApi],
+  );
+
+  const disconnect = useCallback(async (): Promise<DriveDisconnectResponseData | null> => {
+    setIsBusy(true);
+    setError(null);
+    try {
+      const result = await driveApi.disconnect();
+      if (result.status === "revocation_pending" || result.revocationPending) {
+        setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
+      } else {
+        setRevocationPendingMessage(null);
+      }
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: result.status,
+              revocationPending: result.revocationPending,
+            }
+          : null,
+      );
+      return result;
+    } catch (err) {
+      setError(toSafeDriveErrorMessage(err));
+      return null;
+    } finally {
+      setIsBusy(false);
+    }
+  }, [driveApi]);
+
+  const retryRevoke = useCallback(async (): Promise<DriveDisconnectResponseData | null> => {
+    setIsBusy(true);
+    setError(null);
+    try {
+      const result = await driveApi.retryRevoke();
+      if (result.status === "revocation_pending" || result.revocationPending) {
+        setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
+      } else {
+        setRevocationPendingMessage(null);
+      }
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: result.status,
+              revocationPending: result.revocationPending,
+            }
+          : null,
+      );
+      return result;
+    } catch (err) {
+      setError(toSafeDriveErrorMessage(err));
+      return null;
+    } finally {
+      setIsBusy(false);
+    }
+  }, [driveApi]);
+
+  const deleteManagedFile = useCallback(
+    async (
+      driveFileId: string,
+      deleteOptions: { readonly confirmed: boolean },
+    ): Promise<DriveDeleteFileResponseData | null> => {
+      if (!deleteOptions.confirmed) {
+        setError("Explicit confirmation is required before deleting a Lector-managed Drive file.");
+        return null;
+      }
+      setIsBusy(true);
+      setError(null);
+      try {
+        return await driveApi.deleteManagedFile(driveFileId, { confirmed: true });
+      } catch (err) {
+        setError(toSafeDriveErrorMessage(err));
+        return null;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [driveApi],
+  );
+
+  const clearError = useCallback(() => {
+    setError(null);
+  }, []);
+
+  return {
+    status,
+    isLoading,
+    isBusy,
+    error,
+    revocationPendingMessage,
+    downloadProgress,
+    pickerConfigured: pickerLoader?.isConfigured() ?? false,
+    refreshStatus,
+    beginConnect,
+    completeConnect,
+    ensureFolder,
+    importFile,
+    importFromPicker,
+    downloadBook,
+    cancelDownload,
+    uploadBook,
+    disconnect,
+    retryRevoke,
+    deleteManagedFile,
+    clearError,
+  };
+}
