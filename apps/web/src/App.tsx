@@ -1,5 +1,11 @@
 import type { BookRecord, UserProfile } from "@lector/contracts";
-import type { BinaryMetaRecord, StorageQuotaInfo } from "@lector/platform-web";
+import {
+  type BinaryMetaRecord,
+  type BinaryMetaStorePort,
+  type IdbStore,
+  type StorageQuotaInfo,
+  openIdbStore,
+} from "@lector/platform-web";
 import { AppShell } from "@lector/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityView } from "./activity/ActivityView.js";
@@ -125,11 +131,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   }, [fileStore]);
 
   useEffect(() => {
-    if (!autoLoadSync) {
+    if (!autoLoadSync && !(activeTab === "activity" && activeBook === null)) {
       return;
     }
     void refreshStorageState();
-  }, [autoLoadSync, refreshStorageState]);
+  }, [activeBook, activeTab, autoLoadSync, refreshStorageState]);
 
   const storageEntries: readonly OfflineStorageEntry[] = useMemo(() => {
     const titleById = new Map(homeBooks.map((book) => [book.publicId, book.title]));
@@ -299,11 +305,58 @@ export function App({ autoLoadSession = false, autoLoadSync = false }: AppProps 
   );
   const activityApi = useMemo(() => createActivityApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const syncApi = useMemo(() => createSyncApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const fileStore = useMemo(() => createPersistentFileStore(), []);
+  const accountId = authUser?.id ?? null;
+  const accountFileStore = useMemo(() => {
+    if (!accountId || typeof globalThis.indexedDB === "undefined") {
+      return { store: createPersistentFileStore(), close: () => {} };
+    }
+    let storePromise: Promise<IdbStore> | null = null;
+    let closed = false;
+    const getStore = (): Promise<IdbStore> => {
+      if (storePromise === null) {
+        const created = openIdbStore({ accountId });
+        storePromise = created;
+        return created;
+      }
+      return storePromise;
+    };
+    const metaStore: BinaryMetaStorePort = {
+      async getBinaryMeta(publicId) {
+        return (await getStore()).getBinaryMeta(publicId);
+      },
+      async putBinaryMeta(record) {
+        await (await getStore()).putBinaryMeta(record);
+      },
+      async listBinaryMeta() {
+        return (await getStore()).listBinaryMeta();
+      },
+      async deleteBinaryMeta(publicId) {
+        await (await getStore()).deleteBinaryMeta(publicId);
+      },
+    };
+    return {
+      store: createPersistentFileStore({ metaStore }),
+      close: () => {
+        if (closed) return;
+        closed = true;
+        if (storePromise) {
+          void storePromise.then((db) => db.close()).catch(() => {});
+          storePromise = null;
+        }
+      },
+    };
+  }, [accountId]);
+  const fileStore = accountFileStore.store;
+
+  useEffect(() => {
+    return () => {
+      accountFileStore.close();
+    };
+  }, [accountFileStore]);
 
   const sync = useSync({
     api: syncApi,
-    accountId: authUser?.id ?? null,
+    accountId,
     autoLoadSync: authView === "ready" && autoLoadSync,
   });
 

@@ -18,12 +18,15 @@ const SERVER_SECRET_KEY_NAMES = [
 const healthPaths = ["/api/v1/health/live", "/api/v1/health/ready", "/api/v1/health"] as const;
 
 const requiredOpenApiPaths = [
+  "/api/v1/annotations",
+  "/api/v1/annotations/{annotationId}",
   "/api/v1/auth/google",
   "/api/v1/auth/logout",
   "/api/v1/auth/session",
   "/api/v1/auth/session/refresh",
   "/api/v1/books",
   "/api/v1/books/{bookId}",
+  "/api/v1/books/{bookId}/annotations",
   "/api/v1/books/{bookId}/preferences",
   "/api/v1/books/{bookId}/progress",
   "/api/v1/collections",
@@ -32,7 +35,18 @@ const requiredOpenApiPaths = [
   "/api/v1/health",
   "/api/v1/health/live",
   "/api/v1/health/ready",
+  "/api/v1/reading-activity",
+  "/api/v1/reading-goals",
+  "/api/v1/reading-sessions",
+  "/api/v1/reading-sessions/{sessionId}",
+  "/api/v1/sync/conflicts",
+  "/api/v1/sync/conflicts/{conflictId}/resolve",
+  "/api/v1/sync/pull",
+  "/api/v1/sync/push",
+  "/api/v1/sync/status",
   "/api/v1/users/me",
+  "/api/v1/vocabulary",
+  "/api/v1/vocabulary/{entryId}",
 ] as const;
 
 function assertNoLeaks(text: string): void {
@@ -89,7 +103,7 @@ for (const healthPath of healthPaths) {
   });
 }
 
-test("GET /api/v1/openapi.json returns OpenAPI 3.1.0 with all 15 Phase 1 and Phase 2 paths", async ({
+test("GET /api/v1/openapi.json returns OpenAPI 3.1.0 with all Phase 1-4 paths and no /sync/ack", async ({
   request,
 }) => {
   const response = await request.get(`${API_BASE_URL}/api/v1/openapi.json`);
@@ -108,6 +122,47 @@ test("GET /api/v1/openapi.json returns OpenAPI 3.1.0 with all 15 Phase 1 and Pha
   for (const requiredPath of requiredOpenApiPaths) {
     expect(doc.paths).toHaveProperty(requiredPath);
   }
+  expect(doc.paths).not.toHaveProperty("/api/v1/sync/ack");
+});
+
+test("POST /api/v1/sync/ack returns 404 ErrorEnvelope without stack trace or secrets", async ({
+  request,
+}) => {
+  const response = await request.post(`${API_BASE_URL}/api/v1/sync/ack`, {
+    data: { operationIds: [] },
+  });
+  expect(response.status()).toBe(404);
+
+  const rawText = await response.text();
+  assertNoLeaks(rawText);
+
+  const body = JSON.parse(rawText) as {
+    error?: { code?: unknown; stack?: unknown };
+  };
+  expect(body.error?.code).toBe("NOT_FOUND");
+  expect(body.error?.stack).toBeUndefined();
+});
+
+test("POST /api/v1/sync/push fails closed when unauthenticated without leaking secrets", async ({
+  request,
+}) => {
+  const response = await request.post(`${API_BASE_URL}/api/v1/sync/push`, {
+    data: { operations: [] },
+  });
+  expect([401, 403, 503]).toContain(response.status());
+
+  const requestIdHeader = response.headers()["x-request-id"];
+  expect(requestIdHeader).toMatch(UUID_REGEX);
+
+  const rawText = await response.text();
+  assertNoLeaks(rawText);
+
+  const body = JSON.parse(rawText) as {
+    error?: { code?: unknown; requestId?: unknown; stack?: unknown };
+  };
+  expect(["UNAUTHENTICATED", "CSRF_REJECTED", "CONFIG_UNAVAILABLE"]).toContain(body.error?.code);
+  expect(body.error?.requestId).toBe(requestIdHeader);
+  expect(body.error?.stack).toBeUndefined();
 });
 
 test("GET /api/v1/users/me fails closed when unauthenticated without leaking secrets", async ({
