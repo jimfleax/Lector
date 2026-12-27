@@ -1,10 +1,10 @@
 /**
- * @lector/domain — Fail-closed validator for verified free no-training AI allowlist (R-13).
+ * @lector/domain — Fail-closed validator and waterfall ordering for verified free AI allowlist (R-13).
  *
  * RULE: Pure domain module — zero node, framework, database, browser, or app imports.
  */
 
-import { type AiTask, isAiTask } from "./ai.js";
+import { AI_LIMITS, type AiTask, isAiTask } from "./ai.js";
 import type { ValidationResult } from "./library.js";
 
 export const AI_ALLOWLIST_SCHEMA_VERSION = 1 as const;
@@ -12,13 +12,34 @@ export const AI_ALLOWLIST_SCHEMA_VERSION = 1 as const;
 export const AI_RETENTION_CLASSES = ["safety_only_disclosed", "no_retention_documented"] as const;
 export type AiRetentionClass = (typeof AI_RETENTION_CLASSES)[number];
 
+export const AI_TRAINING_POLICIES = ["no", "disclosed_free_tier"] as const;
+export type AiTrainingPolicy = (typeof AI_TRAINING_POLICIES)[number];
+
+export const AI_ROUTING_HINTS = ["default", "long_passage"] as const;
+export type AiRoutingHint = (typeof AI_ROUTING_HINTS)[number];
+
+export const ALLOWED_AI_BASE_URL_HOSTS = [
+  "generativelanguage.googleapis.com",
+  "api.mistral.ai",
+  "api.cloudflare.com",
+] as const;
+
+const ALLOWED_AI_BASE_URL_HOST_SET: ReadonlySet<string> = new Set(ALLOWED_AI_BASE_URL_HOSTS);
+
 export interface AiAllowlistEntry {
   readonly verified: true;
   readonly modelId: string;
   readonly providerSlug: string;
+  readonly priority: number;
+  readonly baseUrl: string;
+  readonly apiKeyEnv: string;
+  readonly rpmLimit: number;
+  readonly rpdLimit: number;
+  readonly routingHint: AiRoutingHint;
   readonly priceInputUsd: 0;
   readonly priceOutputUsd: 0;
-  readonly trainingPolicy: "no";
+  readonly trainingPolicy: AiTrainingPolicy;
+  readonly disclosureWarning?: string | undefined;
   readonly retentionClass: AiRetentionClass;
   readonly supportedTasks: readonly AiTask[];
   readonly maxInputChars: number;
@@ -40,9 +61,16 @@ const ALLOWED_ENTRY_KEYS = new Set([
   "verified",
   "modelId",
   "providerSlug",
+  "priority",
+  "baseUrl",
+  "apiKeyEnv",
+  "rpmLimit",
+  "rpdLimit",
+  "routingHint",
   "priceInputUsd",
   "priceOutputUsd",
   "trainingPolicy",
+  "disclosureWarning",
   "retentionClass",
   "supportedTasks",
   "maxInputChars",
@@ -68,6 +96,14 @@ function isRetentionClass(value: unknown): value is AiRetentionClass {
   return value === "safety_only_disclosed" || value === "no_retention_documented";
 }
 
+function isTrainingPolicy(value: unknown): value is AiTrainingPolicy {
+  return value === "no" || value === "disclosed_free_tier";
+}
+
+function isRoutingHint(value: unknown): value is AiRoutingHint {
+  return value === "default" || value === "long_passage";
+}
+
 function isValidHttpsUrl(value: unknown): value is string {
   if (typeof value !== "string" || !value.startsWith("https://")) return false;
   const withoutScheme = value.slice("https://".length);
@@ -75,6 +111,27 @@ function isValidHttpsUrl(value: unknown): value is string {
   const authorityEnd = withoutScheme.search(/[/?#]/);
   const authority = authorityEnd === -1 ? withoutScheme : withoutScheme.slice(0, authorityEnd);
   return authority.length > 0 && !authority.startsWith(".") && !authority.endsWith(".");
+}
+
+function isValidAllowedBaseUrl(value: unknown): value is string {
+  if (!isValidHttpsUrl(value)) return false;
+  const withoutScheme = value.slice("https://".length);
+  const authorityEnd = withoutScheme.search(/[/?#]/);
+  const authority = authorityEnd === -1 ? withoutScheme : withoutScheme.slice(0, authorityEnd);
+  // Reject userinfo (@) or explicit ports (:)
+  if (authority.includes("@") || authority.includes(":")) return false;
+  if (!ALLOWED_AI_BASE_URL_HOST_SET.has(authority)) return false;
+
+  const rest = authorityEnd === -1 ? "" : withoutScheme.slice(authorityEnd);
+  // Only allow the {CLOUDFLARE_ACCOUNT_ID} placeholder in Cloudflare Workers AI URLs
+  const placeholders = rest.match(/\{[^}]*\}/g);
+  if (placeholders !== null) {
+    if (authority !== "api.cloudflare.com") return false;
+    for (const placeholder of placeholders) {
+      if (placeholder !== "{CLOUDFLARE_ACCOUNT_ID}") return false;
+    }
+  }
+  return true;
 }
 
 function parseIsoTimestamp(value: unknown): number | null {
@@ -106,14 +163,50 @@ function validateEntry(
   if (!isNonEmptyString(raw.providerSlug)) {
     return { ok: false, reason: `entries[${index}].providerSlug must be a non-empty string` };
   }
+  if (!isPositiveSafeInt(raw.priority)) {
+    return { ok: false, reason: `entries[${index}].priority must be a positive safe integer` };
+  }
+  if (!isValidAllowedBaseUrl(raw.baseUrl)) {
+    return {
+      ok: false,
+      reason: `entries[${index}].baseUrl must be an HTTPS URL on an approved provider host`,
+    };
+  }
+  if (!isNonEmptyString(raw.apiKeyEnv)) {
+    return { ok: false, reason: `entries[${index}].apiKeyEnv must be a non-empty string` };
+  }
+  if (!isPositiveSafeInt(raw.rpmLimit)) {
+    return { ok: false, reason: `entries[${index}].rpmLimit must be a positive safe integer` };
+  }
+  if (!isPositiveSafeInt(raw.rpdLimit)) {
+    return { ok: false, reason: `entries[${index}].rpdLimit must be a positive safe integer` };
+  }
+  if (!isRoutingHint(raw.routingHint)) {
+    return { ok: false, reason: `entries[${index}].routingHint is invalid` };
+  }
   if (raw.priceInputUsd !== 0) {
     return { ok: false, reason: `entries[${index}].priceInputUsd must be 0` };
   }
   if (raw.priceOutputUsd !== 0) {
     return { ok: false, reason: `entries[${index}].priceOutputUsd must be 0` };
   }
-  if (raw.trainingPolicy !== "no") {
-    return { ok: false, reason: `entries[${index}].trainingPolicy must be "no"` };
+  if (!isTrainingPolicy(raw.trainingPolicy)) {
+    return {
+      ok: false,
+      reason: `entries[${index}].trainingPolicy must be "no" or "disclosed_free_tier"`,
+    };
+  }
+  if (raw.trainingPolicy === "disclosed_free_tier" && !isNonEmptyString(raw.disclosureWarning)) {
+    return {
+      ok: false,
+      reason: `entries[${index}].disclosureWarning is required when trainingPolicy is "disclosed_free_tier"`,
+    };
+  }
+  if (raw.disclosureWarning !== undefined && !isNonEmptyString(raw.disclosureWarning)) {
+    return {
+      ok: false,
+      reason: `entries[${index}].disclosureWarning must be a non-empty string when provided`,
+    };
   }
   if (!isRetentionClass(raw.retentionClass)) {
     return { ok: false, reason: `entries[${index}].retentionClass is invalid` };
@@ -168,9 +261,18 @@ function validateEntry(
       verified: true,
       modelId: raw.modelId.trim(),
       providerSlug: raw.providerSlug.trim(),
+      priority: raw.priority,
+      baseUrl: raw.baseUrl,
+      apiKeyEnv: raw.apiKeyEnv.trim(),
+      rpmLimit: raw.rpmLimit,
+      rpdLimit: raw.rpdLimit,
+      routingHint: raw.routingHint,
       priceInputUsd: 0,
       priceOutputUsd: 0,
-      trainingPolicy: "no",
+      trainingPolicy: raw.trainingPolicy,
+      ...(isNonEmptyString(raw.disclosureWarning)
+        ? { disclosureWarning: raw.disclosureWarning.trim() }
+        : {}),
       retentionClass: raw.retentionClass,
       supportedTasks: tasks,
       maxInputChars: raw.maxInputChars,
@@ -185,7 +287,8 @@ function validateEntry(
 /**
  * Strictly validates an AI allowlist document against `now`.
  * Accepts empty `entries: []` (fail-closed default).
- * Rejects unknown fields, unverified/paid/training-allowed/expired entries, and non-HTTPS source URLs.
+ * Rejects unknown fields, unverified/paid/trainingPolicy==="yes"/expired entries,
+ * missing disclosureWarning for disclosed_free_tier, and non-HTTPS or disallowed URLs.
  */
 export function validateAiAllowlist(raw: unknown, now: Date): ValidationResult<AiAllowlist> {
   const nowMs = now.getTime();
@@ -239,14 +342,48 @@ export function getEligibleAiEntriesForTask(
   if (!Number.isFinite(nowMs)) return [];
   return allowlist.entries.filter((entry) => {
     const expiresAtMs = Date.parse(entry.expiresAt);
+    const trainingValid =
+      entry.trainingPolicy === "no" ||
+      (entry.trainingPolicy === "disclosed_free_tier" && isNonEmptyString(entry.disclosureWarning));
     return (
       entry.verified === true &&
       entry.priceInputUsd === 0 &&
       entry.priceOutputUsd === 0 &&
-      entry.trainingPolicy === "no" &&
+      trainingValid &&
       Number.isFinite(expiresAtMs) &&
       expiresAtMs > nowMs &&
       entry.supportedTasks.includes(task)
     );
   });
+}
+
+/**
+ * Returns eligible allowlist entries ordered for the multi-provider waterfall.
+ *
+ * For `summarize` or `explain` when `inputChars >= AI_LIMITS.longPassageThresholdChars`,
+ * entries with `routingHint === "long_passage"` are promoted to the front (sorted by `priority`),
+ * followed by all remaining eligible entries sorted by `priority`.
+ * Otherwise, eligible entries are sorted by `priority` ascending.
+ */
+export function orderEligibleAiEntriesForTask(
+  allowlist: AiAllowlist,
+  task: AiTask,
+  inputChars: number,
+  now: Date,
+): readonly AiAllowlistEntry[] {
+  const eligible = [...getEligibleAiEntriesForTask(allowlist, task, now)];
+  const preferLongPassage =
+    (task === "summarize" || task === "explain") &&
+    inputChars >= AI_LIMITS.longPassageThresholdChars;
+
+  eligible.sort((a, b) => {
+    if (preferLongPassage) {
+      const aLong = a.routingHint === "long_passage" ? 0 : 1;
+      const bLong = b.routingHint === "long_passage" ? 0 : 1;
+      if (aLong !== bLong) return aLong - bLong;
+    }
+    return a.priority - b.priority;
+  });
+
+  return eligible;
 }

@@ -19,6 +19,7 @@ describe("AI contracts", () => {
     expect(AiTaskSchema.parse("define")).toBe("define");
     expect(AiTaskSchema.parse("explain")).toBe("explain");
     expect(AiTaskSchema.parse("translate")).toBe("translate");
+    expect(AiTaskSchema.parse("summarize")).toBe("summarize");
     expect(AiTaskSchema.safeParse("chat").success).toBe(false);
   });
 
@@ -68,6 +69,25 @@ describe("AI contracts", () => {
       }).success,
     ).toBe(false);
 
+    // Enforces explain/translate selectedText ceiling (1500)
+    expect(
+      AiRequestSchema.safeParse({
+        requestId: VALID_UUID,
+        task: "explain",
+        selectedText: "a".repeat(1501),
+        consentVersion: AI_CONSENT_VERSION,
+      }).success,
+    ).toBe(false);
+    expect(
+      AiRequestSchema.safeParse({
+        requestId: VALID_UUID,
+        task: "translate",
+        selectedText: "a".repeat(1501),
+        targetLanguage: "es",
+        consentVersion: AI_CONSENT_VERSION,
+      }).success,
+    ).toBe(false);
+
     // Requires targetLanguage for translate
     expect(
       AiRequestSchema.safeParse({
@@ -88,16 +108,35 @@ describe("AI contracts", () => {
       }).success,
     ).toBe(true);
 
-    // Enforces combined input ceiling (2300)
+    // Allows summarize up to 6000 selected chars and rejects above 6000
     expect(
       AiRequestSchema.safeParse({
         requestId: VALID_UUID,
-        task: "explain",
-        selectedText: "a".repeat(1500),
-        contextBefore: "b".repeat(401),
+        task: "summarize",
+        selectedText: "a".repeat(6000),
+        consentVersion: AI_CONSENT_VERSION,
+      }).success,
+    ).toBe(true);
+    expect(
+      AiRequestSchema.safeParse({
+        requestId: VALID_UUID,
+        task: "summarize",
+        selectedText: "a".repeat(6001),
         consentVersion: AI_CONSENT_VERSION,
       }).success,
     ).toBe(false);
+
+    // Enforces combined input ceiling (6800)
+    expect(
+      AiRequestSchema.safeParse({
+        requestId: VALID_UUID,
+        task: "summarize",
+        selectedText: "a".repeat(6000),
+        contextBefore: "b".repeat(400),
+        contextAfter: "c".repeat(400),
+        consentVersion: AI_CONSENT_VERSION,
+      }).success,
+    ).toBe(true);
   });
 
   it("validates response, usage, and capabilities envelopes", () => {
@@ -113,9 +152,10 @@ describe("AI contracts", () => {
           task: "define",
           outputText: "Lasting for a very short time.",
           cacheScope: "shared_public",
+          cacheTier: "server_shared",
           cacheHit: true,
-          modelId: "test-vendor/test-model:free",
-          providerSlug: "test-provider",
+          modelId: "gemma-4-31b-it",
+          providerSlug: "google-ai-studio",
           retentionClass: "safety_only_disclosed",
           latencyMs: 12,
           remainingDailyForTask: 19,
@@ -127,13 +167,14 @@ describe("AI contracts", () => {
     expect(
       AiUsageEnvelopeSchema.safeParse({
         data: {
-          available: false,
-          policyVersion: "2026-12-28.v1",
+          available: true,
+          policyVersion: "2026-12-28.v2",
           dateUtc: "2026-12-28",
           tasks: {
             define: { used: 0, limit: 20, remaining: 20, cacheHits: 0 },
             explain: { used: 0, limit: 10, remaining: 10, cacheHits: 0 },
             translate: { used: 0, limit: 10, remaining: 10, cacheHits: 0 },
+            summarize: { used: 0, limit: 10, remaining: 10, cacheHits: 0 },
           },
           tokens: { used: 0, limit: 12000, remaining: 12000 },
         },
@@ -144,20 +185,25 @@ describe("AI contracts", () => {
     expect(
       AiCapabilitiesEnvelopeSchema.safeParse({
         data: {
-          available: false,
+          available: true,
           consentVersion: AI_CONSENT_VERSION,
-          policyVersion: "2026-12-28.v1",
-          tasks: { define: false, explain: false, translate: false },
+          policyVersion: "2026-12-28.v2",
+          tasks: { define: true, explain: true, translate: true, summarize: true },
           limits: {
             defineMaxChars: 120,
             explainMaxChars: 1500,
             translateMaxChars: 1500,
+            summarizeMaxChars: 6000,
+            longPassageThresholdChars: 1200,
             maxContextBeforeChars: 400,
             maxContextAfterChars: 400,
-            maxCombinedInputChars: 2300,
+            maxCombinedInputChars: 6800,
           },
           retentionDisclosure:
-            "No-training policy required; safety/abuse retention may apply (not Zero Data Retention).",
+            "Free-tier providers may retain or use submitted excerpts to improve services.",
+          disclosureWarnings: [
+            "Google AI Studio unpaid tier may retain and use submitted text snippets to improve Google services.",
+          ],
         },
         meta,
       }).success,

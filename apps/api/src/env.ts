@@ -74,6 +74,12 @@ const ApiEnvSchema = z
     DRIVE_TOKEN_ENCRYPTION_KEY: encryptionKey32Schema,
     DRIVE_TOKEN_KEY_VERSION: z.preprocess(emptyToUndefined, z.string().min(1).default("v1")),
     DRIVE_TOKEN_ENCRYPTION_KEY_PREV: encryptionKey32Schema,
+    // Multi-provider AI waterfall (backend-only; NEVER prefix with VITE_)
+    GEMINI_API_KEY: optionalString,
+    MISTRAL_API_KEY: optionalString,
+    CLOUDFLARE_ACCOUNT_ID: optionalString,
+    CLOUDFLARE_AI_API_TOKEN: optionalString,
+    // Deprecated — kept optional for backward compatibility with existing tests
     OPENROUTER_API_KEY: optionalString,
     OPENROUTER_BASE_URL: z.preprocess(
       emptyToUndefined,
