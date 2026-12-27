@@ -341,7 +341,7 @@ export function createLibraryApiClient(options: CreateLibraryApiClientOptions): 
       const { body } = await requestJson(
         `/collections/${encodePublicId(collectionId)}/books/${encodePublicId(bookId)}`,
         {
-          method: "POST",
+          method: "PUT",
           includeCsrfToken: true,
         },
       );

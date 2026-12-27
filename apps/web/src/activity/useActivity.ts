@@ -26,6 +26,19 @@ export function toSafeActivityErrorMessage(error: unknown): string {
   return "Something went wrong while accessing reading activity. Please try again.";
 }
 
+export async function saveGoalsWithActivityRefresh(
+  api: Pick<ActivityApiClient, "upsertReadingGoals" | "getReadingActivity">,
+  input: UpsertReadingGoalRequest,
+  query?: Partial<ReadingActivityQuery>,
+): Promise<{
+  readonly goals: ReadingGoal;
+  readonly activity: Awaited<ReturnType<ActivityApiClient["getReadingActivity"]>>;
+}> {
+  const goals = await api.upsertReadingGoals(input);
+  const activity = await api.getReadingActivity(query);
+  return { goals, activity };
+}
+
 export interface UseActivityOptions {
   readonly autoLoad?: boolean;
   readonly query?: Partial<ReadingActivityQuery>;
@@ -105,8 +118,15 @@ export function useActivity(
       setSavingGoals(true);
       setErrorMessage(null);
       try {
-        const saved = await api.upsertReadingGoals(input);
+        const { goals: saved, activity: activityPage } = await saveGoalsWithActivityRefresh(
+          api,
+          input,
+          initialQuery,
+        );
         setGoals(saved);
+        setSummary(activityPage.summary);
+        setSessions(activityPage.sessions);
+        setNextCursor(activityPage.nextCursor);
         return saved;
       } catch (error) {
         setErrorMessage(toSafeActivityErrorMessage(error));
@@ -115,7 +135,7 @@ export function useActivity(
         setSavingGoals(false);
       }
     },
-    [api],
+    [api, initialQuery],
   );
 
   useEffect(() => {

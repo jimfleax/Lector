@@ -140,6 +140,9 @@ describe("createLibraryApiClient", () => {
 
     expect((await client.createCollection({ name: "Poetry" })).publicId).toBe(COLLECTION_ID);
     expect((await client.addBookToCollection(COLLECTION_ID, BOOK_ID)).bookId).toBe(BOOK_ID);
+    const addMembershipInit = fetchFn.mock.calls[1]?.[1];
+    expect(addMembershipInit?.method).toBe("PUT");
+    expect(new Headers(addMembershipInit?.headers).get("X-CSRF-Token")).toBe("csrf-123");
     expect(await client.getProgress(BOOK_ID)).toBeNull();
     expect((await client.upsertProgress(BOOK_ID, { progress: 0.42 })).progress).toBe(0.42);
     expect((await client.updateBookPreferences(BOOK_ID, { fontSize: 18 })).fontSize).toBe(18);

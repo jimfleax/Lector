@@ -12,7 +12,7 @@ import { ActivityView } from "./ActivityView.js";
 import { GoalsEditor } from "./GoalsEditor.js";
 import type { ActivityApiClient } from "./api.js";
 import type { UseActivityResult } from "./useActivity.js";
-import { toSafeActivityErrorMessage } from "./useActivity.js";
+import { saveGoalsWithActivityRefresh, toSafeActivityErrorMessage } from "./useActivity.js";
 import { ActivityApiError } from "./api.js";
 
 const BOOK_ID = "44444444-4444-4444-8444-444444444444";
@@ -325,5 +325,69 @@ describe("ActivityView & GoalsEditor", () => {
     expect(
       toSafeActivityErrorMessage(new ActivityApiError(401, "UNAUTHENTICATED", "secret trace")),
     ).not.toContain("secret trace");
+  });
+
+  it("refreshes reading activity summary immediately after saveGoals succeeds", async () => {
+    const updatedGoal = makeGoal({ dailyTargetMinutes: 45 });
+    const refreshedSummary = makeSummary({
+      goalProgress: {
+        dailyMinutes: { target: 45, actual: 3, ratio: 3 / 45, met: false },
+        weeklyMinutes: { target: 180, actual: 3, ratio: 3 / 180, met: false },
+      },
+    });
+    const refreshedSession = makeSession();
+    const callOrder: string[] = [];
+
+    const upsertReadingGoals = vi
+      .fn<ActivityApiClient["upsertReadingGoals"]>()
+      .mockImplementation(async () => {
+        callOrder.push("upsertReadingGoals");
+        return updatedGoal;
+      });
+    const getReadingActivity = vi
+      .fn<ActivityApiClient["getReadingActivity"]>()
+      .mockImplementation(async () => {
+        callOrder.push("getReadingActivity");
+        return {
+          summary: refreshedSummary,
+          sessions: [refreshedSession],
+          nextCursor: null,
+        };
+      });
+
+    const input: UpsertReadingGoalRequest = {
+      dailyTargetMinutes: 45,
+      weeklyTargetMinutes: 180,
+      timezone: "UTC",
+    };
+    const query = { bookId: BOOK_ID, limit: 10 };
+
+    const result = await saveGoalsWithActivityRefresh(
+      { upsertReadingGoals, getReadingActivity },
+      input,
+      query,
+    );
+
+    expect(callOrder).toEqual(["upsertReadingGoals", "getReadingActivity"]);
+    expect(upsertReadingGoals).toHaveBeenCalledWith(input);
+    expect(getReadingActivity).toHaveBeenCalledWith(query);
+    expect(result.goals).toEqual(updatedGoal);
+    expect(result.activity?.summary.goalProgress?.dailyMinutes?.target).toBe(45);
+    expect(result.activity?.sessions).toEqual([refreshedSession]);
+  });
+
+  it("returns saved goals without calling getReadingActivity if upsertReadingGoals fails", async () => {
+    const upsertReadingGoals = vi
+      .fn<ActivityApiClient["upsertReadingGoals"]>()
+      .mockRejectedValueOnce(new ActivityApiError(400, "VALIDATION_ERROR", "bad goal"));
+    const getReadingActivity = vi.fn<ActivityApiClient["getReadingActivity"]>();
+
+    await expect(
+      saveGoalsWithActivityRefresh(
+        { upsertReadingGoals, getReadingActivity },
+        { dailyTargetMinutes: 10 },
+      ),
+    ).rejects.toThrow(ActivityApiError);
+    expect(getReadingActivity).not.toHaveBeenCalled();
   });
 });
