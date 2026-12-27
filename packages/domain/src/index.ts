@@ -6,12 +6,9 @@
  * browser globals, or external provider SDKs.
  */
 
-/** Opaque public resource identifier (UUID v4 string). */
-export type PublicId = string;
+import type { BookFormat, PublicId, ThemePreference } from "./library.js";
 
-export type BookFormat = "epub" | "pdf" | "txt" | "html";
-
-export type ReadingStatus = "want_to_read" | "reading" | "finished" | "archived";
+export * from "./library.js";
 
 export type DevicePlatform = "web" | "desktop";
 
@@ -34,8 +31,6 @@ export function normalizeProgress(progress: number): number {
 export const ALPHA_POLICY_VERSION = "2026-12-alpha-1" as const;
 
 export type UserStatus = "active" | "deleting" | "deleted" | "suspended";
-
-export type ThemePreference = "light" | "dark" | "system";
 
 export interface UserPreferences {
   readonly theme?: ThemePreference | undefined;
