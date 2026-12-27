@@ -18,6 +18,7 @@ import type { VocabularyApiClient } from "./vocabulary/api.js";
 import type { UseVocabularyResult } from "./vocabulary/useVocabulary.js";
 import type { SyncApiClient } from "./sync/api.js";
 import type { UseSyncResult } from "./sync/useSync.js";
+import type { UseDriveState } from "./drive/useDrive.js";
 
 const BOOK_ID = "44444444-4444-4444-8444-444444444444";
 const ANNOTATION_ID = "55555555-5555-4555-8555-555555555555";
@@ -277,6 +278,32 @@ function makeStubSync(overrides: Partial<UseSyncResult> = {}): UseSyncResult {
   };
 }
 
+function makeStubDrive(overrides: Partial<UseDriveState> = {}): UseDriveState {
+  return {
+    status: null,
+    isLoading: false,
+    isBusy: false,
+    error: null,
+    revocationPendingMessage: null,
+    downloadProgress: null,
+    pickerConfigured: false,
+    refreshStatus: vi.fn(async () => null),
+    beginConnect: vi.fn(async () => null),
+    completeConnect: vi.fn(async () => null),
+    ensureFolder: vi.fn(async () => null),
+    importFile: vi.fn(async () => null),
+    importFromPicker: vi.fn(async () => null),
+    downloadBook: vi.fn(async () => null),
+    cancelDownload: vi.fn(),
+    uploadBook: vi.fn(async () => null),
+    disconnect: vi.fn(async () => null),
+    retryRevoke: vi.fn(async () => null),
+    deleteManagedFile: vi.fn(async () => null),
+    clearError: vi.fn(),
+    ...overrides,
+  };
+}
+
 describe("App wiring", () => {
   it("renders Lector heading and defaults autoLoadSession to getWebEnv() (true) with zero SSR fetches", () => {
     const fetchSpy = vi.fn();
@@ -299,11 +326,12 @@ describe("App wiring", () => {
     }
   });
 
-  it("renders primary nav and switches between all 5 workspace views without auto-fetching", () => {
+  it("renders primary nav and switches between all 6 workspace views without auto-fetching", () => {
     const libraryApi = makeStubLibraryApi();
     const annotationsApi = makeStubAnnotationsApi();
     const vocabularyApi = makeStubVocabularyApi();
     const activityApi = makeStubActivityApi();
+    const drive = makeStubDrive();
     const fileStore = createSessionFileStore();
 
     const expectedSnippets: Record<AppTab, string> = {
@@ -312,6 +340,7 @@ describe("App wiring", () => {
       annotations: 'aria-label="Annotations review"',
       vocabulary: 'aria-label="Vocabulary"',
       activity: 'aria-label="Reading Activity"',
+      drive: 'aria-label="Google Drive"',
     };
 
     for (const [tab, snippet] of Object.entries(expectedSnippets) as [AppTab, string][]) {
@@ -328,6 +357,7 @@ describe("App wiring", () => {
           activityApi,
           syncApi: makeStubSyncApi(),
           sync: makeStubSync(),
+          drive,
           fileStore,
         }),
       );
@@ -339,10 +369,15 @@ describe("App wiring", () => {
       expect(html).toContain("Annotations");
       expect(html).toContain("Vocabulary");
       expect(html).toContain("Activity");
+      expect(html).toContain("Drive");
       expect(html).toContain(snippet);
       if (tab === "activity") {
         expect(html).toContain('aria-label="Reading Goals"');
         expect(html).toContain('aria-label="Offline storage"');
+      }
+      if (tab === "drive") {
+        expect(html).toContain('aria-label="Connect Google Drive"');
+        expect(html).toContain("drive.file");
       }
     }
 
@@ -351,6 +386,7 @@ describe("App wiring", () => {
     expect(vocabularyApi.listVocabulary).not.toHaveBeenCalled();
     expect(activityApi.getReadingActivity).not.toHaveBeenCalled();
     expect(activityApi.getReadingGoals).not.toHaveBeenCalled();
+    expect(drive.refreshStatus).not.toHaveBeenCalled();
   });
 
   it("passes loaded books into HomeView instead of an empty array", () => {

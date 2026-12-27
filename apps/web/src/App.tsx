@@ -16,6 +16,11 @@ import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
 import { type AnnotationsApiClient, createAnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
+import { DriveConnectStep } from "./drive/DriveConnectStep.js";
+import { DrivePanel } from "./drive/DrivePanel.js";
+import { type DriveApiClient, createDriveApiClient } from "./drive/api.js";
+import { type DrivePickerLoader, createDrivePickerLoader } from "./drive/picker-loader.js";
+import { type UseDriveState, useDrive } from "./drive/useDrive.js";
 import { getWebEnv } from "./env.js";
 import { HomeView } from "./home/HomeView.js";
 import { LibraryView } from "./library/LibraryView.js";
@@ -36,7 +41,7 @@ import { type UseSyncResult, runLogoutGate, useSync } from "./sync/useSync.js";
 import { VocabularyView } from "./vocabulary/VocabularyView.js";
 import { type VocabularyApiClient, createVocabularyApiClient } from "./vocabulary/api.js";
 
-export type AppTab = "home" | "library" | "annotations" | "vocabulary" | "activity";
+export type AppTab = "home" | "library" | "annotations" | "vocabulary" | "activity" | "drive";
 
 const NAV_ITEMS: readonly { readonly id: AppTab; readonly label: string }[] = [
   { id: "home", label: "Home" },
@@ -44,6 +49,7 @@ const NAV_ITEMS: readonly { readonly id: AppTab; readonly label: string }[] = [
   { id: "annotations", label: "Annotations" },
   { id: "vocabulary", label: "Vocabulary" },
   { id: "activity", label: "Activity" },
+  { id: "drive", label: "Drive" },
 ];
 
 export interface AppWorkspaceProps {
@@ -58,6 +64,9 @@ export interface AppWorkspaceProps {
   readonly activityApi: ActivityApiClient;
   readonly syncApi?: SyncApiClient;
   readonly sync?: UseSyncResult;
+  readonly driveApi?: DriveApiClient;
+  readonly drivePickerLoader?: DrivePickerLoader;
+  readonly drive?: UseDriveState;
   readonly accountId?: string | null;
   readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly initialBooks?: readonly BookRecord[];
@@ -65,6 +74,8 @@ export interface AppWorkspaceProps {
   readonly trackReadingActivity?: boolean;
   /** Defaults to false so unconfigured CI e2e emits 0 unexpected sync fetches. */
   readonly autoLoadSync?: boolean;
+  /** Defaults to false so unconfigured CI e2e emits 0 unexpected Drive fetches. */
+  readonly autoLoadDrive?: boolean;
 }
 
 function isPersistentFileStore(
@@ -86,11 +97,15 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     activityApi,
     syncApi,
     sync: externalSync,
+    driveApi,
+    drivePickerLoader,
+    drive: externalDrive,
     accountId = null,
     fileStore,
     initialBooks,
     trackReadingActivity = false,
     autoLoadSync = false,
+    autoLoadDrive = false,
   } = props;
 
   const fallbackSyncApi = useMemo(
@@ -103,6 +118,23 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     autoLoadSync: externalSync ? false : autoLoadSync,
   });
   const sync = externalSync ?? internalSync;
+
+  const fallbackDriveApi = useMemo(
+    () => driveApi ?? createDriveApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
+    [driveApi],
+  );
+  const fallbackDrivePickerLoader = useMemo(
+    () => drivePickerLoader ?? createDrivePickerLoader({ apiKey: getWebEnv().googlePickerApiKey }),
+    [drivePickerLoader],
+  );
+  const persistentStore = isPersistentFileStore(fileStore) ? fileStore : undefined;
+  const internalDrive = useDrive({
+    driveApi: fallbackDriveApi,
+    ...(persistentStore !== undefined ? { fileStore: persistentStore } : {}),
+    pickerLoader: fallbackDrivePickerLoader,
+    autoLoad: externalDrive ? false : autoLoadDrive,
+  });
+  const drive = externalDrive ?? internalDrive;
 
   const library = useLibrary({
     api: libraryApi,
@@ -254,6 +286,33 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         <AnnotationsReviewView annotations={annotations} />
       ) : activeTab === "vocabulary" ? (
         <VocabularyView api={vocabularyApi} autoLoad={false} />
+      ) : activeTab === "drive" ? (
+        <>
+          {(!drive.status || drive.status.status === "disconnected") && (
+            <DriveConnectStep
+              busy={drive.isBusy || drive.isLoading}
+              error={drive.error}
+              onConnect={() => {
+                void drive.beginConnect().then((res) => {
+                  if (res && typeof window !== "undefined") {
+                    window.location.assign(res.authorizationUrl);
+                  }
+                });
+              }}
+              onSkip={() => onSelectTab("library")}
+            />
+          )}
+          <DrivePanel
+            drive={drive}
+            books={homeBooks}
+            onOpenBook={onOpenBook}
+            onBookImported={() => void library.refresh()}
+            onBookDownloaded={(book) => {
+              void refreshStorageState();
+              onOpenBook(book);
+            }}
+          />
+        </>
       ) : (
         <>
           <ActivityView api={activityApi} activity={activity} autoLoad={false} />
@@ -282,10 +341,21 @@ export interface AppProps {
   readonly autoLoadSession?: boolean;
   /** Defaults to false so unconfigured CI e2e emits 0 unexpected sync fetches. */
   readonly autoLoadSync?: boolean;
+  /** Defaults to false so unconfigured CI e2e emits 0 unexpected Drive fetches. */
+  readonly autoLoadDrive?: boolean;
 }
 
-export function App({ autoLoadSession, autoLoadSync = false }: AppProps = {}) {
-  const { apiBaseUrl, googleClientId, autoLoadSession: envAutoLoadSession } = getWebEnv();
+export function App({
+  autoLoadSession,
+  autoLoadSync = false,
+  autoLoadDrive = false,
+}: AppProps = {}) {
+  const {
+    apiBaseUrl,
+    googleClientId,
+    googlePickerApiKey,
+    autoLoadSession: envAutoLoadSession,
+  } = getWebEnv();
   const resolvedAutoLoadSession = autoLoadSession ?? envAutoLoadSession;
   const [authView, setAuthView] = useState<AuthView>("signed_out");
   const [authUser, setAuthUser] = useState<UserProfile | null>(null);
@@ -306,6 +376,11 @@ export function App({ autoLoadSession, autoLoadSync = false }: AppProps = {}) {
   );
   const activityApi = useMemo(() => createActivityApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const syncApi = useMemo(() => createSyncApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  const driveApi = useMemo(() => createDriveApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  const drivePickerLoader = useMemo(
+    () => createDrivePickerLoader({ apiKey: googlePickerApiKey }),
+    [googlePickerApiKey],
+  );
   const accountId = authUser?.id ?? null;
   const accountFileStore = useMemo(() => {
     if (!accountId || typeof globalThis.indexedDB === "undefined") {
@@ -360,6 +435,37 @@ export function App({ autoLoadSession, autoLoadSync = false }: AppProps = {}) {
     accountId,
     autoLoadSync: authView === "ready" && autoLoadSync,
   });
+
+  const drive = useDrive({
+    driveApi,
+    fileStore,
+    pickerLoader: drivePickerLoader,
+    autoLoad: authView === "ready" && autoLoadDrive,
+  });
+
+  const handledDriveCallbackRef = useRef(false);
+  useEffect(() => {
+    if (authView !== "ready" || handledDriveCallbackRef.current) {
+      return;
+    }
+    if (typeof window === "undefined") {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("drive_code");
+    const state = params.get("drive_state");
+    if (!code || !state) {
+      return;
+    }
+    handledDriveCallbackRef.current = true;
+    params.delete("drive_code");
+    params.delete("drive_state");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", nextUrl);
+    setActiveTab("drive");
+    void drive.completeConnect({ code, state });
+  }, [authView, drive]);
 
   const handleAuthStateChange = useCallback((view: AuthView, user: UserProfile | null) => {
     setAuthView(view);
@@ -435,9 +541,13 @@ export function App({ autoLoadSession, autoLoadSync = false }: AppProps = {}) {
             activityApi={activityApi}
             syncApi={syncApi}
             sync={sync}
+            driveApi={driveApi}
+            drivePickerLoader={drivePickerLoader}
+            drive={drive}
             accountId={authUser?.id ?? null}
             fileStore={fileStore}
             autoLoadSync={autoLoadSync}
+            autoLoadDrive={autoLoadDrive}
           />
         )}
       </main>
