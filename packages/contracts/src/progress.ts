@@ -2,6 +2,27 @@ import { z } from "zod";
 import { PublicIdSchema, createDataEnvelopeSchema } from "./envelope.js";
 import { BookFormatSchema } from "./library.js";
 
+export const ContentFingerprintSchema = z.string().regex(/^[a-fA-F0-9]{64}$/, {
+  message: "contentFingerprint must be a 64-character SHA-256 hex digest",
+});
+
+function validateOffsetRange(
+  value: { startOffset?: number | undefined; endOffset?: number | undefined },
+  ctx: z.RefinementCtx,
+) {
+  if (
+    value.startOffset !== undefined &&
+    value.endOffset !== undefined &&
+    value.endOffset < value.startOffset
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "endOffset must be greater than or equal to startOffset",
+      path: ["endOffset"],
+    });
+  }
+}
+
 export const TextQuoteAnchorSchema = z
   .object({
     exact: z.string().min(1).max(2000),
@@ -31,6 +52,7 @@ export const EpubAnchorSchema = z
     progression: z.number().min(0).max(1).optional(),
     cssSelector: z.string().min(1).max(2048).optional(),
     textQuote: TextQuoteAnchorSchema.optional(),
+    contentFingerprint: ContentFingerprintSchema.optional(),
   })
   .strict();
 
@@ -42,37 +64,54 @@ export const PdfAnchorSchema = z
     page: z.number().int().min(1).max(100_000),
     rects: z.array(NormalizedRectSchema).max(200).optional(),
     textQuote: TextQuoteAnchorSchema.optional(),
+    contentFingerprint: ContentFingerprintSchema.optional(),
   })
   .strict();
 
 export type PdfAnchor = z.infer<typeof PdfAnchorSchema>;
 
-export const TxtAnchorSchema = z
+export const TxtAnchorObjectSchema = z
   .object({
     kind: z.literal("txt"),
     offset: z.number().int().min(0),
+    startOffset: z.number().int().min(0).optional(),
+    endOffset: z.number().int().min(0).optional(),
     textQuote: TextQuoteAnchorSchema.optional(),
+    contentFingerprint: ContentFingerprintSchema.optional(),
   })
   .strict();
+
+export const TxtAnchorSchema = TxtAnchorObjectSchema.superRefine(validateOffsetRange);
 
 export type TxtAnchor = z.infer<typeof TxtAnchorSchema>;
 
-export const HtmlAnchorSchema = z
+export const HtmlAnchorObjectSchema = z
   .object({
     kind: z.literal("html"),
     selector: z.string().min(1).max(2048),
+    startOffset: z.number().int().min(0).optional(),
+    endOffset: z.number().int().min(0).optional(),
     textQuote: TextQuoteAnchorSchema.optional(),
+    contentFingerprint: ContentFingerprintSchema.optional(),
   })
   .strict();
 
+export const HtmlAnchorSchema = HtmlAnchorObjectSchema.superRefine(validateOffsetRange);
+
 export type HtmlAnchor = z.infer<typeof HtmlAnchorSchema>;
 
-export const ReaderAnchorSchema = z.discriminatedUnion("kind", [
-  EpubAnchorSchema,
-  PdfAnchorSchema,
-  TxtAnchorSchema,
-  HtmlAnchorSchema,
-]);
+export const ReaderAnchorSchema = z
+  .discriminatedUnion("kind", [
+    EpubAnchorSchema,
+    PdfAnchorSchema,
+    TxtAnchorObjectSchema,
+    HtmlAnchorObjectSchema,
+  ])
+  .superRefine((anchor, ctx) => {
+    if (anchor.kind === "txt" || anchor.kind === "html") {
+      validateOffsetRange(anchor, ctx);
+    }
+  });
 
 export type ReaderAnchor = z.infer<typeof ReaderAnchorSchema>;
 
