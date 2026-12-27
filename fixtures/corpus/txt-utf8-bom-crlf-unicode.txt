@@ -1,0 +1,4 @@
+﻿Lector Unicode Fixture
+नमस्ते दुनिया
+Reading test 📖✨
+Line endings use CRLF.

@@ -1,0 +1,211 @@
+[
+  {
+    "id": "txt-utf8-basic",
+    "file": "txt-utf8-basic.txt",
+    "format": "txt",
+    "kind": "valid",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 143,
+    "expectedOutcome": "accept",
+    "notes": "Plain UTF-8 LF text fixture with two paragraphs."
+  },
+  {
+    "id": "txt-utf8-bom-crlf-unicode",
+    "file": "txt-utf8-bom-crlf-unicode.txt",
+    "format": "txt",
+    "kind": "edge",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 112,
+    "expectedOutcome": "accept",
+    "notes": "UTF-8 BOM, CRLF line endings, Devanagari script, and emoji."
+  },
+  {
+    "id": "html-basic",
+    "file": "html-basic.html",
+    "format": "html",
+    "kind": "valid",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 359,
+    "expectedOutcome": "accept",
+    "notes": "Safe semantic HTML document with headings, paragraphs, list, and anchor."
+  },
+  {
+    "id": "pdf-text-layer",
+    "file": "pdf-text-layer.pdf",
+    "format": "pdf",
+    "kind": "valid",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 892,
+    "expectedOutcome": "accept",
+    "notes": "Two-page valid PDF with extractable Helvetica text operators."
+  },
+  {
+    "id": "pdf-rotated-cropped",
+    "file": "pdf-rotated-cropped.pdf",
+    "format": "pdf",
+    "kind": "edge",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 648,
+    "expectedOutcome": "accept",
+    "notes": "Valid PDF with /Rotate 90 and /CropBox for normalized coordinate checks."
+  },
+  {
+    "id": "pdf-scanned-image-only",
+    "file": "pdf-scanned-image-only.pdf",
+    "format": "pdf",
+    "kind": "edge",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 661,
+    "expectedOutcome": "accept",
+    "notes": "Valid PDF containing a 1x1 image XObject and zero text operators."
+  },
+  {
+    "id": "epub3-reflow-nested-toc",
+    "file": "epub3-reflow-nested-toc.epub",
+    "format": "epub",
+    "kind": "valid",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 2240,
+    "expectedOutcome": "accept",
+    "notes": "Valid EPUB3 with stored mimetype first, nested nav.xhtml, two chapters, and 1x1 PNG."
+  },
+  {
+    "id": "epub2-minimal",
+    "file": "epub2-minimal.epub",
+    "format": "epub",
+    "kind": "valid",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 1653,
+    "expectedOutcome": "accept",
+    "notes": "Minimal valid EPUB2 using NCX navigation map."
+  },
+  {
+    "id": "epub3-fixed-layout",
+    "file": "epub3-fixed-layout.epub",
+    "format": "epub",
+    "kind": "edge",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 1567,
+    "expectedOutcome": "accept",
+    "notes": "Valid EPUB3 declaring rendition:layout pre-paginated."
+  },
+  {
+    "id": "adv-zip-bomb-ratio",
+    "file": "adv-zip-bomb-ratio.epub",
+    "format": "epub",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 3901,
+    "expectedOutcome": "reject",
+    "expectedErrorCode": "ZIP_BOMB_RATIO",
+    "notes": "Inert 2 MB zero-filled entry compressed >100:1 (~2 KB) to verify bomb ratio guard."
+  },
+  {
+    "id": "adv-path-traversal",
+    "file": "adv-path-traversal.epub",
+    "format": "epub",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 1456,
+    "expectedOutcome": "reject",
+    "expectedErrorCode": "UNSAFE_ARCHIVE_PATH",
+    "notes": "Inert archive entry named ../evil.txt to verify Zip Slip rejection."
+  },
+  {
+    "id": "adv-xxe-container",
+    "file": "adv-xxe-container.epub",
+    "format": "epub",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 1364,
+    "expectedOutcome": "reject",
+    "expectedErrorCode": "UNSAFE_XML_ENTITY",
+    "notes": "META-INF/container.xml declares <!DOCTYPE foo [<!ENTITY xxe ...>]>; inert XML guard test."
+  },
+  {
+    "id": "adv-drm-encrypted",
+    "file": "adv-drm-encrypted.epub",
+    "format": "epub",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 2063,
+    "expectedOutcome": "reject",
+    "expectedErrorCode": "DRM_PROTECTED",
+    "notes": "META-INF/encryption.xml references chapter XHTML content entry."
+  },
+  {
+    "id": "adv-xss-script-html",
+    "file": "adv-xss-script.html",
+    "format": "html",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 569,
+    "expectedOutcome": "sanitize",
+    "notes": "Inert XSS test with <script>, onerror, javascript: href, and external <img>/<link>."
+  },
+  {
+    "id": "adv-xss-script-epub",
+    "file": "adv-xss-script.epub",
+    "format": "epub",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 2181,
+    "expectedOutcome": "sanitize",
+    "notes": "EPUB3 spine item containing <script>, onload, and external URL."
+  },
+  {
+    "id": "adv-disguised-exe-as-pdf",
+    "file": "adv-disguised-exe-as.pdf",
+    "format": "pdf",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 40,
+    "expectedOutcome": "reject",
+    "expectedErrorCode": "INVALID_MAGIC_BYTES",
+    "notes": "Inert MZ stub bytes disguised with .pdf extension."
+  },
+  {
+    "id": "adv-disguised-html-as-pdf",
+    "file": "adv-disguised-html-as.pdf",
+    "format": "pdf",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 43,
+    "expectedOutcome": "reject",
+    "expectedErrorCode": "INVALID_MAGIC_BYTES",
+    "notes": "HTML document disguised with .pdf extension."
+  },
+  {
+    "id": "adv-truncated-epub",
+    "file": "adv-truncated.epub",
+    "format": "epub",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 64,
+    "expectedOutcome": "reject",
+    "expectedErrorCode": "CORRUPT_ARCHIVE",
+    "notes": "Truncated ZIP archive missing central directory and EOCD."
+  },
+  {
+    "id": "adv-truncated-pdf",
+    "file": "adv-truncated.pdf",
+    "format": "pdf",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 34,
+    "expectedOutcome": "reject",
+    "expectedErrorCode": "CORRUPT_PDF",
+    "notes": "Truncated PDF missing xref table and EOF marker."
+  },
+  {
+    "id": "adv-binary-as-txt",
+    "file": "adv-binary-as.txt",
+    "format": "txt",
+    "kind": "adversarial",
+    "license": "CC0-1.0 synthetic",
+    "byteSize": 11,
+    "expectedOutcome": "reject",
+    "expectedErrorCode": "INVALID_TEXT_ENCODING",
+    "notes": "Binary bytes containing null bytes disguised as .txt."
+  }
+]
