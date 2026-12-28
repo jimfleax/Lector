@@ -1,3 +1,7 @@
+import { RefreshCw } from "lucide-react";
+import { Badge, type BadgeProps } from "../components/ui/badge.js";
+import { Button } from "../components/ui/button.js";
+import { cn } from "../lib/utils.js";
 import { type SyncUiStatus, deriveSyncStatusLabel } from "./useSync.js";
 
 export interface SyncStatusBarProps {
@@ -9,6 +13,22 @@ export interface SyncStatusBarProps {
   readonly onSyncNow: () => void;
 }
 
+function statusBadgeVariant(status: SyncUiStatus): BadgeProps["variant"] {
+  switch (status) {
+    case "idle":
+      return "success";
+    case "syncing":
+      return "accent";
+    case "offline":
+      return "neutral";
+    case "auth_expired":
+    case "conflicts":
+      return "warning";
+    case "error":
+      return "destructive";
+  }
+}
+
 export function SyncStatusBar(props: SyncStatusBarProps) {
   const { status, pendingCount, conflictCount, lastSyncAt, errorMessage, onSyncNow } = props;
   const label = deriveSyncStatusLabel(status);
@@ -18,50 +38,51 @@ export function SyncStatusBar(props: SyncStatusBarProps) {
     <section
       aria-label="Sync status"
       aria-live="polite"
-      style={{
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "0.5rem",
-        padding: "0.5rem 0.75rem",
-        margin: "0.75rem 0",
-        border: "1px solid #d4d4d8",
-        borderRadius: 6,
-      }}
+      className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 font-sans text-[var(--foreground)]"
     >
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
-        <span
-          data-status={status}
-          style={{
-            display: "inline-block",
-            padding: "0.15rem 0.5rem",
-            border: "1px solid #a1a1aa",
-            borderRadius: 4,
-            fontSize: "0.85rem",
-            fontWeight: 600,
-          }}
-        >
+      <div className="flex flex-wrap items-center gap-2.5 text-[0.8125rem]">
+        <Badge variant={statusBadgeVariant(status)} data-status={status}>
           {label}
-        </span>
+        </Badge>
 
-        {pendingCount > 0 && <span>{pendingCount} pending</span>}
+        {pendingCount > 0 && (
+          <span className="font-medium text-[var(--foreground)] tabular-nums">
+            {pendingCount} pending
+          </span>
+        )}
         {conflictCount > 0 && (
-          <span>
+          <span className="font-medium text-[var(--warning)] tabular-nums">
             {conflictCount} {conflictCount === 1 ? "conflict" : "conflicts"}
           </span>
         )}
         {lastSyncAt && (
-          <span style={{ fontSize: "0.85rem", color: "#52525b" }}>Last synced: {lastSyncAt}</span>
+          <span className="text-[var(--muted-foreground)] tabular-nums">
+            Last synced: {lastSyncAt}
+          </span>
         )}
       </div>
 
-      <button type="button" disabled={syncing} onClick={onSyncNow}>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={syncing}
+        onClick={onSyncNow}
+        className="bg-[var(--background)] hover:bg-[var(--surface-hover)]"
+      >
+        <RefreshCw
+          className={cn("size-3.5", syncing && "animate-spin motion-reduce:animate-none")}
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
         {syncing ? "Syncing…" : "Sync now"}
-      </button>
+      </Button>
 
       {errorMessage && (
-        <p role="alert" style={{ width: "100%", margin: "0.25rem 0 0", color: "#991b1b" }}>
+        <p
+          role="alert"
+          className="m-0 w-full rounded-[10px] bg-[var(--destructive-soft)] px-3 py-2 text-[0.8125rem] leading-snug text-[var(--destructive)]"
+        >
           {errorMessage}
         </p>
       )}
