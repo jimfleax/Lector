@@ -15,6 +15,10 @@ import {
   validateVocabTerm,
 } from "@lector/domain";
 import { type FormEvent, useState } from "react";
+import { Badge } from "../components/ui/badge.js";
+import { Button } from "../components/ui/button.js";
+import { Input } from "../components/ui/input.js";
+import { Textarea } from "../components/ui/textarea.js";
 
 export interface SaveVocabFormProps {
   readonly initialTerm?: string;
@@ -97,15 +101,32 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
   };
 
   return (
-    <form aria-label="Save vocabulary entry" onSubmit={handleSubmit}>
-      <fieldset disabled={busy}>
-        <legend>Save vocabulary</legend>
+    <form aria-label="Save vocabulary entry" onSubmit={handleSubmit} className="w-full font-sans">
+      <fieldset
+        disabled={busy}
+        className="m-0 flex flex-col gap-5 rounded-[20px] border-0 bg-[var(--surface-soft)] p-5 sm:p-6"
+      >
+        <legend className="m-0 mb-1 font-serif text-[1.5rem] font-medium leading-[1.2] tracking-[-0.01em] text-[var(--foreground)]">
+          Save vocabulary
+        </legend>
 
-        {visibleError !== null && <div role="alert">{visibleError}</div>}
+        {visibleError !== null && (
+          <div
+            role="alert"
+            className="rounded-[12px] bg-[var(--destructive-soft)] px-3.5 py-2.5 font-sans text-[0.875rem] text-[var(--destructive)]"
+          >
+            {visibleError}
+          </div>
+        )}
 
-        <div>
-          <label htmlFor="vocab-term">Term</label>
-          <input
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="vocab-term"
+            className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+          >
+            Term
+          </label>
+          <Input
             id="vocab-term"
             name="term"
             type="text"
@@ -113,88 +134,132 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
             maxLength={MAX_VOCAB_TERM_LENGTH}
             value={term}
             onChange={(event) => setTerm(event.target.value)}
+            className="bg-[var(--background)] font-serif text-[1.0625rem] dark:bg-[var(--background)]/60"
           />
           {normalizedPreview !== "" && (
-            <p>
-              Normalized: <output htmlFor="vocab-term">{normalizedPreview}</output>
+            <p className="m-0 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
+              Normalized:{" "}
+              <output htmlFor="vocab-term" className="font-medium text-[var(--foreground)]">
+                {normalizedPreview}
+              </output>
             </p>
           )}
         </div>
 
-        <div>
-          <label htmlFor="vocab-context">Context</label>
-          <textarea
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="vocab-context"
+            className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+          >
+            Context
+          </label>
+          <Textarea
             id="vocab-context"
             name="context"
             rows={2}
             maxLength={MAX_VOCAB_CONTEXT_LENGTH}
             value={context}
             onChange={(event) => setContext(event.target.value)}
+            className="bg-[var(--background)] dark:bg-[var(--background)]/60"
           />
         </div>
 
-        <div>
-          <label htmlFor="vocab-language">Language (optional)</label>
-          <input
-            id="vocab-language"
-            name="language"
-            type="text"
-            maxLength={MAX_VOCAB_LANGUAGE_LENGTH}
-            value={language}
-            onChange={(event) => setLanguage(event.target.value)}
-          />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="vocab-language"
+              className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+            >
+              Language (optional)
+            </label>
+            <Input
+              id="vocab-language"
+              name="language"
+              type="text"
+              maxLength={MAX_VOCAB_LANGUAGE_LENGTH}
+              value={language}
+              onChange={(event) => setLanguage(event.target.value)}
+              className="bg-[var(--background)] dark:bg-[var(--background)]/60"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="vocab-status"
+              className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+            >
+              Status
+            </label>
+            <select
+              id="vocab-status"
+              name="reviewStatus"
+              value={reviewStatus}
+              onChange={(event) => setReviewStatus(event.target.value as VocabReviewStatus)}
+              className="h-9.5 w-full cursor-pointer rounded-[12px] border border-transparent bg-[var(--background)] px-3.5 font-sans text-[0.875rem] font-medium text-[var(--foreground)] capitalize outline-none transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--surface-hover)] focus-visible:border-[var(--ns-accent)]/40 focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/25 dark:bg-[var(--background)]/60"
+            >
+              {VOCAB_REVIEW_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div>
-          <label htmlFor="vocab-note">Note (optional)</label>
-          <textarea
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="vocab-note"
+              className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+            >
+              Note (optional)
+            </label>
+            <span className="font-sans text-[0.75rem] tabular-nums text-[var(--muted-foreground)]">
+              {note.length}/{MAX_VOCAB_NOTE_LENGTH}
+            </span>
+          </div>
+          <Textarea
             id="vocab-note"
             name="note"
             rows={3}
             maxLength={MAX_VOCAB_NOTE_LENGTH}
             value={note}
             onChange={(event) => setNote(event.target.value)}
+            className="bg-[var(--background)] dark:bg-[var(--background)]/60"
           />
         </div>
 
         {defaultAiDefinition !== "" || aiDefinition !== "" ? (
-          <div>
-            <label htmlFor="vocab-ai-definition">AI definition (unverified)</label>
-            <textarea
+          <div className="flex flex-col gap-2 rounded-[14px] bg-[var(--background)]/75 p-3.5 dark:bg-[var(--background)]/45">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="vocab-ai-definition"
+                className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+              >
+                AI definition (unverified)
+              </label>
+              <Badge variant="warning">Unverified</Badge>
+            </div>
+            <Textarea
               id="vocab-ai-definition"
               name="aiDefinition"
               rows={3}
               maxLength={2000}
               value={aiDefinition}
               onChange={(event) => setAiDefinition(event.target.value)}
+              className="bg-[var(--background)] dark:bg-[var(--background)]/60"
             />
           </div>
         ) : null}
 
-        <div>
-          <label htmlFor="vocab-status">Status</label>
-          <select
-            id="vocab-status"
-            name="reviewStatus"
-            value={reviewStatus}
-            onChange={(event) => setReviewStatus(event.target.value as VocabReviewStatus)}
-          >
-            {VOCAB_REVIEW_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <button type="submit" disabled={busy || term.trim() === ""}>
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <Button type="submit" variant="default" disabled={busy || term.trim() === ""}>
             Save term
-          </button>
+          </Button>
           {onCancel && (
-            <button type="button" onClick={onCancel}>
+            <Button type="button" variant="ghost" onClick={onCancel}>
               Cancel
-            </button>
+            </Button>
           )}
         </div>
       </fieldset>

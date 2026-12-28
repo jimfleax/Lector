@@ -336,6 +336,40 @@ describe("VocabularyView", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; Short-lived.");
     expect(html).not.toContain("<script>alert(1)</script>");
   });
+
+  it("renders Neo-Swiss literary layout with design tokens, a11y contracts, and zero images", () => {
+    const entry = makeEntry({
+      publicId: ENTRY_ID_1,
+      term: "Ephemeral",
+      normalizedTerm: "ephemeral",
+      reviewStatus: "learning",
+      aiDefinition: "Short-lived.",
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(VocabularyView, {
+        api: makeMockApi(),
+        vocabulary: {
+          ...baseHook,
+          entries: [entry],
+          nextCursor: "cursor-2",
+        },
+      }),
+    );
+
+    expect(html).toContain('aria-label="Vocabulary"');
+    expect(html).toContain('aria-label="Saved vocabulary terms"');
+    expect(html).toContain('id="vocab-search"');
+    expect(html).toContain('id="vocab-filter-status"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain("max-w-[1000px]");
+    expect(html).toContain("font-serif");
+    expect(html).toContain("tabular-nums");
+    expect(html).toContain("var(--surface-soft)");
+    expect(html).toContain('data-slot="badge"');
+    expect(html).toContain('data-slot="reveal"');
+    expect(html).not.toContain("<img");
+  });
 });
 
 describe("aiDefinition pass-through", () => {
@@ -350,6 +384,33 @@ describe("aiDefinition pass-through", () => {
 
     expect(html).toContain("AI definition (unverified)");
     expect(html).toContain("Lasting briefly.");
+  });
+
+  it("renders SaveVocabForm with UI primitives, normalized output, and zero images", () => {
+    const html = renderToStaticMarkup(
+      createElement(SaveVocabForm, {
+        initialTerm: "  Café   Lait  ",
+        initialContext: "Morning coffee.",
+        initialLanguage: "fr",
+        initialNote: "A classic.",
+        defaultAiDefinition: "Coffee with hot milk.",
+        onSave: async () => null,
+        onCancel: () => {},
+      }),
+    );
+
+    expect(html).toContain('aria-label="Save vocabulary entry"');
+    expect(html).toContain('id="vocab-term"');
+    expect(html).toContain('id="vocab-context"');
+    expect(html).toContain('id="vocab-language"');
+    expect(html).toContain('id="vocab-note"');
+    expect(html).toContain('id="vocab-ai-definition"');
+    expect(html).toContain('id="vocab-status"');
+    expect(html).toContain("<output");
+    expect(html).toContain('data-slot="input"');
+    expect(html).toContain('data-slot="textarea"');
+    expect(html).toContain('data-slot="button"');
+    expect(html).not.toContain("<img");
   });
 
   it("passes aiDefinition through createVocabularyApiClient.createVocabularyEntry", async () => {
