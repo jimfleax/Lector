@@ -1,0 +1,275 @@
+import {
+  BACKUP_RETENTION_DISCLOSURE,
+  computeDeletionJobState,
+  createInitialDeletionSteps,
+  type DeletionJobRecord,
+  type DeletionStepName,
+  type DeletionStepRecord,
+  getNextRunnableDeletionStep,
+  LOCAL_CLEANUP_INSTRUCTIONS,
+  type PublicId,
+} from "@lector/domain";
+import type {
+  AccountDeletionExecutorPort,
+  DeletionJobRepository,
+  DeletionTokenPort,
+} from "./deletion-ports.js";
+import {
+  AppError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+} from "./errors.js";
+import type { Clock, IdGenerator } from "./ports.js";
+
+/** Default lifetime for a single-purpose account deletion resume token (24 hours). */
+export const DELETION_RESUME_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface StartAccountDeletionDeps {
+  readonly jobs: DeletionJobRepository;
+  readonly executor: AccountDeletionExecutorPort;
+  readonly tokens: DeletionTokenPort;
+  readonly clock: Clock;
+  readonly idGenerator: IdGenerator;
+}
+
+export interface ResumeAccountDeletionDeps {
+  readonly jobs: DeletionJobRepository;
+  readonly executor: AccountDeletionExecutorPort;
+  readonly tokens: DeletionTokenPort;
+  readonly clock: Clock;
+}
+
+export interface GetAccountDeletionStatusDeps {
+  readonly jobs: DeletionJobRepository;
+  readonly tokens: DeletionTokenPort;
+  readonly clock: Clock;
+}
+
+export interface StartAccountDeletionInput {
+  readonly confirmAccountDeletion: boolean;
+  readonly confirmDeleteManagedDriveFiles?: boolean | undefined;
+}
+
+export interface DeletionAuthContext {
+  readonly ownerId?: PublicId | undefined;
+  readonly resumeToken?: string | undefined;
+}
+
+export type PublicDeletionJob = Omit<DeletionJobRecord, "resumeTokenHash">;
+
+export interface AccountDeletionStatusResult {
+  readonly job: PublicDeletionJob;
+  readonly backupRetentionDisclosure: string;
+  readonly localCleanupInstructions: readonly string[];
+}
+
+export interface StartAccountDeletionResult extends AccountDeletionStatusResult {
+  readonly deletionResumeToken: string;
+}
+
+function sanitizeDeletionJob(job: DeletionJobRecord): PublicDeletionJob {
+  const { resumeTokenHash: _omitted, ...safe } = job;
+  return safe;
+}
+
+function toSafeStepErrorCode(stepName: DeletionStepName, err: unknown): string {
+  if (err instanceof AppError) {
+    return err.code;
+  }
+  return `${stepName.toUpperCase()}_FAILED`;
+}
+
+function updateStep(
+  steps: readonly DeletionStepRecord[],
+  name: DeletionStepName,
+  updater: (step: DeletionStepRecord) => DeletionStepRecord,
+): readonly DeletionStepRecord[] {
+  return steps.map((step) => (step.name === name ? updater(step) : step));
+}
+
+async function executeRunnableSteps(
+  deps: {
+    readonly jobs: DeletionJobRepository;
+    readonly executor: AccountDeletionExecutorPort;
+    readonly clock: Clock;
+  },
+  initialJob: DeletionJobRecord,
+): Promise<DeletionJobRecord> {
+  let current = initialJob;
+
+  while (true) {
+    const nextStepName = getNextRunnableDeletionStep(current.steps);
+    if (nextStepName === null) {
+      break;
+    }
+
+    const startTime = deps.clock.now();
+    const startedSteps = updateStep(current.steps, nextStepName, (step) => ({
+      ...step,
+      status: "in_progress",
+      attempts: step.attempts + 1,
+    }));
+
+    current = await deps.jobs.update({
+      ...current,
+      steps: startedSteps,
+      state: computeDeletionJobState(startedSteps),
+      updatedAt: startTime,
+    });
+
+    try {
+      await deps.executor.runStep(nextStepName, current);
+      const stepCompletedAt = deps.clock.now();
+      const completedSteps = updateStep(current.steps, nextStepName, (step) => ({
+        name: step.name,
+        status: "completed",
+        attempts: step.attempts,
+        completedAt: stepCompletedAt,
+      }));
+      const nextState = computeDeletionJobState(completedSteps);
+      current = await deps.jobs.update({
+        ...current,
+        steps: completedSteps,
+        state: nextState,
+        updatedAt: stepCompletedAt,
+        ...(nextState === "completed" ? { completedAt: stepCompletedAt } : {}),
+      });
+    } catch (err) {
+      const failedAt = deps.clock.now();
+      const errorCode = toSafeStepErrorCode(nextStepName, err);
+      const failedSteps = updateStep(current.steps, nextStepName, (step) => ({
+        ...step,
+        status: "failed",
+        lastErrorCode: errorCode,
+      }));
+      current = await deps.jobs.update({
+        ...current,
+        steps: failedSteps,
+        state: computeDeletionJobState(failedSteps),
+        updatedAt: failedAt,
+      });
+      break;
+    }
+  }
+
+  return current;
+}
+
+async function resolveAuthorizedJob(
+  deps: {
+    readonly jobs: DeletionJobRepository;
+    readonly tokens: DeletionTokenPort;
+    readonly clock: Clock;
+  },
+  auth: DeletionAuthContext,
+): Promise<DeletionJobRecord> {
+  const ownerId = auth.ownerId !== undefined && auth.ownerId.length > 0 ? auth.ownerId : undefined;
+  const resumeToken =
+    auth.resumeToken !== undefined && auth.resumeToken.trim().length > 0
+      ? auth.resumeToken.trim()
+      : undefined;
+
+  if (ownerId === undefined && resumeToken === undefined) {
+    throw new UnauthorizedError("Authentication or deletion resume token is required");
+  }
+
+  if (resumeToken !== undefined) {
+    const tokenHash = deps.tokens.hashToken(resumeToken);
+    const tokenJob = await deps.jobs.findByResumeTokenHash(tokenHash);
+    if (tokenJob === null) {
+      throw new UnauthorizedError("Invalid deletion resume token");
+    }
+    if (
+      tokenJob.resumeTokenExpiresAt !== undefined &&
+      tokenJob.resumeTokenExpiresAt.getTime() <= deps.clock.now().getTime()
+    ) {
+      throw new UnauthorizedError("Deletion resume token has expired");
+    }
+    if (ownerId !== undefined && tokenJob.accountId !== ownerId) {
+      throw new ForbiddenError("Deletion resume token does not belong to this account");
+    }
+    return tokenJob;
+  }
+
+  const ownerJob = await deps.jobs.findLatestByAccount(ownerId as PublicId);
+  if (ownerJob === null) {
+    throw new NotFoundError("Deletion job not found");
+  }
+  return ownerJob;
+}
+
+export async function startAccountDeletion(
+  deps: StartAccountDeletionDeps,
+  ownerId: PublicId,
+  input: StartAccountDeletionInput,
+): Promise<StartAccountDeletionResult> {
+  if (input.confirmAccountDeletion !== true) {
+    throw new ValidationError("Explicit account deletion confirmation is required");
+  }
+
+  await deps.executor.setUserDeleting(ownerId);
+
+  const now = deps.clock.now();
+  const deletionResumeToken = deps.tokens.generateToken();
+  const resumeTokenHash = deps.tokens.hashToken(deletionResumeToken);
+  const resumeTokenExpiresAt = new Date(now.getTime() + DELETION_RESUME_TOKEN_TTL_MS);
+
+  const initialJob: DeletionJobRecord = {
+    publicId: deps.idGenerator.generate(),
+    accountId: ownerId,
+    state: "pending",
+    confirmDeleteManagedDriveFiles: Boolean(input.confirmDeleteManagedDriveFiles),
+    steps: createInitialDeletionSteps(Boolean(input.confirmDeleteManagedDriveFiles)),
+    resumeTokenHash,
+    resumeTokenExpiresAt,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const created = await deps.jobs.create(initialJob);
+  const finalJob = await executeRunnableSteps(deps, created);
+
+  return {
+    job: sanitizeDeletionJob(finalJob),
+    deletionResumeToken,
+    backupRetentionDisclosure: BACKUP_RETENTION_DISCLOSURE,
+    localCleanupInstructions: LOCAL_CLEANUP_INSTRUCTIONS,
+  };
+}
+
+export async function resumeAccountDeletion(
+  deps: ResumeAccountDeletionDeps,
+  auth: DeletionAuthContext,
+): Promise<AccountDeletionStatusResult> {
+  const job = await resolveAuthorizedJob(deps, auth);
+
+  if (job.state === "completed") {
+    return {
+      job: sanitizeDeletionJob(job),
+      backupRetentionDisclosure: BACKUP_RETENTION_DISCLOSURE,
+      localCleanupInstructions: LOCAL_CLEANUP_INSTRUCTIONS,
+    };
+  }
+
+  const finalJob = await executeRunnableSteps(deps, job);
+
+  return {
+    job: sanitizeDeletionJob(finalJob),
+    backupRetentionDisclosure: BACKUP_RETENTION_DISCLOSURE,
+    localCleanupInstructions: LOCAL_CLEANUP_INSTRUCTIONS,
+  };
+}
+
+export async function getAccountDeletionStatus(
+  deps: GetAccountDeletionStatusDeps,
+  auth: DeletionAuthContext,
+): Promise<AccountDeletionStatusResult> {
+  const job = await resolveAuthorizedJob(deps, auth);
+  return {
+    job: sanitizeDeletionJob(job),
+    backupRetentionDisclosure: BACKUP_RETENTION_DISCLOSURE,
+    localCleanupInstructions: LOCAL_CLEANUP_INSTRUCTIONS,
+  };
+}

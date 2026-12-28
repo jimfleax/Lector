@@ -282,12 +282,52 @@ export interface GetReadingActivityInput {
   readonly limit?: number | undefined;
 }
 
+export interface ActivityFormatBreakdownItem {
+  readonly format: string;
+  readonly durationMs: number;
+  readonly sessionCount: number;
+  readonly pagesRead: number;
+}
+
+export interface ActivityBookBreakdownItem {
+  readonly bookId: PublicId;
+  readonly title: string;
+  readonly format: string;
+  readonly durationMs: number;
+  readonly sessionCount: number;
+  readonly pagesRead: number;
+}
+
 export interface ReadingActivityResult {
   readonly from: Date;
   readonly to: Date;
   readonly stats: ActivityStatsSummary;
   readonly sessions: readonly ReadingSessionRecord[];
   readonly nextCursor: string | null;
+  readonly longestStreakDays?: number | undefined;
+  readonly avgDailyMinutes?: number | undefined;
+  readonly formatBreakdown?: readonly ActivityFormatBreakdownItem[] | undefined;
+  readonly bookBreakdown?: readonly ActivityBookBreakdownItem[] | undefined;
+}
+
+function computeLongestStreakDays(dates: readonly string[]): number {
+  if (dates.length === 0) return 0;
+  let longest = 1;
+  let current = 1;
+  for (let i = 1; i < dates.length; i += 1) {
+    const prev = dates[i - 1];
+    const curr = dates[i];
+    if (!prev || !curr) continue;
+    const prevMs = Date.parse(`${prev}T00:00:00.000Z`);
+    const currMs = Date.parse(`${curr}T00:00:00.000Z`);
+    if (Number.isFinite(prevMs) && Number.isFinite(currMs) && currMs - prevMs === DAY_MS) {
+      current += 1;
+      if (current > longest) longest = current;
+    } else if (curr !== prev) {
+      current = 1;
+    }
+  }
+  return longest;
 }
 
 export async function getReadingActivity(
@@ -334,12 +374,86 @@ export async function getReadingActivity(
   ]);
 
   const stats = aggregateActivityStats(allSessions, goals, now);
+  const longestStreakDays = computeLongestStreakDays(stats.dailyBuckets.map((b) => b.date));
+  const avgDailyMinutes =
+    stats.activeDays > 0
+      ? Math.round((stats.totalDurationMs / 60_000 / stats.activeDays) * 10) / 10
+      : 0;
+
+  const uniqueBookIds = Array.from(new Set(allSessions.map((s) => s.bookId)));
+  const bookMap = new Map<PublicId, { readonly title: string; readonly format: string }>();
+  await Promise.all(
+    uniqueBookIds.map(async (id) => {
+      const book = await deps.books.findByPublicId(input.actor.userId, id);
+      if (book !== null) {
+        bookMap.set(id, { title: book.title, format: book.format });
+      }
+    }),
+  );
+
+  const formatAgg = new Map<
+    string,
+    { durationMs: number; sessionCount: number; pagesRead: number }
+  >();
+  const bookAgg = new Map<
+    PublicId,
+    { title: string; format: string; durationMs: number; sessionCount: number; pagesRead: number }
+  >();
+
+  for (const session of allSessions) {
+    const activeDurationMs = computeActiveDurationMs(session);
+    if (activeDurationMs <= 0) continue;
+    const pages =
+      session.pagesRead !== undefined && Number.isFinite(session.pagesRead) && session.pagesRead > 0
+        ? session.pagesRead
+        : 0;
+    const meta = bookMap.get(session.bookId);
+    const format = meta?.format ?? "unknown";
+    const title = meta?.title ?? session.bookId;
+
+    const existingFmt = formatAgg.get(format);
+    if (existingFmt) {
+      existingFmt.durationMs += activeDurationMs;
+      existingFmt.sessionCount += 1;
+      existingFmt.pagesRead += pages;
+    } else {
+      formatAgg.set(format, { durationMs: activeDurationMs, sessionCount: 1, pagesRead: pages });
+    }
+
+    const existingBook = bookAgg.get(session.bookId);
+    if (existingBook) {
+      existingBook.durationMs += activeDurationMs;
+      existingBook.sessionCount += 1;
+      existingBook.pagesRead += pages;
+    } else {
+      bookAgg.set(session.bookId, {
+        title,
+        format,
+        durationMs: activeDurationMs,
+        sessionCount: 1,
+        pagesRead: pages,
+      });
+    }
+  }
+
+  const formatBreakdown: readonly ActivityFormatBreakdownItem[] = Array.from(formatAgg.entries())
+    .map(([format, agg]) => ({ format, ...agg }))
+    .sort((a, b) => b.durationMs - a.durationMs);
+
+  const bookBreakdown: readonly ActivityBookBreakdownItem[] = Array.from(bookAgg.entries())
+    .map(([bookId, agg]) => ({ bookId, ...agg }))
+    .sort((a, b) => b.durationMs - a.durationMs);
+
   return {
     from,
     to,
     stats,
     sessions: page.items,
     nextCursor: page.nextCursor,
+    longestStreakDays,
+    avgDailyMinutes,
+    formatBreakdown,
+    bookBreakdown,
   };
 }
 
