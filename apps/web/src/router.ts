@@ -23,12 +23,17 @@ export const APP_TABS = [
 
 export type AppTab = (typeof APP_TABS)[number];
 
+export const LEGAL_ROUTES = ["privacy", "terms"] as const;
+
+export type LegalRoute = (typeof LEGAL_ROUTES)[number];
+
 /**
  * Default landing tab when no hash (or an invalid hash) is present.
  */
 export const DEFAULT_TAB: AppTab = "home";
 
 const APP_TAB_SET: ReadonlySet<string> = new Set(APP_TABS);
+const LEGAL_ROUTE_SET: ReadonlySet<string> = new Set(LEGAL_ROUTES);
 const MAX_BOOK_ID_LENGTH = 200;
 
 export interface AppRoute {
@@ -80,6 +85,35 @@ function isValidBookId(value: string): boolean {
 
 function isAppTab(value: string): value is AppTab {
   return APP_TAB_SET.has(value);
+}
+
+function isLegalRoute(value: string): value is LegalRoute {
+  return LEGAL_ROUTE_SET.has(value);
+}
+
+/**
+ * Parse a hash (`#/privacy`, `#/terms`) or bare path (`/privacy`, `terms/`) into a `LegalRoute`.
+ * Never throws; returns `null` for non-legal, empty, or malformed inputs.
+ */
+export function parseLegalRoute(hashOrPath: string | null | undefined): LegalRoute | null {
+  if (typeof hashOrPath !== "string") {
+    return null;
+  }
+  const trimmed = hashOrPath.trim();
+  const withoutHash = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
+  const normalized = withoutHash.replace(/^\/+/, "").replace(/\/+$/, "");
+  if (normalized.length === 0) {
+    return null;
+  }
+  if (isLegalRoute(normalized)) {
+    return normalized;
+  }
+  return null;
+}
+
+/** Format a `LegalRoute` into its canonical hash string (`#/privacy` or `#/terms`). */
+export function formatLegalRouteHash(route: LegalRoute): string {
+  return `#/${route}`;
 }
 
 /**

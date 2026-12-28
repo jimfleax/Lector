@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   APP_TABS,
   DEFAULT_TAB,
+  LEGAL_ROUTES,
   type RouterWindowLike,
+  formatLegalRouteHash,
   formatRouteHash,
   navigateToRoute,
+  parseLegalRoute,
   parseRoute,
   readCurrentRoute,
   subscribeRouteChange,
@@ -194,5 +197,41 @@ describe("router", () => {
     mock.setHash("#/settings");
     mock.dispatch("hashchange");
     expect(seen).toHaveLength(2);
+  });
+
+  it("round-trips legal routes through formatLegalRouteHash and parseLegalRoute", () => {
+    expect(LEGAL_ROUTES).toEqual(["privacy", "terms"]);
+    for (const legalRoute of LEGAL_ROUTES) {
+      const hash = formatLegalRouteHash(legalRoute);
+      expect(hash).toBe(`#/${legalRoute}`);
+      expect(parseLegalRoute(hash)).toBe(legalRoute);
+      expect(parseLegalRoute(`/${legalRoute}`)).toBe(legalRoute);
+      expect(parseLegalRoute(`${legalRoute}/`)).toBe(legalRoute);
+    }
+  });
+
+  it("returns null from parseLegalRoute for non-legal, empty, or malformed inputs", () => {
+    const invalidInputs = [
+      "",
+      " ",
+      "#",
+      "#/",
+      null,
+      undefined,
+      "#/home",
+      "#/library",
+      "#/privacy/extra",
+      "#/terms?foo=bar",
+      "#/unknown",
+      "#/../../etc/passwd",
+    ];
+    for (const input of invalidInputs) {
+      expect(parseLegalRoute(input)).toBeNull();
+    }
+  });
+
+  it("keeps parseRoute falling back cleanly on legal hashes", () => {
+    expect(parseRoute("#/privacy")).toEqual({ tab: DEFAULT_TAB, bookId: null });
+    expect(parseRoute("#/terms")).toEqual({ tab: DEFAULT_TAB, bookId: null });
   });
 });
