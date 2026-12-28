@@ -277,4 +277,31 @@ describe("Settings components", () => {
     expect(html).toContain("Service temporarily unavailable");
     expect(html).toContain("Retry");
   });
+
+  it("applies Neo-Swiss literary minimalism classes, headings, and zero external images", () => {
+    const api = createSettingsApiClient({
+      fetchFn: vi.fn(async () => jsonResponse({ data: PRIVACY, meta: { requestId: REQ_ID } })),
+    });
+    const html = renderToStaticMarkup(
+      createElement(SettingsView, {
+        api,
+        initialPrivacy: PRIVACY,
+        initialExportJobs: EXPORT_JOBS,
+        initialDeletionStatus: FAILED_DELETION_STATUS,
+        onClearLocalData: () => undefined,
+      }),
+    );
+
+    expect(html).toContain('id="settings-heading"');
+    expect(html).toContain('id="privacy-panel-heading"');
+    expect(html).toContain('id="export-panel-heading"');
+    expect(html).toContain('id="delete-account-heading"');
+    expect(html).toContain("max-w-[1000px]");
+    expect(html).toContain("tabular-nums");
+    expect(html).toContain("bg-[var(--surface-soft)]");
+    expect(html).toContain("bg-[var(--destructive-soft)]");
+    expect(html).toContain('data-slot="separator"');
+    expect(html).not.toContain("<img");
+    expect(html).toContain("peer-checked:");
+  });
 });
