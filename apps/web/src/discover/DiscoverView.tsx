@@ -5,9 +5,18 @@ import type {
   DiscoveryInterest,
   DiscoverySuggestion,
 } from "@lector/contracts";
+import { ArrowUpRight } from "lucide-react";
+import { useState } from "react";
 import { CatalogSearchPanel } from "../catalog/CatalogSearchPanel.js";
 import { CatalogSuggestions } from "../catalog/CatalogSuggestions.js";
 import type { CatalogSearchParams, CatalogSuggestionsParams } from "../catalog/catalog-api.js";
+import { Badge } from "../components/ui/badge.js";
+import { Button } from "../components/ui/button.js";
+import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
+import { Separator } from "../components/ui/separator.js";
+import { Skeleton } from "../components/ui/skeleton.js";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs.js";
+import { BookPoster } from "../home/BookPoster.js";
 import { InterestPicker } from "./InterestPicker.js";
 import { isSafeHttpsUrl } from "./discover-api.js";
 
@@ -34,6 +43,8 @@ export interface DiscoverViewProps {
   readonly onAddCatalogBook?: (book: CatalogBookDto, preferredFormat?: BookFormat) => void;
 }
 
+type CatalogTab = "all" | "suggestions" | "search";
+
 export function DiscoverView(props: DiscoverViewProps) {
   const {
     taxonomy,
@@ -58,32 +69,71 @@ export function DiscoverView(props: DiscoverViewProps) {
     onAddCatalogBook,
   } = props;
 
-  const useCatalogMode =
-    onLoadCatalogSuggestions !== undefined ||
-    onSearchCatalog !== undefined ||
-    catalogSuggestions !== undefined ||
-    catalogSearchResults !== undefined;
+  const [activeCatalogTab, setActiveCatalogTab] = useState<CatalogTab>("all");
+
+  const hasCatalogSuggestions =
+    onLoadCatalogSuggestions !== undefined || catalogSuggestions !== undefined;
+  const hasCatalogSearch = onSearchCatalog !== undefined || catalogSearchResults !== undefined;
+  const useCatalogMode = hasCatalogSuggestions || hasCatalogSearch;
+
+  const showSuggestions = hasCatalogSuggestions && activeCatalogTab !== "search";
+  const showSearch = hasCatalogSearch && activeCatalogTab !== "suggestions";
 
   return (
-    <section aria-labelledby="discover-heading">
-      <header>
-        <h2 id="discover-heading">Discover</h2>
-        <p>Curated public-domain and open-access reading matched to your interests.</p>
-        {catalogVersion && <p>Catalog version: {catalogVersion}</p>}
-      </header>
+    <section
+      aria-labelledby="discover-heading"
+      className="mx-auto flex w-full max-w-[1000px] flex-col gap-10 px-6 py-8 sm:gap-12 sm:px-10 sm:py-10 lg:px-16 lg:py-12"
+    >
+      <Reveal className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h2
+            id="discover-heading"
+            className="m-0 font-medium leading-[1.15] tracking-[-0.015em] text-[var(--foreground)]"
+            style={{
+              fontFamily: "var(--font-display)",
+              fontSize: "clamp(2rem, 3.2vw, 2.5rem)",
+            }}
+          >
+            Discover
+          </h2>
+          {catalogVersion && (
+            <Badge variant="neutral" className="tabular-nums">
+              Catalog version: {catalogVersion}
+            </Badge>
+          )}
+        </div>
+        <p className="m-0 max-w-[60ch] font-sans text-[0.9375rem] leading-[1.55] text-[var(--muted-foreground)]">
+          Curated public-domain and open-access reading matched to your interests.
+        </p>
+      </Reveal>
 
-      <InterestPicker
-        taxonomy={taxonomy}
-        selectedInterestIds={selectedInterestIds}
-        saving={saving}
-        error={error}
-        {...(onToggleInterest ? { onToggle: onToggleInterest } : {})}
-        onSave={onSaveInterests}
-      />
+      <Reveal delay={0.04}>
+        <InterestPicker
+          taxonomy={taxonomy}
+          selectedInterestIds={selectedInterestIds}
+          saving={saving}
+          error={error}
+          {...(onToggleInterest ? { onToggle: onToggleInterest } : {})}
+          onSave={onSaveInterests}
+        />
+      </Reveal>
 
       {useCatalogMode ? (
-        <>
-          {(onLoadCatalogSuggestions !== undefined || catalogSuggestions !== undefined) && (
+        <div className="flex flex-col gap-8">
+          {hasCatalogSuggestions && hasCatalogSearch && (
+            <Tabs
+              value={activeCatalogTab}
+              onValueChange={(value) => setActiveCatalogTab(value as CatalogTab)}
+            >
+              <TabsList aria-label="Catalog view">
+                <TabsTrigger value="all">All</TabsTrigger>
+                <TabsTrigger value="suggestions">Suggestions</TabsTrigger>
+                <TabsTrigger value="search">Search</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          )}
+
+          {showSuggestions && (
             <CatalogSuggestions
               items={catalogSuggestions ?? []}
               sourcesStatus={sourcesStatus}
@@ -94,7 +144,10 @@ export function DiscoverView(props: DiscoverViewProps) {
               onAddToLibrary={onAddCatalogBook ?? (() => undefined)}
             />
           )}
-          {(onSearchCatalog !== undefined || catalogSearchResults !== undefined) && (
+
+          {showSuggestions && showSearch && <Separator />}
+
+          {showSearch && (
             <CatalogSearchPanel
               items={catalogSearchResults ?? []}
               sourcesStatus={sourcesStatus}
@@ -105,50 +158,97 @@ export function DiscoverView(props: DiscoverViewProps) {
               onAddToLibrary={onAddCatalogBook ?? (() => undefined)}
             />
           )}
-        </>
+        </div>
       ) : (
-        <section aria-labelledby="suggestions-heading">
-          <div>
-            <h3 id="suggestions-heading">Suggestions</h3>
+        <section
+          aria-labelledby="suggestions-heading"
+          className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3
+              id="suggestions-heading"
+              className="m-0 text-[1.5rem] font-medium leading-[1.2] tracking-[-0.01em] text-[var(--foreground)]"
+              style={{ fontFamily: "var(--font-serif)" }}
+            >
+              Suggestions
+            </h3>
             {onRefreshSuggestions && (
-              <button type="button" disabled={loading} onClick={onRefreshSuggestions}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={loading}
+                onClick={onRefreshSuggestions}
+              >
                 Refresh
-              </button>
+              </Button>
             )}
           </div>
 
           {loading ? (
-            <p>Loading suggestions...</p>
+            <div className="flex flex-col gap-3">
+              <p className="sr-only">Loading suggestions...</p>
+              <Skeleton className="h-[96px] w-full rounded-[14px]" />
+              <Skeleton className="h-[96px] w-full rounded-[14px]" />
+            </div>
           ) : suggestions.length === 0 ? (
-            <p>No suggestions found for the selected interests.</p>
+            <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+              No suggestions found for the selected interests.
+            </p>
           ) : (
-            <ul>
+            <StaggerList className="m-0 flex list-none flex-col gap-2 p-0">
               {suggestions.map((item) => {
                 const safeUrl = isSafeHttpsUrl(item.sourceUrl) ? item.sourceUrl : undefined;
                 return (
-                  <li key={item.id}>
-                    <article>
-                      <h4>{item.title}</h4>
-                      <p>{item.authors.join(", ")}</p>
-                      <p>{item.summary}</p>
-                      <dl>
-                        <dt>Format</dt>
-                        <dd>{item.format}</dd>
-                        <dt>Language</dt>
-                        <dd>{item.language}</dd>
-                      </dl>
-                      {safeUrl && (
-                        <p>
-                          <a href={safeUrl} target="_blank" rel="noopener noreferrer">
-                            View public-domain source
-                          </a>
+                  <StaggerItem key={item.id}>
+                    <article className="flex items-start gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-5">
+                      <BookPoster title={item.title} size="md" />
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <h4
+                          className="m-0 text-[1.1875rem] font-medium leading-[1.25] tracking-[-0.005em] text-[var(--foreground)]"
+                          style={{ fontFamily: "var(--font-serif)" }}
+                        >
+                          {item.title}
+                        </h4>
+                        <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+                          {item.authors.join(", ")}
                         </p>
-                      )}
+                        <p className="m-0 max-w-[65ch] font-sans text-[0.875rem] leading-[1.55] text-[var(--foreground)]/85">
+                          {item.summary}
+                        </p>
+                        <dl className="m-0 mt-1 flex flex-wrap items-center gap-2 font-sans text-[0.75rem]">
+                          <dt className="sr-only">Format</dt>
+                          <dd className="m-0">
+                            <Badge variant="neutral" className="bg-[var(--background)] uppercase">
+                              {item.format}
+                            </Badge>
+                          </dd>
+                          <dt className="sr-only">Language</dt>
+                          <dd className="m-0">
+                            <Badge variant="neutral" className="bg-[var(--background)]">
+                              {item.language}
+                            </Badge>
+                          </dd>
+                        </dl>
+                        {safeUrl && (
+                          <p className="m-0 mt-1 font-sans text-[0.8125rem]">
+                            <a
+                              href={safeUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[var(--ns-accent)] underline-offset-4 hover:underline"
+                            >
+                              View public-domain source
+                              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                            </a>
+                          </p>
+                        )}
+                      </div>
                     </article>
-                  </li>
+                  </StaggerItem>
                 );
               })}
-            </ul>
+            </StaggerList>
           )}
         </section>
       )}

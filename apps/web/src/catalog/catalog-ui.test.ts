@@ -499,7 +499,7 @@ describe("CatalogBookCard", () => {
     expect(html).toContain("<select");
   });
 
-  it("renders safe https cover and attribution links with rel noopener noreferrer", () => {
+  it("renders BookPoster monogram with zero <img> tags and safe https attribution link", () => {
     const html = renderToStaticMarkup(
       createElement(CatalogBookCard, {
         book: makeCatalogBook({
@@ -509,7 +509,8 @@ describe("CatalogBookCard", () => {
       }),
     );
 
-    expect(html).toContain('src="https://covers.example.org/1342.jpg"');
+    expect(html).not.toMatch(/<img\b/i);
+    expect(html).toContain("lector-book-poster");
     expect(html).toContain('href="https://www.gutenberg.org/ebooks/1342"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("Public Domain (US)");

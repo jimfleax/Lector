@@ -1,5 +1,7 @@
 import type { DiscoveryInterest } from "@lector/contracts";
 import { type FormEvent, useEffect, useState } from "react";
+import { Button } from "../components/ui/button.js";
+import { cn } from "../lib/utils.js";
 
 export interface InterestPickerProps {
   readonly taxonomy: readonly DiscoveryInterest[];
@@ -37,34 +39,85 @@ export function InterestPicker(props: InterestPickerProps) {
   const selectedSet = new Set(draftIds);
 
   return (
-    <form onSubmit={handleSubmit}>
-      <fieldset disabled={saving}>
-        <legend>Reading interests</legend>
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+    >
+      <fieldset disabled={saving} className="m-0 flex flex-col gap-4 border-0 p-0">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <legend className="p-0 font-sans text-[0.8125rem] font-medium tracking-[0.01em] text-[var(--muted-foreground)]">
+            Reading interests
+          </legend>
+          {draftIds.length > 0 && (
+            <span className="font-sans text-[0.75rem] text-[var(--muted-foreground)] tabular-nums">
+              {draftIds.length} selected
+            </span>
+          )}
+        </div>
+
         {taxonomy.length === 0 ? (
-          <p>No interests available.</p>
+          <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+            No interests available.
+          </p>
         ) : (
-          <ul>
-            {taxonomy.map((interest) => (
-              <li key={interest.id}>
-                <label>
-                  <input
-                    type="checkbox"
-                    name="interests"
-                    value={interest.id}
-                    checked={selectedSet.has(interest.id)}
-                    onChange={(event) => handleToggle(interest.id, event.target.checked)}
-                  />{" "}
-                  <span>{interest.label}</span> <span>({interest.category})</span>
-                </label>
-              </li>
-            ))}
+          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+            {taxonomy.map((interest) => {
+              const checked = selectedSet.has(interest.id);
+              return (
+                <li key={interest.id}>
+                  <label
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2",
+                      "font-sans text-[0.8125rem] font-medium select-none",
+                      "transition-[background-color,color,opacity] duration-150",
+                      "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--ns-accent)]",
+                      "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+                      checked
+                        ? "bg-[var(--sidebar-active)] text-[var(--sidebar-active-fg)]"
+                        : "bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--surface-hover)]",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      name="interests"
+                      value={interest.id}
+                      checked={checked}
+                      onChange={(event) => handleToggle(interest.id, event.target.checked)}
+                      className="sr-only"
+                    />
+                    <span>{interest.label}</span>
+                    <span
+                      className={cn(
+                        "text-[0.75rem] font-normal",
+                        checked
+                          ? "text-[var(--sidebar-active-fg)]/75"
+                          : "text-[var(--muted-foreground)]",
+                      )}
+                    >
+                      ({interest.category})
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
           </ul>
         )}
       </fieldset>
-      {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={saving}>
-        {saving ? "Saving..." : "Save interests"}
-      </button>
+
+      {error && (
+        <p
+          role="alert"
+          className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-3.5 py-2.5 font-sans text-[0.8125rem] text-[var(--destructive)]"
+        >
+          {error}
+        </p>
+      )}
+
+      <div className="flex items-center justify-end">
+        <Button type="submit" size="sm" disabled={saving}>
+          {saving ? "Saving..." : "Save interests"}
+        </Button>
+      </div>
     </form>
   );
 }
