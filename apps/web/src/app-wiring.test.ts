@@ -922,3 +922,42 @@ describe("URL hash router wiring", () => {
     expect(html).toContain("<h1>Lector</h1>");
   });
 });
+
+describe("Desktop bridge wiring", () => {
+  it("renders zero extra desktop DOM in a regular web browser", () => {
+    const html = renderToStaticMarkup(createElement<AppProps>(App, { autoLoadSession: false }));
+    expect(html).not.toContain('role="status"');
+    expect(html).not.toContain("Sign in with Google (Desktop)");
+    expect(html).not.toContain("unsigned_alpha");
+  });
+
+  it("renders minimal desktop status banner and OAuth button when window.lectorDesktop is present", () => {
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      location: { hash: "" },
+      lectorDesktop: {
+        getAppInfo: vi.fn(),
+        listBooks: vi.fn(),
+        importBook: vi.fn(),
+        readBook: vi.fn(),
+        deleteBook: vi.fn(),
+        getAuthStorageStatus: vi.fn(),
+        startOAuth: vi.fn(),
+        getSessionStatus: vi.fn(),
+        signOut: vi.fn(),
+      },
+    };
+    try {
+      const html = renderToStaticMarkup(createElement<AppProps>(App, { autoLoadSession: false }));
+      expect(html).toContain('role="status"');
+      expect(html).toContain("Desktop (unsigned_alpha)");
+      expect(html).toContain("Sign in with Google (Desktop)");
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
+      }
+    }
+  });
+});
