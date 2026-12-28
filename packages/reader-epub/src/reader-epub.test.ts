@@ -249,4 +249,32 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     expect(errors).toHaveLength(1);
     expect(await engine.getCurrentLocation()).toBeNull();
   });
+
+  it("supports canonical theme + typography settings and validates registerFontFace family", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub2-minimal.epub"));
+
+    await engine.applyPresentation({
+      theme: "night-amber",
+      fontFamily: "Source Serif 4",
+      measureCh: 65,
+      letterSpacing: 0.02,
+      textAlign: "justify",
+    });
+    expect(engine.getPresentation()).toMatchObject({
+      theme: "night-amber",
+      fontFamily: "Source Serif 4",
+      measureCh: 65,
+      letterSpacing: 0.02,
+      textAlign: "justify",
+    });
+
+    await expect(
+      engine.registerFontFace("Bad; url(https://evil.example)", new ArrayBuffer(0)),
+    ).rejects.toThrow(/Invalid font family/);
+
+    // Headless no-op for valid font family without active iframe
+    await expect(engine.registerFontFace("Literata", new ArrayBuffer(0))).resolves.toBeUndefined();
+    await engine.close();
+  });
 });

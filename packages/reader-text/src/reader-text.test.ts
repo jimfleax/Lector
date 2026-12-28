@@ -326,9 +326,51 @@ describe("HtmlReaderEngine", () => {
 
     await engine.applyPresentation({ theme: "dark", fontSize: 17, lineHeight: 1.5, margins: 20 });
     expect(engine.getIframeConfig()?.srcdoc).toContain("font-size: 17px");
+    expect(engine.getIframeConfig()?.srcdoc).toContain("background-color: #1A1B1E");
+
+    await engine.applyPresentation({
+      theme: "soft-sage",
+      fontFamily: "Bad; url(https://evil.example)",
+      measureCh: 68,
+      letterSpacing: 0.03,
+      textAlign: "left",
+    });
+    const htmlCssDoc = engine.getIframeConfig()?.srcdoc ?? "";
+    expect(htmlCssDoc).toContain("background-color: #E6EDE4");
+    expect(htmlCssDoc).toContain("color: #243028");
+    expect(htmlCssDoc).toContain("max-width: 68ch");
+    expect(htmlCssDoc).toContain("letter-spacing: 0.03em");
+    expect(htmlCssDoc).toContain("text-align: left");
+    expect(htmlCssDoc).not.toContain("evil.example");
 
     await engine.close();
     expect(engine.getIframeConfig()).toBeNull();
+  });
+
+  it("applies canonical themes and rejects injected fontFamily on TxtReaderEngine", async () => {
+    const style: Record<string, string> = {};
+    const container = { textContent: null as string | null, style };
+    const engine = new TxtReaderEngine({ container });
+    await engine.open(makeSource("txt-utf8-basic.txt", loadCorpusBytes("txt-utf8-basic.txt")));
+
+    await engine.applyPresentation({
+      theme: "matte-charcoal",
+      fontFamily: "Literata",
+      measureCh: 64,
+      letterSpacing: 0.01,
+      textAlign: "justify",
+    });
+    expect(style.backgroundColor).toBe("#1A1B1E");
+    expect(style.color).toBe("#CFCBC3");
+    expect(style.fontFamily).toBe('"Literata"');
+    expect(style.maxWidth).toBe("64ch");
+    expect(style.letterSpacing).toBe("0.01em");
+    expect(style.textAlign).toBe("justify");
+
+    await engine.applyPresentation({ fontFamily: "Bad; url(https://evil.example)" });
+    expect(style.fontFamily).toBe('"Literata"');
+
+    await engine.close();
   });
 
   it("sanitizes adv-xss-script.html safely", async () => {

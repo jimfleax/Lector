@@ -3,21 +3,23 @@
  *
  * RULE: Zero electron, mongoose, hono, persistence, or node:* imports.
  */
-import type {
-  DecoratableReaderEngine,
-  EpubAnchorPayload,
-  NavigableReaderEngine,
-  ReadableBinarySource,
-  ReaderAnchor,
-  ReaderCapabilities,
-  ReaderDecoration,
-  ReaderEvent,
-  ReaderLayoutMode,
-  ReaderLocator,
-  ReaderPresentationSettings,
-  ReaderSelection,
-  SelectableReaderEngine,
-  TocItem,
+import {
+  type DecoratableReaderEngine,
+  type EpubAnchorPayload,
+  type NavigableReaderEngine,
+  type ReadableBinarySource,
+  type ReaderAnchor,
+  type ReaderCapabilities,
+  type ReaderDecoration,
+  type ReaderEvent,
+  type ReaderLayoutMode,
+  type ReaderLocator,
+  type ReaderPresentationSettings,
+  type ReaderSelection,
+  type SelectableReaderEngine,
+  type TocItem,
+  resolveReaderTheme,
+  sanitizeFontFamily,
 } from "@lector/reader-core";
 import {
   type EpubTocEntry,
@@ -38,6 +40,33 @@ export const epubCapabilities: ReaderCapabilities = {
 
 export interface DomContainerLike {
   appendChild(child: unknown): unknown;
+}
+
+export interface FontFaceDescriptorsLike {
+  readonly family?: string | undefined;
+  readonly style?: string | undefined;
+  readonly weight?: string | undefined;
+  readonly stretch?: string | undefined;
+  readonly unicodeRange?: string | undefined;
+  readonly display?: string | undefined;
+}
+
+interface FontFaceLike {
+  load(): Promise<FontFaceLike>;
+}
+
+interface FontFaceSetLike {
+  add(fontFace: FontFaceLike): unknown;
+}
+
+interface FontCapableDocumentLike {
+  readonly fonts?: FontFaceSetLike | undefined;
+}
+
+interface ShadowRootLike {
+  querySelectorAll(
+    selector: string,
+  ): ArrayLike<{ readonly contentDocument?: FontCapableDocumentLike | null }>;
 }
 
 export interface FoliateEpubEngineOptions {
@@ -83,15 +112,13 @@ function mapTocEntries(entries: readonly EpubTocEntry[]): TocItem[] {
 
 function buildPresentationCss(settings: ReaderPresentationSettings): string {
   const decls: string[] = [];
-  if (settings.theme === "dark") {
-    decls.push("color: #f0f0f0;", "background-color: #121212;");
-  } else if (settings.theme === "sepia") {
-    decls.push("color: #3b2f2f;", "background-color: #f4ecd8;");
-  } else if (settings.theme === "light") {
-    decls.push("color: #1a1a1a;", "background-color: #ffffff;");
+  if (settings.theme !== undefined) {
+    const palette = resolveReaderTheme(settings.theme);
+    decls.push(`color: ${palette.ink};`, `background-color: ${palette.canvas};`);
   }
-  if (settings.fontFamily) {
-    decls.push(`font-family: ${settings.fontFamily};`);
+  const safeFont = sanitizeFontFamily(settings.fontFamily);
+  if (safeFont) {
+    decls.push(`font-family: "${safeFont}";`);
   }
   if (settings.fontSize !== undefined) {
     decls.push(`font-size: ${settings.fontSize}px;`);
@@ -101,6 +128,15 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
   }
   if (settings.margins !== undefined) {
     decls.push(`padding-inline: ${settings.margins}px;`);
+  }
+  if (settings.measureCh !== undefined) {
+    decls.push(`max-width: ${settings.measureCh}ch;`, "margin-inline: auto;");
+  }
+  if (settings.letterSpacing !== undefined) {
+    decls.push(`letter-spacing: ${settings.letterSpacing}em;`);
+  }
+  if (settings.textAlign === "left" || settings.textAlign === "justify") {
+    decls.push(`text-align: ${settings.textAlign};`);
   }
   return decls.length > 0 ? `body { ${decls.join(" ")} }` : "";
 }
@@ -124,6 +160,8 @@ export class FoliateEpubEngine
     setStyles?(css: string): void;
     goTo?(target: { index?: number; fraction?: number }): Promise<void>;
     destroy?(): void;
+    getContents?(): ReadonlyArray<{ doc?: FontCapableDocumentLike | null }> | undefined;
+    shadowRoot?: ShadowRootLike | null;
   } | null = null;
 
   constructor(options: FoliateEpubEngineOptions = {}) {
@@ -359,5 +397,49 @@ export class FoliateEpubEngine
 
   async applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void> {
     this.decorations = [...decorations];
+  }
+
+  async registerFontFace(
+    family: string,
+    data: Blob | ArrayBuffer,
+    descriptors?: FontFaceDescriptorsLike,
+  ): Promise<void> {
+    const safeFamily = sanitizeFontFamily(family);
+    if (!safeFamily) {
+      throw new Error(`Invalid font family name: ${family}`);
+    }
+    const FontFaceCtor = (
+      globalThis as {
+        FontFace?: new (
+          family: string,
+          source: string | ArrayBuffer,
+          descriptors?: FontFaceDescriptorsLike,
+        ) => FontFaceLike;
+      }
+    ).FontFace;
+    if (typeof FontFaceCtor !== "function") {
+      return;
+    }
+    const buffer = data instanceof Blob ? await data.arrayBuffer() : data;
+    const docs: FontCapableDocumentLike[] = [];
+    const contents = this.foliateView?.getContents?.();
+    if (contents) {
+      for (const entry of contents) {
+        if (entry?.doc) docs.push(entry.doc);
+      }
+    }
+    if (docs.length === 0 && this.foliateView?.shadowRoot) {
+      const iframes = this.foliateView.shadowRoot.querySelectorAll("iframe");
+      for (let i = 0; i < iframes.length; i += 1) {
+        const doc = iframes[i]?.contentDocument;
+        if (doc) docs.push(doc);
+      }
+    }
+    for (const doc of docs) {
+      if (!doc.fonts) continue;
+      const face = new FontFaceCtor(safeFamily, buffer, descriptors);
+      await face.load();
+      doc.fonts.add(face);
+    }
   }
 }
