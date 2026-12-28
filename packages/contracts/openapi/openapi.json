@@ -6143,6 +6143,73 @@
                             "maxItems": 50,
                             "type": "array"
                           },
+                          "catalogProvenance": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "assetId": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "attributionUrl": {
+                                "format": "uri",
+                                "maxLength": 2048,
+                                "type": "string"
+                              },
+                              "catalogId": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "externalId": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "importedAt": {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              "licenseStatus": {
+                                "enum": [
+                                  "public_domain",
+                                  "open_access"
+                                ],
+                                "type": "string"
+                              },
+                              "originalFilename": {
+                                "maxLength": 255,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "pattern": "^[a-fA-F0-9]{64}$",
+                                "type": "string"
+                              },
+                              "source": {
+                                "enum": [
+                                  "gutenberg",
+                                  "doab",
+                                  "openlibrary_ia",
+                                  "wikisource",
+                                  "arxiv"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "catalogId",
+                              "source",
+                              "externalId",
+                              "assetId",
+                              "licenseStatus",
+                              "attributionUrl",
+                              "originalFilename",
+                              "sha256",
+                              "importedAt"
+                            ],
+                            "type": "object"
+                          },
                           "contentFingerprint": {
                             "pattern": "^[a-fA-F0-9]{64}$",
                             "type": "string"
@@ -6200,6 +6267,14 @@
                           },
                           "publicId": {
                             "format": "uuid",
+                            "type": "string"
+                          },
+                          "sourceType": {
+                            "enum": [
+                              "upload",
+                              "drive_picker",
+                              "open_catalog"
+                            ],
                             "type": "string"
                           },
                           "sources": {
@@ -6596,6 +6671,73 @@
                           "maxItems": 50,
                           "type": "array"
                         },
+                        "catalogProvenance": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "assetId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "attributionUrl": {
+                              "format": "uri",
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            "catalogId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "externalId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "importedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "licenseStatus": {
+                              "enum": [
+                                "public_domain",
+                                "open_access"
+                              ],
+                              "type": "string"
+                            },
+                            "originalFilename": {
+                              "maxLength": 255,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "pattern": "^[a-fA-F0-9]{64}$",
+                              "type": "string"
+                            },
+                            "source": {
+                              "enum": [
+                                "gutenberg",
+                                "doab",
+                                "openlibrary_ia",
+                                "wikisource",
+                                "arxiv"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "catalogId",
+                            "source",
+                            "externalId",
+                            "assetId",
+                            "licenseStatus",
+                            "attributionUrl",
+                            "originalFilename",
+                            "sha256",
+                            "importedAt"
+                          ],
+                          "type": "object"
+                        },
                         "contentFingerprint": {
                           "pattern": "^[a-fA-F0-9]{64}$",
                           "type": "string"
@@ -6653,6 +6795,14 @@
                         },
                         "publicId": {
                           "format": "uuid",
+                          "type": "string"
+                        },
+                        "sourceType": {
+                          "enum": [
+                            "upload",
+                            "drive_picker",
+                            "open_catalog"
+                          ],
                           "type": "string"
                         },
                         "sources": {
@@ -7266,6 +7416,73 @@
                           "maxItems": 50,
                           "type": "array"
                         },
+                        "catalogProvenance": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "assetId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "attributionUrl": {
+                              "format": "uri",
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            "catalogId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "externalId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "importedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "licenseStatus": {
+                              "enum": [
+                                "public_domain",
+                                "open_access"
+                              ],
+                              "type": "string"
+                            },
+                            "originalFilename": {
+                              "maxLength": 255,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "pattern": "^[a-fA-F0-9]{64}$",
+                              "type": "string"
+                            },
+                            "source": {
+                              "enum": [
+                                "gutenberg",
+                                "doab",
+                                "openlibrary_ia",
+                                "wikisource",
+                                "arxiv"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "catalogId",
+                            "source",
+                            "externalId",
+                            "assetId",
+                            "licenseStatus",
+                            "attributionUrl",
+                            "originalFilename",
+                            "sha256",
+                            "importedAt"
+                          ],
+                          "type": "object"
+                        },
                         "contentFingerprint": {
                           "pattern": "^[a-fA-F0-9]{64}$",
                           "type": "string"
@@ -7323,6 +7540,14 @@
                         },
                         "publicId": {
                           "format": "uuid",
+                          "type": "string"
+                        },
+                        "sourceType": {
+                          "enum": [
+                            "upload",
+                            "drive_picker",
+                            "open_catalog"
+                          ],
                           "type": "string"
                         },
                         "sources": {
@@ -7693,6 +7918,73 @@
                           "maxItems": 50,
                           "type": "array"
                         },
+                        "catalogProvenance": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "assetId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "attributionUrl": {
+                              "format": "uri",
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            "catalogId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "externalId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "importedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "licenseStatus": {
+                              "enum": [
+                                "public_domain",
+                                "open_access"
+                              ],
+                              "type": "string"
+                            },
+                            "originalFilename": {
+                              "maxLength": 255,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "pattern": "^[a-fA-F0-9]{64}$",
+                              "type": "string"
+                            },
+                            "source": {
+                              "enum": [
+                                "gutenberg",
+                                "doab",
+                                "openlibrary_ia",
+                                "wikisource",
+                                "arxiv"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "catalogId",
+                            "source",
+                            "externalId",
+                            "assetId",
+                            "licenseStatus",
+                            "attributionUrl",
+                            "originalFilename",
+                            "sha256",
+                            "importedAt"
+                          ],
+                          "type": "object"
+                        },
                         "contentFingerprint": {
                           "pattern": "^[a-fA-F0-9]{64}$",
                           "type": "string"
@@ -7750,6 +8042,14 @@
                         },
                         "publicId": {
                           "format": "uuid",
+                          "type": "string"
+                        },
+                        "sourceType": {
+                          "enum": [
+                            "upload",
+                            "drive_picker",
+                            "open_catalog"
+                          ],
                           "type": "string"
                         },
                         "sources": {
@@ -14268,6 +14568,73 @@
                               "maxItems": 50,
                               "type": "array"
                             },
+                            "catalogProvenance": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "assetId": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "attributionUrl": {
+                                  "format": "uri",
+                                  "maxLength": 2048,
+                                  "type": "string"
+                                },
+                                "catalogId": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "externalId": {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "importedAt": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "licenseStatus": {
+                                  "enum": [
+                                    "public_domain",
+                                    "open_access"
+                                  ],
+                                  "type": "string"
+                                },
+                                "originalFilename": {
+                                  "maxLength": 255,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[a-fA-F0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "source": {
+                                  "enum": [
+                                    "gutenberg",
+                                    "doab",
+                                    "openlibrary_ia",
+                                    "wikisource",
+                                    "arxiv"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "catalogId",
+                                "source",
+                                "externalId",
+                                "assetId",
+                                "licenseStatus",
+                                "attributionUrl",
+                                "originalFilename",
+                                "sha256",
+                                "importedAt"
+                              ],
+                              "type": "object"
+                            },
                             "contentFingerprint": {
                               "pattern": "^[a-fA-F0-9]{64}$",
                               "type": "string"
@@ -14325,6 +14692,14 @@
                             },
                             "publicId": {
                               "format": "uuid",
+                              "type": "string"
+                            },
+                            "sourceType": {
+                              "enum": [
+                                "upload",
+                                "drive_picker",
+                                "open_catalog"
+                              ],
                               "type": "string"
                             },
                             "sources": {
@@ -16287,6 +16662,73 @@
                           "maxItems": 50,
                           "type": "array"
                         },
+                        "catalogProvenance": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "assetId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "attributionUrl": {
+                              "format": "uri",
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            "catalogId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "externalId": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "importedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "licenseStatus": {
+                              "enum": [
+                                "public_domain",
+                                "open_access"
+                              ],
+                              "type": "string"
+                            },
+                            "originalFilename": {
+                              "maxLength": 255,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "pattern": "^[a-fA-F0-9]{64}$",
+                              "type": "string"
+                            },
+                            "source": {
+                              "enum": [
+                                "gutenberg",
+                                "doab",
+                                "openlibrary_ia",
+                                "wikisource",
+                                "arxiv"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "catalogId",
+                            "source",
+                            "externalId",
+                            "assetId",
+                            "licenseStatus",
+                            "attributionUrl",
+                            "originalFilename",
+                            "sha256",
+                            "importedAt"
+                          ],
+                          "type": "object"
+                        },
                         "contentFingerprint": {
                           "pattern": "^[a-fA-F0-9]{64}$",
                           "type": "string"
@@ -16344,6 +16786,14 @@
                         },
                         "publicId": {
                           "format": "uuid",
+                          "type": "string"
+                        },
+                        "sourceType": {
+                          "enum": [
+                            "upload",
+                            "drive_picker",
+                            "open_catalog"
+                          ],
                           "type": "string"
                         },
                         "sources": {
