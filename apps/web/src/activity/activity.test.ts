@@ -460,4 +460,62 @@ describe("ActivityView & GoalsEditor", () => {
     ).rejects.toThrow(ActivityApiError);
     expect(getReadingActivity).not.toHaveBeenCalled();
   });
+
+  it("renders chart container for dailyBuckets, goal progress, and zero external images", () => {
+    const html = renderToStaticMarkup(
+      createElement(ActivityView, {
+        api: {} as ActivityApiClient,
+        activity: {
+          ...baseActivity,
+          summary: makeSummary(),
+          sessions: [makeSession()],
+        },
+      }),
+    );
+
+    expect(html).toContain('data-testid="daily-activity-chart"');
+    expect(html).toContain('aria-label="Daily activity"');
+    expect(html).toContain('aria-label="Recent sessions"');
+    expect(html).toContain("tabular-nums");
+    expect(html).toContain("30 min");
+    expect(html).not.toContain("<img");
+  });
+
+  it("omits chart container in zero-state and renders alert banner on error", () => {
+    const html = renderToStaticMarkup(
+      createElement(ActivityView, {
+        api: {} as ActivityApiClient,
+        activity: {
+          ...baseActivity,
+          errorMessage: "Unable to load reading activity.",
+        },
+      }),
+    );
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Unable to load reading activity.");
+    expect(html).not.toContain('data-testid="daily-activity-chart"');
+  });
+
+  it("renders GoalsEditor with required ids, alert message, and no external images", () => {
+    const onSave = vi.fn<(input: UpsertReadingGoalRequest) => Promise<ReadingGoal | null>>();
+    const html = renderToStaticMarkup(
+      createElement(GoalsEditor, {
+        goals: makeGoal(),
+        errorMessage: "Invalid goal values.",
+        onSave,
+      }),
+    );
+
+    expect(html).toContain('aria-label="Reading Goals"');
+    expect(html).toContain('id="goal-dailyTargetMinutes"');
+    expect(html).toContain('id="goal-weeklyTargetMinutes"');
+    expect(html).toContain('id="goal-dailyTargetPages"');
+    expect(html).toContain('id="goal-weeklyTargetPages"');
+    expect(html).toContain('id="goal-timezone"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Invalid goal values.");
+    expect(html).toContain("Save goals");
+    expect(html).not.toContain("<img");
+  });
 });

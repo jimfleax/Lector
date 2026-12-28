@@ -1,5 +1,8 @@
 import type { ReadingGoal, UpsertReadingGoalRequest } from "@lector/contracts";
 import { type FormEvent, useEffect, useState } from "react";
+import { Button } from "../components/ui/button.js";
+import { Input } from "../components/ui/input.js";
+import { Reveal } from "../components/ui/motion-primitives.js";
 
 export interface GoalsEditorProps {
   readonly goals: ReadingGoal | null;
@@ -121,93 +124,152 @@ export function GoalsEditor(props: GoalsEditorProps) {
     void onSave(payload);
   };
 
+  const activeError = validationError ?? errorMessage;
+
   return (
-    <section aria-label="Reading Goals">
-      <h3>Reading Goals</h3>
-
-      {(validationError ?? errorMessage) !== null && (
-        <div role="alert">{validationError ?? errorMessage}</div>
-      )}
-
-      <form onSubmit={handleSubmit}>
+    <Reveal duration={0.34} yOffset={6}>
+      <section
+        aria-label="Reading Goals"
+        className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+      >
         <div>
-          <label htmlFor="goal-dailyTargetMinutes">Daily target (minutes)</label>
-          <input
-            id="goal-dailyTargetMinutes"
-            name="dailyTargetMinutes"
-            type="number"
-            min={1}
-            max={1440}
-            step={1}
-            value={dailyTargetMinutes}
-            disabled={saving}
-            onChange={(event) => setDailyTargetMinutes(event.target.value)}
-          />
+          <h3
+            className="m-0 font-normal leading-[1.15] tracking-[-0.015em] text-[var(--foreground)]"
+            style={{
+              fontFamily: "var(--font-display)",
+              fontSize: "clamp(1.35rem, 2vw, 1.65rem)",
+            }}
+          >
+            Reading Goals
+          </h3>
+          <p className="m-0 mt-1 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+            Set gentle daily or weekly targets. Leave any field blank to remove its target.
+          </p>
         </div>
 
-        <div>
-          <label htmlFor="goal-weeklyTargetMinutes">Weekly target (minutes)</label>
-          <input
-            id="goal-weeklyTargetMinutes"
-            name="weeklyTargetMinutes"
-            type="number"
-            min={1}
-            max={10080}
-            step={1}
-            value={weeklyTargetMinutes}
-            disabled={saving}
-            onChange={(event) => setWeeklyTargetMinutes(event.target.value)}
-          />
-        </div>
+        {activeError !== null && (
+          <div
+            role="alert"
+            className="rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+          >
+            {activeError}
+          </div>
+        )}
 
-        <div>
-          <label htmlFor="goal-dailyTargetPages">Daily target (pages)</label>
-          <input
-            id="goal-dailyTargetPages"
-            name="dailyTargetPages"
-            type="number"
-            min={1}
-            max={10000}
-            step={1}
-            value={dailyTargetPages}
-            disabled={saving}
-            onChange={(event) => setDailyTargetPages(event.target.value)}
-          />
-        </div>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="goal-dailyTargetMinutes"
+                className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+              >
+                Daily target (minutes)
+              </label>
+              <Input
+                id="goal-dailyTargetMinutes"
+                name="dailyTargetMinutes"
+                type="number"
+                min={1}
+                max={1440}
+                step={1}
+                value={dailyTargetMinutes}
+                disabled={saving}
+                onChange={(event) => setDailyTargetMinutes(event.target.value)}
+                className="bg-[var(--background)] tabular-nums"
+              />
+            </div>
 
-        <div>
-          <label htmlFor="goal-weeklyTargetPages">Weekly target (pages)</label>
-          <input
-            id="goal-weeklyTargetPages"
-            name="weeklyTargetPages"
-            type="number"
-            min={1}
-            max={70000}
-            step={1}
-            value={weeklyTargetPages}
-            disabled={saving}
-            onChange={(event) => setWeeklyTargetPages(event.target.value)}
-          />
-        </div>
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="goal-weeklyTargetMinutes"
+                className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+              >
+                Weekly target (minutes)
+              </label>
+              <Input
+                id="goal-weeklyTargetMinutes"
+                name="weeklyTargetMinutes"
+                type="number"
+                min={1}
+                max={10080}
+                step={1}
+                value={weeklyTargetMinutes}
+                disabled={saving}
+                onChange={(event) => setWeeklyTargetMinutes(event.target.value)}
+                className="bg-[var(--background)] tabular-nums"
+              />
+            </div>
 
-        <div>
-          <label htmlFor="goal-timezone">Timezone</label>
-          <input
-            id="goal-timezone"
-            name="timezone"
-            type="text"
-            maxLength={64}
-            placeholder="UTC"
-            value={timezone}
-            disabled={saving}
-            onChange={(event) => setTimezone(event.target.value)}
-          />
-        </div>
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="goal-dailyTargetPages"
+                className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+              >
+                Daily target (pages)
+              </label>
+              <Input
+                id="goal-dailyTargetPages"
+                name="dailyTargetPages"
+                type="number"
+                min={1}
+                max={10000}
+                step={1}
+                value={dailyTargetPages}
+                disabled={saving}
+                onChange={(event) => setDailyTargetPages(event.target.value)}
+                className="bg-[var(--background)] tabular-nums"
+              />
+            </div>
 
-        <button type="submit" disabled={saving}>
-          {saving ? "Saving…" : "Save goals"}
-        </button>
-      </form>
-    </section>
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="goal-weeklyTargetPages"
+                className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+              >
+                Weekly target (pages)
+              </label>
+              <Input
+                id="goal-weeklyTargetPages"
+                name="weeklyTargetPages"
+                type="number"
+                min={1}
+                max={70000}
+                step={1}
+                value={weeklyTargetPages}
+                disabled={saving}
+                onChange={(event) => setWeeklyTargetPages(event.target.value)}
+                className="bg-[var(--background)] tabular-nums"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5 sm:col-span-2 sm:max-w-[320px]">
+              <label
+                htmlFor="goal-timezone"
+                className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
+              >
+                Timezone
+              </label>
+              <Input
+                id="goal-timezone"
+                name="timezone"
+                type="text"
+                maxLength={64}
+                placeholder="UTC"
+                value={timezone}
+                disabled={saving}
+                onChange={(event) => setTimezone(event.target.value)}
+                className="bg-[var(--background)]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Save goals"}
+            </Button>
+          </div>
+        </form>
+      </section>
+    </Reveal>
   );
 }
