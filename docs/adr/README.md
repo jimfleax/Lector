@@ -23,6 +23,7 @@ Lightweight records capturing Phase 0 tooling, contract, deployment, and testing
 | [0015](./0015-phase7-export-discovery-deletion.md) | Phase 7 Data Export, Curated Discovery Catalog, and Resumable Account Deletion | Accepted | `D-39`, `D-46`, `D-51`, `D-53`, `D-59`, `T-12`, `T-13`, `R-26` |
 | [0016](./0016-phase8-backups-alerts-alpha-gate.md) | Phase 8 Backups, Alerts, Dependency Audit, and Alpha Gate | Accepted | `D-06`, `D-55`, `D-57`, `D-63`, `D-64`, `D-66`, `D-67`, `D-68`, `D-69`, `D-72`, `D-73`, `T-11`, `T-46`, `T-47`, `T-52`, `T-53`, `T-54`, `T-55`, `R-16`, `R-17`, `R-18`, `R-19`, `R-23`, `R-24`, `R-25` |
 | [0017](./0017-phase9-electron-desktop.md) | Phase 9 Electron Desktop Packaging, OAuth PKCE, Local Storage, and Signing | Accepted | `D-06`, `D-38`, `D-40`, `D-55`, `T-32`, `R-09`, `R-21`, `R-22`, `R-28` |
+| [0018](./0018-open-catalog-integration.md) | Open-Source Ebook Catalog Integration | Accepted | `PD-CAT-01`–`PD-CAT-06`, `TD-CAT-01`–`TD-CAT-07`, `T-04`, `T-05`, `T-09`, `T-21`–`T-27`, `T-30`, `T-42`, `T-43`, `T-45`, `T-46`, `T-53`, `T-54`, `R-19`, `R-24` |
 
 ## Format
 

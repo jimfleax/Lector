@@ -1,4 +1,12 @@
-import type { BookFormat, BookSourceKind, ReadingStatus } from "@lector/domain";
+import {
+  ALL_CATALOG_SOURCES,
+  type BookFormat,
+  type BookSourceKind,
+  type BookSourceType,
+  type CatalogLicenseStatus,
+  type CatalogSource,
+  type ReadingStatus,
+} from "@lector/domain";
 import mongoose, { Schema, type Model, type Types } from "mongoose";
 
 export interface BookSourceDoc {
@@ -15,6 +23,18 @@ export interface BookCoverDoc {
   driveFileId?: string;
 }
 
+export interface BookCatalogProvenanceDoc {
+  catalogId: string;
+  source: CatalogSource;
+  externalId: string;
+  assetId: string;
+  licenseStatus: CatalogLicenseStatus;
+  attributionUrl: string;
+  originalFilename: string;
+  sha256: string;
+  importedAt: string;
+}
+
 export interface BookDoc {
   _id: Types.ObjectId;
   publicId: string;
@@ -29,6 +49,8 @@ export interface BookDoc {
   contentFingerprint?: string;
   cover?: BookCoverDoc;
   sources: BookSourceDoc[];
+  sourceType?: BookSourceType;
+  catalogProvenance?: BookCatalogProvenanceDoc;
   status: ReadingStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -61,6 +83,21 @@ const bookCoverSchema = new Schema<BookCoverDoc>(
   { _id: false },
 );
 
+const bookCatalogProvenanceSchema = new Schema<BookCatalogProvenanceDoc>(
+  {
+    catalogId: { type: String, required: true, maxlength: 256 },
+    source: { type: String, enum: [...ALL_CATALOG_SOURCES], required: true },
+    externalId: { type: String, required: true, maxlength: 256 },
+    assetId: { type: String, required: true, maxlength: 256 },
+    licenseStatus: { type: String, enum: ["public_domain", "open_access"], required: true },
+    attributionUrl: { type: String, required: true, maxlength: 2048 },
+    originalFilename: { type: String, required: true, maxlength: 255 },
+    sha256: { type: String, required: true, maxlength: 128 },
+    importedAt: { type: String, required: true, maxlength: 64 },
+  },
+  { _id: false },
+);
+
 export const bookSchema = new Schema<BookDoc>(
   {
     publicId: { type: String, required: true, maxlength: 128 },
@@ -75,6 +112,8 @@ export const bookSchema = new Schema<BookDoc>(
     contentFingerprint: { type: String, maxlength: 256 },
     cover: { type: bookCoverSchema },
     sources: { type: [bookSourceSchema], required: true, default: [] },
+    sourceType: { type: String, enum: ["upload", "drive_picker", "open_catalog"] },
+    catalogProvenance: { type: bookCatalogProvenanceSchema },
     status: {
       type: String,
       enum: ["want_to_read", "reading", "finished", "archived"],
@@ -99,6 +138,10 @@ bookSchema.index(
   { name: "idx_books_owner_updated_public_asc" },
 );
 bookSchema.index({ ownerId: 1, publicId: 1 }, { unique: true, name: "uniq_books_owner_public_id" });
+bookSchema.index(
+  { ownerId: 1, "catalogProvenance.catalogId": 1 },
+  { sparse: true, name: "idx_books_owner_catalog_id" },
+);
 
 export const BookModel: Model<BookDoc> =
   (mongoose.models.Book as Model<BookDoc> | undefined) ??

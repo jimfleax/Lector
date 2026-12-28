@@ -16,6 +16,7 @@ export {
 export {
   BookModel,
   bookSchema,
+  type BookCatalogProvenanceDoc,
   type BookCoverDoc,
   type BookDoc,
   type BookSourceDoc,
@@ -25,6 +26,24 @@ export {
   bookPreferencesSchema,
   type BookPreferencesDoc,
 } from "./book-preferences.model.js";
+export {
+  CatalogEntryModel,
+  catalogEntrySchema,
+  type CatalogAssetDoc,
+  type CatalogEntryDoc,
+} from "./catalog-entry.model.js";
+export {
+  CATALOG_CIRCUIT_STATES,
+  CatalogProviderStateModel,
+  catalogProviderStateSchema,
+  type CatalogCircuitState,
+  type CatalogProviderStateDoc,
+} from "./catalog-provider-state.model.js";
+export {
+  CatalogQueryCacheModel,
+  catalogQueryCacheSchema,
+  type CatalogQueryCacheDoc,
+} from "./catalog-query-cache.model.js";
 export {
   CollectionModel,
   collectionSchema,

@@ -13,6 +13,18 @@ export {
 export { MongoAnnotationRepository } from "./annotation.repository.js";
 export { MongoBookRepository } from "./book.repository.js";
 export { MongoBookPreferencesRepository } from "./book-preferences.repository.js";
+export {
+  findBookByOwnerAndCatalogId,
+  listOwnedCatalogIds,
+  MongoCatalogEntryRepository,
+  toCatalogEntry,
+} from "./catalog-entry.repository.js";
+export {
+  MongoCatalogProviderStateRepository,
+  type CircuitStateSnapshot,
+  type RateLimitConsumeResult,
+} from "./catalog-provider-state.repository.js";
+export { MongoCatalogQueryCacheRepository } from "./catalog-query-cache.repository.js";
 export { MongoCollectionRepository } from "./collection.repository.js";
 export { MongoCollectionMembershipRepository } from "./collection-membership.repository.js";
 export {

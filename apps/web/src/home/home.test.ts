@@ -1,6 +1,7 @@
 import type {
   ActivityStatsSummary,
   BookRecord,
+  CatalogBookDto,
   DiscoverySuggestion,
   VocabularyEntry,
 } from "@lector/contracts";
@@ -184,5 +185,90 @@ describe("HomeView", () => {
     );
     expect(hidden).not.toContain('aria-label="Curated suggestions"');
     expect(hidden).not.toContain("Gitanjali (Public Domain)");
+  });
+
+  it("renders open-catalog cards via CatalogBookCard when catalogSuggestions exist and hides when personalizedHome is false", () => {
+    const catalogSuggestions: readonly CatalogBookDto[] = [
+      {
+        catalogId: "gutenberg:7164",
+        source: "gutenberg",
+        externalId: "7164",
+        title: "Gitanjali",
+        authors: ["Rabindranath Tagore"],
+        languages: ["en"],
+        subjects: ["Poetry"],
+        licenseStatus: "public_domain",
+        attributionUrl: "https://www.gutenberg.org/ebooks/7164",
+        assets: [
+          {
+            assetId: "txt-7164",
+            format: "txt",
+            mimeType: "text/plain",
+            deliveryMode: "stream",
+            directCorsAllowed: false,
+            requiresGeneration: false,
+            licenseLabel: "Public Domain (US)",
+            verifiedAt: ISO_NOW,
+          },
+        ],
+        alreadyInLibrary: false,
+      },
+      {
+        catalogId: "doab:99",
+        source: "doab",
+        externalId: "99",
+        title: "Open Monograph",
+        authors: ["Author B"],
+        languages: ["en"],
+        subjects: ["History"],
+        licenseStatus: "open_access",
+        attributionUrl: "https://directory.doabooks.org/handle/99",
+        assets: [
+          {
+            assetId: "pdf-99",
+            format: "pdf",
+            mimeType: "application/pdf",
+            deliveryMode: "manifest",
+            directCorsAllowed: true,
+            requiresGeneration: false,
+            licenseLabel: "CC BY 4.0",
+            verifiedAt: ISO_NOW,
+          },
+        ],
+        alreadyInLibrary: true,
+      },
+    ];
+
+    const shown = renderToStaticMarkup(
+      createElement(HomeView, {
+        books: [],
+        catalogSuggestions,
+        personalizedHome: true,
+        onOpenBook: () => {},
+        onNavigate: () => {},
+        onAddCatalogBook: () => {},
+      }),
+    );
+
+    expect(shown).toContain('aria-label="Curated suggestions"');
+    expect(shown).toContain("Gitanjali");
+    expect(shown).toContain("Public Domain (US)");
+    expect(shown).toContain("Add to library");
+    expect(shown).toContain("In library");
+    expect(shown).toContain('href="https://www.gutenberg.org/ebooks/7164"');
+    expect(shown).not.toMatch(/<img\b/i);
+
+    const hidden = renderToStaticMarkup(
+      createElement(HomeView, {
+        books: [],
+        catalogSuggestions,
+        personalizedHome: false,
+        onOpenBook: () => {},
+        onNavigate: () => {},
+        onAddCatalogBook: () => {},
+      }),
+    );
+    expect(hidden).not.toContain('aria-label="Curated suggestions"');
+    expect(hidden).not.toContain("Gitanjali");
   });
 });

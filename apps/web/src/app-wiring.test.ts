@@ -1,4 +1,9 @@
-import type { AnnotationRecord, BookRecord, VocabularyEntry } from "@lector/contracts";
+import type {
+  AnnotationRecord,
+  BookRecord,
+  CatalogBookDto,
+  VocabularyEntry,
+} from "@lector/contracts";
 import type { LocalAiCache } from "@lector/platform-web";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -22,6 +27,7 @@ import type { UseVocabularyResult } from "./vocabulary/useVocabulary.js";
 import type { SyncApiClient } from "./sync/api.js";
 import type { UseSyncResult } from "./sync/useSync.js";
 import type { UseDriveState } from "./drive/useDrive.js";
+import type { CatalogApiClient } from "./catalog/catalog-api.js";
 import type { DiscoverApiClient } from "./discover/discover-api.js";
 import type { ReviewsApiClient } from "./reviews/reviews-api.js";
 import type { SettingsApiClient } from "./settings/settings-api.js";
@@ -879,6 +885,100 @@ describe("Phase 7 wiring", () => {
     expect(withReview).toContain("Private — only visible to you");
     expect(withReview).toContain("Your review");
     expect(withReview).toContain("Thoughtful essay.");
+  });
+
+  it("wires catalogApi into DiscoverView and HomeView without calling legacy discover suggestions", () => {
+    const catalogApi: CatalogApiClient = {
+      getSuggestions: vi.fn(async () => ({
+        data: { items: [], appliedFilters: { sort: "relevance" as const }, sourcesStatus: [] },
+        page: { limit: 20, nextCursor: null },
+      })),
+      searchCatalog: vi.fn(async () => ({
+        data: { items: [], appliedFilters: { sort: "relevance" as const }, sourcesStatus: [] },
+        page: { limit: 20, nextCursor: null },
+      })),
+      downloadCatalogItemStream: vi.fn(async () => {
+        throw new Error("not expected");
+      }),
+      getCatalogDownloadManifest: vi.fn(async () => {
+        throw new Error("not expected");
+      }),
+      importCatalogBook: vi.fn(async () => {
+        throw new Error("not expected");
+      }),
+    };
+    const sampleCatalogBook: CatalogBookDto = {
+      catalogId: "gutenberg:1342",
+      source: "gutenberg",
+      externalId: "1342",
+      title: "Pride and Prejudice",
+      authors: ["Jane Austen"],
+      languages: ["en"],
+      subjects: ["Fiction"],
+      licenseStatus: "public_domain",
+      attributionUrl: "https://www.gutenberg.org/ebooks/1342",
+      assets: [
+        {
+          assetId: "txt-1342",
+          format: "txt",
+          mimeType: "text/plain",
+          deliveryMode: "stream",
+          directCorsAllowed: false,
+          requiresGeneration: false,
+          licenseLabel: "Public Domain (US)",
+          verifiedAt: ISO_NOW,
+        },
+      ],
+      alreadyInLibrary: false,
+    };
+
+    const discoverHtml = renderToStaticMarkup(
+      createElement(AppWorkspace, {
+        activeTab: "discover",
+        onSelectTab: () => {},
+        activeBook: null,
+        onOpenBook: () => {},
+        onCloseBook: () => {},
+        libraryApi: makeStubLibraryApi(),
+        annotationsApi: makeStubAnnotationsApi(),
+        vocabularyApi: makeStubVocabularyApi(),
+        activityApi: makeStubActivityApi(),
+        syncApi: makeStubSyncApi(),
+        sync: makeStubSync(),
+        drive: makeStubDrive(),
+        catalogApi,
+        initialCatalogSuggestions: [sampleCatalogBook],
+        fileStore: createSessionFileStore(),
+      }),
+    );
+
+    expect(discoverHtml).toContain('aria-label="Catalog suggestions"');
+    expect(discoverHtml).toContain('aria-label="Catalog search"');
+    expect(discoverHtml).toContain("Pride and Prejudice");
+    expect(catalogApi.getSuggestions).not.toHaveBeenCalled();
+
+    const homeHtml = renderToStaticMarkup(
+      createElement(AppWorkspace, {
+        activeTab: "home",
+        onSelectTab: () => {},
+        activeBook: null,
+        onOpenBook: () => {},
+        onCloseBook: () => {},
+        libraryApi: makeStubLibraryApi(),
+        annotationsApi: makeStubAnnotationsApi(),
+        vocabularyApi: makeStubVocabularyApi(),
+        activityApi: makeStubActivityApi(),
+        syncApi: makeStubSyncApi(),
+        sync: makeStubSync(),
+        drive: makeStubDrive(),
+        catalogApi,
+        initialCatalogSuggestions: [sampleCatalogBook],
+        fileStore: createSessionFileStore(),
+      }),
+    );
+
+    expect(homeHtml).toContain('aria-label="Curated suggestions"');
+    expect(homeHtml).toContain("Pride and Prejudice");
   });
 });
 

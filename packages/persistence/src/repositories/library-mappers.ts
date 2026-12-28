@@ -4,12 +4,14 @@ import type {
   BookPreferencesRecord,
   BookRecord,
   BookSource,
+  CatalogProvenance,
   CollectionMembershipRecord,
   CollectionRecord,
   PublicId,
   ReadingProgressRecord,
 } from "@lector/domain";
 import type {
+  BookCatalogProvenanceDoc,
   BookCoverDoc,
   BookDoc,
   BookPreferencesDoc,
@@ -97,6 +99,20 @@ function mapBookCover(doc: BookCoverDoc): BookCover {
   return cover;
 }
 
+function mapCatalogProvenance(doc: BookCatalogProvenanceDoc): CatalogProvenance {
+  return {
+    catalogId: doc.catalogId,
+    source: doc.source,
+    externalId: doc.externalId,
+    assetId: doc.assetId,
+    licenseStatus: doc.licenseStatus,
+    attributionUrl: doc.attributionUrl,
+    originalFilename: doc.originalFilename,
+    sha256: doc.sha256,
+    importedAt: doc.importedAt,
+  };
+}
+
 export function toBookRecord(doc: Omit<BookDoc, "_id"> & { _id?: unknown }): BookRecord {
   const record: {
     publicId: PublicId;
@@ -111,6 +127,8 @@ export function toBookRecord(doc: Omit<BookDoc, "_id"> & { _id?: unknown }): Boo
     contentFingerprint?: string;
     cover?: BookCover;
     sources: readonly BookSource[];
+    sourceType?: BookRecord["sourceType"];
+    catalogProvenance?: CatalogProvenance;
     status: BookRecord["status"];
     createdAt: Date;
     updatedAt: Date;
@@ -154,6 +172,12 @@ export function toBookRecord(doc: Omit<BookDoc, "_id"> & { _id?: unknown }): Boo
   }
   if (doc.cover !== undefined) {
     record.cover = mapBookCover(doc.cover);
+  }
+  if (doc.sourceType !== undefined) {
+    record.sourceType = doc.sourceType;
+  }
+  if (doc.catalogProvenance !== undefined) {
+    record.catalogProvenance = mapCatalogProvenance(doc.catalogProvenance);
   }
   return record;
 }

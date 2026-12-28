@@ -1,12 +1,15 @@
 import type {
   ActivityStatsSummary,
+  BookFormat,
   BookRecord,
+  CatalogBookDto,
   DiscoverySuggestion,
   ReadingGoal,
   VocabularyEntry,
 } from "@lector/contracts";
 import { ArrowRight, ArrowUpRight, Library } from "lucide-react";
 import { motion } from "motion/react";
+import { CatalogBookCard } from "../catalog/CatalogBookCard.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
 import { BookPoster } from "./BookPoster.js";
 import { DottedProgressBar } from "./DottedProgressBar.js";
@@ -31,11 +34,14 @@ export interface HomeViewProps {
   readonly vocabHasMore?: boolean;
   readonly booksHasMore?: boolean;
   readonly suggestions?: readonly DiscoverySuggestion[];
+  readonly catalogSuggestions?: readonly CatalogBookDto[];
+  readonly importingCatalogId?: string | null;
   readonly personalizedHome?: boolean;
   readonly userName?: string | null;
   readonly now?: Date;
   readonly onOpenBook: (book: BookRecord) => void;
   readonly onNavigate: (target: HomeNavTarget) => void;
+  readonly onAddCatalogBook?: (book: CatalogBookDto, preferredFormat?: BookFormat) => void;
 }
 
 const MAX_HOME_BOOKS = 6;
@@ -52,11 +58,14 @@ export function HomeView(props: HomeViewProps) {
     vocabHasMore = false,
     booksHasMore = false,
     suggestions = [],
+    catalogSuggestions = [],
+    importingCatalogId = null,
     personalizedHome = true,
     userName = null,
     now,
     onOpenBook,
     onNavigate,
+    onAddCatalogBook,
   } = props;
 
   const sortedBooks = sortBooksForHome(books);
@@ -257,7 +266,34 @@ export function HomeView(props: HomeViewProps) {
         )}
       </motion.section>
 
-      {personalizedHome !== false && suggestions.length > 0 && (
+      {personalizedHome !== false && catalogSuggestions.length > 0 ? (
+        <section aria-label="Curated suggestions" className="flex flex-col gap-4 px-2">
+          <div className="flex items-center justify-between gap-3 px-1">
+            <h3 className="m-0 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
+              Curated for you
+            </h3>
+            {catalogSuggestions.length > MAX_HOME_SUGGESTIONS && (
+              <button
+                type="button"
+                onClick={() => onNavigate("discover")}
+                className="cursor-pointer appearance-none border-0 bg-transparent p-0 font-sans text-[0.78rem] text-[var(--muted-foreground)] transition-colors hover:text-[var(--ns-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+              >
+                See all
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {catalogSuggestions.slice(0, MAX_HOME_SUGGESTIONS).map((book) => (
+              <CatalogBookCard
+                key={book.catalogId}
+                book={book}
+                importing={importingCatalogId === book.catalogId}
+                onAddToLibrary={onAddCatalogBook ?? (() => undefined)}
+              />
+            ))}
+          </div>
+        </section>
+      ) : personalizedHome !== false && suggestions.length > 0 ? (
         <section aria-label="Curated suggestions" className="flex flex-col gap-4 px-2">
           <div className="flex items-center justify-between gap-3 px-1">
             <h3 className="m-0 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
@@ -313,7 +349,7 @@ export function HomeView(props: HomeViewProps) {
             })}
           </ul>
         </section>
-      )}
+      ) : null}
     </section>
   );
 }

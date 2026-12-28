@@ -159,6 +159,22 @@ export function toBookDto(book: BookRecord): BookDto {
     }
     dto.cover = cover;
   }
+  if (book.sourceType !== undefined) {
+    dto.sourceType = book.sourceType;
+  }
+  if (book.catalogProvenance !== undefined) {
+    dto.catalogProvenance = {
+      catalogId: book.catalogProvenance.catalogId,
+      source: book.catalogProvenance.source,
+      externalId: book.catalogProvenance.externalId,
+      assetId: book.catalogProvenance.assetId,
+      licenseStatus: book.catalogProvenance.licenseStatus,
+      attributionUrl: book.catalogProvenance.attributionUrl,
+      originalFilename: book.catalogProvenance.originalFilename,
+      sha256: book.catalogProvenance.sha256,
+      importedAt: book.catalogProvenance.importedAt,
+    };
+  }
 
   return dto;
 }

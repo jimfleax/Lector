@@ -10,6 +10,8 @@ export * from "./ai-use-cases.js";
 export * from "./annotation-ports.js";
 export * from "./annotation-use-cases.js";
 export * from "./authz.js";
+export * from "./catalog-ports.js";
+export * from "./catalog-use-cases.js";
 export * from "./deletion-ports.js";
 export * from "./deletion-use-cases.js";
 export * from "./discovery-ports.js";
