@@ -550,6 +550,27 @@ async function signInAndAttest(page: Page): Promise<void> {
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 }
 
+async function openSyncPopover(page: Page) {
+  const trigger = page.getByRole("region", { name: "Sync status" }).getByRole("button");
+  const popover = page.locator('[data-slot="popover-content"]');
+  if (!(await popover.isVisible())) {
+    await trigger.click();
+    await expect(popover).toBeVisible();
+  }
+  return popover;
+}
+
+async function clickSyncNow(page: Page) {
+  const popover = await openSyncPopover(page);
+  await popover.getByRole("button", { name: "Sync now" }).click();
+  return popover;
+}
+
+async function clickSignOut(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+}
+
 test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gates", () => {
   let devServer: ChildProcess | undefined;
 
@@ -678,9 +699,8 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     expect(beforeSync.outbox[0]?.status).toBe("pending");
 
     // Reconnect and sync
-    await page.getByRole("button", { name: "Sync now" }).click();
-    await expect(page.getByRole("region", { name: "Sync status" })).toContainText("Last synced:");
-    await expect(page.getByRole("region", { name: "Sync status" })).toContainText("Last synced:");
+    const syncPopover = await clickSyncNow(page);
+    await expect(syncPopover).toContainText("Last synced:");
 
     expect(pushedOpIds).toEqual([offlineOpId]);
     expect(serverNotes).toHaveLength(1);
@@ -788,10 +808,9 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     });
 
     // First push drops ack after server applied op
-    await page.getByRole("button", { name: "Sync now" }).click();
-    const syncBar = page.getByRole("region", { name: "Sync status" });
-    await expect(syncBar).toContainText("1 pending");
-    await expect(syncBar).toContainText("Sync error");
+    const syncPopover = await clickSyncNow(page);
+    await expect(syncPopover).toContainText("1 pending");
+    await expect(syncPopover).toContainText("Sync error");
 
     const midState = await readIdbState(page, ACCOUNT_A_ID);
     expect(midState.outbox[0]?.operationId).toBe(opId);
@@ -830,10 +849,10 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     );
 
     // Retry reuses exact operationId, server returns "duplicate", zero duplicates created
-    await page.getByRole("button", { name: "Sync now" }).click();
-    await expect(syncBar).toContainText("Up to date");
-    await expect(syncBar).not.toContainText("1 pending");
-    await expect(syncBar).toContainText("Last synced:");
+    const retryPopover = await clickSyncNow(page);
+    await expect(retryPopover).toContainText("Up to date");
+    await expect(retryPopover).not.toContainText("1 pending");
+    await expect(retryPopover).toContainText("Last synced:");
 
     expect(receivedOpIds).toEqual([opId, opId]);
     expect(serverRecords).toHaveLength(1);
@@ -932,8 +951,8 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
       },
     });
 
-    await page.getByRole("button", { name: "Sync now" }).click();
-    await expect(page.getByRole("region", { name: "Sync status" })).toContainText("Last synced:");
+    const syncPopover = await clickSyncNow(page);
+    await expect(syncPopover).toContainText("Last synced:");
 
     const state = await readIdbState(page, ACCOUNT_A_ID);
     const ids = state.entities
@@ -1050,7 +1069,7 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
       payload: { note: "This device version of the note" },
     });
 
-    await page.getByRole("button", { name: "Sync now" }).click();
+    await clickSyncNow(page);
 
     const conflictPanel = page.getByRole("region", { name: "Sync conflicts" });
     await expect(conflictPanel).toBeVisible();
@@ -1066,7 +1085,8 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     await conflictPanel.getByRole("button", { name: "Save merged text" }).click();
 
     await expect(conflictPanel).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Sync status" })).toContainText("Up to date");
+    const resolvedPopover = await openSyncPopover(page);
+    await expect(resolvedPopover).toContainText("Up to date");
 
     expect(resolvedPayload).toEqual({
       choice: "manual_merge",
@@ -1128,13 +1148,14 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     });
 
     // Reload library so book title resolves in OfflineStoragePanel
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    await nav.getByRole("button", { name: "Library" }).click();
     await page.getByRole("button", { name: "Refresh" }).click();
     await expect(
       page.locator('ul[aria-label="Books"] li', { hasText: "Evicted Test Book" }),
     ).toBeVisible();
 
     // Open Activity tab where OfflineStoragePanel is rendered
-    const nav = page.getByRole("navigation", { name: "Primary" });
     await nav.getByRole("button", { name: "Activity" }).click();
 
     const storagePanel = page.getByRole("region", { name: "Offline storage" });
@@ -1242,17 +1263,17 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     });
 
     // 401 pauses sync and preserves outbox
-    await page.getByRole("button", { name: "Sync now" }).click();
+    const syncPopover = await clickSyncNow(page);
     const syncBar = page.getByRole("region", { name: "Sync status" });
     await expect(syncBar.locator("[data-status='auth_expired']")).toContainText("Sign in required");
-    await expect(syncBar).toContainText("1 pending");
-    await expect(syncBar.getByRole("alert")).toContainText("session expired");
+    await expect(syncPopover).toContainText("1 pending");
+    await expect(syncPopover.getByRole("alert")).toContainText("session expired");
 
     const accountAAfter401 = await readIdbState(page, ACCOUNT_A_ID);
     expect(accountAAfter401.outbox[0]?.status).toBe("pending");
 
     // Sign out opens LogoutWarningDialog; Cancel aborts logout
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await clickSignOut(page);
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("Unsynced changes on this device");
@@ -1264,7 +1285,7 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 
     // Confirm sign out proceeds
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await clickSignOut(page);
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Sign out anyway" }).click();
     await expect.poll(() => logoutCalls).toBe(1);
@@ -1278,9 +1299,9 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     await signInBtn.click();
     await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Sync now" }).click();
-    await expect(syncBar).toContainText("Up to date");
-    await expect(syncBar).not.toContainText("pending");
+    const accountBPopover = await clickSyncNow(page);
+    await expect(accountBPopover).toContainText("Up to date");
+    await expect(accountBPopover).not.toContainText("pending");
 
     const accountBState = await readIdbState(page, ACCOUNT_B_ID);
     expect(accountBState.outbox).toHaveLength(0);

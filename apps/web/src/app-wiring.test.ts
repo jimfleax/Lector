@@ -1061,6 +1061,7 @@ describe("Desktop bridge wiring", () => {
       expect(html).toContain('role="status"');
       expect(html).toContain("Desktop (unsigned_alpha)");
       expect(html).toContain("Sign in with Google (Desktop)");
+      expect(html).toContain("bg-[var(--surface-soft)]");
     } finally {
       if (originalWindow === undefined) {
         delete (globalThis as { window?: unknown }).window;
@@ -1068,5 +1069,111 @@ describe("Desktop bridge wiring", () => {
         (globalThis as { window?: unknown }).window = originalWindow;
       }
     }
+  });
+});
+
+describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)", () => {
+  it("renders PrivacyPolicyView and TermsOfServiceView for #/privacy and #/terms when signed-out", () => {
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    try {
+      (globalThis as { window?: unknown }).window = {
+        location: { hash: "#/privacy", pathname: "/", search: "" },
+        history: { length: 1, pushState: vi.fn(), replaceState: vi.fn(), back: vi.fn() },
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      };
+      const privacyHtml = renderToStaticMarkup(
+        createElement<AppProps>(App, { autoLoadSession: false }),
+      );
+      expect(privacyHtml).toContain("Privacy Policy");
+      expect(privacyHtml).toContain("Back");
+      expect(privacyHtml).not.toContain('aria-label="Sign in to Lector"');
+
+      (globalThis as { window?: unknown }).window = {
+        location: { hash: "#/terms", pathname: "/", search: "" },
+        history: { length: 1, pushState: vi.fn(), replaceState: vi.fn(), back: vi.fn() },
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      };
+      const termsHtml = renderToStaticMarkup(
+        createElement<AppProps>(App, { autoLoadSession: false }),
+      );
+      expect(termsHtml).toContain("Terms of Service");
+      expect(termsHtml).toContain("Back");
+      expect(termsHtml).not.toContain('aria-label="Sign in to Lector"');
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
+      }
+    }
+  });
+
+  it("wires legal routes for both signed-in and signed-out states and unlocks splash", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
+
+    expect(appSource).toContain("parseLegalRoute");
+    expect(appSource).toContain("PrivacyPolicyView");
+    expect(appSource).toContain("TermsOfServiceView");
+    expect(appSource).toContain("legalRoute !== null");
+    expect(appSource).toContain('authView === "ready" ? "#/home" : "#/"');
+    expect(appSource).toContain('AnimatePresence mode="wait"');
+    expect(appSource).toContain("bookProgressById={bookProgressById}");
+    expect(appSource).toContain("onJumpToAnchor");
+  });
+
+  it("passes books into AnnotationsReviewView for the Book filter dropdown", () => {
+    const book = makeBook({ title: "The Guide" });
+    const html = renderToStaticMarkup(
+      createElement(AppWorkspace, {
+        activeTab: "annotations",
+        onSelectTab: () => {},
+        activeBook: null,
+        onOpenBook: () => {},
+        onCloseBook: () => {},
+        libraryApi: makeStubLibraryApi(),
+        annotationsApi: makeStubAnnotationsApi(),
+        vocabularyApi: makeStubVocabularyApi(),
+        activityApi: makeStubActivityApi(),
+        syncApi: makeStubSyncApi(),
+        sync: makeStubSync(),
+        drive: makeStubDrive(),
+        fileStore: createSessionFileStore(),
+        initialBooks: [book],
+      }),
+    );
+
+    expect(html).toContain('aria-label="Annotations review"');
+    expect(html).toContain("All books");
+    expect(html).toContain("The Guide");
+  });
+
+  it("keeps forbidden alpha/18+/India labels out of signed-out and workspace chrome", () => {
+    const signedOutHtml = renderToStaticMarkup(
+      createElement<AppProps>(App, { autoLoadSession: false }),
+    );
+    expect(signedOutHtml).not.toMatch(/alpha|18\+|India-first/i);
+
+    const workspaceHtml = renderToStaticMarkup(
+      createElement(AppWorkspace, {
+        activeTab: "home",
+        onSelectTab: () => {},
+        activeBook: null,
+        onOpenBook: () => {},
+        onCloseBook: () => {},
+        libraryApi: makeStubLibraryApi(),
+        annotationsApi: makeStubAnnotationsApi(),
+        vocabularyApi: makeStubVocabularyApi(),
+        activityApi: makeStubActivityApi(),
+        syncApi: makeStubSyncApi(),
+        sync: makeStubSync(),
+        drive: makeStubDrive(),
+        fileStore: createSessionFileStore(),
+      }),
+    );
+    expect(workspaceHtml).not.toMatch(/unsigned_alpha|alpha-v1|18\+|India-first/i);
   });
 });
