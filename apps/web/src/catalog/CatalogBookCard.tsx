@@ -1,6 +1,11 @@
 import type { BookFormat, CatalogBookDto } from "@lector/contracts";
+import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
+import { Badge } from "../components/ui/badge.js";
+import { Button } from "../components/ui/button.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
+import { BookPoster } from "../home/BookPoster.js";
+import { cn } from "../lib/utils.js";
 
 export interface CatalogBookCardProps {
   readonly book: CatalogBookDto;
@@ -14,7 +19,6 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
 
   const activeAsset =
     book.assets.find((asset) => asset.format === selectedFormat) ?? book.assets[0];
-  const safeCoverUrl = isSafeHttpsUrl(book.coverUrl) ? book.coverUrl : undefined;
   const safeAttributionUrl = isSafeHttpsUrl(book.attributionUrl) ? book.attributionUrl : undefined;
   const alreadyInLibrary = book.alreadyInLibrary === true;
   const licenseLabel =
@@ -22,61 +26,109 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
     (book.licenseStatus === "public_domain" ? "Public Domain" : "Open Access");
 
   return (
-    <article data-catalog-id={book.catalogId}>
-      {safeCoverUrl ? <img src={safeCoverUrl} alt={`Cover for ${book.title}`} /> : null}
+    <article
+      data-catalog-id={book.catalogId}
+      className={cn(
+        "group flex flex-col gap-4 rounded-[14px] bg-[var(--surface-soft)] px-4 py-4",
+        "transition-colors duration-150 hover:bg-[var(--surface-hover)]",
+        "sm:flex-row sm:items-start sm:justify-between sm:gap-5",
+      )}
+    >
+      <div className="flex min-w-0 flex-1 items-start gap-4">
+        <BookPoster title={book.title} size="md" />
 
-      <h3>{book.title}</h3>
-
-      {book.authors.length > 0 ? <p>{book.authors.join(", ")}</p> : null}
-
-      <p>
-        <span>{book.languages.join(", ")}</span>
-        {" · "}
-        <span>{licenseLabel}</span>
-      </p>
-
-      {book.subjects.length > 0 ? (
-        <ul>
-          {book.subjects.map((subject) => (
-            <li key={subject}>{subject}</li>
-          ))}
-        </ul>
-      ) : null}
-
-      {activeAsset?.requiresGeneration ? <p>Generated on demand — may take longer</p> : null}
-
-      {safeAttributionUrl ? (
-        <p>
-          <a href={safeAttributionUrl} target="_blank" rel="noopener noreferrer">
-            Source attribution
-          </a>
-        </p>
-      ) : null}
-
-      {book.assets.length > 1 ? (
-        <label>
-          Format{" "}
-          <select
-            value={selectedFormat ?? activeAsset?.format ?? ""}
-            onChange={(event) => setSelectedFormat(event.target.value as BookFormat)}
-            disabled={importing || alreadyInLibrary}
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <h3
+            className="m-0 text-[1.1875rem] font-medium leading-[1.25] tracking-[-0.005em] text-[var(--foreground)]"
+            style={{ fontFamily: "var(--font-serif)" }}
           >
-            {book.assets.map((asset) => (
-              <option key={asset.assetId} value={asset.format}>
-                {asset.format.toUpperCase()}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
+            {book.title}
+          </h3>
 
-      <button
-        type="button"
-        disabled={importing || alreadyInLibrary || !activeAsset}
-        onClick={() => onAddToLibrary(book, selectedFormat ?? activeAsset?.format)}
-      >
-        {alreadyInLibrary ? "In library" : importing ? "Adding..." : "Add to library"}
-      </button>
+          {book.authors.length > 0 ? (
+            <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+              {book.authors.join(", ")}
+            </p>
+          ) : null}
+
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
+            {book.languages.length > 0 ? (
+              <span className="tabular-nums">{book.languages.join(", ")}</span>
+            ) : null}
+            {book.languages.length > 0 ? <span aria-hidden="true">·</span> : null}
+            <Badge variant={book.licenseStatus === "public_domain" ? "accent" : "neutral"}>
+              {licenseLabel}
+            </Badge>
+          </div>
+
+          {book.subjects.length > 0 ? (
+            <ul className="m-0 mt-1 flex list-none flex-wrap gap-1.5 p-0">
+              {book.subjects.map((subject) => (
+                <li key={subject}>
+                  <Badge variant="neutral" className="bg-[var(--background)] font-normal">
+                    {subject}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          {activeAsset?.requiresGeneration ? (
+            <p className="m-0 mt-1 font-sans text-[0.75rem] text-[var(--warning)]">
+              Generated on demand — may take longer
+            </p>
+          ) : null}
+
+          {safeAttributionUrl ? (
+            <p className="m-0 mt-1 font-sans text-[0.8125rem]">
+              <a
+                href={safeAttributionUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[var(--ns-accent)] underline-offset-4 hover:underline"
+              >
+                Source attribution
+                <ArrowUpRight className="size-3.5" aria-hidden="true" />
+              </a>
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:flex-col sm:items-end">
+        {book.assets.length > 1 ? (
+          <label className="flex items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
+            <span>Format</span>
+            <select
+              value={selectedFormat ?? activeAsset?.format ?? ""}
+              onChange={(event) => setSelectedFormat(event.target.value as BookFormat)}
+              disabled={importing || alreadyInLibrary}
+              className={cn(
+                "h-8 rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-2.5",
+                "font-sans text-[0.8125rem] text-[var(--foreground)] tabular-nums",
+                "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
+                "disabled:cursor-not-allowed disabled:opacity-50",
+              )}
+            >
+              {book.assets.map((asset) => (
+                <option key={asset.assetId} value={asset.format}>
+                  {asset.format.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+
+        <Button
+          type="button"
+          size="sm"
+          variant={alreadyInLibrary ? "secondary" : "default"}
+          disabled={importing || alreadyInLibrary || !activeAsset}
+          onClick={() => onAddToLibrary(book, selectedFormat ?? activeAsset?.format)}
+        >
+          {alreadyInLibrary ? "In library" : importing ? "Adding..." : "Add to library"}
+        </Button>
+      </div>
     </article>
   );
 }
