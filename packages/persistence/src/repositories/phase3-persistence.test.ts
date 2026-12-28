@@ -101,6 +101,7 @@ describe("phase 3 Mongoose schemas & indexes", () => {
       "0005_drive_credentials_indexes",
       "0006_ai_indexes",
       "0007_phase7_indexes",
+      "0008_open_catalog_indexes",
     ]);
   });
 });
