@@ -85,7 +85,7 @@
 | D-68 | Initial age eligibility uses 18+ attestation | Confirmed; minimal attestation, not full age verification |
 | D-69 | India-only registration/availability during alpha | Confirmed policy; no elaborate geofencing system requested |
 | D-70 | Prefer India hosting regions if technically suitable and affordable; otherwise use compliant reliable region | Confirmed preference |
-| D-71 | AI providers must not use submitted content for model training; providers failing requirement cannot receive book content | Confirmed |
+| D-71 | Free-tier AI endpoints follow `disclosed_free_tier` policy: mandatory per-request `disclosureWarning` + explicit consent dialog (zero silent sends, zero full-book uploads, `tools: []`, no paid fallback) | Amended by [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md) (approved) |
 | D-72 | Backup/restoration tests mandatory before public alpha | Confirmed |
 | D-73 | Public alpha requires end-to-end vertical slices across major areas and no unresolved critical security/data-loss defects | Confirmed |
 
@@ -115,7 +115,7 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 | T-11 | Explicit, versioned migration scripts and schema versions | Confirmed |
 | T-12 | No dedicated background job queue initially; use bounded scheduled work and durable task state | Confirmed |
 | T-13 | Minimal multi-document transactions; prefer single-document atomicity and idempotency | Confirmed |
-| T-14 | Compare Readium Web and epub.js; Readium is provisional preferred candidate | Provisional; prototype required |
+| T-14 | EPUB engine standardized on `foliate-js@1.0.1` (supersedes Readium Web vs `epub.js` candidate) | Accepted — [ADR 0009](./adr/0009-epub-engine-readium-web.md) |
 | T-15 | Mozilla PDF.js with a custom Lector interface | Confirmed |
 | T-16 | Hybrid legacy format strategy: native render where practical, conversion where appropriate | Confirmed |
 | T-17 | Common annotation abstraction with format-specific location anchors | Confirmed |
@@ -137,7 +137,7 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 | T-33 | Immediate local Drive disconnection, remote revocation and credential deletion; pending retry if offline | Confirmed |
 | T-34 | All AI requests through backend | Confirmed |
 | T-35 | Per-action explicit AI consent | Confirmed |
-| T-36 | AI providers must not train on submitted Lector content | Confirmed; safety retention allowed only if disclosed and compliant |
+| T-36 | Free-tier AI endpoints follow `disclosed_free_tier` policy with mandatory per-request `disclosureWarning` + explicit consent dialog (zero silent sends, zero full-book uploads, `tools: []`, no paid fallback) | Amended by [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md) (approved) |
 | T-37 | Manually verified, version-controlled free model allowlist | Confirmed |
 | T-38 | Free-only fallback; no automatic paid inference | Confirmed |
 | T-39 | Global cache only for context-independent reusable requests; contextual outputs private or uncached | Confirmed with privacy safeguard |

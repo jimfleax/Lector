@@ -53,9 +53,7 @@ Exit criteria:
 
 ## 4. Phase 2 — Library, files and reader engine validation
 
-Before committing to EPUB implementation, perform a bounded technical spike:
-
-- Compare Readium Web and epub.js with same fixture corpus.
+EPUB engine decision: `foliate-js@1.0.1` accepted per [ADR 0009](./adr/0009-epub-engine-readium-web.md) (superseding the initial Readium Web vs `epub.js` spike):
 - Verify web and Electron renderer feasibility.
 - Verify navigation, reflow, selection, anchors, themes and performance.
 - Confirm licensing and dependency health.
@@ -132,7 +130,7 @@ Exit criteria:
 
 Deliverables:
 - Backend AI adapter abstraction.
-- OpenRouter integration.
+- Direct Gemini → Mistral → Cloudflare Workers AI waterfall ([ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md); supersedes OpenRouter).
 - Version-controlled verified free endpoint allowlist.
 - Per-action consent UI and payload audit tests.
 - Definition, explanation and translation tasks.

@@ -110,6 +110,7 @@ The identity endpoint MUST verify the token on the server, including signature, 
 | POST | `/integrations/google-drive/folder/ensure` | Ensure Lector-managed folder structure exists |
 | POST | `/integrations/google-drive/imports` | Register an explicitly selected Picker file |
 | POST | `/integrations/google-drive/books/:bookId/download-ticket` | Create controlled download operation/ticket |
+| GET | `/integrations/google-drive/downloads/{ticket}` | Stream a Drive-backed book binary using a signed ticket (max 50 MiB, `no-store` / `nosniff`) |
 | POST | `/integrations/google-drive/books/:bookId/upload` | Initiate upload for a local book where allowed |
 | DELETE | `/integrations/google-drive/connection` | Disable Drive actions and revoke authorization |
 | DELETE | `/integrations/google-drive/files/:fileId` | Delete Lector-managed Drive file after explicit confirmation |
@@ -127,6 +128,8 @@ Never expose refresh tokens. Avoid access tokens in URLs. A download-ticket mech
 | GET | `/books/:bookId` | Get a single user-owned book |
 | PATCH | `/books/:bookId` | Update allowed metadata/status |
 | DELETE | `/books/:bookId` | Remove Lector library record; preserve external/local binary unless separately requested |
+| GET | `/books/{bookId}/preferences` | Get per-book reader preferences |
+| PUT | `/books/{bookId}/preferences` | Upsert per-book reader preferences |
 | GET | `/collections` | List collections |
 | POST | `/collections` | Create collection |
 | PATCH | `/collections/:collectionId` | Rename/update collection |
@@ -152,6 +155,7 @@ Progress updates include a format-aware location, a normalized progress value wh
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/annotations` | List annotations across books for the authenticated user (paginated) |
 | GET | `/books/:bookId/annotations` | List annotations for a book |
 | POST | `/annotations` | Create highlight/note/bookmark |
 | PATCH | `/annotations/:annotationId` | Update user-owned annotation |
@@ -203,6 +207,7 @@ Responses include `cacheScope` (`shared_public` for bare `define` only; `user_pr
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/health` | Legacy health alias (deprecated; prefer `/health/live` or `/health/ready`) |
 | GET | `/health/live` | Process/function is running |
 | GET | `/health/ready` | Required dependencies are reachable (with safe timeout) |
 | POST | `TBD` (internal/scheduled route) | Start backup/export task with authenticated scheduler secret |

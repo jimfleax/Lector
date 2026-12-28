@@ -14,7 +14,8 @@
 
 ## Reader engines and format references
 
-- [Readium Web repository](https://github.com/readium/web) — current project scope and maturity; currently described as work in progress with EPUB support.
+- [`foliate-js` repository](https://github.com/johnfactotum/foliate-js) — accepted EPUB engine (`foliate-js@1.0.1`, [ADR 0009](./adr/0009-epub-engine-readium-web.md)).
+- [Readium Web repository](https://github.com/readium/web) — historical prototype candidate (superseded by `foliate-js@1.0.1` per [ADR 0009](./adr/0009-epub-engine-readium-web.md)).
 - [epub.js repository](https://github.com/futurepress/epub.js/) — browser EPUB renderer; evaluate current v0.3 codebase and maintenance status.
 - [PDF.js getting started](https://mozilla.github.io/pdf.js/getting_started/) — Core, Display and Viewer layers and custom viewer integration.
 - [EPUB specification](https://www.w3.org/TR/epub-33/) — EPUB 3.3 publication standard and layout model.
@@ -51,11 +52,10 @@
 
 ## AI provider references
 
-- [OpenRouter provider logging and data policies](https://openrouter.ai/docs/guides/privacy/provider-logging) — provider-level retention/training policy metadata.
-- [OpenRouter Zero Data Retention](https://openrouter.ai/docs/guides/features/zdr) — distinguish ZDR from safety retention.
-- [OpenRouter FAQ](https://openrouter.ai/docs/faq) — free-model quotas and request limits; recheck before launch.
-- [OpenRouter pricing](https://openrouter.ai/pricing/) — current free plan capabilities, including data-policy routing availability.
-- [OpenRouter model catalogue](https://openrouter.ai/models) — model and provider endpoint verification.
+- [Google AI Studio OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai) — active primary free-tier waterfall provider ([ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md)).
+- [Mistral AI documentation](https://docs.mistral.ai/) — active fallback provider ([ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md)).
+- [Cloudflare Workers AI documentation](https://developers.cloudflare.com/workers-ai/) — active final fallback provider ([ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md)).
+- Historical (superseded by [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md)): [OpenRouter provider logging and data policies](https://openrouter.ai/docs/guides/privacy/provider-logging), [Zero Data Retention](https://openrouter.ai/docs/guides/features/zdr), [FAQ](https://openrouter.ai/docs/faq), [pricing](https://openrouter.ai/pricing/), [model catalogue](https://openrouter.ai/models).
 
 ## Hosting and backup references
 

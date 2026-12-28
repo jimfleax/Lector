@@ -189,11 +189,70 @@ Suggested fields: cache key, scope (`shared_public` or `user_private`), optional
 
 Shared entries are allowed only for context-independent generic outputs, such as a general word definition without personal passage context. Explanations, translations or simplifications derived from selected book passages must be user-scoped or uncached. Use a TTL index for expiry, but do not assume deletion occurs at an exact second.
 
+### 3.12a `ai_usage`
+
+Purpose: per-bucket AI rate-limit and usage counters (migration `0006_ai_indexes.ts`).
+
+Fields (`packages/persistence/src/models/ai-usage.model.ts`):
+
+- `_id`: `ObjectId`
+- `bucketKey`: `string` (required, max 256)
+- `requestCount`: `number` (required, default `0`, min `0`)
+- `tokenCount`: `number` (required, default `0`, min `0`)
+- `cacheHitCount`: `number` (required, default `0`, min `0`)
+- `expiresAt`: `Date` (required; TTL index)
+
+Indexes: unique `{ bucketKey: 1 }` (`uniq_ai_usage_bucket_key`); TTL `{ expiresAt: 1 }` with `expireAfterSeconds: 0` (`ttl_ai_usage_expires_at`).
+
 ### 3.13 `sync_receipts` / idempotency records
 
 Purpose: prevent duplicate server-side application when clients retry operations.
 
 Unique key: `(ownerId, operationId)`. Store operation type, result resource ID, completion timestamp, status and limited response metadata. Retain records long enough to cover realistic offline retry windows. Define a retention/compaction policy before launch.
+
+### 3.13a `sync_conflicts`
+
+Purpose: preserve conflicting offline annotation and vocabulary edits for explicit user resolution (migration `0004_sync_indexes.ts`).
+
+Fields (`packages/persistence/src/models/sync-conflict.model.ts`):
+
+- `_id`: `ObjectId`
+- `conflictId`: `string` (required, max 128)
+- `ownerId`: `string` (required, max 128)
+- `entityType`: `"annotation" | "vocabulary_entry"` (required)
+- `entityPublicId`: `string` (required, max 256)
+- `status`: `"open" | "resolved"` (required, default `"open"`)
+- `serverSnapshot`: `Record<string, unknown>` (required, default `{}`)
+- `clientPayload`: `Record<string, unknown>` (required, default `{}`)
+- `serverRevision`: `number` (required, min `0`)
+- `baseRevision`: `number | null` (optional, min `0`, default `null`)
+- `deviceId`: `string | null` (optional, max 128, default `null`)
+- `createdAt`: `Date` (required)
+- `resolvedAt`: `Date | null` (optional, default `null`)
+- `resolution`: `SyncConflictResolutionChoice | null` (optional, default `null`)
+- `expiresAt`: `Date | null` (optional, default `null`; unset/null for open conflicts so TTL never expires unresolved conflicts; resolved conflicts expire after 90 days)
+- `schemaVersion`: `number` (required, default `1`)
+
+Indexes: unique `{ ownerId: 1, conflictId: 1 }` (`uniq_sync_conflicts_owner_conflict_id`); `{ ownerId: 1, status: 1, createdAt: -1 }` (`idx_sync_conflicts_owner_status_created`); `{ ownerId: 1, entityType: 1, entityPublicId: 1 }` (`idx_sync_conflicts_owner_entity`); TTL `{ expiresAt: 1 }` with `expireAfterSeconds: 0` (`ttl_sync_conflicts_expires_at`).
+
+### 3.8a `reading_goals`
+
+Purpose: per-user reading targets and timezone settings (migration `0003_annotations_vocab_activity_indexes.ts`).
+
+Fields (`packages/persistence/src/models/reading-goal.model.ts`):
+
+- `_id`: `ObjectId`
+- `ownerId`: `string` (required, max 128)
+- `dailyTargetMinutes`: `number` (optional, min `1`)
+- `weeklyTargetMinutes`: `number` (optional, min `1`)
+- `dailyTargetPages`: `number` (optional, min `1`)
+- `weeklyTargetPages`: `number` (optional, min `1`)
+- `timezone`: `string` (optional, max 64)
+- `updatedAt`: `Date` (required)
+- `revision`: `number` (required, min `0`, default `1`)
+- `schemaVersion`: `number` (required, default `1`)
+
+Indexes: unique `{ ownerId: 1 }` (`uniq_reading_goals_owner`).
 
 ### 3.14 `deletion_jobs`
 
@@ -209,6 +268,20 @@ Suggested fields: `_id`, `publicId` (UUID), `ownerId`, `state` (`pending` | `str
 
 Purpose: record applied database migration IDs, checksum, start/end time, result and operator/deployment reference. Prevent concurrent migration execution using a lease/lock mechanism appropriate to the deployment environment.
 
+### 3.15a `migration_locks`
+
+Purpose: lease/lock collection preventing concurrent database migration execution (migration `0001_identity_indexes.ts`).
+
+Fields (`packages/persistence/src/models/migration-lock.model.ts`):
+
+- `_id`: `ObjectId`
+- `lockId`: `string` (required, unique, indexed)
+- `ownerId`: `string` (required)
+- `acquiredAt`: `Date` (required)
+- `expiresAt`: `Date` (required)
+
+Indexes: unique `{ lockId: 1 }`.
+
 ## 4. Indexing guidance
 
 Indexes must be derived from actual endpoint queries and measured explain plans. Initial likely indexes:
@@ -223,14 +296,18 @@ Indexes must be derived from actual endpoint queries and measured explain plans.
 | `collection_memberships` | Unique `(ownerId, collectionId, bookId)`; `(ownerId, bookId)` |
 | `reading_progress` | Unique `(ownerId, bookId)`; `(ownerId, lastReadAt desc)` if queried |
 | `reading_sessions` | `(ownerId, startedAt desc)`; `(ownerId, bookId, startedAt desc)` |
+| `reading_goals` | Unique `(ownerId)` |
 | `annotations` | `(ownerId, bookId, updatedAt desc)`; `(ownerId, updatedAt)` / `(ownerId, revision)` (cross-book sync pull); `(ownerId, publicId)` unique |
 | `vocabulary_entries` | `(ownerId, normalizedTerm)`; `(ownerId, createdAt desc)`; `(ownerId, updatedAt)` / `(ownerId, revision)` (sync pull) |
 | `reviews` | Unique `(ownerId, bookId)` |
 | `ai_cache` | Unique cache key; TTL on `expiresAt` |
+| `ai_usage` | Unique `(bucketKey)`; TTL on `expiresAt` |
 | `sync_receipts` | Unique `(ownerId, operationId)`; TTL/retention index only after retry window is defined |
+| `sync_conflicts` | Unique `(ownerId, conflictId)`; `(ownerId, status, createdAt desc)`; `(ownerId, entityType, entityPublicId)`; TTL on `expiresAt` |
 | `deletion_jobs` | `(accountId, state)`; `(state, updatedAt)` for resumable job polling |
 | `export_jobs` | `(ownerId, createdAt desc)`; unique `(ownerId, publicId)` |
 | `migration_history` | Unique `migrationId` |
+| `migration_locks` | Unique `lockId` |
 
 Do not add indexes speculatively. Every index consumes storage and write work. Validate with query plans and the alpha test workload.
 

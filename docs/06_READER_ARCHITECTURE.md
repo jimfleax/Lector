@@ -75,7 +75,7 @@ Format adapter owns:
 
 ## 3. EPUB engine decision
 
-[T-14](./13_DECISION_LOG.md#3-technical-decisions-t-01-to-t-55) (EPUB engine selection: compare Readium Web and epub.js; Readium Web is the provisional preferred candidate) is provisional. Prototype Readium Web and epub.js before freezing the implementation choice.
+[T-14](./13_DECISION_LOG.md#3-technical-decisions-t-01-to-t-55) is **Accepted** as `foliate-js@1.0.1` per [ADR 0009](./adr/0009-epub-engine-readium-web.md), superseding the initial Readium Web vs `epub.js` prototype note below (retained as historical context).
 
 ### 3.1 Readium Web
 
@@ -107,7 +107,7 @@ Create a throwaway prototype using both engines and the same legal fixture corpu
 - Licensing, dependency health and long-term maintenance.
 - Build size and integration complexity.
 
-Decision criterion: choose the engine that meets Lector's test corpus and integration requirements with the smallest long-term maintenance burden. Readium is the preferred candidate only until this evidence exists.
+Decision criterion (historical): choose the engine that meets Lector's test corpus and integration requirements with the smallest long-term maintenance burden. **Outcome:** `foliate-js@1.0.1` is accepted per [ADR 0009](./adr/0009-epub-engine-readium-web.md).
 
 ## 4. PDF engine
 
@@ -132,7 +132,7 @@ Alpha-supported formats are **TXT, PDF, EPUB, and HTML**. Legacy converted forma
 
 | Format | Support tier | Initial strategy | Key validation |
 |---|---|---|---|
-| EPUB | Alpha | Chosen engine per T-14 bake-off (Readium Web vs epub.js) | EPUB2/3, TOC, anchors, layout, untrusted archive isolation |
+| EPUB | Alpha | `foliate-js@1.0.1` ([ADR 0009](./adr/0009-epub-engine-readium-web.md)) | EPUB2/3, TOC, anchors, layout, untrusted archive isolation |
 | PDF | Alpha | Mozilla PDF.js display layer | Text layer, zoom, page-space anchors, large/scanned PDF limits |
 | TXT | Alpha | Lightweight reader; detect encoding, normalize line endings, handle large files incrementally | Encoding correctness, offsets, large document memory |
 | HTML | Alpha | Sanitize and render in isolated context | Script removal, resource restrictions, CSS limits, link handling |
