@@ -74,6 +74,18 @@ export function ActivityView(props: ActivityViewProps) {
               <dt>Current streak</dt>
               <dd>{summary.currentStreakDays} days</dd>
             </div>
+            {summary.longestStreakDays !== undefined && (
+              <div>
+                <dt>Longest streak</dt>
+                <dd>{summary.longestStreakDays} days</dd>
+              </div>
+            )}
+            {summary.avgDailyMinutes !== undefined && (
+              <div>
+                <dt>Average daily reading</dt>
+                <dd>{summary.avgDailyMinutes} min</dd>
+              </div>
+            )}
             <div>
               <dt>Sessions</dt>
               <dd>{summary.totalSessions}</dd>
@@ -83,6 +95,60 @@ export function ActivityView(props: ActivityViewProps) {
               <dd>{summary.totalPagesRead}</dd>
             </div>
           </dl>
+
+          {summary.formatBreakdown !== undefined && summary.formatBreakdown.length > 0 && (
+            <section aria-label="Reading by format">
+              <h3>By Format</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Format</th>
+                    <th scope="col">Active Time</th>
+                    <th scope="col">Sessions</th>
+                    <th scope="col">Pages</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.formatBreakdown.map((item) => (
+                    <tr key={item.format}>
+                      <td>{item.format}</td>
+                      <td>{formatDurationMs(item.durationMs)}</td>
+                      <td>{item.sessionCount}</td>
+                      <td>{item.pagesRead}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+
+          {summary.bookBreakdown !== undefined && summary.bookBreakdown.length > 0 && (
+            <section aria-label="Reading by book">
+              <h3>By Book</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Book</th>
+                    <th scope="col">Format</th>
+                    <th scope="col">Active Time</th>
+                    <th scope="col">Sessions</th>
+                    <th scope="col">Pages</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.bookBreakdown.map((item) => (
+                    <tr key={item.bookId}>
+                      <td>{item.title}</td>
+                      <td>{item.format}</td>
+                      <td>{formatDurationMs(item.durationMs)}</td>
+                      <td>{item.sessionCount}</td>
+                      <td>{item.pagesRead}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
 
           {summary.dailyBuckets.length > 0 && (
             <section aria-label="Daily activity">
