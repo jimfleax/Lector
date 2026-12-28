@@ -490,21 +490,14 @@ export function AuthPanel({
       <section
         aria-label="Account session"
         aria-live="polite"
-        className={`${containerClass} flex flex-col items-center gap-3.5 text-center ${embedded ? "py-2" : "py-8"}`}
+        className={`flex w-full max-w-[392px] flex-col items-center gap-3.5 text-center ${embedded ? "py-2" : "py-8"}`}
       >
-        <p
-          className="m-0 italic text-[1.125rem] tracking-[0.005em]"
-          style={{
-            fontFamily: SERIF_FONT,
-            color: "var(--muted-foreground, #4b5a73)",
-          }}
-        >
+        <p className="m-0 font-display text-[1.125rem] italic tracking-[0.005em] text-[var(--muted-foreground)]">
           Checking your session…
         </p>
         <div
           aria-hidden="true"
-          className="relative h-[2px] w-20 overflow-hidden rounded-full"
-          style={{ backgroundColor: "rgba(57, 95, 162, 0.16)" }}
+          className="relative h-[2px] w-20 overflow-hidden rounded-full bg-[var(--dot-inactive)]"
         >
           <motion.div
             initial={{ x: "-100%" }}
@@ -514,8 +507,7 @@ export function AuthPanel({
               repeat: Number.POSITIVE_INFINITY,
               ease: "easeInOut",
             }}
-            className="absolute inset-0 rounded-full"
-            style={{ backgroundColor: "var(--ns-accent, #395fa2)" }}
+            className="absolute inset-0 rounded-full bg-[var(--ns-accent)]"
           />
         </div>
       </section>
