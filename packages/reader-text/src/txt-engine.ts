@@ -65,8 +65,8 @@ export interface TxtContainerLike {
   style?: Record<string, string>;
   setAttribute?(name: string, value: string): void;
   getAttribute?(name: string): string | null;
-  addEventListener?(type: string, listener: () => void): void;
-  removeEventListener?(type: string, listener: () => void): void;
+  addEventListener?(type: string, listener: (event?: unknown) => void): void;
+  removeEventListener?(type: string, listener: (event?: unknown) => void): void;
   contains?(node: unknown): boolean;
   ownerDocument?: {
     getSelection?(): {
@@ -335,14 +335,53 @@ export class TxtReaderEngine implements SelectableReaderEngine, DecoratableReade
         : undefined;
       this.setSelection(start, end, rect);
     };
+    const handleClick = (event?: unknown) => {
+      const sel = container.ownerDocument?.getSelection?.();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+        return;
+      }
+      const target = (
+        event as {
+          target?: {
+            closest?: (selector: string) => {
+              getAttribute(name: string): string | null;
+              getBoundingClientRect?(): {
+                readonly top: number;
+                readonly left: number;
+                readonly width: number;
+                readonly height: number;
+              };
+            } | null;
+          } | null;
+        }
+      )?.target;
+      const mark = target?.closest?.("mark[data-lector-highlight-id]");
+      if (!mark) {
+        return;
+      }
+      const decorationId = mark.getAttribute("data-lector-highlight-id");
+      if (!decorationId) {
+        return;
+      }
+      const rect = mark.getBoundingClientRect
+        ? normalizeViewportRect(mark.getBoundingClientRect())
+        : undefined;
+      this.emit({
+        type: "decorationclick",
+        decorationId,
+        ...(rect !== undefined ? { rect } : {}),
+      });
+    };
     const events = ["mouseup", "touchend", "keyup"] as const;
     for (const evt of events) {
       container.addEventListener(evt, readSelection);
     }
+    container.addEventListener("click", handleClick);
     this.selectionListenerCleanup = () => {
       for (const evt of events) {
         container.removeEventListener?.(evt, readSelection);
       }
+      container.removeEventListener?.("click", handleClick);
     };
   }
 

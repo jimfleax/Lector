@@ -336,7 +336,7 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
     );
   }
   rules.push(
-    "mark[data-lector-highlight-id] { color: inherit !important; border-radius: 2px; padding: 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }",
+    "mark[data-lector-highlight-id] { color: inherit !important; border-radius: 2px; padding: 0; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: filter 120ms ease; } mark[data-lector-highlight-id]:hover { filter: brightness(0.95); }",
   );
   return rules.join(" ");
 }
@@ -363,6 +363,7 @@ export class FoliateEpubEngine
   private iframeKeydownCleanup: (() => void) | null = null;
   private iframeSelectionCleanup: (() => void) | null = null;
   private iframePointerCleanup: (() => void) | null = null;
+  private iframeClickCleanup: (() => void) | null = null;
   private reflowRafId: number | null = null;
   private readonly registeredFonts = new Map<
     string,
@@ -562,6 +563,8 @@ export class FoliateEpubEngine
           this.iframeSelectionCleanup = null;
           this.iframePointerCleanup?.();
           this.iframePointerCleanup = null;
+          this.iframeClickCleanup?.();
+          this.iframeClickCleanup = null;
           const detail = (event as CustomEvent<{ doc?: IframeDocLike; index?: number }>).detail;
           const doc = detail?.doc;
           if (!doc) return;
@@ -606,7 +609,20 @@ export class FoliateEpubEngine
             doc.removeEventListener?.("keydown", forwardKey);
           };
 
-          const forwardOutsidePointerDown = () => {
+          const findHighlightMark = (target: unknown) => {
+            const el = target as {
+              closest?: (selector: string) => {
+                getAttribute(name: string): string | null;
+                getBoundingClientRect?(): DomRectLike;
+              } | null;
+            } | null;
+            return el?.closest?.("mark[data-lector-highlight-id]") ?? null;
+          };
+
+          const forwardOutsidePointerDown = (e: KeyEventLike) => {
+            if (findHighlightMark(e.target)) {
+              return;
+            }
             const win = (globalThis as { window?: GlobalWindowLike }).window;
             if (!win || typeof win.dispatchEvent !== "function") {
               return;
@@ -617,15 +633,44 @@ export class FoliateEpubEngine
                 : new Event("lector-reader-iframe-pointerdown");
             win.dispatchEvent(evt);
           };
-          doc.addEventListener(
-            "pointerdown",
-            forwardOutsidePointerDown as (event: KeyEventLike) => void,
-          );
+          doc.addEventListener("pointerdown", forwardOutsidePointerDown);
           this.iframePointerCleanup = () => {
-            doc.removeEventListener?.(
-              "pointerdown",
-              forwardOutsidePointerDown as (event: KeyEventLike) => void,
-            );
+            doc.removeEventListener?.("pointerdown", forwardOutsidePointerDown);
+          };
+
+          const handleHighlightClick = (e: KeyEventLike) => {
+            if (gen !== this.openGeneration) {
+              return;
+            }
+            const sel = doc.getSelection?.();
+            if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+              return;
+            }
+            const mark = findHighlightMark(e.target);
+            if (!mark) {
+              return;
+            }
+            const decorationId = mark.getAttribute("data-lector-highlight-id");
+            if (!decorationId) {
+              return;
+            }
+            const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect?.();
+            const rect = mark.getBoundingClientRect
+              ? normalizeViewportRect(
+                  mark.getBoundingClientRect(),
+                  frameRect?.left ?? 0,
+                  frameRect?.top ?? 0,
+                )
+              : undefined;
+            this.emit({
+              type: "decorationclick",
+              decorationId,
+              ...(rect !== undefined ? { rect } : {}),
+            });
+          };
+          doc.addEventListener("click", handleHighlightClick);
+          this.iframeClickCleanup = () => {
+            doc.removeEventListener?.("click", handleHighlightClick);
           };
 
           const readSelectionFromDoc = () => {
@@ -880,6 +925,8 @@ export class FoliateEpubEngine
     this.iframeSelectionCleanup = null;
     this.iframePointerCleanup?.();
     this.iframePointerCleanup = null;
+    this.iframeClickCleanup?.();
+    this.iframeClickCleanup = null;
     if (this.foliateView) {
       if (this.relocateListener && this.foliateView.removeEventListener) {
         this.foliateView.removeEventListener("relocate", this.relocateListener);

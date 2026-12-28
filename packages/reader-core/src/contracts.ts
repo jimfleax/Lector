@@ -153,10 +153,20 @@ export interface ReaderCapabilities {
   readonly toc?: boolean | undefined;
 }
 
+export interface ReaderDecorationClick {
+  readonly decorationId: string;
+  readonly rect?: SelectionViewportRect | undefined;
+}
+
 export type ReaderEvent =
   | { readonly type: "ready"; readonly capabilities: ReaderCapabilities }
   | { readonly type: "locationchange"; readonly locator: ReaderLocator }
   | { readonly type: "selectionchange"; readonly selection: ReaderSelection | null }
+  | {
+      readonly type: "decorationclick";
+      readonly decorationId: string;
+      readonly rect?: SelectionViewportRect | undefined;
+    }
   | { readonly type: "capabilitieschange"; readonly capabilities: ReaderCapabilities }
   | { readonly type: "error"; readonly error: Error };
 

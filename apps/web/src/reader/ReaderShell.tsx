@@ -421,27 +421,29 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const lastSyncedFontKeyRef = useRef<string | null>(null);
   const [fontReadyBookId, setFontReadyBookId] = useState<string | null>(null);
+  const registerFontFaceFn = hasFontFaceHook(controller) ? controller.registerFontFace : undefined;
+  const applyPresentationFn = controller.applyPresentation;
+  const controllerStatus = controller.status;
 
   useEffect(() => {
     const selected = fonts.selectedFont;
-    if (controller.status !== "ready") {
+    if (controllerStatus !== "ready") {
       return;
     }
     const fontSyncKey = `${book.publicId}:${selected.id}`;
-    if (lastSyncedFontKeyRef.current === fontSyncKey) {
+    const isInitialBookLoad = fontReadyBookId !== book.publicId;
+    if (lastSyncedFontKeyRef.current === fontSyncKey && !isInitialBookLoad) {
       return;
     }
     lastSyncedFontKeyRef.current = fontSyncKey;
 
     let cancelled = false;
-    const isInitialBookLoad = fontReadyBookId !== book.publicId;
+    let settled = false;
     const markReadyAfterPaint = () => {
-      if (cancelled) {
+      if (cancelled || settled || !isInitialBookLoad) {
         return;
       }
-      if (!isInitialBookLoad) {
-        return;
-      }
+      settled = true;
       if (typeof requestAnimationFrame === "function") {
         requestAnimationFrame(() => {
           if (!cancelled) {
@@ -454,16 +456,16 @@ export function ReaderShell(props: ReaderShellProps) {
     };
 
     // Safety cap so an offline or failing font fetch never traps the reader on the loader.
-    const fallbackTimer = isInitialBookLoad ? setTimeout(markReadyAfterPaint, 4_000) : null;
+    const fallbackTimer = isInitialBookLoad ? setTimeout(markReadyAfterPaint, 2_500) : null;
 
     const loadAndApply = async () => {
       try {
-        await controller.applyPresentation({ fontFamily: selected.family });
+        await applyPresentationFn({ fontFamily: selected.family });
       } catch {
         // Ignore presentation errors on closed/switching books.
       }
 
-      if (hasFontFaceHook(controller)) {
+      if (registerFontFaceFn) {
         const registerTasks: Promise<unknown>[] = [];
         if (selected.id === BUNDLED_DEFAULT_FONT.id) {
           const faceRules = findBundledFontFaceRules(selected.family);
@@ -475,7 +477,7 @@ export function ReaderShell(props: ReaderShellProps) {
                   if (!buffer || cancelled) {
                     return;
                   }
-                  await controller.registerFontFace(selected.family, buffer, {
+                  await registerFontFaceFn(selected.family, buffer, {
                     weight: rule.weight,
                     style: rule.style,
                     ...(rule.unicodeRange ? { unicodeRange: rule.unicodeRange } : {}),
@@ -499,7 +501,7 @@ export function ReaderShell(props: ReaderShellProps) {
                   return;
                 }
                 const buffer = await blob.arrayBuffer();
-                await controller.registerFontFace(selected.family, buffer, {
+                await registerFontFaceFn(selected.family, buffer, {
                   weight: String(weight),
                   style,
                 });
@@ -526,7 +528,14 @@ export function ReaderShell(props: ReaderShellProps) {
         clearTimeout(fallbackTimer);
       }
     };
-  }, [book.publicId, controller, fontReadyBookId, fonts.selectedFont]);
+  }, [
+    applyPresentationFn,
+    book.publicId,
+    controllerStatus,
+    fontReadyBookId,
+    fonts.selectedFont,
+    registerFontFaceFn,
+  ]);
 
   const hasActiveAiPanelState =
     ai !== undefined && (ai.pendingConsent !== null || ai.result !== null || ai.error !== null);
@@ -579,6 +588,29 @@ export function ReaderShell(props: ReaderShellProps) {
   const activeSelectionPrefix = controller.selection?.prefix ?? domSelection?.prefix;
   const activeSelectionSuffix = controller.selection?.suffix ?? domSelection?.suffix;
   const activeSelectionRect = controller.selection?.rect ?? domSelection?.rect;
+
+  // Clicking an existing highlight reselects it with JUST the floating strip
+  // (no auto-lookup sidebar) and shows its current color swatch as active.
+  const activeHighlight = useMemo(() => {
+    const click = controller.activeDecorationClick;
+    if (!click || !annotationsEnabled) {
+      return null;
+    }
+    const found = annotations.items.find(
+      (item) =>
+        item.publicId === click.decorationId && item.type === "highlight" && item.color !== "none",
+    );
+    return found ?? null;
+  }, [annotations.items, annotationsEnabled, controller.activeDecorationClick]);
+
+  const activeHighlightColor: SelectableHighlightColor | undefined =
+    activeHighlight && activeHighlight.color !== "none" ? activeHighlight.color : undefined;
+  const isEditingHighlight = activeSelectionText === null && activeHighlight !== null;
+  const stripText = activeSelectionText ?? activeHighlight?.selectedText ?? null;
+  const stripPrefix = activeSelectionText !== null ? activeSelectionPrefix : undefined;
+  const stripSuffix = activeSelectionText !== null ? activeSelectionSuffix : undefined;
+  const stripRect =
+    activeSelectionText !== null ? activeSelectionRect : controller.activeDecorationClick?.rect;
 
   const cancelPendingAutoLookup = useCallback(() => {
     if (autoLookupTimerRef.current !== null) {
@@ -733,6 +765,7 @@ export function ReaderShell(props: ReaderShellProps) {
         !document.getElementById("lector-book-content")?.contains(target)
       ) {
         setDomSelection(null);
+        controller.clearActiveDecorationClick?.();
       }
     };
     const handleIframePointerDown = () => {
@@ -743,6 +776,7 @@ export function ReaderShell(props: ReaderShellProps) {
       setNoteDraft(null);
       setNoteText("");
       setVocabDraft(null);
+      controller.clearActiveDecorationClick?.();
     };
     document.addEventListener("pointerdown", handleHostPointerDown);
     window.addEventListener("lector-reader-iframe-pointerdown", handleIframePointerDown);
@@ -750,7 +784,7 @@ export function ReaderShell(props: ReaderShellProps) {
       document.removeEventListener("pointerdown", handleHostPointerDown);
       window.removeEventListener("lector-reader-iframe-pointerdown", handleIframePointerDown);
     };
-  }, []);
+  }, [controller.clearActiveDecorationClick]);
 
   // Debounced context-aware auto-lookup when text selection settles
   useEffect(() => {
@@ -912,39 +946,80 @@ export function ReaderShell(props: ReaderShellProps) {
   }, [annotations, annotationsEnabled, book.publicId, controller.locator]);
 
   const handleHighlight = (color: SelectableHighlightColor) => {
-    if (!annotationsEnabled || !controller.selection) {
+    if (!annotationsEnabled) {
       return;
     }
     cancelPendingAutoLookup();
-    const selection = controller.selection;
-    void annotations
-      .createAnnotation({
-        bookId: book.publicId,
-        type: "highlight",
+    if (controller.selection) {
+      const selection = controller.selection;
+      void annotations
+        .createAnnotation({
+          bookId: book.publicId,
+          type: "highlight",
+          color,
+          location: toContractAnchor(selection.locator.native),
+          ...(selection.text !== "" ? { selectedText: selection.text } : {}),
+        })
+        .then((created) => {
+          if (created !== null) {
+            controller.clearSelection();
+            setDomSelection(null);
+          }
+        });
+      return;
+    }
+    if (activeHighlight) {
+      if (activeHighlight.color === color) {
+        void annotations.deleteAnnotation(activeHighlight.publicId).then((ok) => {
+          if (ok) {
+            controller.clearActiveDecorationClick?.();
+          }
+        });
+        return;
+      }
+      void annotations.updateAnnotation(activeHighlight.publicId, {
         color,
-        location: toContractAnchor(selection.locator.native),
-        ...(selection.text !== "" ? { selectedText: selection.text } : {}),
-      })
-      .then((created) => {
-        if (created !== null) {
-          controller.clearSelection();
-          setDomSelection(null);
-        }
+        baseRevision: activeHighlight.revision,
       });
+    }
+  };
+
+  const handleDeleteActiveHighlight = () => {
+    if (!annotationsEnabled || !activeHighlight) {
+      return;
+    }
+    void annotations.deleteAnnotation(activeHighlight.publicId).then((ok) => {
+      if (ok) {
+        controller.clearActiveDecorationClick?.();
+      }
+    });
   };
 
   const handleStartNote = () => {
-    if (!annotationsEnabled || !controller.selection) {
+    if (!annotationsEnabled) {
       return;
     }
     cancelPendingAutoLookup();
-    setNoteDraft({
-      location: toContractAnchor(controller.selection.locator.native),
-      ...(controller.selection.text !== "" ? { selectedText: controller.selection.text } : {}),
-    });
-    setNoteText("");
-    controller.clearSelection();
-    setDomSelection(null);
+    if (controller.selection) {
+      setNoteDraft({
+        location: toContractAnchor(controller.selection.locator.native),
+        ...(controller.selection.text !== "" ? { selectedText: controller.selection.text } : {}),
+      });
+      setNoteText("");
+      controller.clearSelection();
+      setDomSelection(null);
+      return;
+    }
+    if (activeHighlight) {
+      setNoteDraft({
+        location: activeHighlight.location,
+        ...(activeHighlight.selectedText !== undefined
+          ? { selectedText: activeHighlight.selectedText }
+          : {}),
+      });
+      setNoteText(activeHighlight.note ?? "");
+      controller.clearActiveDecorationClick?.();
+    }
   };
 
   const handleSaveNote = (event: FormEvent<HTMLFormElement>) => {
@@ -974,23 +1049,33 @@ export function ReaderShell(props: ReaderShellProps) {
   };
 
   const handleStartSaveWord = () => {
-    if (!vocabularyEnabled || !controller.selection) {
+    if (!vocabularyEnabled) {
       return;
     }
     cancelPendingAutoLookup();
-    const ctxParts = [
-      controller.selection.prefix,
-      controller.selection.text,
-      controller.selection.suffix,
-    ]
-      .filter((part): part is string => part !== undefined && part.trim() !== "")
-      .join(" ");
-    setVocabDraft({
-      term: controller.selection.text,
-      context: ctxParts || controller.selection.text,
-    });
-    controller.clearSelection();
-    setDomSelection(null);
+    if (controller.selection) {
+      const ctxParts = [
+        controller.selection.prefix,
+        controller.selection.text,
+        controller.selection.suffix,
+      ]
+        .filter((part): part is string => part !== undefined && part.trim() !== "")
+        .join(" ");
+      setVocabDraft({
+        term: controller.selection.text,
+        context: ctxParts || controller.selection.text,
+      });
+      controller.clearSelection();
+      setDomSelection(null);
+      return;
+    }
+    if (activeHighlight?.selectedText) {
+      setVocabDraft({
+        term: activeHighlight.selectedText,
+        context: activeHighlight.selectedText,
+      });
+      controller.clearActiveDecorationClick?.();
+    }
   };
 
   const handleSaveWordFromLookup = useCallback(
@@ -1009,16 +1094,6 @@ export function ReaderShell(props: ReaderShellProps) {
     },
     [lookupSelection, vocabularyEnabled],
   );
-
-  const handleCopySelection = useCallback(() => {
-    cancelPendingAutoLookup();
-    if (!activeSelectionText) {
-      return;
-    }
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(activeSelectionText).catch(() => {});
-    }
-  }, [activeSelectionText, cancelPendingAutoLookup]);
 
   const handleSaveVocab = async (input: CreateVocabularyRequest) => {
     const created = await vocabulary.createEntry(input);
@@ -1087,6 +1162,10 @@ export function ReaderShell(props: ReaderShellProps) {
       setVocabDraft(null);
       return;
     }
+    if (activeHighlight !== null) {
+      controller.clearActiveDecorationClick?.();
+      return;
+    }
     if (sidebarOpen) {
       setSidebarOpen(false);
       return;
@@ -1098,7 +1177,16 @@ export function ReaderShell(props: ReaderShellProps) {
     if (prefs.readerMode) {
       prefs.setReaderMode(false);
     }
-  }, [noteDraft, prefs, shortcutsOpen, sidebarOpen, tocOpen, vocabDraft]);
+  }, [
+    activeHighlight,
+    controller.clearActiveDecorationClick,
+    noteDraft,
+    prefs,
+    shortcutsOpen,
+    sidebarOpen,
+    tocOpen,
+    vocabDraft,
+  ]);
 
   const hasToc = controller.controls.showToc && controller.toc.length > 0;
   const firstTocItem = hasToc ? controller.toc[0] : undefined;
@@ -1161,42 +1249,36 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const showSelectionPopover =
     (annotationsEnabled || vocabularyEnabled || hasAiIntegration) &&
-    activeSelectionText !== null &&
-    activeSelectionText.trim() !== "";
-  const showAiActions =
-    hasAiIntegration && activeSelectionText !== null && activeSelectionText.trim() !== "";
+    ((stripText !== null && stripText.trim() !== "") || isEditingHighlight);
+  const showAiActions = hasAiIntegration && stripText !== null && stripText.trim() !== "";
 
   const handleAiAction = (task: AiDraftRequest["task"]) => {
-    if (!activeSelectionText) {
+    if (!stripText) {
       return;
     }
-    lastAutoLookupKeyRef.current = activeSelectionText.trim();
-    dispatchAiRequest(task, activeSelectionText, activeSelectionPrefix, activeSelectionSuffix, {
+    lastAutoLookupKeyRef.current = stripText.trim();
+    dispatchAiRequest(task, stripText, stripPrefix, stripSuffix, {
       allowRememberedConsent: true,
     });
   };
 
   const floatingStripStyle = useMemo(() => {
     if (
-      !activeSelectionRect ||
+      !stripRect ||
       typeof window === "undefined" ||
       window.innerWidth <= 0 ||
       window.innerHeight <= 0
     ) {
       return undefined;
     }
-    const pos = computeFloatingStripPosition(
-      activeSelectionRect,
-      window.innerWidth,
-      window.innerHeight,
-    );
+    const pos = computeFloatingStripPosition(stripRect, window.innerWidth, window.innerHeight);
     return {
       position: "fixed" as const,
       top: `${pos.top}px`,
       left: `${pos.left}px`,
       zIndex: 40,
     };
-  }, [activeSelectionRect]);
+  }, [stripRect]);
 
   const showSidebarPanel =
     (hasAiIntegration || annotationsEnabled || onSaveReview !== undefined) && sidebarOpen;
@@ -1640,22 +1722,39 @@ export function ReaderShell(props: ReaderShellProps) {
                 className="pointer-events-auto"
               >
                 <SelectionPopover
-                  selectedText={activeSelectionText ?? undefined}
+                  selectedText={stripText ?? undefined}
+                  activeColor={isEditingHighlight ? activeHighlightColor : undefined}
                   disabled={annotations.busy || vocabulary.busy}
                   aiBusy={effectiveAiBusy}
-                  showAnnotations={annotationsEnabled && controller.selection !== null}
-                  showVocabulary={vocabularyEnabled && controller.selection !== null}
+                  showAnnotations={
+                    annotationsEnabled && (controller.selection !== null || isEditingHighlight)
+                  }
+                  showVocabulary={
+                    vocabularyEnabled &&
+                    (controller.selection !== null || Boolean(activeHighlight?.selectedText))
+                  }
                   onHighlight={handleHighlight}
+                  onDelete={isEditingHighlight ? handleDeleteActiveHighlight : undefined}
                   onAddNote={handleStartNote}
                   onSaveWord={handleStartSaveWord}
                   onDefine={showAiActions ? () => handleAiAction("define") : undefined}
                   onExplain={showAiActions ? () => handleAiAction("explain") : undefined}
                   onTranslate={showAiActions ? () => handleAiAction("translate") : undefined}
                   onSummarize={showAiActions ? () => handleAiAction("summarize") : undefined}
-                  onCopy={handleCopySelection}
+                  onCopy={() => {
+                    cancelPendingAutoLookup();
+                    if (
+                      stripText &&
+                      typeof navigator !== "undefined" &&
+                      navigator.clipboard?.writeText
+                    ) {
+                      void navigator.clipboard.writeText(stripText).catch(() => {});
+                    }
+                  }}
                   onDismiss={() => {
                     cancelPendingAutoLookup();
                     controller.clearSelection();
+                    controller.clearActiveDecorationClick?.();
                     setDomSelection(null);
                   }}
                 />

@@ -1,4 +1,8 @@
-import type { ReaderColumnCount } from "@lector/reader-core";
+import type {
+  PdfZoomMode,
+  ReaderColumnCount,
+  ReaderPresentationSettings,
+} from "@lector/reader-core";
 import { useCallback, useEffect, useState } from "react";
 import { readStoredAutoLookup, writeStoredAutoLookup } from "@/ai/auto-lookup.js";
 import { READER_THEMES, type ReaderThemeId } from "./reader-themes.js";
@@ -6,6 +10,8 @@ import { READER_THEMES, type ReaderThemeId } from "./reader-themes.js";
 export const READER_MODE_PREFS_STORAGE_KEY = "lector:reader-mode-prefs:v1";
 export const READER_THEME_STORAGE_KEY = "lector:reader-theme:v1";
 export const READER_COLUMN_COUNT_STORAGE_KEY = "lector:reader-column-count:v1";
+export const READER_PRESENTATION_STORAGE_KEY = "lector:reader-presentation:v1";
+export const READER_ZOOM_STORAGE_KEY = "lector:reader-zoom:v1";
 export const DEFAULT_READER_COLUMN_COUNT: ReaderColumnCount = 2;
 
 export interface ReaderPinPrefs {
@@ -142,6 +148,150 @@ export function writeStoredColumnCount(
   }
   try {
     storage.setItem(READER_COLUMN_COUNT_STORAGE_KEY, String(columnCount));
+  } catch {
+    // Ignore quota/private-mode storage failures cleanly.
+  }
+}
+
+function clampFinite(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return undefined;
+  }
+  return Math.max(min, Math.min(max, value));
+}
+
+export function readStoredPresentation(
+  storage: Storage | null = getSafeStorage(),
+): Partial<ReaderPresentationSettings> {
+  if (!storage) {
+    return {};
+  }
+  try {
+    const raw = storage.getItem(READER_PRESENTATION_STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") {
+      return {};
+    }
+    const candidate = parsed as Record<string, unknown>;
+    const layout =
+      candidate.layout === "paginated" || candidate.layout === "scroll"
+        ? candidate.layout
+        : undefined;
+    const columnCount =
+      candidate.columnCount === 1 || candidate.columnCount === 2
+        ? candidate.columnCount
+        : undefined;
+    const fontSize = clampFinite(candidate.fontSize, 10, 40);
+    const lineHeight = clampFinite(candidate.lineHeight, 1.0, 2.4);
+    const margins = clampFinite(candidate.margins, 0, 96);
+    const measureCh = clampFinite(candidate.measureCh, 40, 90);
+    const letterSpacing = clampFinite(candidate.letterSpacing, -0.05, 0.2);
+    const textAlign =
+      candidate.textAlign === "left" || candidate.textAlign === "justify"
+        ? candidate.textAlign
+        : undefined;
+    const theme =
+      typeof candidate.theme === "string" && candidate.theme in READER_THEMES
+        ? (candidate.theme as ReaderThemeId)
+        : undefined;
+
+    return {
+      ...(layout !== undefined ? { layout } : {}),
+      ...(columnCount !== undefined ? { columnCount } : {}),
+      ...(theme !== undefined ? { theme } : {}),
+      ...(fontSize !== undefined ? { fontSize } : {}),
+      ...(lineHeight !== undefined ? { lineHeight } : {}),
+      ...(margins !== undefined ? { margins } : {}),
+      ...(measureCh !== undefined ? { measureCh } : {}),
+      ...(letterSpacing !== undefined ? { letterSpacing } : {}),
+      ...(textAlign !== undefined ? { textAlign } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function writeStoredPresentation(
+  settings: ReaderPresentationSettings,
+  storage: Storage | null = getSafeStorage(),
+): void {
+  if (!storage) {
+    return;
+  }
+  try {
+    const payload: Record<string, unknown> = {};
+    if (settings.layout === "paginated" || settings.layout === "scroll") {
+      payload.layout = settings.layout;
+    }
+    if (settings.columnCount === 1 || settings.columnCount === 2) {
+      payload.columnCount = settings.columnCount;
+    }
+    if (typeof settings.theme === "string" && settings.theme in READER_THEMES) {
+      payload.theme = settings.theme;
+    }
+    const fontSize = clampFinite(settings.fontSize, 10, 40);
+    if (fontSize !== undefined) payload.fontSize = fontSize;
+    const lineHeight = clampFinite(settings.lineHeight, 1.0, 2.4);
+    if (lineHeight !== undefined) payload.lineHeight = lineHeight;
+    const margins = clampFinite(settings.margins, 0, 96);
+    if (margins !== undefined) payload.margins = margins;
+    const measureCh = clampFinite(settings.measureCh, 40, 90);
+    if (measureCh !== undefined) payload.measureCh = measureCh;
+    const letterSpacing = clampFinite(settings.letterSpacing, -0.05, 0.2);
+    if (letterSpacing !== undefined) payload.letterSpacing = letterSpacing;
+    if (settings.textAlign === "left" || settings.textAlign === "justify") {
+      payload.textAlign = settings.textAlign;
+    }
+    storage.setItem(READER_PRESENTATION_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore quota/private-mode storage failures cleanly.
+  }
+}
+
+export function readStoredZoom(storage: Storage | null = getSafeStorage()): PdfZoomMode {
+  if (!storage) {
+    return { mode: "fit-width" };
+  }
+  try {
+    const raw = storage.getItem(READER_ZOOM_STORAGE_KEY);
+    if (!raw) {
+      return { mode: "fit-width" };
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") {
+      return { mode: "fit-width" };
+    }
+    const candidate = parsed as Record<string, unknown>;
+    if (candidate.mode === "fit-width" || candidate.mode === "fit-page") {
+      return { mode: candidate.mode };
+    }
+    if (
+      candidate.mode === "custom" &&
+      typeof candidate.scale === "number" &&
+      Number.isFinite(candidate.scale) &&
+      candidate.scale >= 0.25 &&
+      candidate.scale <= 5
+    ) {
+      return { mode: "custom", scale: candidate.scale };
+    }
+    return { mode: "fit-width" };
+  } catch {
+    return { mode: "fit-width" };
+  }
+}
+
+export function writeStoredZoom(
+  zoom: PdfZoomMode,
+  storage: Storage | null = getSafeStorage(),
+): void {
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.setItem(READER_ZOOM_STORAGE_KEY, JSON.stringify(zoom));
   } catch {
     // Ignore quota/private-mode storage failures cleanly.
   }

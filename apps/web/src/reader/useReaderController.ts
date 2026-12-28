@@ -6,11 +6,13 @@ import {
   type ReaderAnchor,
   type ReaderCapabilities,
   type ReaderDecoration,
+  type ReaderDecorationClick,
   type ReaderEngine,
   type ReaderLocator,
   type ReaderPresentationSettings,
   type ReaderSelection,
   type TocItem,
+  ONE_COLUMN_LAYOUT_SCALE,
   TWO_COLUMN_LAYOUT_SCALE,
   type ZoomableReaderEngine,
   adaptPresentationForColumnChange,
@@ -37,6 +39,17 @@ import {
   createEngineForFormat,
   createReadableBinarySourceFromFile,
 } from "./createEngineForFormat.js";
+import {
+  readPrefersDark,
+  readStoredColumnCount,
+  readStoredPresentation,
+  readStoredTheme,
+  readStoredZoom,
+  writeStoredColumnCount,
+  writeStoredPresentation,
+  writeStoredTheme,
+  writeStoredZoom,
+} from "./useReaderPreferences.js";
 
 export { fromContractAnchor, toContractAnchor } from "./anchor-adapters.js";
 
@@ -95,6 +108,7 @@ export interface BindReaderEngineEventsOptions {
   readonly onLocatorChange: (locator: ReaderLocator) => void;
   readonly onProgressChange: (progress: number) => void;
   readonly onSelectionChange: (selection: ReaderSelection | null) => void;
+  readonly onDecorationClick?: ((click: ReaderDecorationClick | null) => void) | undefined;
   readonly onError: (message: string) => void;
   readonly onActivityEvent?: (event: ReaderActivityEvent) => void;
   readonly shouldSyncProgress?: () => boolean;
@@ -112,6 +126,7 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
     onLocatorChange,
     onProgressChange,
     onSelectionChange,
+    onDecorationClick,
     onError,
     onActivityEvent,
     shouldSyncProgress,
@@ -158,10 +173,20 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
       case "selectionchange": {
         const timestamp = new Date().toISOString();
         onSelectionChange(event.selection);
+        if (event.selection !== null) {
+          onDecorationClick?.(null);
+        }
         onActivityEvent?.({
           type: "selectionchange",
           selection: event.selection,
           timestamp,
+        });
+        break;
+      }
+      case "decorationclick": {
+        onDecorationClick?.({
+          decorationId: event.decorationId,
+          ...(event.rect !== undefined ? { rect: event.rect } : {}),
         });
         break;
       }
@@ -316,6 +341,7 @@ export interface UseReaderControllerResult {
   readonly progress: number;
   readonly toc: readonly TocItem[];
   readonly selection: ReaderSelection | null;
+  readonly activeDecorationClick?: ReaderDecorationClick | null | undefined;
   readonly presentation: ReaderPresentationSettings;
   readonly zoom: PdfZoomMode;
   readonly errorMessage: string | null;
@@ -329,6 +355,7 @@ export interface UseReaderControllerResult {
   setZoom(zoom: PdfZoomMode): Promise<void>;
   stepPage(delta: -1 | 1): Promise<void>;
   clearSelection(): void;
+  clearActiveDecorationClick?(): void;
   applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void>;
   registerFontFace?(
     family: string,
@@ -391,16 +418,35 @@ export function useReaderController(
   );
   const [toc, setToc] = useState<readonly TocItem[]>([]);
   const [selection, setSelection] = useState<ReaderSelection | null>(null);
-  const [presentation, setPresentation] = useState<ReaderPresentationSettings>({
-    layout: book.format === "pdf" || book.format === "epub" ? "paginated" : "scroll",
-    columnCount: 2,
-    theme: "light",
-    fontSize: 18,
-    lineHeight: TWO_COLUMN_LAYOUT_SCALE.defaultLineHeight,
-    margins: TWO_COLUMN_LAYOUT_SCALE.margins.defaultValue,
-    measureCh: TWO_COLUMN_LAYOUT_SCALE.measureCh.defaultValue,
+  const [activeDecorationClick, setActiveDecorationClick] = useState<ReaderDecorationClick | null>(
+    null,
+  );
+  const [presentation, setPresentation] = useState<ReaderPresentationSettings>(() => {
+    const stored = readStoredPresentation();
+    const storedCols = stored.columnCount ?? readStoredColumnCount();
+    const storedTheme = stored.theme ?? readStoredTheme(readPrefersDark());
+    const defaultLayout =
+      book.format === "pdf"
+        ? "paginated"
+        : book.format === "epub"
+          ? (stored.layout ?? "paginated")
+          : "scroll";
+    const scale = storedCols === 1 ? ONE_COLUMN_LAYOUT_SCALE : TWO_COLUMN_LAYOUT_SCALE;
+    return {
+      layout: defaultLayout,
+      columnCount: storedCols,
+      theme: storedTheme,
+      fontSize: stored.fontSize ?? 18,
+      lineHeight: stored.lineHeight ?? scale.defaultLineHeight,
+      margins: stored.margins ?? scale.margins.defaultValue,
+      measureCh: stored.measureCh ?? scale.measureCh.defaultValue,
+      ...(stored.letterSpacing !== undefined ? { letterSpacing: stored.letterSpacing } : {}),
+      ...(stored.textAlign !== undefined ? { textAlign: stored.textAlign } : {}),
+    };
   });
-  const [zoom, setZoomState] = useState<PdfZoomMode>({ mode: "fit-width" });
+  const [zoom, setZoomState] = useState<PdfZoomMode>(() => readStoredZoom());
+  const zoomRef = useRef<PdfZoomMode>(zoom);
+  zoomRef.current = zoom;
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const presentationRef = useRef(presentation);
   presentationRef.current = presentation;
@@ -525,6 +571,7 @@ export function useReaderController(
       onLocatorChange: setLocator,
       onProgressChange: setProgress,
       onSelectionChange: setSelection,
+      onDecorationClick: setActiveDecorationClick,
       onError: setErrorMessage,
       shouldSyncProgress: () => !isRestoringProgressRef.current,
       onActivityEvent: (event) => {
@@ -610,6 +657,9 @@ export function useReaderController(
       // Apply presentation (font size, line height, margins, theme) BEFORE restoring anchor
       // so page breaks match the saved fraction and reopen lands on the exact page.
       await engine.applyPresentation(presentationRef.current);
+      if (isZoomableEngine(engine)) {
+        await engine.setZoom(zoomRef.current).catch(() => {});
+      }
 
       if (anchorToRestore) {
         await engine.goTo(fromContractAnchor(anchorToRestore)).catch(() => {});
@@ -707,6 +757,20 @@ export function useReaderController(
     const nextSettings = adaptPresentationForColumnChange(presentationRef.current, settings);
     presentationRef.current = nextSettings;
     setPresentation(nextSettings);
+    writeStoredPresentation(nextSettings);
+    if (nextSettings.columnCount === 1 || nextSettings.columnCount === 2) {
+      writeStoredColumnCount(nextSettings.columnCount);
+    }
+    if (
+      nextSettings.theme === "warm-paper" ||
+      nextSettings.theme === "crisp-daylight" ||
+      nextSettings.theme === "sepia-paper" ||
+      nextSettings.theme === "soft-sage" ||
+      nextSettings.theme === "matte-charcoal" ||
+      nextSettings.theme === "night-amber"
+    ) {
+      writeStoredTheme(nextSettings.theme);
+    }
     const engine = engineRef.current;
     if (!engine) {
       return;
@@ -719,7 +783,9 @@ export function useReaderController(
   }, []);
 
   const setZoom = useCallback(async (nextZoom: PdfZoomMode) => {
+    zoomRef.current = nextZoom;
     setZoomState(nextZoom);
+    writeStoredZoom(nextZoom);
     const engine = engineRef.current;
     if (!engine || !isZoomableEngine(engine)) {
       return;
@@ -770,6 +836,10 @@ export function useReaderController(
     setSelection(null);
   }, []);
 
+  const clearActiveDecorationClick = useCallback(() => {
+    setActiveDecorationClick(null);
+  }, []);
+
   const applyDecorations = useCallback(async (decorations: readonly ReaderDecoration[]) => {
     try {
       await applyEngineDecorations(engineRef.current, decorations);
@@ -810,6 +880,7 @@ export function useReaderController(
     progress,
     toc,
     selection,
+    activeDecorationClick,
     presentation,
     zoom,
     errorMessage,
@@ -823,6 +894,7 @@ export function useReaderController(
     setZoom,
     stepPage,
     clearSelection,
+    clearActiveDecorationClick,
     applyDecorations,
     registerFontFace,
   };

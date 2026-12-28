@@ -321,6 +321,7 @@ function wrapTextSlice(
   mark.style.color = "inherit";
   mark.style.borderRadius = "2px";
   mark.style.padding = "0";
+  mark.style.cursor = "pointer";
   parent.insertBefore(mark, target);
   mark.appendChild(target);
 }

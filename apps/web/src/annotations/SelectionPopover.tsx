@@ -9,6 +9,7 @@ import {
   MessageSquarePlus,
   MoreHorizontal,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { Button } from "../components/ui/button.js";
@@ -98,11 +99,13 @@ export function computeFloatingStripPosition(
 
 export interface SelectionPopoverProps {
   readonly selectedText?: string | undefined;
+  readonly activeColor?: SelectableHighlightColor | undefined;
   readonly disabled?: boolean | undefined;
   readonly aiBusy?: boolean | undefined;
   readonly showAnnotations?: boolean | undefined;
   readonly showVocabulary?: boolean | undefined;
   readonly onHighlight: (color: SelectableHighlightColor) => void;
+  readonly onDelete?: (() => void) | undefined;
   readonly onAddNote: () => void;
   readonly onSaveWord: () => void;
   readonly onDefine?: (() => void) | undefined;
@@ -115,11 +118,13 @@ export interface SelectionPopoverProps {
 
 export function SelectionPopover(props: SelectionPopoverProps) {
   const {
+    activeColor,
     disabled = false,
     aiBusy = false,
     showAnnotations = true,
     showVocabulary = true,
     onHighlight,
+    onDelete,
     onAddNote,
     onSaveWord,
     onDefine,
@@ -145,15 +150,22 @@ export function SelectionPopover(props: SelectionPopoverProps) {
           <div className="flex items-center gap-0.5 px-0.5">
             {SELECTABLE_HIGHLIGHT_COLORS.map((color) => {
               const swatch = HIGHLIGHT_COLOR_STYLES[color];
+              const isActive = activeColor === color;
               return (
                 <button
                   key={color}
                   type="button"
                   disabled={disabled}
                   aria-label={`Highlight ${color}`}
+                  aria-pressed={activeColor !== undefined ? isActive : undefined}
                   data-color={color}
+                  data-active={isActive ? "true" : undefined}
                   onClick={() => onHighlight(color)}
-                  className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent transition-[background-color,transform,box-shadow] duration-150 hover:scale-105 hover:bg-[var(--surface-hover)] hover:ring-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] disabled:pointer-events-none disabled:opacity-45 ${swatch.ring}`}
+                  className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 transition-[background-color,transform,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] disabled:pointer-events-none disabled:opacity-45 ${
+                    isActive
+                      ? "scale-105 bg-[var(--surface-hover)] ring-2 ring-[var(--ns-accent)]"
+                      : `bg-transparent hover:scale-105 hover:bg-[var(--surface-hover)] hover:ring-2 ${swatch.ring}`
+                  }`}
                 >
                   <span aria-hidden="true" className={`size-3.5 rounded-full ${swatch.dot}`} />
                   <span className="sr-only">{color}</span>
@@ -161,6 +173,20 @@ export function SelectionPopover(props: SelectionPopoverProps) {
               );
             })}
           </div>
+
+          {onDelete !== undefined && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={disabled}
+              aria-label="Remove highlight"
+              onClick={onDelete}
+              className="size-7 rounded-full text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+            >
+              <Trash2 aria-hidden="true" className="size-3.5" />
+            </Button>
+          )}
 
           <Separator orientation="vertical" className="mx-0.5 h-5" />
 
