@@ -1,4 +1,4 @@
-import type { DiscoverySuggestion, InterestsData } from "@lector/contracts";
+import type { CatalogBookDto, DiscoverySuggestion, InterestsData } from "@lector/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -187,5 +187,58 @@ describe("InterestPicker & DiscoverView", () => {
     expect(html).not.toMatch(/<img\b/i);
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+
+  it("renders trusted CatalogSuggestions and CatalogSearchPanel when catalog props are provided", () => {
+    const catalogBook: CatalogBookDto = {
+      catalogId: "gutenberg:1342",
+      source: "gutenberg",
+      externalId: "1342",
+      title: "Pride and Prejudice",
+      authors: ["Jane Austen"],
+      languages: ["en"],
+      subjects: ["Classic Fiction"],
+      licenseStatus: "public_domain",
+      attributionUrl: "https://www.gutenberg.org/ebooks/1342",
+      assets: [
+        {
+          assetId: "epub-1342",
+          format: "epub",
+          mimeType: "application/epub+zip",
+          deliveryMode: "stream",
+          directCorsAllowed: false,
+          requiresGeneration: false,
+          licenseLabel: "Public Domain (US)",
+          verifiedAt: "2026-12-28T10:00:00.000Z",
+        },
+      ],
+      alreadyInLibrary: false,
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(DiscoverView, {
+        taxonomy: TAXONOMY,
+        selectedInterestIds: ["classic-fiction"],
+        catalogSuggestions: [catalogBook],
+        catalogSearchResults: [],
+        sourcesStatus: [
+          { source: "openlibrary_ia", status: "timeout", itemCount: 0 },
+          { source: "gutenberg", status: "ok", itemCount: 1 },
+        ],
+        onSaveInterests: () => undefined,
+        onLoadCatalogSuggestions: () => undefined,
+        onSearchCatalog: () => undefined,
+        onAddCatalogBook: () => undefined,
+      }),
+    );
+
+    expect(html).toContain('aria-label="Catalog suggestions"');
+    expect(html).toContain('aria-label="Catalog search"');
+    expect(html).toContain("Pride and Prejudice");
+    expect(html).toContain("Public Domain (US)");
+    expect(html).toContain("Add to library");
+    expect(html).toContain("openlibrary_ia timed out");
+    expect(html).toContain('href="https://www.gutenberg.org/ebooks/1342"');
+    expect(html).not.toContain('id="suggestions-heading"');
   });
 });

@@ -1,10 +1,13 @@
 import type {
   ActivityStatsSummary,
+  BookFormat,
   BookRecord,
+  CatalogBookDto,
   DiscoverySuggestion,
   ReadingGoal,
 } from "@lector/contracts";
 import { READING_ESTIMATION_METHOD } from "@lector/domain";
+import { CatalogBookCard } from "../catalog/CatalogBookCard.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
 
 export type HomeNavTarget = "library" | "annotations" | "vocabulary" | "activity";
@@ -16,9 +19,12 @@ export interface HomeViewProps {
   readonly summary?: ActivityStatsSummary | null;
   readonly goals?: ReadingGoal | null;
   readonly suggestions?: readonly DiscoverySuggestion[];
+  readonly catalogSuggestions?: readonly CatalogBookDto[];
+  readonly importingCatalogId?: string | null;
   readonly personalizedHome?: boolean;
   readonly onOpenBook: (book: BookRecord) => void;
   readonly onNavigate: (target: HomeNavTarget) => void;
+  readonly onAddCatalogBook?: (book: CatalogBookDto, preferredFormat?: BookFormat) => void;
 }
 
 const MAX_RECENT_BOOKS = 5;
@@ -35,9 +41,12 @@ export function HomeView(props: HomeViewProps) {
     summary = null,
     goals = null,
     suggestions = [],
+    catalogSuggestions = [],
+    importingCatalogId = null,
     personalizedHome = true,
     onOpenBook,
     onNavigate,
+    onAddCatalogBook,
   } = props;
 
   const recentBooks = books.slice(0, MAX_RECENT_BOOKS);
@@ -156,7 +165,21 @@ export function HomeView(props: HomeViewProps) {
         )}
       </section>
 
-      {personalizedHome !== false && suggestions.length > 0 && (
+      {personalizedHome !== false && catalogSuggestions.length > 0 ? (
+        <section aria-label="Curated suggestions">
+          <h2>Curated for you</h2>
+          <div>
+            {catalogSuggestions.map((book) => (
+              <CatalogBookCard
+                key={book.catalogId}
+                book={book}
+                importing={importingCatalogId === book.catalogId}
+                onAddToLibrary={onAddCatalogBook ?? (() => undefined)}
+              />
+            ))}
+          </div>
+        </section>
+      ) : personalizedHome !== false && suggestions.length > 0 ? (
         <section aria-label="Curated suggestions">
           <h2>Curated for you</h2>
           <ul>
@@ -183,7 +206,7 @@ export function HomeView(props: HomeViewProps) {
             })}
           </ul>
         </section>
-      )}
+      ) : null}
     </section>
   );
 }
