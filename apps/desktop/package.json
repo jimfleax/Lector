@@ -3,9 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Lector Electron desktop shell — scaffolded for Phase 9 implementation",
+  "main": "dist/main/index.js",
+  "description": "Lector Electron desktop shell (unsigned alpha)",
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:main": "tsc -p tsconfig.main.json",
+    "build:preload": "tsc -p tsconfig.preload.json && node -e \"import('node:fs').then(fs=>{fs.rmSync('dist/preload/index.cjs',{force:true});fs.renameSync('dist/preload/index.js','dist/preload/index.cjs');})\"",
+    "build:renderer": "vite build",
+    "build": "pnpm run build:main && pnpm run build:preload && pnpm run build:renderer",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit",
+    "test": "vitest run",
+    "pack:dir": "electron-builder --dir",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -15,6 +22,9 @@
   },
   "devDependencies": {
     "@lector/config": "workspace:*",
-    "@types/node": "^22.14.0"
+    "@types/node": "^22.14.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "vite": "^6.2.5"
   }
 }

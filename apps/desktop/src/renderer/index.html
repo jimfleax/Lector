@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lector</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="header-main">
+        <h1 id="app-title">Lector</h1>
+        <span id="app-meta" class="meta"></span>
+      </div>
+      <div class="header-status">
+        <span id="signing-badge" class="badge">unsigned_alpha</span>
+        <span id="storage-status" class="status"></span>
+      </div>
+    </header>
+
+    <div id="storage-warning" class="warning" hidden></div>
+
+    <main class="layout">
+      <aside class="sidebar">
+        <div class="sidebar-actions">
+          <button id="import-book-btn" type="button">Import book</button>
+        </div>
+        <h2>Local library</h2>
+        <ul id="book-list" class="book-list"></ul>
+        <p id="empty-state" class="empty">No local books yet.</p>
+      </aside>
+
+      <section class="reader" aria-label="Reader">
+        <div class="reader-header">
+          <h2 id="reader-title">Select a book</h2>
+          <span id="reader-format" class="meta"></span>
+        </div>
+        <pre id="reader-text" class="reader-text" hidden></pre>
+        <iframe
+          id="reader-html"
+          class="reader-html"
+          title="HTML book viewer"
+          sandbox=""
+          hidden
+        ></iframe>
+        <p id="reader-status" class="empty">Open a local TXT or HTML book to read offline.</p>
+      </section>
+    </main>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
