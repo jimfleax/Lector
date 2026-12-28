@@ -69,6 +69,8 @@ const ApiEnvSchema = z
     SESSION_SECRET: sessionSecretSchema,
     GOOGLE_CLIENT_ID: optionalString,
     GOOGLE_CLIENT_SECRET: optionalString,
+    GOOGLE_DESKTOP_CLIENT_ID: optionalString,
+    GOOGLE_DESKTOP_CLIENT_SECRET: optionalString,
     GOOGLE_DRIVE_REDIRECT_URI: optionalUrl,
     DRIVE_TOKEN_ENCRYPTION_KEY: encryptionKey32Schema,
     DRIVE_TOKEN_KEY_VERSION: z.preprocess(emptyToUndefined, z.string().min(1).default("v1")),

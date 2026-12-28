@@ -6,6 +6,7 @@ import { createDesktopCredentialStore, type SafeStorageAdapter } from "@lector/p
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createDesktopMainHandlers,
+  exchangeDesktopOAuthWithApi,
   type IpcMainLike,
   registerDesktopIpcHandlers,
 } from "./ipc-handlers.js";
@@ -31,6 +32,7 @@ function setupWiredIpc(options: {
   safeStorage: SafeStorageAdapter;
   platform?: NodeJS.Platform;
   googleDesktopClientId?: string;
+  apiOrigin?: string;
   openExternalUrl?: (url: string) => Promise<void> | void;
   oauthTimeoutMs?: number;
   onOAuthCallback?: (params: {
@@ -70,6 +72,7 @@ function setupWiredIpc(options: {
       signingStatus: "unsigned_alpha",
     }),
     googleDesktopClientId: options.googleDesktopClientId,
+    apiOrigin: options.apiOrigin,
     openExternalUrl: options.openExternalUrl,
     oauthTimeoutMs: options.oauthTimeoutMs,
     onOAuthCallback: options.onOAuthCallback,
@@ -375,5 +378,129 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
       },
     });
     expect(mismatchCallback).not.toHaveBeenCalled();
+  });
+
+  it("exchangeDesktopOAuthWithApi persists encrypted session, uses memory-only on Linux basic_text, and fails closed cleanly", async () => {
+    const fetchOk = vi.fn<typeof fetch>(async () => {
+      const headers = new Headers({ "Content-Type": "application/json" });
+      headers.append(
+        "Set-Cookie",
+        "__Host-lector_session=sess-tok-encrypted; Path=/; HttpOnly; Secure; SameSite=Lax",
+      );
+      return new Response(JSON.stringify({ data: { csrfToken: "csrf-tok-1" } }), {
+        status: 200,
+        headers,
+      });
+    });
+
+    const encCredFile = join(tempDir, "enc-creds.bin");
+    const encStore = createDesktopCredentialStore({
+      adapter: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+      filePath: encCredFile,
+      platform: "linux",
+    });
+
+    const okRes = await exchangeDesktopOAuthWithApi({
+      apiOrigin: "https://api.lector.example",
+      code: "code-123",
+      codeVerifier: "v".repeat(64),
+      redirectUri: "http://127.0.0.1:49152/cb",
+      state: "state-123",
+      credentialStore: encStore,
+      fetchImpl: fetchOk,
+    });
+    expect(okRes).toEqual({ ok: true });
+    expect(encStore.getToken("session")).toBe("sess-tok-encrypted");
+    expect(encStore.getToken("csrf")).toBe("csrf-tok-1");
+    expect(existsSync(encCredFile)).toBe(true);
+    expect(fetchOk).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchOk.mock.calls[0]!;
+    expect(url).toBe("https://api.lector.example/api/v1/auth/google/desktop-exchange");
+    expect(init?.redirect).toBe("error");
+
+    const memCredFile = join(tempDir, "mem-creds.bin");
+    const memStore = createDesktopCredentialStore({
+      adapter: createMockSafeStorage({ available: true, backend: "basic_text" }),
+      filePath: memCredFile,
+      platform: "linux",
+    });
+    const memRes = await exchangeDesktopOAuthWithApi({
+      apiOrigin: "http://127.0.0.1:3001",
+      code: "code-456",
+      codeVerifier: "w".repeat(64),
+      redirectUri: "http://127.0.0.1:49152/cb",
+      state: "state-456",
+      credentialStore: memStore,
+      fetchImpl: fetchOk,
+    });
+    expect(memRes).toEqual({ ok: true });
+    expect(memStore.getToken("session")).toBe("sess-tok-encrypted");
+    expect(existsSync(memCredFile)).toBe(false);
+
+    const failFetch = vi.fn<typeof fetch>(async () => new Response("nope", { status: 401 }));
+    const failStore = createDesktopCredentialStore({
+      adapter: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+      filePath: join(tempDir, "fail-creds.bin"),
+      platform: "linux",
+    });
+    const failRes = await exchangeDesktopOAuthWithApi({
+      apiOrigin: "https://api.lector.example",
+      code: "code-789",
+      codeVerifier: "x".repeat(64),
+      redirectUri: "http://127.0.0.1:49152/cb",
+      state: "state-789",
+      credentialStore: failStore,
+      fetchImpl: failFetch,
+    });
+    expect(failRes).toEqual({ ok: false, errorCode: "API_EXCHANGE_FAILED" });
+    expect(failStore.getToken("session")).toBeNull();
+
+    const unconfiguredFetch = vi.fn<typeof fetch>();
+    const unconfiguredRes = await exchangeDesktopOAuthWithApi({
+      apiOrigin: "",
+      code: "code-000",
+      codeVerifier: "y".repeat(64),
+      redirectUri: "http://127.0.0.1:49152/cb",
+      state: "state-000",
+      credentialStore: failStore,
+      fetchImpl: unconfiguredFetch,
+    });
+    expect(unconfiguredRes).toEqual({ ok: false, errorCode: "API_ORIGIN_NOT_CONFIGURED" });
+    expect(unconfiguredFetch).not.toHaveBeenCalled();
+
+    const insecureRes = await exchangeDesktopOAuthWithApi({
+      apiOrigin: "http://api.lector.example",
+      code: "code-000",
+      codeVerifier: "y".repeat(64),
+      redirectUri: "http://127.0.0.1:49152/cb",
+      state: "state-000",
+      credentialStore: failStore,
+      fetchImpl: unconfiguredFetch,
+    });
+    expect(insecureRes).toEqual({ ok: false, errorCode: "API_ORIGIN_NOT_CONFIGURED" });
+    expect(unconfiguredFetch).not.toHaveBeenCalled();
+  });
+
+  it("fails closed with API_ORIGIN_NOT_CONFIGURED when apiOrigin is missing before opening browser", async () => {
+    const openExternalUrl = vi.fn();
+    const { invoke } = setupWiredIpc({
+      libraryDir,
+      credFile,
+      safeStorage: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+      googleDesktopClientId: "test-client-id.apps.googleusercontent.com",
+      apiOrigin: "",
+      openExternalUrl,
+      onOAuthCallback: async () => {},
+    });
+
+    const result = await invoke("auth:startOAuth");
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        status: "unconfigured",
+        errorCode: "API_ORIGIN_NOT_CONFIGURED",
+      },
+    });
+    expect(openExternalUrl).not.toHaveBeenCalled();
   });
 });

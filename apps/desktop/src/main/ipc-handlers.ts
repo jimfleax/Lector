@@ -91,6 +91,7 @@ export interface CreateDesktopMainHandlersOptions {
   getAppInfo: () => DesktopAppInfo | Promise<DesktopAppInfo>;
   pickBookPath?: (() => Promise<string | null>) | undefined;
   googleDesktopClientId?: string | undefined;
+  apiOrigin?: string | undefined;
   openExternalUrl?: ExternalBrowserOpener | undefined;
   oauthTimeoutMs?: number | undefined;
   onOAuthCallback?:
@@ -104,6 +105,172 @@ export interface CreateDesktopMainHandlersOptions {
 }
 
 const SESSION_CREDENTIAL_KEY = "session";
+const CSRF_CREDENTIAL_KEY = "csrf";
+const DESKTOP_EXCHANGE_PATH = "/api/v1/auth/google/desktop-exchange";
+const DEFAULT_API_EXCHANGE_TIMEOUT_MS = 10_000;
+const SESSION_COOKIE_NAMES = ["__Host-lector_session", "lector_session"] as const;
+
+/**
+ * Validates that the configured API origin is HTTPS, or HTTP loopback
+ * (127.0.0.1 / localhost) for local development only.
+ */
+export function validateDesktopApiOrigin(raw: string | undefined): string | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    return null;
+  }
+
+  if (parsed.pathname !== "/" && parsed.pathname !== "") {
+    return null;
+  }
+
+  if (parsed.protocol === "https:") {
+    return parsed.origin;
+  }
+
+  if (
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
+  ) {
+    return parsed.origin;
+  }
+
+  return null;
+}
+
+function getSetCookieHeaders(headers: Headers): string[] {
+  const maybeGetSetCookie = (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+  if (typeof maybeGetSetCookie === "function") {
+    return maybeGetSetCookie.call(headers);
+  }
+  const raw = headers.get("set-cookie");
+  if (!raw) {
+    return [];
+  }
+  return raw.split(/,(?=\s*[A-Za-z0-9!#$%&'*+.^_`|~-]+=)/);
+}
+
+function extractSessionTokenFromSetCookie(headers: Headers): string | null {
+  const cookies = getSetCookieHeaders(headers);
+  for (const cookieHeader of cookies) {
+    const firstPart = cookieHeader.split(";", 1)[0]?.trim() ?? "";
+    const eqIndex = firstPart.indexOf("=");
+    if (eqIndex <= 0) {
+      continue;
+    }
+    const name = firstPart.slice(0, eqIndex).trim();
+    const value = firstPart.slice(eqIndex + 1).trim();
+    if (value.length > 0 && (SESSION_COOKIE_NAMES as readonly string[]).includes(name)) {
+      return value;
+    }
+  }
+  return null;
+}
+
+export interface ExchangeDesktopOAuthWithApiInput {
+  apiOrigin?: string | undefined;
+  code: string;
+  codeVerifier: string;
+  redirectUri: string;
+  state: string;
+  deviceName?: string | undefined;
+  credentialStore: DesktopCredentialStore;
+  fetchImpl?: typeof fetch | undefined;
+  timeoutMs?: number | undefined;
+}
+
+export type ExchangeDesktopOAuthWithApiResult =
+  | { ok: true }
+  | {
+      ok: false;
+      errorCode: "API_ORIGIN_NOT_CONFIGURED" | "API_EXCHANGE_FAILED" | "SESSION_TOKEN_MISSING";
+    };
+
+/**
+ * Exchanges a loopback PKCE authorization code with the Lector API and stores
+ * the resulting session token via credentialStore (encrypted when supported,
+ * memory-only on Linux basic_text). Never logs codes or tokens.
+ */
+export async function exchangeDesktopOAuthWithApi(
+  input: ExchangeDesktopOAuthWithApiInput,
+): Promise<ExchangeDesktopOAuthWithApiResult> {
+  const origin = validateDesktopApiOrigin(input.apiOrigin);
+  if (!origin) {
+    return { ok: false, errorCode: "API_ORIGIN_NOT_CONFIGURED" };
+  }
+
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const payload: Record<string, string> = {
+    code: input.code,
+    codeVerifier: input.codeVerifier,
+    redirectUri: input.redirectUri,
+    state: input.state,
+  };
+  if (input.deviceName && input.deviceName.trim().length > 0) {
+    payload["deviceName"] = input.deviceName.trim();
+  }
+
+  let response: Response;
+  try {
+    response = await fetchImpl(`${origin}${DESKTOP_EXCHANGE_PATH}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+      redirect: "error",
+      signal: AbortSignal.timeout(input.timeoutMs ?? DEFAULT_API_EXCHANGE_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, errorCode: "API_EXCHANGE_FAILED" };
+  }
+
+  if (!response.ok) {
+    return { ok: false, errorCode: "API_EXCHANGE_FAILED" };
+  }
+
+  const sessionToken = extractSessionTokenFromSetCookie(response.headers);
+  if (!sessionToken) {
+    return { ok: false, errorCode: "SESSION_TOKEN_MISSING" };
+  }
+
+  let csrfToken: string | undefined;
+  try {
+    const json = (await response.json()) as { data?: { csrfToken?: unknown } };
+    if (typeof json?.data?.csrfToken === "string" && json.data.csrfToken.trim().length > 0) {
+      csrfToken = json.data.csrfToken.trim();
+    }
+  } catch {
+    // Ignore optional CSRF body parse error if session cookie was issued.
+  }
+
+  input.credentialStore.saveToken(SESSION_CREDENTIAL_KEY, sessionToken);
+  if (csrfToken) {
+    input.credentialStore.saveToken(CSRF_CREDENTIAL_KEY, csrfToken);
+  }
+
+  return { ok: true };
+}
 
 export function createDesktopMainHandlers(
   options: CreateDesktopMainHandlersOptions,
@@ -114,6 +281,7 @@ export function createDesktopMainHandlers(
     getAppInfo,
     pickBookPath,
     googleDesktopClientId,
+    apiOrigin,
     openExternalUrl,
     oauthTimeoutMs,
     onOAuthCallback,
@@ -162,6 +330,12 @@ export function createDesktopMainHandlers(
           errorCode: "OAUTH_NOT_CONFIGURED",
         };
       }
+      if (apiOrigin !== undefined && validateDesktopApiOrigin(apiOrigin) === null) {
+        return {
+          status: "unconfigured",
+          errorCode: "API_ORIGIN_NOT_CONFIGURED",
+        };
+      }
 
       const pkce = generatePkcePair();
       const state = generateOAuthState();
@@ -204,6 +378,7 @@ export function createDesktopMainHandlers(
     }),
     signOut: async () => {
       credentialStore.deleteToken(SESSION_CREDENTIAL_KEY);
+      credentialStore.deleteToken(CSRF_CREDENTIAL_KEY);
       return { signedOut: true };
     },
   };
