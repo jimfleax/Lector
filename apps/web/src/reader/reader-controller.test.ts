@@ -432,3 +432,81 @@ describe("reader event bridge (selection, activity, decorations)", () => {
     expect(applySpy).toHaveBeenCalledWith(decorations);
   });
 });
+
+describe("ReaderShell v2 Reading Studio chrome", () => {
+  it("renders ReaderTopBar, ReaderBottomBar, Aa & Font triggers, skip link, theme CSS vars, and zero <img>", () => {
+    const store = createSessionFileStore();
+    const book = makeBook({ format: "epub", title: "Meditations" });
+    const api = {
+      getProgress: async () => null,
+      upsertProgress: async () => {
+        throw new Error("unused");
+      },
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(ReaderShell, {
+        book,
+        api,
+        fileStore: store,
+        onBack: () => {},
+        controller: {
+          status: "ready",
+          missingFile: false,
+          capabilities: epubCapabilities,
+          controls: deriveControlVisibility(epubCapabilities),
+          locator: {
+            format: "epub",
+            engine: "reader-epub",
+            native: { kind: "epub", href: "ch1.xhtml", progression: 0.42 },
+            progression: 0.42,
+          },
+          progress: 0.42,
+          toc: [
+            {
+              id: "ch1",
+              label: "Book I",
+              anchor: {
+                format: "epub",
+                version: 1,
+                payload: { kind: "epub", href: "ch1.xhtml", progression: 0 },
+              },
+            },
+          ],
+          selection: null,
+          presentation: { layout: "paginated", theme: "warm-paper", fontSize: 18 },
+          zoom: { mode: "fit-width" },
+          errorMessage: null,
+          mountRef: () => {},
+          open: async () => {},
+          close: async () => {},
+          reselectFile: async () => {},
+          goTo: async () => {},
+          applyPresentation: async () => {},
+          setZoom: async () => {},
+          stepPage: async () => {},
+          clearSelection: () => {},
+          applyDecorations: async () => {},
+        },
+        onRequestAi: () => {},
+        onSaveReview: () => {},
+      }),
+    );
+
+    expect(html).toContain('data-slot="reader-top-bar"');
+    expect(html).toContain('data-slot="reader-bottom-bar"');
+    expect(html).toContain('aria-label="Display settings"');
+    expect(html).toContain(">Aa<");
+    expect(html).toContain('aria-label="Choose font"');
+    expect(html).toContain('data-testid="reader-surface"');
+    expect(html).toContain('id="lector-book-content"');
+    expect(html).toContain("Skip to content");
+    expect(html).toContain("--reader-canvas:");
+    expect(html).toContain("--reader-ink:");
+    expect(html).toContain("--reader-surface:");
+    expect(html).toContain("--reader-muted:");
+    expect(html).toContain("--reader-accent:");
+    expect(html).toContain("42%");
+    expect(html).not.toMatch(/<img\b/i);
+  });
+});

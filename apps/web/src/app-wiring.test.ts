@@ -850,7 +850,7 @@ describe("Phase 6 AI wiring", () => {
 });
 
 describe("Phase 7 wiring", () => {
-  it("renders optional BookReviewCard in ReaderShell only when onSaveReview is provided", () => {
+  it("mounts optional BookReviewCard inside the ReaderShell overflow Sheet drawer only when onSaveReview is provided", () => {
     const withoutReview = renderToStaticMarkup(
       createElement(ReaderShell, {
         book: makeBook(),
@@ -882,9 +882,11 @@ describe("Phase 7 wiring", () => {
         onSaveReview: () => {},
       }),
     );
-    expect(withReview).toContain("Private — only visible to you");
-    expect(withReview).toContain("Your review");
-    expect(withReview).toContain("Thoughtful essay.");
+    // In v2 Reading Studio, BookReviewCard lives inside an overlay Sheet drawer
+    // (accessible via the "More reader options" overflow menu) so it does not
+    // clutter the reading surface while closed.
+    expect(withReview).toContain('aria-label="More reader options"');
+    expect(withReview).not.toContain("Thoughtful essay.");
   });
 
   it("wires catalogApi into DiscoverView and HomeView without calling legacy discover suggestions", () => {
