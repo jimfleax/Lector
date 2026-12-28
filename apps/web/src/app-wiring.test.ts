@@ -1015,17 +1015,19 @@ describe("Audit core bug regressions", () => {
   });
 });
 
-describe("URL hash router wiring", () => {
-  it("keeps App initial tab and book resolution wired to router helpers", async () => {
+describe("URL History API router wiring", () => {
+  it("keeps App wired to single-source-of-truth router hooks and helpers", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
 
-    expect(appSource).toContain("initialTab ?? readCurrentRoute().tab");
-    expect(appSource).toContain("readCurrentRoute().bookId");
-    expect(appSource).toContain("subscribeRouteChange");
-    expect(appSource).toContain("navigateToRoute");
+    expect(appSource).toContain("useRoute()");
+    expect(appSource).toContain("navigateToRouteState");
+    expect(appSource).toContain("navigateBack");
     expect(appSource).toContain("onResolvePendingBook");
+    expect(appSource).not.toContain("window.location.hash =");
+    // Reload bug guard: auth state transitions only reset route on explicit ready -> signed_out
+    expect(appSource).toContain('prevView === "ready" && view === "signed_out"');
   });
 
   it("renders App with explicit initialTab override without touching window", () => {
@@ -1047,7 +1049,12 @@ describe("Desktop bridge wiring", () => {
   it("renders minimal desktop status banner and OAuth button when window.lectorDesktop is present", () => {
     const originalWindow = (globalThis as { window?: unknown }).window;
     (globalThis as { window?: unknown }).window = {
-      location: { hash: "" },
+      location: {
+        protocol: "file:",
+        hash: "",
+        pathname: "/app/dist/renderer/index.html",
+        search: "",
+      },
       lectorDesktop: {
         getAppInfo: vi.fn(),
         listBooks: vi.fn(),
@@ -1077,41 +1084,33 @@ describe("Desktop bridge wiring", () => {
 });
 
 describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)", () => {
-  it("renders PrivacyPolicyView and TermsOfServiceView for #/privacy and #/terms when signed-out", () => {
-    const originalWindow = (globalThis as { window?: unknown }).window;
-    try {
-      (globalThis as { window?: unknown }).window = {
-        location: { hash: "#/privacy", pathname: "/", search: "" },
-        history: { length: 1, pushState: vi.fn(), replaceState: vi.fn(), back: vi.fn() },
+  it("renders PrivacyPolicyView and TermsOfServiceView for /privacy, /terms, and legacy hashes", async () => {
+    const { getRouteSnapshot } = await import("./router.js");
+    expect(
+      getRouteSnapshot({
+        location: { protocol: "http:", pathname: "/privacy", search: "", hash: "" },
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
-      };
-      const privacyHtml = renderToStaticMarkup(
-        createElement<AppProps>(App, { autoLoadSession: false }),
-      );
-      expect(privacyHtml).toContain("Privacy Policy");
-      expect(privacyHtml).toContain("Back");
-      expect(privacyHtml).not.toContain('aria-label="Sign in to Lector"');
+      }),
+    ).toEqual({ kind: "legal", route: "privacy" });
+    expect(
+      getRouteSnapshot({
+        location: { protocol: "http:", pathname: "/terms", search: "", hash: "" },
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    ).toEqual({ kind: "legal", route: "terms" });
+    expect(
+      getRouteSnapshot({
+        location: { protocol: "http:", pathname: "/", search: "", hash: "#/privacy" },
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    ).toEqual({ kind: "legal", route: "privacy" });
 
-      (globalThis as { window?: unknown }).window = {
-        location: { hash: "#/terms", pathname: "/", search: "" },
-        history: { length: 1, pushState: vi.fn(), replaceState: vi.fn(), back: vi.fn() },
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      };
-      const termsHtml = renderToStaticMarkup(
-        createElement<AppProps>(App, { autoLoadSession: false }),
-      );
-      expect(termsHtml).toContain("Terms of Service");
-      expect(termsHtml).toContain("Back");
-      expect(termsHtml).not.toContain('aria-label="Sign in to Lector"');
-    } finally {
-      if (originalWindow === undefined) {
-        delete (globalThis as { window?: unknown }).window;
-      } else {
-        (globalThis as { window?: unknown }).window = originalWindow;
-      }
-    }
+    // renderToStaticMarkup uses getServerRouteSnapshot (home) cleanly without crashing
+    const html = renderToStaticMarkup(createElement<AppProps>(App, { autoLoadSession: false }));
+    expect(html).toContain('aria-label="Sign in to Lector"');
   });
 
   it("wires legal routes for both signed-in and signed-out states and unlocks splash", async () => {
@@ -1119,11 +1118,11 @@ describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)
     const path = await import("node:path");
     const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
 
-    expect(appSource).toContain("parseLegalRoute");
+    expect(appSource).toContain("useRoute");
     expect(appSource).toContain("PrivacyPolicyView");
     expect(appSource).toContain("TermsOfServiceView");
     expect(appSource).toContain("legalRoute !== null");
-    expect(appSource).toContain('authView === "ready" ? "#/home" : "#/"');
+    expect(appSource).toContain('navigateBack({ kind: "app", tab: "home", bookId: null })');
     expect(appSource).toContain('AnimatePresence mode="wait"');
     expect(appSource).toContain("bookProgressById={bookProgressById}");
     expect(appSource).toContain("onJumpToAnchor");
@@ -1179,5 +1178,39 @@ describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)
       }),
     );
     expect(workspaceHtml).not.toMatch(/unsigned_alpha|alpha-v1|18\+|India-first/i);
+  });
+
+  it("renders BookNotFoundView when missingBookId is passed and wires ErrorPageView in App", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
+
+    expect(appSource).toContain("ErrorPageView");
+    expect(appSource).toContain("errorRoute !== null");
+    expect(appSource).toContain("BookNotFoundView");
+    expect(appSource).toContain("missingBookId");
+
+    const html = renderToStaticMarkup(
+      createElement(AppWorkspace, {
+        activeTab: "library",
+        onSelectTab: () => {},
+        activeBook: null,
+        missingBookId: "missing-id-42",
+        onOpenBook: () => {},
+        onCloseBook: () => {},
+        libraryApi: makeStubLibraryApi(),
+        annotationsApi: makeStubAnnotationsApi(),
+        vocabularyApi: makeStubVocabularyApi(),
+        activityApi: makeStubActivityApi(),
+        syncApi: makeStubSyncApi(),
+        sync: makeStubSync(),
+        drive: makeStubDrive(),
+        fileStore: createSessionFileStore(),
+      }),
+    );
+
+    expect(html).toContain("Book not found");
+    expect(html).toContain("missing-id-42");
+    expect(html).toContain("Back to library");
   });
 });

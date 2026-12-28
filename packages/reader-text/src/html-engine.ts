@@ -66,7 +66,7 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
   const rules: string[] = [`background-color: ${palette.canvas}`, `color: ${palette.ink}`];
   const safeFont = sanitizeFontFamily(settings.fontFamily);
   if (safeFont !== undefined) {
-    rules.push(`font-family: "${safeFont}"`);
+    rules.push(`font-family: "${safeFont}" !important`);
   }
   if (settings.fontSize !== undefined) {
     rules.push(`font-size: ${settings.fontSize}px`);
@@ -75,10 +75,21 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
     rules.push(`line-height: ${settings.lineHeight}`);
   }
   if (settings.margins !== undefined) {
-    rules.push(`padding: ${settings.margins}px`);
+    if (settings.columnCount === 2) {
+      const inlinePad = Math.round(settings.margins * 0.75);
+      rules.push(`padding: ${settings.margins}px ${inlinePad}px`);
+    } else {
+      rules.push(`padding: ${settings.margins}px`);
+    }
   }
   if (settings.measureCh !== undefined) {
-    rules.push(`max-width: ${settings.measureCh}ch`, "margin-inline: auto");
+    const widthCh = settings.columnCount === 2 ? settings.measureCh * 2 : settings.measureCh;
+    rules.push(`max-width: ${widthCh}ch`, "margin-inline: auto");
+  }
+  if (settings.columnCount === 2) {
+    const margins = settings.margins ?? 24;
+    const gapPx = Math.max(24, Math.min(72, 24 + Math.round(margins * 0.4)));
+    rules.push("column-count: 2", `column-gap: ${gapPx}px`);
   }
   if (settings.letterSpacing !== undefined) {
     rules.push(`letter-spacing: ${settings.letterSpacing}em`);

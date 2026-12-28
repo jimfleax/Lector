@@ -781,7 +781,7 @@ describe("Google Drive API routes", () => {
     expect(stores.driveCredsByKey.get(`${alice.userId}:${DRIVE_PROVIDER}`)).toBeUndefined();
   });
 
-  it("redirects GET OAuth callback cleanly to webOrigin/#/drive without requiring session", async () => {
+  it("redirects GET OAuth callback cleanly to webOrigin/drive without requiring session", async () => {
     const { app } = createTestHarness();
 
     const okRes = await app.request(
@@ -790,7 +790,7 @@ describe("Google Drive API routes", () => {
     );
     expect(okRes.status).toBe(302);
     expect(okRes.headers.get("location")).toBe(
-      "http://localhost:5173/?drive_code=auth-code-1&drive_state=signed-state-1#/drive",
+      "http://localhost:5173/drive?drive_code=auth-code-1&drive_state=signed-state-1",
     );
 
     const deniedRes = await app.request(
@@ -799,7 +799,7 @@ describe("Google Drive API routes", () => {
     );
     expect(deniedRes.status).toBe(302);
     expect(deniedRes.headers.get("location")).toBe(
-      "http://localhost:5173/?drive_error=access_denied#/drive",
+      "http://localhost:5173/drive?drive_error=access_denied",
     );
 
     const missingRes = await app.request("/api/v1/integrations/google-drive/callback", {
@@ -808,7 +808,7 @@ describe("Google Drive API routes", () => {
     });
     expect(missingRes.status).toBe(302);
     expect(missingRes.headers.get("location")).toBe(
-      "http://localhost:5173/?drive_error=missing_code#/drive",
+      "http://localhost:5173/drive?drive_error=missing_code",
     );
   });
 

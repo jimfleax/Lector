@@ -6,4 +6,5 @@
 export * from "./anchor-reattach.js";
 export * from "./contracts.js";
 export * from "./import-validator.js";
+export * from "./layout-scale.js";
 export * from "./themes.js";

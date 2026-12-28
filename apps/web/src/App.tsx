@@ -3,8 +3,6 @@ import type {
   BookReview,
   CatalogBookDto,
   DeletionStatusData,
-  DesktopAppInfo,
-  DesktopAuthStorageStatus,
   DiscoveryInterest,
   DiscoverySuggestion,
   ExportJob,
@@ -14,24 +12,15 @@ import type {
   UpsertBookReviewRequest,
   UserProfile,
 } from "@lector/contracts";
-import {
-  type BinaryMetaRecord,
-  type BinaryMetaStorePort,
-  type IdbStore,
-  type LocalAiCache,
-  type StorageQuotaInfo,
-  createLocalAiCache,
-  deleteAccountDatabase,
-  openIdbStore,
-  planOfflineEvictions,
-} from "@lector/platform-web";
+import type { LocalAiCache } from "@lector/platform-web";
 import { AppShell } from "@lector/ui";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRoute } from "./AppLink.js";
 import { SplashScreen, useLoaderSettled } from "./SplashScreen.js";
 import { ActivityView } from "./activity/ActivityView.js";
 import { GoalsEditor } from "./activity/GoalsEditor.js";
-import { type ActivityApiClient, createActivityApiClient } from "./activity/api.js";
+import { type ActivityApiClient } from "./activity/api.js";
 import { useActivity } from "./activity/useActivity.js";
 import { AiConsentDialog } from "./ai/AiConsentDialog.js";
 import { AiResultPanel } from "./ai/AiResultPanel.js";
@@ -39,18 +28,17 @@ import { AiUnavailableBanner } from "./ai/AiUnavailableBanner.js";
 import { type AiApiClient, createAiApiClient } from "./ai/api.js";
 import { type UseAiResult, useAi } from "./ai/useAi.js";
 import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
-import { type AnnotationsApiClient, createAnnotationsApiClient } from "./annotations/api.js";
+import { type AnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
 import { ReadingVideoPanel } from "./auth/ReadingVideoPanel.js";
-import { createAuthApiClient } from "./auth/api-client.js";
 import { type CatalogApiClient, createCatalogApiClient } from "./catalog/catalog-api.js";
 import { useCatalog } from "./catalog/useCatalog.js";
+import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./components/ui/sheet.js";
 import { TooltipProvider } from "./components/ui/tooltip.js";
-import { type LectorDesktopBridge, getDesktopBridge } from "./desktop-bridge.js";
 import { DiscoverView } from "./discover/DiscoverView.js";
 import { type DiscoverApiClient, createDiscoverApiClient } from "./discover/discover-api.js";
 import { DriveConnectStep } from "./drive/DriveConnectStep.js";
@@ -61,16 +49,13 @@ import { downloadDriveBook } from "./drive/drive-downloader.js";
 import { type DrivePickerLoader, createDrivePickerLoader } from "./drive/picker-loader.js";
 import { type UseDriveState, useDrive } from "./drive/useDrive.js";
 import { getWebEnv } from "./env.js";
+import { BookNotFoundView, ErrorPageView } from "./errors/index.js";
 import { HomeView } from "./home/HomeView.js";
-import { sortBooksForHome } from "./home/home-helpers.js";
 import { PrivacyPolicyView } from "./legal/PrivacyPolicyView.js";
 import { TermsOfServiceView } from "./legal/TermsOfServiceView.js";
 import { LibraryView } from "./library/LibraryView.js";
-import { type LibraryApiClient, createLibraryApiClient } from "./library/api.js";
-import {
-  type PersistentFileStore,
-  createPersistentFileStore,
-} from "./library/persistent-file-store.js";
+import { type LibraryApiClient } from "./library/api.js";
+import { type PersistentFileStore } from "./library/persistent-file-store.js";
 import type { SessionFileStore } from "./library/session-file-store.js";
 import {
   hasGoogleDriveSource,
@@ -79,28 +64,28 @@ import {
 } from "./library/useBookTransfers.js";
 import { useLibrary } from "./library/useLibrary.js";
 import { ReaderShell } from "./reader/ReaderShell.js";
+import { clearAccountLocalProgress } from "./reader/progress-store.js";
 import { type ReviewsApiClient, createReviewsApiClient } from "./reviews/reviews-api.js";
-import {
-  type AppTab,
-  type LegalRoute,
-  navigateToRoute,
-  parseLegalRoute,
-  readCurrentRoute,
-  subscribeRouteChange,
-} from "./router.js";
+import { type AppTab, type LegalRoute, navigateBack, navigateToRouteState } from "./router.js";
 import { SettingsView } from "./settings/SettingsView.js";
 import { type SettingsApiClient, createSettingsApiClient } from "./settings/settings-api.js";
 import { SidebarNavContent, WorkspaceSidebar } from "./shell/WorkspaceSidebar.js";
 import { WorkspaceTopNav } from "./shell/WorkspaceTopNav.js";
 import { ConflictResolutionPanel } from "./sync/ConflictResolutionPanel.js";
 import { LogoutWarningDialog } from "./sync/LogoutWarningDialog.js";
-import { type OfflineStorageEntry, OfflineStoragePanel } from "./sync/OfflineStoragePanel.js";
+import { OfflineStoragePanel } from "./sync/OfflineStoragePanel.js";
 import { type SyncApiClient, createSyncApiClient } from "./sync/api.js";
 import { type UseSyncResult, runLogoutGate, useSync } from "./sync/useSync.js";
 import { useThemePreference } from "./theme/useThemePreference.js";
 import { VocabularyView } from "./vocabulary/VocabularyView.js";
-import { type VocabularyApiClient, createVocabularyApiClient } from "./vocabulary/api.js";
+import { type VocabularyApiClient } from "./vocabulary/api.js";
 import { useVocabulary } from "./vocabulary/useVocabulary.js";
+import { AppServicesProvider, useAppServices } from "./workspace/AppServicesContext.js";
+import { useAccountStorage } from "./workspace/useAccountStorage.js";
+import { useDesktopBridge } from "./workspace/useDesktopBridge.js";
+import { useDriveOAuthCallback } from "./workspace/useDriveOAuthCallback.js";
+import { useOfflineRetention } from "./workspace/useOfflineRetention.js";
+import { useProgressSync } from "./workspace/useProgressSync.js";
 
 export type { AppTab };
 
@@ -121,8 +106,12 @@ export interface AppWorkspaceProps {
   readonly onCloseBook: () => void;
   /** Book ID requested by URL hash (`#/books/<id>`), resolved once library books load. */
   readonly pendingBookId?: string | null;
+  /** Book ID confirmed missing/deleted after library load so a 404 panel is rendered. */
+  readonly missingBookId?: string | null;
   /** Called with the matched book when found, or `null` when missing/deleted after load. */
   readonly onResolvePendingBook?: (book: BookRecord | null) => void;
+  /** Called when the user dismisses the missing-book 404 view back to the library. */
+  readonly onDismissMissingBook?: () => void;
   readonly libraryApi: LibraryApiClient;
   readonly annotationsApi: AnnotationsApiClient;
   readonly vocabularyApi: VocabularyApiClient;
@@ -185,7 +174,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     onOpenBook,
     onCloseBook,
     pendingBookId = null,
+    missingBookId = null,
     onResolvePendingBook,
+    onDismissMissingBook,
     libraryApi,
     annotationsApi,
     vocabularyApi,
@@ -343,7 +334,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     }
   }, [library.loading]);
   useEffect(() => {
-    if (!pendingBookId || !onResolvePendingBook) {
+    if (!pendingBookId || !onResolvePendingBook || missingBookId === pendingBookId) {
       return;
     }
     if (activeBook?.publicId === pendingBookId) {
@@ -369,6 +360,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     initialBooks,
     library.books,
     library.loading,
+    missingBookId,
     onResolvePendingBook,
     pendingBookId,
   ]);
@@ -389,98 +381,13 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   }, [activeBook, readerModeActive]);
 
   const homeBooks = library.books.length > 0 ? library.books : (initialBooks ?? []);
-  const homeSortedBookIds = useMemo(
-    () =>
-      sortBooksForHome(homeBooks)
-        .slice(0, 6)
-        .map((book) => book.publicId),
-    [homeBooks],
-  );
-  const homeSortedBookIdsKey = homeSortedBookIds.join(",");
-  const lastReadBook = useMemo(() => {
-    const readingBooks = homeBooks.filter((book) => book.status === "reading");
-    if (readingBooks.length === 0) {
-      return null;
-    }
-    return readingBooks.reduce((latest, candidate) =>
-      candidate.updatedAt > latest.updatedAt ? candidate : latest,
-    );
-  }, [homeBooks]);
-  const [lastReadProgress, setLastReadProgress] = useState<number | null>(null);
-  const [bookProgressById, setBookProgressById] = useState<Readonly<Record<string, number | null>>>(
-    {},
-  );
-  const fetchedProgressIdsRef = useRef<Set<string>>(new Set());
-  const lastReadBookId = lastReadBook?.publicId ?? null;
-
-  useEffect(() => {
-    if (!lastReadBookId || !autoLoadLibrary) {
-      setLastReadProgress(null);
-      return;
-    }
-    let cancelled = false;
-    void libraryApi
-      .getProgress(lastReadBookId)
-      .then((record) => {
-        if (!cancelled) {
-          setLastReadProgress(record?.progress ?? null);
-          setBookProgressById((prev) => ({
-            ...prev,
-            [lastReadBookId]: record?.progress ?? null,
-          }));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLastReadProgress(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [autoLoadLibrary, lastReadBookId, libraryApi]);
-
-  useEffect(() => {
-    if (!autoLoadLibrary || homeSortedBookIdsKey === "") {
-      return;
-    }
-    const missingIds = homeSortedBookIdsKey
-      .split(",")
-      .filter((id) => id.length > 0 && !fetchedProgressIdsRef.current.has(id));
-    if (missingIds.length === 0) {
-      return;
-    }
-    for (const id of missingIds) {
-      fetchedProgressIdsRef.current.add(id);
-    }
-    let cancelled = false;
-    void Promise.allSettled(
-      missingIds.map(async (bookId) => {
-        const record = await libraryApi.getProgress(bookId);
-        return [bookId, record?.progress ?? null] as const;
-      }),
-    ).then((results) => {
-      if (cancelled) {
-        return;
-      }
-      const updates: Record<string, number | null> = {};
-      for (const result of results) {
-        if (result.status === "fulfilled") {
-          updates[result.value[0]] = result.value[1];
-        }
-      }
-      if (Object.keys(updates).length > 0) {
-        setBookProgressById((prev) => ({ ...prev, ...updates }));
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [autoLoadLibrary, homeSortedBookIdsKey, libraryApi]);
-
-  const [quota, setQuota] = useState<StorageQuotaInfo | null>(null);
-  const [persisted, setPersisted] = useState<boolean | "unsupported" | null>(null);
-  const [binaryMetaList, setBinaryMetaList] = useState<readonly BinaryMetaRecord[]>([]);
+  const { bookProgressById, lastReadBook, lastReadProgress } = useProgressSync({
+    accountId,
+    books: homeBooks,
+    activeTab,
+    libraryApi,
+    autoLoadLibrary,
+  });
 
   // Phase 7: Discover, Home personalization, Private Reviews, Settings (lazy-loaded per tab/book)
   const [taxonomy, setTaxonomy] = useState<readonly DiscoveryInterest[]>([]);
@@ -490,7 +397,6 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   const [discoverSaving, setDiscoverSaving] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [discoverLoaded, setDiscoverLoaded] = useState(false);
-  const [discoverSettled, setDiscoverSettled] = useState(false);
 
   const [personalizedHome, setPersonalizedHome] = useState<boolean>(initialPersonalizedHome);
   const [loadedPrivacy, setLoadedPrivacy] = useState<PrivacySettings | undefined>(undefined);
@@ -538,7 +444,6 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       setDiscoverError(err instanceof Error ? err.message : "Failed to load discovery data.");
     } finally {
       setDiscoverLoading(false);
-      setDiscoverSettled(true);
     }
   }, [catalog.loadSuggestions, fallbackDiscoverApi]);
 
@@ -587,40 +492,28 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   }, [fallbackSettingsApi]);
 
   useEffect(() => {
-    if ((activeTab === "discover" || autoLoadPhase7) && !discoverLoaded) {
+    if ((activeTab === "discover" || (activeTab === "home" && autoLoadPhase7)) && !discoverLoaded) {
       void refreshDiscover();
     }
   }, [activeTab, autoLoadPhase7, discoverLoaded, refreshDiscover]);
 
   useEffect(() => {
-    if ((activeTab === "settings" || autoLoadPhase7) && !settingsLoaded) {
+    if ((activeTab === "settings" || (activeTab === "home" && autoLoadPhase7)) && !settingsLoaded) {
       void refreshSettings();
     }
   }, [activeTab, autoLoadPhase7, settingsLoaded, refreshSettings]);
 
   const libraryReady = useLoaderSettled(autoLoadLibrary, library.loading);
-  const annotationsReady = useLoaderSettled(autoLoadAnnotations, annotations.loading);
-  const activityReady = useLoaderSettled(autoLoadActivity, activity.loading);
-  const syncReady = useLoaderSettled(autoLoadSync, sync.status === "syncing");
-  const driveReady = useLoaderSettled(autoLoadDrive, drive.isLoading);
-  const aiReady = useLoaderSettled(autoLoadAi, ai.loading);
-  const phase7Ready = !autoLoadPhase7 || (discoverSettled && settingsLoaded);
   const workspaceReadyRef = useRef(false);
-  const allLoadersSettled =
-    libraryReady &&
-    annotationsReady &&
-    activityReady &&
-    syncReady &&
-    driveReady &&
-    aiReady &&
-    phase7Ready;
+  const initialReadinessSettled =
+    (activeTab === "home" || activeTab === "library") ? libraryReady : true;
 
   useEffect(() => {
-    if (allLoadersSettled && !workspaceReadyRef.current) {
+    if (initialReadinessSettled && !workspaceReadyRef.current) {
       workspaceReadyRef.current = true;
       onReadinessChange?.(true);
     }
-  }, [allLoadersSettled, onReadinessChange]);
+  }, [initialReadinessSettled, onReadinessChange]);
 
   const handleLoadReview = useCallback(
     (bookId: string) => {
@@ -688,144 +581,31 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     [fallbackReviewsApi],
   );
 
-  const refreshStorageState = useCallback(async () => {
-    if (!isPersistentFileStore(fileStore)) {
-      return;
-    }
-    const [nextQuota, nextMeta] = await Promise.all([
-      fileStore.getStorageQuota(),
-      fileStore.listBinaryMeta(),
-    ]);
-    setQuota(nextQuota);
-    setBinaryMetaList(nextMeta);
-  }, [fileStore]);
-  refreshStorageStateRef.current = refreshStorageState;
-
-  const binaryMetaById = useMemo(() => {
-    const map: Record<string, BinaryMetaRecord> = {};
-    for (const meta of binaryMetaList) {
-      map[meta.publicId] = meta;
-    }
-    return map;
-  }, [binaryMetaList]);
-
-  const homeBooksRef = useRef(homeBooks);
-  homeBooksRef.current = homeBooks;
-  const activeBookRef = useRef(activeBook);
-  activeBookRef.current = activeBook;
-  const activeTransferIdsRef = useRef(transfers.activeTransferIds);
-  activeTransferIdsRef.current = transfers.activeTransferIds;
-  const retentionDaysRef = useRef(effectiveRetentionDays);
-  retentionDaysRef.current = effectiveRetentionDays;
-
-  const runOfflineRetentionCleanup = useCallback(
-    async (requiredBytes = 0) => {
-      if (!isPersistentFileStore(fileStore)) {
-        return;
-      }
-      const [metaRecords, quotaInfo] = await Promise.all([
-        fileStore.listBinaryMeta(),
-        fileStore.getStorageQuota(),
-      ]);
-      const booksById = new Map(
-        homeBooksRef.current.map((book) => [
-          book.publicId,
-          {
-            publicId: book.publicId,
-            status: book.status,
-            hasCloudBackup: hasGoogleDriveSource(book),
-          },
-        ]),
-      );
-      const protectedBookIds = new Set<string>(activeTransferIdsRef.current);
-      if (activeBookRef.current) {
-        protectedBookIds.add(activeBookRef.current.publicId);
-      }
-      const plan = planOfflineEvictions({
-        metaRecords,
-        booksById,
-        retentionDays: retentionDaysRef.current,
-        nowMs: Date.now(),
-        protectedBookIds,
-        requiredBytes,
-        availableBytes: quotaInfo.supported ? quotaInfo.available : null,
-        protectLocalOnlyFromAgeEviction: true,
-      });
-      if (plan.evictions.length > 0) {
-        for (const candidate of plan.evictions) {
-          await fileStore.evictFile(candidate.publicId, candidate.reason);
-        }
-      }
-      await refreshStorageState();
+  const {
+    quota,
+    persisted,
+    binaryMetaById,
+    storageEntries,
+    refreshStorageState,
+    runOfflineRetentionCleanup,
+    handleRequestPersist,
+    handleClearCachedFile,
+    handleReselectFile,
+  } = useOfflineRetention({
+    fileStore,
+    books: homeBooks,
+    activeBook,
+    activeTransferIds: transfers.activeTransferIds,
+    retentionDays: effectiveRetentionDays,
+    autoLoadLibrary,
+    autoLoadSync,
+    libraryReady,
+    activeTab,
+    onAttachFileForBook: (publicId, file) => {
+      void library.attachFileForBook(publicId, file);
     },
-    [fileStore, refreshStorageState],
-  );
-
-  // Register quota evictor so OPFS saves automatically free eligible non-reading books first.
-  useEffect(() => {
-    if (!isPersistentFileStore(fileStore)) {
-      return;
-    }
-    fileStore.setQuotaEvictor((requiredBytes) => runOfflineRetentionCleanup(requiredBytes));
-    return () => {
-      fileStore.setQuotaEvictor(undefined);
-    };
-  }, [fileStore, runOfflineRetentionCleanup]);
-
-  // Reconcile evictions and hydrate offline metadata once on mount / book load.
-  const initialCleanupDoneRef = useRef(false);
-  useEffect(() => {
-    if (!isPersistentFileStore(fileStore)) {
-      return;
-    }
-    if (!autoLoadLibrary && !autoLoadSync) {
-      return;
-    }
-    if (autoLoadLibrary && !libraryReady) {
-      return;
-    }
-    if (initialCleanupDoneRef.current) {
-      return;
-    }
-    initialCleanupDoneRef.current = true;
-    void fileStore
-      .reconcileEvictions()
-      .catch(() => {})
-      .then(() => runOfflineRetentionCleanup());
-  }, [autoLoadLibrary, autoLoadSync, fileStore, libraryReady, runOfflineRetentionCleanup]);
-
-  // Re-run retention cleanup when the user updates retentionDays.
-  const prevRetentionDaysRef = useRef(effectiveRetentionDays);
-  useEffect(() => {
-    if (prevRetentionDaysRef.current === effectiveRetentionDays) {
-      return;
-    }
-    prevRetentionDaysRef.current = effectiveRetentionDays;
-    void runOfflineRetentionCleanup();
-  }, [effectiveRetentionDays, runOfflineRetentionCleanup]);
-
-  // Throttled foreground cleanup on tab visibility return (ADR 0012).
-  const lastVisibilityCleanupRef = useRef(0);
-  useEffect(() => {
-    if (typeof document === "undefined" || !isPersistentFileStore(fileStore)) {
-      return;
-    }
-    const onVisibilityChange = () => {
-      if (document.visibilityState !== "visible") {
-        return;
-      }
-      const nowMs = Date.now();
-      if (nowMs - lastVisibilityCleanupRef.current < 15 * 60 * 1000) {
-        return;
-      }
-      lastVisibilityCleanupRef.current = nowMs;
-      void runOfflineRetentionCleanup();
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [fileStore, runOfflineRetentionCleanup]);
+  });
+  refreshStorageStateRef.current = refreshStorageState;
 
   const handleDownloadFromDriveForReader = useCallback(
     async (
@@ -876,62 +656,6 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     [library, libraryApi, refreshStorageState],
   );
 
-  useEffect(() => {
-    if (!autoLoadSync && !(activeTab === "activity" && activeBook === null)) {
-      return;
-    }
-    void refreshStorageState();
-  }, [activeBook, activeTab, autoLoadSync, refreshStorageState]);
-
-  const storageEntries: readonly OfflineStorageEntry[] = useMemo(() => {
-    const bookById = new Map(homeBooks.map((book) => [book.publicId, book]));
-    return binaryMetaList.map((meta) => {
-      const book = bookById.get(meta.publicId);
-      return {
-        publicId: meta.publicId,
-        title: book?.title ?? meta.publicId,
-        status: meta.status,
-        sizeBytes: meta.sizeBytes,
-        updatedAt: meta.updatedAt,
-        ...(meta.lastOpenedAt !== undefined ? { lastOpenedAt: meta.lastOpenedAt } : {}),
-        ...(meta.evictionReason !== undefined ? { evictionReason: meta.evictionReason } : {}),
-        pinned: book?.status === "reading",
-      };
-    });
-  }, [binaryMetaList, homeBooks]);
-
-  const handleRequestPersist = useCallback(() => {
-    if (!isPersistentFileStore(fileStore)) {
-      setPersisted("unsupported");
-      return;
-    }
-    void fileStore.requestPersistentStorage().then((result) => {
-      setPersisted(result);
-    });
-  }, [fileStore]);
-
-  const handleClearCachedFile = useCallback(
-    (publicId: string) => {
-      if (!isPersistentFileStore(fileStore)) {
-        fileStore.delete(publicId);
-        return;
-      }
-      void fileStore.clearCachedFile(publicId).then(() => refreshStorageState());
-    },
-    [fileStore, refreshStorageState],
-  );
-
-  const handleReselectFile = useCallback(
-    (publicId: string, file: File) => {
-      if (!isPersistentFileStore(fileStore)) {
-        void library.attachFileForBook(publicId, file);
-        return;
-      }
-      void fileStore.saveFile(publicId, file).then(() => refreshStorageState());
-    },
-    [fileStore, library, refreshStorageState],
-  );
-
   const syncChipProps = {
     status: sync.status,
     pendingCount: sync.pendingCount,
@@ -941,9 +665,17 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     onSyncNow: () => void sync.syncNow(),
   };
 
+  const isReading = activeBook !== null;
+
   return (
     <TooltipProvider>
-      <div className="flex min-h-svh w-full flex-col bg-[var(--background)] text-[var(--foreground)]">
+      <div
+        className={
+          isReading
+            ? "flex h-svh w-full flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
+            : "flex min-h-svh w-full flex-col bg-[var(--background)] text-[var(--foreground)]"
+        }
+      >
         {!isReaderModeFullBleed && (
           <WorkspaceTopNav
             user={user}
@@ -979,7 +711,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           </Sheet>
         )}
 
-        <div className="flex flex-1 min-w-0">
+        <div
+          className={
+            isReading ? "flex min-h-0 flex-1 min-w-0 overflow-hidden" : "flex flex-1 min-w-0"
+          }
+        >
           {!isReaderModeFullBleed && (
             <WorkspaceSidebar
               activeTab={activeTab}
@@ -991,8 +727,10 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           <main
             className={
               isReaderModeFullBleed
-                ? "flex min-w-0 flex-1 flex-col box-border p-0"
-                : "flex min-w-0 flex-1 flex-col box-border px-5 py-6 sm:px-8 sm:py-8 lg:px-[52px] lg:py-10"
+                ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden box-border p-0"
+                : isReading
+                  ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden box-border px-3 py-3 sm:px-5 sm:py-4"
+                  : "flex min-w-0 flex-1 flex-col box-border px-5 py-6 sm:px-8 sm:py-8 lg:px-[52px] lg:py-10"
             }
           >
             <ConflictResolutionPanel
@@ -1008,19 +746,40 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               }}
             />
 
+            <ErrorBoundary
+              resetKey={
+                activeBook
+                  ? `book:${activeBook.publicId}`
+                  : missingBookId
+                    ? `missing:${missingBookId}`
+                    : `tab:${activeTab}`
+              }
+              onGoHome={() => onSelectTab("home")}
+            >
             <AnimatePresence mode="wait">
               <motion.div
-                key={activeBook ? `book:${activeBook.publicId}` : `tab:${activeTab}`}
+                key={
+                  activeBook
+                    ? `book:${activeBook.publicId}`
+                    : missingBookId
+                      ? `missing:${missingBookId}`
+                      : `tab:${activeTab}`
+                }
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className="flex flex-1 flex-col"
+                className={
+                  isReading
+                    ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                    : "flex flex-1 flex-col"
+                }
               >
                 {activeBook ? (
                   <>
                     <ReaderShell
                       book={activeBook}
+                      accountId={accountId}
                       api={libraryApi}
                       fileStore={fileStore}
                       onBack={() => {
@@ -1067,6 +826,19 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       <AiResultPanel result={ai.result} onClose={() => ai.clearResult()} />
                     )}
                   </>
+                ) : missingBookId ? (
+                  <BookNotFoundView
+                    bookId={missingBookId}
+                    onBackToLibrary={() => {
+                      if (onDismissMissingBook) {
+                        onDismissMissingBook();
+                      } else {
+                        onSelectTab("library");
+                      }
+                    }}
+                    onDiscover={() => onSelectTab("discover")}
+                    onGoHome={() => onSelectTab("home")}
+                  />
                 ) : activeTab === "home" ? (
                   <HomeView
                     books={homeBooks}
@@ -1117,7 +889,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         if (target) {
                           onOpenBook(target);
                         } else {
-                          navigateToRoute({ tab: "library", bookId: annotation.bookId });
+                          navigateToRouteState({
+                            kind: "app",
+                            tab: "library",
+                            bookId: annotation.bookId,
+                          });
                         }
                       }}
                     />
@@ -1223,6 +999,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 )}
               </motion.div>
             </AnimatePresence>
+            </ErrorBoundary>
           </main>
         </div>
       </div>
@@ -1255,7 +1032,16 @@ export interface AppProps {
   readonly trackReadingActivity?: boolean;
 }
 
-export function App({
+export function App(props: AppProps = {}) {
+  const { apiBaseUrl, googlePickerApiKey } = getWebEnv();
+  return (
+    <AppServicesProvider apiBaseUrl={apiBaseUrl} googlePickerApiKey={googlePickerApiKey}>
+      <AppInner {...props} />
+    </AppServicesProvider>
+  );
+}
+
+function AppInner({
   initialTab,
   autoLoadSession,
   autoLoadSync,
@@ -1268,12 +1054,22 @@ export function App({
   autoLoadActivity,
   trackReadingActivity,
 }: AppProps = {}) {
+  const { googleClientId, autoLoadSession: envAutoLoadSession } = getWebEnv();
   const {
-    apiBaseUrl,
-    googleClientId,
-    googlePickerApiKey,
-    autoLoadSession: envAutoLoadSession,
-  } = getWebEnv();
+    authApi,
+    libraryApi,
+    annotationsApi,
+    vocabularyApi,
+    activityApi,
+    syncApi,
+    driveApi,
+    aiApi,
+    discoverApi,
+    catalogApi,
+    reviewsApi,
+    settingsApi,
+    drivePickerLoader,
+  } = useAppServices();
   const resolvedAutoLoadSession = autoLoadSession ?? envAutoLoadSession;
   const resolvedAutoLoadSync = autoLoadSync ?? resolvedAutoLoadSession;
   const resolvedAutoLoadDrive = autoLoadDrive ?? resolvedAutoLoadSession;
@@ -1292,125 +1088,32 @@ export function App({
   const [accountBusy, setAccountBusy] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
   const [workspaceReady, setWorkspaceReady] = useState(false);
-  const [desktopBridge] = useState<LectorDesktopBridge | null>(() => getDesktopBridge());
-  const [desktopAppInfo, setDesktopAppInfo] = useState<DesktopAppInfo | null>(null);
-  const [desktopStorageStatus, setDesktopStorageStatus] = useState<DesktopAuthStorageStatus | null>(
-    null,
-  );
-  const [desktopOAuthBusy, setDesktopOAuthBusy] = useState(false);
-  const [desktopOAuthMessage, setDesktopOAuthMessage] = useState<string | null>(null);
-  const [driveOnboardingSkipped, setDriveOnboardingSkipped] = useState(false);
-  const [driveCallbackError, setDriveCallbackError] = useState<string | null>(null);
-  const [legalRoute, setLegalRoute] = useState<LegalRoute | null>(() =>
-    typeof window !== "undefined" ? parseLegalRoute(window.location.hash) : null,
-  );
-  const [activeTab, setActiveTab] = useState<AppTab>(() => initialTab ?? readCurrentRoute().tab);
+  const desktop = useDesktopBridge();
+  const route = useRoute();
+  const [tabOverride, setTabOverride] = useState<AppTab | undefined>(initialTab);
+  const legalRoute: LegalRoute | null = route.kind === "legal" ? route.route : null;
+  const errorRoute = route.kind === "error" ? route : null;
+  const activeTab: AppTab = tabOverride ?? (route.kind === "app" ? route.tab : "home");
+  const urlBookId: string | null = route.kind === "app" ? route.bookId : null;
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
-  const [pendingBookId, setPendingBookId] = useState<string | null>(
-    () => readCurrentRoute().bookId,
-  );
+  const [missingBookId, setMissingBookId] = useState<string | null>(null);
+  const effectiveActiveBook =
+    urlBookId !== null && activeBook?.publicId === urlBookId ? activeBook : null;
+  const pendingBookId = urlBookId !== null && effectiveActiveBook === null ? urlBookId : null;
+  const prevAuthViewRef = useRef<AuthView>(authView);
   const [logoutWarningOpen, setLogoutWarningOpen] = useState(false);
 
   const logoutResolverRef = useRef<((proceed: boolean) => void) | null>(null);
-
-  const authApi = useMemo(() => createAuthApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const libraryApi = useMemo(() => createLibraryApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const annotationsApi = useMemo(
-    () => createAnnotationsApiClient({ baseUrl: apiBaseUrl }),
-    [apiBaseUrl],
-  );
-  const vocabularyApi = useMemo(
-    () => createVocabularyApiClient({ baseUrl: apiBaseUrl }),
-    [apiBaseUrl],
-  );
-  const activityApi = useMemo(() => createActivityApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const syncApi = useMemo(() => createSyncApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const driveApi = useMemo(() => createDriveApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const aiApi = useMemo(() => createAiApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const discoverApi = useMemo(() => createDiscoverApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const catalogApi = useMemo(() => createCatalogApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const reviewsApi = useMemo(() => createReviewsApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const settingsApi = useMemo(() => createSettingsApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
-  const drivePickerLoader = useMemo(
-    () => createDrivePickerLoader({ apiKey: googlePickerApiKey }),
-    [googlePickerApiKey],
-  );
   const accountId = authUser?.id ?? null;
-  const accountFileStore = useMemo(() => {
-    if (!accountId || typeof globalThis.indexedDB === "undefined") {
-      return {
-        store: createPersistentFileStore(),
-        localAiCache: undefined as LocalAiCache | undefined,
-        close: () => {},
-      };
+  const clearExtraLocalData = useCallback(() => {
+    if (accountId) {
+      clearAccountLocalProgress(accountId);
     }
-    let storePromise: Promise<IdbStore> | null = null;
-    let aiCachePromise: Promise<LocalAiCache> | null = null;
-    let closed = false;
-    const getStore = (): Promise<IdbStore> => {
-      if (storePromise === null) {
-        const created = openIdbStore({ accountId });
-        storePromise = created;
-        return created;
-      }
-      return storePromise;
-    };
-    const getAiCache = (): Promise<LocalAiCache> => {
-      if (aiCachePromise === null) {
-        aiCachePromise = getStore().then((store) => createLocalAiCache(store));
-      }
-      return aiCachePromise;
-    };
-    const localAiCache: LocalAiCache = {
-      async get(input, now) {
-        return (await getAiCache()).get(input, now);
-      },
-      async set(input, value, ttlMs, now) {
-        return (await getAiCache()).set(input, value, ttlMs, now);
-      },
-      async clear() {
-        await (await getAiCache()).clear();
-      },
-      async pruneExpired(now) {
-        return (await getAiCache()).pruneExpired(now);
-      },
-    };
-    const metaStore: BinaryMetaStorePort = {
-      async getBinaryMeta(publicId) {
-        return (await getStore()).getBinaryMeta(publicId);
-      },
-      async putBinaryMeta(record) {
-        await (await getStore()).putBinaryMeta(record);
-      },
-      async listBinaryMeta() {
-        return (await getStore()).listBinaryMeta();
-      },
-      async deleteBinaryMeta(publicId) {
-        await (await getStore()).deleteBinaryMeta(publicId);
-      },
-    };
-    return {
-      store: createPersistentFileStore({ metaStore }),
-      localAiCache,
-      close: () => {
-        if (closed) return;
-        closed = true;
-        aiCachePromise = null;
-        if (storePromise) {
-          void storePromise.then((db) => db.close()).catch(() => {});
-          storePromise = null;
-        }
-      },
-    };
   }, [accountId]);
-  const fileStore = accountFileStore.store;
-  const localAiCache = accountFileStore.localAiCache;
-
-  useEffect(() => {
-    return () => {
-      accountFileStore.close();
-    };
-  }, [accountFileStore]);
+  const { fileStore, localAiCache, clearLocalData: handleClearLocalData } = useAccountStorage(
+    accountId,
+    clearExtraLocalData,
+  );
 
   const sync = useSync({
     api: syncApi,
@@ -1425,143 +1128,114 @@ export function App({
     autoLoad: authView === "ready" && resolvedAutoLoadDrive,
   });
 
-  useEffect(() => {
-    if (!accountId || typeof window === "undefined") {
-      setDriveOnboardingSkipped(false);
-      return;
-    }
-    try {
-      setDriveOnboardingSkipped(
-        window.sessionStorage.getItem(`lector:drive-onboarding-skipped:${accountId}`) === "1",
-      );
-    } catch {
-      setDriveOnboardingSkipped(false);
-    }
-  }, [accountId]);
-
-  const handledDriveCallbackRef = useRef(false);
-  useEffect(() => {
-    if (authView !== "ready" || handledDriveCallbackRef.current) {
-      return;
-    }
-    if (typeof window === "undefined") {
-      return;
-    }
-    const params = new URLSearchParams(window.location.search);
-    const driveError = params.get("drive_error");
-    const code = params.get("drive_code");
-    const state = params.get("drive_state");
-    if (!driveError && (!code || !state)) {
-      return;
-    }
-    handledDriveCallbackRef.current = true;
-    params.delete("drive_error");
-    params.delete("drive_code");
-    params.delete("drive_state");
-    const nextSearch = params.toString();
-    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
-    window.history.replaceState(null, "", nextUrl);
-    if (driveError) {
-      setDriveCallbackError(
-        driveError === "access_denied"
-          ? "Google Drive access was cancelled. Connect whenever you are ready."
-          : "Google Drive connection could not be completed. Please try again.",
-      );
-      return;
-    }
-    if (code && state) {
-      setDriveCallbackError(null);
-      setActiveTab("drive");
-      setPendingBookId(null);
-      navigateToRoute({ tab: "drive", bookId: null }, { replace: true });
-      void drive.completeConnect({ code, state });
-    }
-  }, [authView, drive]);
+  const {
+    driveOnboardingSkipped,
+    driveCallbackError,
+    setDriveCallbackError,
+    continueWithoutDrive: handleContinueWithoutDrive,
+    resetOnSignOut: resetDriveOnboardingOnSignOut,
+  } = useDriveOAuthCallback({
+    accountId,
+    authReady: authView === "ready",
+    drive,
+    onClearTabOverride: () => setTabOverride(undefined),
+  });
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
+    if (urlBookId === null && activeBook !== null) {
+      setActiveBook(null);
     }
-    const handleLegalHashChange = () => {
-      setLegalRoute(parseLegalRoute(window.location.hash));
-    };
-    window.addEventListener("hashchange", handleLegalHashChange);
-    window.addEventListener("popstate", handleLegalHashChange);
-    return () => {
-      window.removeEventListener("hashchange", handleLegalHashChange);
-      window.removeEventListener("popstate", handleLegalHashChange);
-    };
-  }, []);
-
-  useEffect(() => {
-    return subscribeRouteChange((route) => {
-      if (typeof window !== "undefined" && parseLegalRoute(window.location.hash) !== null) {
-        return;
-      }
-      setActiveTab(route.tab);
-      if (route.bookId === null) {
-        setPendingBookId(null);
-        setActiveBook(null);
-        return;
-      }
-      setPendingBookId(route.bookId);
-    });
-  }, []);
+    if (urlBookId === null && missingBookId !== null) {
+      setMissingBookId(null);
+    } else if (urlBookId !== null && missingBookId !== null && missingBookId !== urlBookId) {
+      setMissingBookId(null);
+    }
+  }, [activeBook, missingBookId, urlBookId]);
 
   const handleLegalBack = useCallback(() => {
-    const targetHash = authView === "ready" ? "#/home" : "#/";
-    setLegalRoute(null);
     if (authView === "ready") {
       setActiveBook(null);
-      setPendingBookId(null);
-      setActiveTab("home");
+      setMissingBookId(null);
     }
-    if (typeof window !== "undefined") {
-      window.location.hash = targetHash;
-    }
+    navigateBack({ kind: "app", tab: "home", bookId: null });
   }, [authView]);
 
-  const handleSelectTab = useCallback((tab: AppTab) => {
+  const handleErrorGoHome = useCallback(() => {
+    setTabOverride(undefined);
     setActiveBook(null);
-    setPendingBookId(null);
-    setActiveTab(tab);
-    navigateToRoute({ tab, bookId: null });
+    setMissingBookId(null);
+    navigateToRouteState({ kind: "app", tab: "home", bookId: null });
+  }, []);
+
+  const handleSelectTab = useCallback((tab: AppTab) => {
+    setTabOverride(undefined);
+    setActiveBook(null);
+    setMissingBookId(null);
+    navigateToRouteState({ kind: "app", tab, bookId: null });
   }, []);
 
   const handleOpenBook = useCallback((book: BookRecord) => {
-    setPendingBookId(null);
+    setTabOverride(undefined);
     setActiveBook(book);
-    navigateToRoute({ tab: "library", bookId: book.publicId });
+    setMissingBookId(null);
+    navigateToRouteState({ kind: "app", tab: "library", bookId: book.publicId });
   }, []);
 
   const handleCloseBook = useCallback(() => {
-    setPendingBookId(null);
     setActiveBook(null);
-    navigateToRoute({ tab: activeTab, bookId: null });
+    setMissingBookId(null);
+    navigateBack({ kind: "app", tab: activeTab, bookId: null });
   }, [activeTab]);
 
-  const handleResolvePendingBook = useCallback((book: BookRecord | null) => {
-    setPendingBookId(null);
-    if (book) {
-      setActiveBook(book);
-      return;
-    }
+  const handleResolvePendingBook = useCallback(
+    (book: BookRecord | null) => {
+      if (book) {
+        setMissingBookId(null);
+        setActiveBook(book);
+        return;
+      }
+      setTabOverride(undefined);
+      setActiveBook(null);
+      setMissingBookId(pendingBookId);
+    },
+    [pendingBookId],
+  );
+
+  const handleDismissMissingBook = useCallback(() => {
+    setTabOverride(undefined);
     setActiveBook(null);
-    setActiveTab("library");
-    navigateToRoute({ tab: "library", bookId: null }, { replace: true });
+    setMissingBookId(null);
+    navigateToRouteState({ kind: "app", tab: "library", bookId: null }, { replace: true });
   }, []);
 
+  const handleErrorRetry = useCallback(() => {
+    if (errorRoute?.code === "offline") {
+      if (typeof navigator === "undefined" || navigator.onLine !== false) {
+        navigateBack({ kind: "app", tab: "home", bookId: null });
+      }
+      return;
+    }
+    if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
+      window.location.reload();
+    }
+  }, [errorRoute?.code]);
+
   const handleAuthStateChange = useCallback((view: AuthView, user: UserProfile | null) => {
+    const prevView = prevAuthViewRef.current;
+    prevAuthViewRef.current = view;
     setAuthView(view);
     setAuthUser(user);
     if (view !== "loading") {
       setSessionChecked(true);
     }
-    if (view !== "ready") {
+    if (prevView === "ready" && view === "signed_out") {
       setWorkspaceReady(false);
       setActiveBook(null);
-      setPendingBookId(null);
-      setActiveTab("home");
+      setMissingBookId(null);
+      setTabOverride(undefined);
+      navigateToRouteState({ kind: "app", tab: "home", bookId: null }, { replace: true });
+    } else if (view !== "ready") {
+      setWorkspaceReady(false);
     }
   }, []);
 
@@ -1575,23 +1249,8 @@ export function App({
     setShowSplash(false);
   }, []);
 
-  const handleContinueWithoutDrive = useCallback(() => {
-    setDriveCallbackError(null);
-    setDriveOnboardingSkipped(true);
-    if (accountId && typeof window !== "undefined") {
-      try {
-        window.sessionStorage.setItem(`lector:drive-onboarding-skipped:${accountId}`, "1");
-      } catch {
-        // Ignore storage errors (private mode / quota).
-      }
-    }
-  }, [accountId]);
-
   const handleOpenPrivacyFromOnboarding = useCallback(() => {
-    setLegalRoute("privacy");
-    if (typeof window !== "undefined") {
-      window.location.hash = "#/privacy";
-    }
+    navigateToRouteState({ kind: "legal", route: "privacy" });
   }, []);
 
   const driveCheckPending =
@@ -1611,6 +1270,7 @@ export function App({
 
   const isAppReady =
     legalRoute !== null ||
+    errorRoute !== null ||
     (authView !== "loading" &&
       (authView !== "ready" || showDriveOnboarding || (!driveCheckPending && workspaceReady)));
   const splashLoadingMessage =
@@ -1723,15 +1383,7 @@ export function App({
       setAccountBusy(true);
       try {
         await authApi.logout();
-        if (accountId && typeof window !== "undefined") {
-          try {
-            window.sessionStorage.removeItem(`lector:drive-onboarding-skipped:${accountId}`);
-          } catch {
-            // Ignore storage errors.
-          }
-        }
-        setDriveOnboardingSkipped(false);
-        setDriveCallbackError(null);
+        resetDriveOnboardingOnSignOut();
         setAuthUser(null);
         setAuthView("signed_out");
       } catch {
@@ -1740,76 +1392,19 @@ export function App({
         setAccountBusy(false);
       }
     })();
-  }, [accountBusy, accountId, authApi, handleBeforeLogout]);
-
-  const handleClearLocalData = useCallback(() => {
-    if (!accountId || typeof globalThis.indexedDB === "undefined") {
-      return;
-    }
-    accountFileStore.close();
-    void deleteAccountDatabase(accountId).catch(() => {});
-  }, [accountFileStore, accountId]);
-
-  useEffect(() => {
-    if (!desktopBridge) {
-      return;
-    }
-    let cancelled = false;
-    void desktopBridge
-      .getAppInfo()
-      .then((res) => {
-        if (!cancelled && res.ok) {
-          setDesktopAppInfo(res.data);
-        }
-      })
-      .catch(() => {});
-    void desktopBridge
-      .getAuthStorageStatus()
-      .then((res) => {
-        if (!cancelled && res.ok) {
-          setDesktopStorageStatus(res.data);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [desktopBridge]);
-
-  const handleDesktopSignIn = useCallback(() => {
-    if (!desktopBridge || desktopOAuthBusy) {
-      return;
-    }
-    setDesktopOAuthBusy(true);
-    setDesktopOAuthMessage(null);
-    void desktopBridge
-      .startOAuth()
-      .then((res) => {
-        if (!res.ok) {
-          setDesktopOAuthMessage("Desktop sign-in failed. Please try again.");
-          return;
-        }
-        if (res.data.status === "unconfigured") {
-          setDesktopOAuthMessage("Desktop Google sign-in is not configured in this build.");
-        } else if (res.data.status === "failed") {
-          setDesktopOAuthMessage("Desktop Google sign-in failed. Please try again.");
-        } else if (res.data.status === "cancelled") {
-          setDesktopOAuthMessage("Desktop Google sign-in was cancelled.");
-        }
-      })
-      .catch(() => {
-        setDesktopOAuthMessage("Desktop sign-in failed. Please try again.");
-      })
-      .finally(() => {
-        setDesktopOAuthBusy(false);
-      });
-  }, [desktopBridge, desktopOAuthBusy]);
+  }, [accountBusy, authApi, handleBeforeLogout, resetDriveOnboardingOnSignOut]);
 
   const showAuthStage = authView !== "ready";
 
   return (
     <MotionConfig reducedMotion="user">
-      <AppShell>
+      <ErrorBoundary
+        variant="standalone"
+        title="Lector hit an unexpected error"
+        description="Please try again to restore your workspace."
+        onGoHome={handleErrorGoHome}
+      >
+        <AppShell>
         <AnimatePresence>
           {showSplash && (
             <SplashScreen
@@ -1825,6 +1420,20 @@ export function App({
           <PrivacyPolicyView onBack={handleLegalBack} />
         ) : legalRoute === "terms" ? (
           <TermsOfServiceView onBack={handleLegalBack} />
+        ) : errorRoute !== null ? (
+          <ErrorPageView
+            code={errorRoute.code}
+            {...(errorRoute.requestedPath !== undefined
+              ? { requestedPath: errorRoute.requestedPath }
+              : {})}
+            isAuthenticated={authView === "ready"}
+            onGoHome={handleErrorGoHome}
+            onBack={handleLegalBack}
+            onNavigate={handleSelectTab}
+            onRetry={handleErrorRetry}
+            onSignIn={handleErrorGoHome}
+            onSignOut={handleSignOut}
+          />
         ) : showAuthStage ? (
           <div className="lector-split-shell grid min-h-svh w-full grid-cols-1 lg:grid-cols-2">
             <motion.main
@@ -1849,17 +1458,17 @@ export function App({
                   {...(googleClientId !== undefined ? { googleClientId } : {})}
                 />
 
-                {desktopBridge && (
+                {desktop.bridge && (
                   <aside
                     role="status"
                     className="mt-6 flex w-full max-w-[380px] flex-col items-center gap-2.5 rounded-[16px] bg-[var(--surface-soft)] px-4 py-3 text-center font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
                   >
                     <Badge variant="neutral" className="bg-[var(--background)]/75">
-                      Desktop ({desktopAppInfo?.signingStatus ?? "unsigned_alpha"})
+                      Desktop ({desktop.appInfo?.signingStatus ?? "unsigned_alpha"})
                     </Badge>
-                    {desktopStorageStatus && !desktopStorageStatus.persistentAllowed && (
+                    {desktop.storageStatus && !desktop.storageStatus.persistentAllowed && (
                       <p className="m-0 text-[0.75rem] leading-snug text-[var(--muted-foreground)]">
-                        {desktopStorageStatus.warning ??
+                        {desktop.storageStatus.warning ??
                           "OS keyring unavailable; credentials are stored for this session only."}
                       </p>
                     )}
@@ -1867,14 +1476,14 @@ export function App({
                       variant="secondary"
                       size="sm"
                       className="bg-[var(--background)] hover:bg-[var(--surface-hover)]"
-                      onClick={handleDesktopSignIn}
-                      disabled={desktopOAuthBusy}
+                      onClick={desktop.startDesktopSignIn}
+                      disabled={desktop.oauthBusy}
                     >
                       Sign in with Google (Desktop)
                     </Button>
-                    {desktopOAuthMessage && (
+                    {desktop.oauthMessage && (
                       <p className="m-0 text-[0.75rem] text-[var(--muted-foreground)]">
-                        {desktopOAuthMessage}
+                        {desktop.oauthMessage}
                       </p>
                     )}
                   </aside>
@@ -1920,11 +1529,13 @@ export function App({
             onSignOut={handleSignOut}
             activeTab={activeTab}
             onSelectTab={handleSelectTab}
-            activeBook={activeBook}
+            activeBook={effectiveActiveBook}
             onOpenBook={handleOpenBook}
             onCloseBook={handleCloseBook}
             pendingBookId={pendingBookId}
+            missingBookId={missingBookId}
             onResolvePendingBook={handleResolvePendingBook}
+            onDismissMissingBook={handleDismissMissingBook}
             libraryApi={libraryApi}
             annotationsApi={annotationsApi}
             vocabularyApi={vocabularyApi}
@@ -1962,7 +1573,8 @@ export function App({
           onCancel={handleCancelLogout}
           onConfirm={handleConfirmLogout}
         />
-      </AppShell>
+        </AppShell>
+      </ErrorBoundary>
     </MotionConfig>
   );
 }

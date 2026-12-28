@@ -11,6 +11,7 @@ import {
   epubCapabilities,
   FoliateEpubEngine,
   loadValidatedEpubArchive,
+  resolvePaginatorLayoutAttrs,
   sanitizeEpubXhtml,
 } from "./index.js";
 
@@ -211,11 +212,16 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     });
     expect(engine.getPresentation()).toEqual({
       layout: "scroll",
+      columnCount: 2,
       theme: "sepia",
       fontSize: 18,
       lineHeight: 1.6,
       margins: 24,
+      measureCh: 70,
     });
+
+    await engine.applyPresentation({ columnCount: 1 });
+    expect(engine.getPresentation().columnCount).toBe(1);
 
     await engine.applyDecorations([
       {
@@ -276,5 +282,189 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     // Headless no-op for valid font family without active iframe
     await expect(engine.registerFontFace("Literata", new ArrayBuffer(0))).resolves.toBeUndefined();
     await engine.close();
+  });
+
+  it("emits XML-well-formed self-closing CSP meta tag for application/xhtml+xml iframes", () => {
+    const result = sanitizeEpubXhtml("<html><head></head><body><p>Hi</p></body></html>");
+    expect(result.html).toMatch(
+      /<meta\s+http-equiv="Content-Security-Policy"\s+content="[^"]*"\s*\/>/,
+    );
+    expect(result.html).toContain("font-src data: blob:;");
+  });
+
+  it("steps between spine items in headless mode when stepPage(-1 | 1) is called", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub3-reflow-nested-toc.epub"));
+    const first = await engine.getCurrentLocation();
+    expect(first?.native.kind).toBe("epub");
+
+    await engine.stepPage(1);
+    const second = await engine.getCurrentLocation();
+    expect(second?.progression).toBeGreaterThan(first?.progression ?? 0);
+
+    await engine.stepPage(-1);
+    const back = await engine.getCurrentLocation();
+    expect(back?.progression).toBe(first?.progression);
+    await engine.close();
+  });
+
+  it("maps margins and measure onto paginator attributes differently for 1-column vs 2-column", () => {
+    const oneCol = resolvePaginatorLayoutAttrs({
+      layout: "paginated",
+      columnCount: 1,
+      margins: 48,
+      fontSize: 20,
+      measureCh: 80,
+    });
+    expect(oneCol).toEqual({
+      flow: "paginated",
+      maxColumnCount: "1",
+      margin: "48px",
+      gap: "9%",
+      maxInlineSize: "896px",
+    });
+
+    const twoCol = resolvePaginatorLayoutAttrs({
+      layout: "paginated",
+      columnCount: 2,
+      margins: 24,
+      fontSize: 18,
+      measureCh: 56,
+    });
+    expect(twoCol).toEqual({
+      flow: "paginated",
+      maxColumnCount: "2",
+      margin: "24px",
+      gap: "7%",
+      maxInlineSize: "564px",
+    });
+
+    const twoColZero = resolvePaginatorLayoutAttrs({
+      layout: "paginated",
+      columnCount: 2,
+      margins: 0,
+      fontSize: 18,
+      measureCh: 56,
+    });
+    expect(twoColZero).toEqual({
+      flow: "paginated",
+      maxColumnCount: "2",
+      margin: "0px",
+      gap: "3%",
+      maxInlineSize: "564px",
+    });
+
+    const scroll = resolvePaginatorLayoutAttrs({
+      layout: "scroll",
+      columnCount: 2,
+      margins: 0,
+      fontSize: 18,
+      measureCh: 70,
+    });
+    expect(scroll).toEqual({
+      flow: "scrolled",
+      maxColumnCount: "1",
+      margin: "0px",
+      gap: "0%",
+      maxInlineSize: "706px",
+    });
+  });
+
+  it("re-runs paginator render after setStyles on reflow changes but skips pure theme changes", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub2-minimal.epub"));
+
+    const calls: string[] = [];
+    const internal = engine as unknown as {
+      foliateView: {
+        setStyles: (css: string) => void;
+        setAttribute: (name: string, value: string) => void;
+        render: () => void;
+      } | null;
+    };
+    internal.foliateView = {
+      setStyles: () => {
+        calls.push("setStyles");
+      },
+      setAttribute: (name) => {
+        calls.push(`attr:${name}`);
+      },
+      render: () => {
+        calls.push("render");
+      },
+    };
+
+    // Pure theme change should not trigger a reflow render.
+    await engine.applyPresentation({ theme: "matte-charcoal" });
+    expect(calls).toEqual([
+      "setStyles",
+      "attr:flow",
+      "attr:max-column-count",
+      "attr:margin",
+      "attr:gap",
+      "attr:max-inline-size",
+    ]);
+
+    // Font size change must call setStyles BEFORE render() so progress recalculates with new metrics.
+    calls.length = 0;
+    await engine.applyPresentation({ fontSize: 24 });
+    expect(calls[0]).toBe("setStyles");
+    expect(calls[calls.length - 1]).toBe("render");
+
+    await engine.close();
+  });
+
+  it("overrides embedded EPUB font-family rules with !important and caches registered fonts", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub2-minimal.epub"));
+
+    let lastCss = "";
+    const internal = engine as unknown as {
+      foliateView: {
+        setStyles: (css: string) => void;
+        setAttribute: () => void;
+        render: () => void;
+        getContents: () => Array<{ doc: { fonts: { add: (f: unknown) => void } } }>;
+      } | null;
+      registeredFonts: Map<string, { family: string; data: ArrayBuffer }>;
+    };
+    const addedFaces: unknown[] = [];
+    const originalFontFace = (globalThis as { FontFace?: unknown }).FontFace;
+    (globalThis as { FontFace?: unknown }).FontFace = class MockFontFace {
+      family: string;
+      source: ArrayBuffer;
+      constructor(family: string, source: ArrayBuffer) {
+        this.family = family;
+        this.source = source;
+      }
+      async load() {
+        return this;
+      }
+    };
+    try {
+      internal.foliateView = {
+        setStyles: (css) => {
+          lastCss = css;
+        },
+        setAttribute: () => {},
+        render: () => {},
+        getContents: () => [{ doc: { fonts: { add: (f) => addedFaces.push(f) } } }],
+      };
+
+      await engine.applyPresentation({ fontFamily: "Lora" });
+      expect(lastCss).toContain('font-family: "Lora" !important;');
+      expect(lastCss).toContain("body p");
+
+      await engine.registerFontFace("Lora", new Uint8Array([1, 2, 3]).buffer, { weight: "400" });
+      expect(addedFaces).toHaveLength(1);
+      expect(internal.registeredFonts.has("Lora|400|normal")).toBe(true);
+    } finally {
+      if (originalFontFace === undefined) {
+        delete (globalThis as { FontFace?: unknown }).FontFace;
+      } else {
+        (globalThis as { FontFace?: unknown }).FontFace = originalFontFace;
+      }
+      await engine.close();
+    }
   });
 });

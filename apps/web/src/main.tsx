@@ -8,6 +8,9 @@ import "./index.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.js";
+import { migrateLegacyHashIfNeeded } from "./router.js";
+
+migrateLegacyHashIfNeeded();
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {

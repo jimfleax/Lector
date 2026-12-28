@@ -1,0 +1,303 @@
+import { ArrowLeft, ArrowUpRight, type LucideIcon } from "lucide-react";
+import { MotionConfig } from "motion/react";
+import { type ReactNode, useEffect, useId } from "react";
+import { AppLink } from "@/AppLink.js";
+import { Button } from "@/components/ui/button.js";
+import { Reveal } from "@/components/ui/motion-primitives.js";
+import { Separator } from "@/components/ui/separator.js";
+import { cn } from "@/lib/utils.js";
+import { type RouteState, navigateBack } from "@/router.js";
+import type { ErrorTone } from "./error-catalog.js";
+
+export interface ErrorRecoveryLink {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  readonly to: RouteState;
+  readonly icon?: LucideIcon;
+  readonly onSelect?: () => void;
+}
+
+export interface ErrorPageLayoutProps {
+  readonly displayCode: string;
+  readonly documentTitle?: string;
+  readonly heading: string;
+  readonly description: string;
+  readonly note?: string;
+  readonly detailLabel?: string;
+  readonly detailValue?: string;
+  readonly tone?: ErrorTone;
+  readonly variant?: "standalone" | "embedded";
+  readonly role?: "alert" | "status" | "region";
+  readonly actions?: ReactNode;
+  readonly recoveryTitle?: string;
+  readonly recoveryLinks?: readonly ErrorRecoveryLink[];
+  readonly onBack?: () => void;
+}
+
+const TONE_TEXT_CLASS: Readonly<Record<ErrorTone, string>> = {
+  accent: "text-[var(--ns-accent)]",
+  warning: "text-[var(--warning)]",
+  destructive: "text-[var(--destructive)]",
+  neutral: "text-[var(--muted-foreground)]",
+};
+
+const TONE_RULE_CLASS: Readonly<Record<ErrorTone, string>> = {
+  accent: "bg-[var(--ns-accent)]",
+  warning: "bg-[var(--warning)]",
+  destructive: "bg-[var(--destructive)]",
+  neutral: "bg-[var(--border)]",
+};
+
+function handleDefaultBack(): void {
+  navigateBack({ kind: "app", tab: "home", bookId: null });
+}
+
+/**
+ * Shared Neo-Swiss literary minimalist layout for Lector error screens.
+ *
+ * - `standalone`: Open canvas with the Lector wordmark header, calm serif hierarchy,
+ *   optional borderless tonal recovery strip, and quiet legal footer.
+ * - `embedded`: Compact tonal surface designed to sit cleanly inside `AppWorkspace`
+ *   (e.g. for missing `/books/<id>` or scoped `ErrorBoundary` fallbacks).
+ */
+export function ErrorPageLayout({
+  displayCode,
+  documentTitle,
+  heading,
+  description,
+  note,
+  detailLabel,
+  detailValue,
+  tone = "accent",
+  variant = "standalone",
+  role,
+  actions,
+  recoveryTitle,
+  recoveryLinks,
+  onBack,
+}: ErrorPageLayoutProps) {
+  const headingId = useId();
+  const handleBack = onBack ?? handleDefaultBack;
+
+  useEffect(() => {
+    if (variant !== "standalone" || !documentTitle || typeof document === "undefined") {
+      return;
+    }
+    const previousTitle = document.title;
+    document.title = documentTitle;
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [documentTitle, variant]);
+
+  const codeAccentClass = TONE_TEXT_CLASS[tone];
+  const ruleClass = TONE_RULE_CLASS[tone];
+
+  if (variant === "embedded") {
+    return (
+      <section
+        role={role}
+        aria-labelledby={headingId}
+        className="mx-auto flex w-full max-w-[560px] flex-col items-start gap-5 rounded-[20px] bg-[var(--surface-soft)] px-6 py-10 sm:px-9 sm:py-12"
+      >
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className={cn("h-0.5 w-6 shrink-0 rounded-full opacity-75", ruleClass)}
+          />
+          <span
+            className={cn(
+              "font-display text-[1.125rem] font-normal italic leading-none tracking-[0.01em] tabular-nums",
+              codeAccentClass,
+            )}
+          >
+            {displayCode}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <h2
+            id={headingId}
+            className="m-0 font-display text-[clamp(1.625rem,2.6vw,2.1rem)] font-normal leading-[1.14] tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            {heading}
+          </h2>
+          <p className="m-0 max-w-[52ch] font-sans text-[0.9rem] leading-[1.6] text-[var(--muted-foreground)]">
+            {description}
+          </p>
+        </div>
+
+        {detailValue && (
+          <p className="m-0 max-w-full break-all rounded-[12px] bg-[var(--background)] px-3.5 py-2 font-mono text-[0.78rem] leading-snug text-[var(--muted-foreground)]">
+            {detailLabel ? (
+              <span className="mr-2 font-sans font-medium text-[var(--foreground)]">
+                {detailLabel}
+              </span>
+            ) : null}
+            {detailValue}
+          </p>
+        )}
+
+        {note && (
+          <p className="m-0 font-sans text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
+            {note}
+          </p>
+        )}
+
+        {actions && <div className="flex flex-wrap items-center gap-2.5 pt-1">{actions}</div>}
+      </section>
+    );
+  }
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="flex min-h-svh w-full flex-col bg-[var(--background)] text-[var(--foreground)]">
+        <div className="mx-auto flex w-full max-w-[840px] flex-1 flex-col px-5 py-9 sm:px-6 sm:py-12">
+          <Reveal className="flex flex-1 flex-col">
+            <header className="flex items-center justify-between gap-4">
+              <AppLink
+                to={{ kind: "app", tab: "home", bookId: null }}
+                className="font-display text-[1.625rem] font-medium leading-none tracking-[0.015em] text-[var(--ns-accent)] no-underline focus-visible:rounded-sm"
+              >
+                Lector
+              </AppLink>
+              <Button variant="ghost" size="sm" onClick={handleBack}>
+                <ArrowLeft aria-hidden="true" />
+                Back
+              </Button>
+            </header>
+
+            <main
+              role={role}
+              aria-labelledby={headingId}
+              className="flex flex-1 flex-col justify-center py-12 sm:py-16"
+            >
+              <div className="flex flex-col gap-6 sm:gap-7">
+                <div className="flex items-baseline gap-4">
+                  <span
+                    className={cn(
+                      "font-display text-[clamp(2.5rem,5vw,3.5rem)] font-normal leading-none tracking-[-0.03em] tabular-nums",
+                      codeAccentClass,
+                    )}
+                  >
+                    {displayCode}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn("h-px w-10 self-center opacity-40", ruleClass)}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-3">
+                  <h1
+                    id={headingId}
+                    className="m-0 font-display text-[clamp(2rem,3.6vw,2.75rem)] font-normal leading-[1.09] tracking-[-0.02em] text-[var(--foreground)]"
+                  >
+                    {heading}
+                  </h1>
+                  <p className="m-0 max-w-[54ch] font-sans text-[0.95rem] leading-[1.65] text-[var(--muted-foreground)]">
+                    {description}
+                  </p>
+                </div>
+
+                {detailValue && (
+                  <p className="m-0 inline-flex w-fit max-w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-[12px] bg-[var(--surface-soft)] px-4 py-2.5 font-mono text-[0.8rem] leading-snug text-[var(--muted-foreground)] break-all">
+                    {detailLabel ? (
+                      <span className="font-sans text-[0.78rem] font-medium text-[var(--foreground)]">
+                        {detailLabel}
+                      </span>
+                    ) : null}
+                    <span>{detailValue}</span>
+                  </p>
+                )}
+
+                {actions && <div className="flex flex-wrap items-center gap-3 pt-1">{actions}</div>}
+
+                {note && (
+                  <aside
+                    aria-label="Note"
+                    className="mt-1 rounded-[16px] bg-[var(--surface-soft)] px-5 py-4 font-sans text-[0.875rem] leading-[1.6] text-[var(--muted-foreground)]"
+                  >
+                    {note}
+                  </aside>
+                )}
+
+                {recoveryLinks && recoveryLinks.length > 0 && (
+                  <section
+                    aria-label={recoveryTitle ?? "Where to go next"}
+                    className="lector-library-card mt-4 flex flex-col gap-3 rounded-[20px] p-5 sm:p-6"
+                  >
+                    <h2 className="m-0 px-1 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
+                      {recoveryTitle ?? "Where to go next"}
+                    </h2>
+                    <ul className="m-0 grid list-none grid-cols-1 gap-1.5 p-0 sm:grid-cols-2">
+                      {recoveryLinks.map((link) => {
+                        const Icon = link.icon;
+                        return (
+                          <li key={link.id}>
+                            <AppLink
+                              to={link.to}
+                              onClick={link.onSelect}
+                              className="group flex items-start justify-between gap-3 rounded-[14px] px-3.5 py-3 no-underline transition-colors duration-150 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                            >
+                              <div className="flex min-w-0 items-start gap-3">
+                                {Icon && (
+                                  <Icon
+                                    className="mt-0.5 size-4 shrink-0 text-[var(--muted-foreground)] transition-colors group-hover:text-[var(--ns-accent)]"
+                                    strokeWidth={1.75}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <span className="block font-serif text-[1.0625rem] leading-snug text-[var(--foreground)]">
+                                    {link.label}
+                                  </span>
+                                  <span className="mt-0.5 block font-sans text-[0.78rem] leading-snug text-[var(--muted-foreground)]">
+                                    {link.description}
+                                  </span>
+                                </div>
+                              </div>
+                              <ArrowUpRight
+                                className="mt-1 size-3.5 shrink-0 text-[var(--ns-accent)] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+                                strokeWidth={2}
+                                aria-hidden="true"
+                              />
+                            </AppLink>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                )}
+              </div>
+            </main>
+
+            <Separator className="my-6" />
+
+            <footer className="flex flex-wrap items-center justify-between gap-4 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+              <div className="flex flex-wrap items-center gap-5">
+                <AppLink
+                  to={{ kind: "legal", route: "privacy" }}
+                  className="text-[var(--muted-foreground)] underline-offset-4 transition-colors hover:text-[var(--ns-accent)] hover:underline"
+                >
+                  Privacy Policy
+                </AppLink>
+                <AppLink
+                  to={{ kind: "legal", route: "terms" }}
+                  className="text-[var(--muted-foreground)] underline-offset-4 transition-colors hover:text-[var(--ns-accent)] hover:underline"
+                >
+                  Terms of Service
+                </AppLink>
+              </div>
+              <Button variant="ghost" size="sm" onClick={handleBack}>
+                <ArrowLeft aria-hidden="true" />
+                Back
+              </Button>
+            </footer>
+          </Reveal>
+        </div>
+      </div>
+    </MotionConfig>
+  );
+}

@@ -1,0 +1,125 @@
+import {
+  type BinaryMetaStorePort,
+  type IdbStore,
+  type LocalAiCache,
+  createLocalAiCache,
+  deleteAccountDatabase,
+  openIdbStore,
+} from "@lector/platform-web";
+import { useCallback, useEffect, useMemo } from "react";
+import {
+  type PersistentFileStore,
+  createPersistentFileStore,
+} from "../library/persistent-file-store.js";
+
+export interface AccountStorageState {
+  readonly fileStore: PersistentFileStore;
+  readonly localAiCache: LocalAiCache | undefined;
+  readonly close: () => void;
+  readonly clearLocalData: () => void;
+}
+
+/**
+ * Manages the per-account IndexedDB metadata store, OPFS-backed file store, and
+ * lazy local AI response cache, ensuring handles close cleanly on switch or unmount.
+ */
+export function useAccountStorage(
+  accountId: string | null,
+  onClearExtra?: () => void,
+): AccountStorageState {
+  const accountFileStore = useMemo(() => {
+    if (!accountId || typeof globalThis.indexedDB === "undefined") {
+      return {
+        store: createPersistentFileStore(),
+        localAiCache: undefined as LocalAiCache | undefined,
+        close: () => {},
+      };
+    }
+
+    let storePromise: Promise<IdbStore> | null = null;
+    let aiCachePromise: Promise<LocalAiCache> | null = null;
+    let closed = false;
+
+    const getStore = (): Promise<IdbStore> => {
+      if (storePromise === null) {
+        const created = openIdbStore({ accountId });
+        storePromise = created;
+        return created;
+      }
+      return storePromise;
+    };
+
+    const getAiCache = (): Promise<LocalAiCache> => {
+      if (aiCachePromise === null) {
+        aiCachePromise = getStore().then((store) => createLocalAiCache(store));
+      }
+      return aiCachePromise;
+    };
+
+    const localAiCache: LocalAiCache = {
+      async get(input, now) {
+        return (await getAiCache()).get(input, now);
+      },
+      async set(input, value, ttlMs, now) {
+        return (await getAiCache()).set(input, value, ttlMs, now);
+      },
+      async clear() {
+        await (await getAiCache()).clear();
+      },
+      async pruneExpired(now) {
+        return (await getAiCache()).pruneExpired(now);
+      },
+    };
+
+    const metaStore: BinaryMetaStorePort = {
+      async getBinaryMeta(publicId) {
+        return (await getStore()).getBinaryMeta(publicId);
+      },
+      async putBinaryMeta(record) {
+        await (await getStore()).putBinaryMeta(record);
+      },
+      async listBinaryMeta() {
+        return (await getStore()).listBinaryMeta();
+      },
+      async deleteBinaryMeta(publicId) {
+        await (await getStore()).deleteBinaryMeta(publicId);
+      },
+    };
+
+    return {
+      store: createPersistentFileStore({ metaStore }),
+      localAiCache,
+      close: () => {
+        if (closed) return;
+        closed = true;
+        aiCachePromise = null;
+        if (storePromise) {
+          void storePromise.then((db) => db.close()).catch(() => {});
+          storePromise = null;
+        }
+      },
+    };
+  }, [accountId]);
+
+  useEffect(() => {
+    return () => {
+      accountFileStore.close();
+    };
+  }, [accountFileStore]);
+
+  const clearLocalData = useCallback(() => {
+    onClearExtra?.();
+    if (!accountId || typeof globalThis.indexedDB === "undefined") {
+      return;
+    }
+    accountFileStore.close();
+    void deleteAccountDatabase(accountId).catch(() => {});
+  }, [accountFileStore, accountId, onClearExtra]);
+
+  return {
+    fileStore: accountFileStore.store,
+    localAiCache: accountFileStore.localAiCache,
+    close: accountFileStore.close,
+    clearLocalData,
+  };
+}

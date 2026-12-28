@@ -1,8 +1,10 @@
 import { ArrowLeft } from "lucide-react";
 import { MotionConfig } from "motion/react";
+import { AppLink } from "@/AppLink.js";
 import { Button } from "@/components/ui/button.js";
 import { Reveal } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
+import { navigateBack } from "@/router.js";
 
 export interface PrivacyPolicyViewProps {
   readonly onBack?: () => void;
@@ -32,14 +34,7 @@ const SECTIONS = [
 ] as const;
 
 function handleDefaultBack(): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  if (window.history.length > 1) {
-    window.history.back();
-    return;
-  }
-  window.location.hash = "#/";
+  navigateBack({ kind: "app", tab: "home", bookId: null });
 }
 
 export function PrivacyPolicyView({ onBack }: PrivacyPolicyViewProps) {
@@ -51,12 +46,12 @@ export function PrivacyPolicyView({ onBack }: PrivacyPolicyViewProps) {
         <main className="mx-auto w-full max-w-[840px] px-5 py-9 sm:px-6 sm:py-12">
           <Reveal>
             <header className="flex items-center justify-between gap-4">
-              <a
-                href="#/"
+              <AppLink
+                to={{ kind: "app", tab: "home", bookId: null }}
                 className="font-display text-[1.625rem] font-medium leading-none tracking-[0.015em] text-[var(--ns-accent)] no-underline focus-visible:rounded-sm"
               >
                 Lector
-              </a>
+              </AppLink>
               <Button variant="ghost" size="sm" onClick={handleBack}>
                 <ArrowLeft aria-hidden="true" />
                 Back
@@ -96,12 +91,12 @@ export function PrivacyPolicyView({ onBack }: PrivacyPolicyViewProps) {
             <Separator className="my-10" />
 
             <footer className="flex flex-wrap items-center justify-between gap-4 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
-              <a
-                href="#/terms"
+              <AppLink
+                to={{ kind: "legal", route: "terms" }}
                 className="text-[var(--ns-accent)] underline-offset-4 hover:underline"
               >
                 Terms of Service
-              </a>
+              </AppLink>
               <Button variant="ghost" size="sm" onClick={handleBack}>
                 <ArrowLeft aria-hidden="true" />
                 Back

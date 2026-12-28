@@ -1,8 +1,11 @@
+import type { ReaderColumnCount } from "@lector/reader-core";
 import { useCallback, useEffect, useState } from "react";
 import { READER_THEMES, type ReaderThemeId } from "./reader-themes.js";
 
 export const READER_MODE_PREFS_STORAGE_KEY = "lector:reader-mode-prefs:v1";
 export const READER_THEME_STORAGE_KEY = "lector:reader-theme:v1";
+export const READER_COLUMN_COUNT_STORAGE_KEY = "lector:reader-column-count:v1";
+export const DEFAULT_READER_COLUMN_COUNT: ReaderColumnCount = 2;
 
 export interface ReaderPinPrefs {
   readonly pinTopBar: boolean;
@@ -109,6 +112,40 @@ export function writeStoredTheme(
   }
 }
 
+export function readStoredColumnCount(
+  storage: Storage | null = getSafeStorage(),
+): ReaderColumnCount {
+  if (!storage) {
+    return DEFAULT_READER_COLUMN_COUNT;
+  }
+  try {
+    const raw = storage.getItem(READER_COLUMN_COUNT_STORAGE_KEY);
+    if (raw === "1") {
+      return 1;
+    }
+    if (raw === "2") {
+      return 2;
+    }
+    return DEFAULT_READER_COLUMN_COUNT;
+  } catch {
+    return DEFAULT_READER_COLUMN_COUNT;
+  }
+}
+
+export function writeStoredColumnCount(
+  columnCount: ReaderColumnCount,
+  storage: Storage | null = getSafeStorage(),
+): void {
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.setItem(READER_COLUMN_COUNT_STORAGE_KEY, String(columnCount));
+  } catch {
+    // Ignore quota/private-mode storage failures cleanly.
+  }
+}
+
 export interface UseReaderPreferencesResult {
   readonly readerMode: boolean;
   readonly toggleReaderMode: () => void;
@@ -117,6 +154,8 @@ export interface UseReaderPreferencesResult {
   readonly setPinPref: <K extends keyof ReaderPinPrefs>(key: K, value: ReaderPinPrefs[K]) => void;
   readonly theme: ReaderThemeId;
   readonly setTheme: (theme: ReaderThemeId) => void;
+  readonly columnCount: ReaderColumnCount;
+  readonly setColumnCount: (columnCount: ReaderColumnCount) => void;
   readonly prefersDark: boolean;
 }
 
@@ -125,6 +164,9 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
   const [readerMode, setReaderModeState] = useState<boolean>(false);
   const [pinPrefs, setPinPrefsState] = useState<ReaderPinPrefs>(() => readStoredPinPrefs());
   const [theme, setThemeState] = useState<ReaderThemeId>(() => readStoredTheme(readPrefersDark()));
+  const [columnCount, setColumnCountState] = useState<ReaderColumnCount>(() =>
+    readStoredColumnCount(),
+  );
 
   useEffect(() => {
     try {
@@ -170,6 +212,11 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     writeStoredTheme(nextTheme);
   }, []);
 
+  const setColumnCount = useCallback((nextColumnCount: ReaderColumnCount) => {
+    setColumnCountState(nextColumnCount);
+    writeStoredColumnCount(nextColumnCount);
+  }, []);
+
   return {
     readerMode,
     toggleReaderMode,
@@ -178,6 +225,8 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     setPinPref,
     theme,
     setTheme,
+    columnCount,
+    setColumnCount,
     prefersDark,
   };
 }

@@ -94,9 +94,9 @@ describe("AuthPanel SSR rendering", () => {
     expect(html).toContain("Sign in with Google");
     expect(html).toContain("<svg");
     expect(html).toContain("By signing in, you agree to our");
-    expect(html).toContain('href="#/privacy"');
+    expect(html).toContain('href="/privacy"');
     expect(html).toContain("Privacy Policy");
-    expect(html).toContain('href="#/terms"');
+    expect(html).toContain('href="/terms"');
     expect(html).toContain("Terms of Service");
     expect(html).not.toMatch(/Your library and notes stay private/i);
     expect(html).not.toMatch(/Google Drive is optional/i);

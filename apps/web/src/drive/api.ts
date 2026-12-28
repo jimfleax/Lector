@@ -24,29 +24,24 @@ import {
   type DriveUploadResponseData,
   DriveUploadEnvelopeSchema,
   ErrorEnvelopeSchema,
-  PublicIdSchema,
 } from "@lector/contracts";
 import {
+  ApiError,
   CSRF_HEADER_NAME,
-  readCookieValue,
+  createHttpTransport,
+  defaultGetCookie,
+  encodePublicId,
+  normalizeBaseUrl,
+  parseJsonSafe,
   resolveCsrfTokenFromCookies,
-} from "../auth/api-client.js";
+} from "../lib/http.js";
 
 export const DRIVE_DOWNLOAD_PATH_PREFIX = "/api/v1/integrations/google-drive/downloads/" as const;
 
-export class DriveApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly requestId?: string;
-
+export class DriveApiError extends ApiError {
   constructor(status: number, code: string, message: string, requestId?: string) {
-    super(message);
+    super(status, code, message, requestId !== undefined ? { requestId } : undefined);
     this.name = "DriveApiError";
-    this.status = status;
-    this.code = code;
-    if (requestId !== undefined) {
-      this.requestId = requestId;
-    }
   }
 }
 
@@ -100,21 +95,7 @@ export interface CreateDriveApiClientOptions {
   readonly fetchFn?: typeof fetch;
   readonly getCookie?: (name: string) => string | undefined;
   readonly getCsrfToken?: () => string | undefined;
-}
-
-function defaultGetCookie(name: string): string | undefined {
-  if (typeof document === "undefined" || typeof document.cookie !== "string") {
-    return undefined;
-  }
-  return readCookieValue(document.cookie, name);
-}
-
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-}
-
-function encodePublicId(id: string): string {
-  return encodeURIComponent(PublicIdSchema.parse(id));
+  readonly onUnauthorized?: (error: Error) => void;
 }
 
 function encodeDriveFileId(driveFileId: string): string {
@@ -123,18 +104,6 @@ function encodeDriveFileId(driveFileId: string): string {
     throw new DriveApiError(400, "VALIDATION_ERROR", "Invalid Drive file id");
   }
   return encodeURIComponent(trimmed);
-}
-
-async function parseJsonSafe(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text.trim() === "") {
-    return null;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
 }
 
 function toSafeDriveApiError(status: number, body: unknown): DriveApiError {
@@ -209,15 +178,16 @@ export function createDriveApiClient(options: CreateDriveApiClientOptions): Driv
   const baseUrl = normalizeBaseUrl(options.baseUrl);
   const fetchImpl = options.fetchFn ?? fetch;
   const readCookie = options.getCookie ?? defaultGetCookie;
+  const transport = createHttpTransport({
+    baseUrl,
+    fetchFn: fetchImpl,
+    getCookie: readCookie,
+    ...(options.getCsrfToken !== undefined ? { getCsrfToken: options.getCsrfToken } : {}),
+    ...(options.onUnauthorized !== undefined ? { onUnauthorized: options.onUnauthorized } : {}),
+    toError: (response, body) => toSafeDriveApiError(response.status, body),
+  });
 
-  function applyCsrfHeader(headers: Headers): void {
-    const token = resolveCsrfTokenFromCookies(readCookie, options.getCsrfToken);
-    if (token !== undefined) {
-      headers.set(CSRF_HEADER_NAME, token);
-    }
-  }
-
-  async function requestJson(
+  function requestJson(
     path: string,
     init: {
       method: "GET" | "POST" | "DELETE";
@@ -226,31 +196,7 @@ export function createDriveApiClient(options: CreateDriveApiClientOptions): Driv
       signal?: AbortSignal;
     },
   ): Promise<unknown> {
-    const headers = new Headers();
-    headers.set("Accept", "application/json");
-    if (init.body !== undefined) {
-      headers.set("Content-Type", "application/json");
-    }
-    if (init.includeCsrfToken) {
-      applyCsrfHeader(headers);
-    }
-
-    const requestInit: RequestInit = {
-      method: init.method,
-      credentials: "include",
-      headers,
-      ...(init.signal !== undefined ? { signal: init.signal } : {}),
-    };
-    if (init.body !== undefined) {
-      requestInit.body = JSON.stringify(init.body);
-    }
-
-    const response = await fetchImpl(`${baseUrl}${path}`, requestInit);
-    const body = await parseJsonSafe(response);
-    if (!response.ok) {
-      throw toSafeDriveApiError(response.status, body);
-    }
-    return body;
+    return transport.requestJson(path, init);
   }
 
   return {

@@ -14,11 +14,15 @@ import {
   resolveReaderTheme,
 } from "./reader-themes.js";
 import {
+  DEFAULT_READER_COLUMN_COUNT,
   DEFAULT_READER_PIN_PREFS,
+  READER_COLUMN_COUNT_STORAGE_KEY,
   READER_MODE_PREFS_STORAGE_KEY,
   READER_THEME_STORAGE_KEY,
+  readStoredColumnCount,
   readStoredPinPrefs,
   readStoredTheme,
+  writeStoredColumnCount,
   writeStoredPinPrefs,
   writeStoredTheme,
 } from "./useReaderPreferences.js";
@@ -43,6 +47,8 @@ describe("reader-themes", () => {
       expect(vars["--reader-surface"]).toBe(palette.surface);
       expect(vars["--reader-muted"]).toBe(palette.muted);
       expect(vars["--reader-accent"]).toBe(palette.accent);
+      expect(vars["--reader-accent-soft"]).toMatch(/^rgba\(\d+, \d+, \d+, 0\.(14|2)\)$/);
+      expect(vars["--reader-accent-ring"]).toMatch(/^rgba\(\d+, \d+, \d+, 0\.(3|42)\)$/);
       expect(vars["--reader-border"]).toMatch(/^rgba\(\d+, \d+, \d+, 0\.1[26]\)$/);
     }
   });
@@ -91,6 +97,13 @@ describe("useReaderPreferences storage helpers", () => {
     writeStoredTheme("night-amber", storage);
     expect(map.get(READER_THEME_STORAGE_KEY)).toBe("night-amber");
     expect(readStoredTheme(false, storage)).toBe("night-amber");
+
+    expect(readStoredColumnCount(storage)).toBe(DEFAULT_READER_COLUMN_COUNT);
+    writeStoredColumnCount(1, storage);
+    expect(map.get(READER_COLUMN_COUNT_STORAGE_KEY)).toBe("1");
+    expect(readStoredColumnCount(storage)).toBe(1);
+    map.set(READER_COLUMN_COUNT_STORAGE_KEY, "invalid");
+    expect(readStoredColumnCount(storage)).toBe(DEFAULT_READER_COLUMN_COUNT);
   });
 
   it("falls back cleanly when storage throws", () => {
@@ -113,8 +126,10 @@ describe("useReaderPreferences storage helpers", () => {
 
     expect(readStoredPinPrefs(brokenStorage)).toEqual(DEFAULT_READER_PIN_PREFS);
     expect(readStoredTheme(true, brokenStorage)).toBe("matte-charcoal");
+    expect(readStoredColumnCount(brokenStorage)).toBe(DEFAULT_READER_COLUMN_COUNT);
     expect(() => writeStoredPinPrefs(DEFAULT_READER_PIN_PREFS, brokenStorage)).not.toThrow();
     expect(() => writeStoredTheme("soft-sage", brokenStorage)).not.toThrow();
+    expect(() => writeStoredColumnCount(1, brokenStorage)).not.toThrow();
   });
 });
 
@@ -252,7 +267,14 @@ describe("reader chrome SSR rendering", () => {
     const epubBodyHtml = renderToStaticMarkup(
       createElement(ReaderDisplayPanelBody, {
         capabilities: epubCapabilities,
-        presentation: { fontSize: 18, lineHeight: 1.6, margins: 24, layout: "paginated" },
+        presentation: {
+          fontSize: 18,
+          lineHeight: 1.5,
+          margins: 24,
+          measureCh: 56,
+          layout: "paginated",
+          columnCount: 2,
+        },
         zoom: { mode: "fit-width" },
         theme: "warm-paper",
         pinPrefs: DEFAULT_READER_PIN_PREFS,
@@ -262,6 +284,35 @@ describe("reader chrome SSR rendering", () => {
         onChangePinPref: vi.fn(),
       }),
     );
+    expect(epubBodyHtml).toContain("Margins, measure, and line height adapt to two-column view.");
+
+    const epubOneColHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: {
+          fontSize: 18,
+          lineHeight: 1.6,
+          margins: 48,
+          measureCh: 70,
+          layout: "paginated",
+          columnCount: 1,
+        },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    expect(epubOneColHtml).toContain(
+      "Margins, measure, and line height adapt to single-column view.",
+    );
+    expect(epubOneColHtml).toContain('aria-valuemax="96"');
+    expect(epubOneColHtml).toContain('aria-valuemax="90"');
+    expect(epubBodyHtml).toContain('aria-valuemax="48"');
+    expect(epubBodyHtml).toContain('aria-valuemax="72"');
     for (const id of READER_THEME_IDS) {
       expect(epubBodyHtml).toContain(READER_THEMES[id].label);
       expect(epubBodyHtml).toContain(READER_THEMES[id].contrast);
@@ -274,10 +325,30 @@ describe("reader chrome SSR rendering", () => {
     expect(epubBodyHtml).toContain("Text align");
     expect(epubBodyHtml).toContain("Paginated");
     expect(epubBodyHtml).toContain("Scroll");
+    expect(epubBodyHtml).toContain("Columns");
+    expect(epubBodyHtml).toContain('aria-label="One column"');
+    expect(epubBodyHtml).toContain('aria-label="Two columns"');
+    expect(epubBodyHtml).toContain("bg-[var(--reader-accent-soft)]");
+    expect(epubBodyHtml).toContain("ring-[var(--reader-accent-ring)]");
     expect(epubBodyHtml).not.toContain('aria-label="Zoom"');
     expect(epubBodyHtml).toContain("Pin top bar");
     expect(epubBodyHtml).toContain("Pin bottom bar");
     expect(epubBodyHtml).toContain("Pin quick actions");
+
+    const epubScrollHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: { fontSize: 18, lineHeight: 1.6, margins: 24, layout: "scroll" },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    expect(epubScrollHtml).not.toContain('aria-label="One column"');
 
     const pdfBodyHtml = renderToStaticMarkup(
       createElement(ReaderDisplayPanelBody, {
@@ -295,6 +366,7 @@ describe("reader chrome SSR rendering", () => {
     expect(pdfBodyHtml).toContain('aria-label="Zoom"');
     expect(pdfBodyHtml).toContain("125%");
     expect(pdfBodyHtml).not.toContain("Font size");
+    expect(pdfBodyHtml).not.toContain('aria-label="One column"');
     expect(pdfBodyHtml).toContain("Pin top bar");
   });
 

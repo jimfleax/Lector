@@ -20,7 +20,7 @@ describe("legal views", () => {
     expect(html).toMatch(/deletion/i);
     expect(html).toMatch(/no third-party ad tracking/i);
     expect(html).toContain("Back");
-    expect(html).toContain('href="#/terms"');
+    expect(html).toContain('href="/terms"');
     expect(html).not.toContain("<img");
 
     for (const pattern of FORBIDDEN_LABELS) {
@@ -39,7 +39,7 @@ describe("legal views", () => {
     expect(html).toMatch(/export/i);
     expect(html).toMatch(/delete/i);
     expect(html).toContain("Back");
-    expect(html).toContain('href="#/privacy"');
+    expect(html).toContain('href="/privacy"');
     expect(html).not.toContain("<img");
 
     for (const pattern of FORBIDDEN_LABELS) {

@@ -120,9 +120,11 @@ export type ReaderTheme =
   | "sepia"
   | "system";
 export type ReaderLayoutMode = "paginated" | "scroll";
+export type ReaderColumnCount = 1 | 2;
 
 export interface ReaderPresentationSettings {
   readonly layout?: ReaderLayoutMode | undefined;
+  readonly columnCount?: ReaderColumnCount | undefined;
   readonly theme?: ReaderTheme | undefined;
   readonly fontFamily?: string | undefined;
   readonly fontSize?: number | undefined;

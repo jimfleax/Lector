@@ -15,17 +15,17 @@ import {
   ErrorEnvelopeSchema,
 } from "@lector/contracts";
 import {
-  CSRF_HEADER_NAME,
-  readCookieValue,
-  resolveCsrfTokenFromCookies,
-} from "../auth/api-client.js";
+  ApiError,
+  buildQueryString,
+  createHttpTransport,
+  defaultGetCookie,
+  normalizeBaseUrl,
+  parseJsonSafe,
+} from "../lib/http.js";
 
 export const DEFAULT_MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 
-export class CatalogApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly requestId?: string;
+export class CatalogApiError extends ApiError {
   readonly retryAfterSec?: number;
 
   constructor(
@@ -34,13 +34,11 @@ export class CatalogApiError extends Error {
     message: string,
     options: { requestId?: string; retryAfterSec?: number } = {},
   ) {
-    super(message);
+    super(status, code, message, {
+      ...(options.requestId !== undefined ? { requestId: options.requestId } : {}),
+      ...(options.retryAfterSec !== undefined ? { retryAfterSeconds: options.retryAfterSec } : {}),
+    });
     this.name = "CatalogApiError";
-    this.status = status;
-    this.code = code;
-    if (options.requestId !== undefined) {
-      this.requestId = options.requestId;
-    }
     if (options.retryAfterSec !== undefined) {
       this.retryAfterSec = options.retryAfterSec;
     }
@@ -118,18 +116,8 @@ export interface CreateCatalogApiClientOptions {
   readonly fetchFn?: typeof fetch;
   readonly getCookie?: (name: string) => string | undefined;
   readonly getCsrfToken?: () => string | undefined;
+  readonly onUnauthorized?: (error: Error) => void;
   readonly maxDownloadBytes?: number;
-}
-
-function defaultGetCookie(name: string): string | undefined {
-  if (typeof document === "undefined" || typeof document.cookie !== "string") {
-    return undefined;
-  }
-  return readCookieValue(document.cookie, name);
-}
-
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 }
 
 function generateOperationId(): string {
@@ -190,18 +178,6 @@ function decodeURIComponentSafe(value: string): string {
   }
 }
 
-async function parseJsonSafe(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text.trim() === "") {
-    return null;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
-}
-
 function toCatalogApiError(response: Response, body: unknown): CatalogApiError {
   const retryAfterSec = parseRetryAfterSeconds(response.headers.get("Retry-After"));
   const parsed = ErrorEnvelopeSchema.safeParse(body);
@@ -217,17 +193,6 @@ function toCatalogApiError(response: Response, body: unknown): CatalogApiError {
     `Catalog request failed with status ${response.status}.`,
     retryAfterSec !== undefined ? { retryAfterSec } : {},
   );
-}
-
-function buildQueryString(params: Record<string, string | number | boolean | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") {
-      search.set(key, String(value));
-    }
-  }
-  const encoded = search.toString();
-  return encoded ? `?${encoded}` : "";
 }
 
 async function readBytesWithLimit(response: Response, maxBytes: number): Promise<Uint8Array> {
@@ -293,12 +258,16 @@ export function createCatalogApiClient(
   const fetchImpl = options.fetchFn ?? fetch;
   const readCookie = options.getCookie ?? defaultGetCookie;
   const maxDownloadBytes = options.maxDownloadBytes ?? DEFAULT_MAX_DOWNLOAD_BYTES;
+  const transport = createHttpTransport({
+    baseUrl,
+    fetchFn: fetchImpl,
+    getCookie: readCookie,
+    ...(options.getCsrfToken !== undefined ? { getCsrfToken: options.getCsrfToken } : {}),
+    ...(options.onUnauthorized !== undefined ? { onUnauthorized: options.onUnauthorized } : {}),
+    toError: toCatalogApiError,
+  });
 
-  function resolveCsrfToken(): string | undefined {
-    return resolveCsrfTokenFromCookies(readCookie, options.getCsrfToken);
-  }
-
-  async function requestJson(
+  function requestJson(
     path: string,
     init: {
       method: "GET" | "POST";
@@ -306,33 +275,7 @@ export function createCatalogApiClient(
       includeCsrfToken?: boolean;
     },
   ): Promise<unknown> {
-    const headers = new Headers();
-    headers.set("Accept", "application/json");
-    if (init.body !== undefined) {
-      headers.set("Content-Type", "application/json");
-    }
-    if (init.includeCsrfToken) {
-      const csrfToken = resolveCsrfToken();
-      if (csrfToken !== undefined && csrfToken !== "") {
-        headers.set(CSRF_HEADER_NAME, csrfToken);
-      }
-    }
-
-    const requestInit: RequestInit = {
-      method: init.method,
-      credentials: "include",
-      headers,
-    };
-    if (init.body !== undefined) {
-      requestInit.body = JSON.stringify(init.body);
-    }
-
-    const response = await fetchImpl(`${baseUrl}${path}`, requestInit);
-    const body = await parseJsonSafe(response);
-    if (!response.ok) {
-      throw toCatalogApiError(response, body);
-    }
-    return body;
+    return transport.requestJson(path, init);
   }
 
   return {

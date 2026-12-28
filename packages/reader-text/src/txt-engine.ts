@@ -261,11 +261,29 @@ export class TxtReaderEngine implements SelectableReaderEngine {
       this.container.style.lineHeight = String(this.presentation.lineHeight);
     }
     if (this.presentation.margins !== undefined) {
-      this.container.style.padding = `${this.presentation.margins}px`;
+      if (this.presentation.columnCount === 2) {
+        const inlinePad = Math.round(this.presentation.margins * 0.75);
+        this.container.style.padding = `${this.presentation.margins}px ${inlinePad}px`;
+      } else {
+        this.container.style.padding = `${this.presentation.margins}px`;
+      }
     }
     if (this.presentation.measureCh !== undefined) {
-      this.container.style.maxWidth = `${this.presentation.measureCh}ch`;
+      const widthCh =
+        this.presentation.columnCount === 2
+          ? this.presentation.measureCh * 2
+          : this.presentation.measureCh;
+      this.container.style.maxWidth = `${widthCh}ch`;
       this.container.style.marginInline = "auto";
+    }
+    if (this.presentation.columnCount === 2) {
+      const margins = this.presentation.margins ?? 24;
+      const gapPx = Math.max(24, Math.min(72, 24 + Math.round(margins * 0.4)));
+      this.container.style.columnCount = "2";
+      this.container.style.columnGap = `${gapPx}px`;
+    } else {
+      this.container.style.columnCount = "";
+      this.container.style.columnGap = "";
     }
     if (this.presentation.letterSpacing !== undefined) {
       this.container.style.letterSpacing = `${this.presentation.letterSpacing}em`;

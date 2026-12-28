@@ -500,8 +500,7 @@ export function registerDriveRoutes(
 
   instance.get(DRIVE_CALLBACK_PATH, (c) => {
     const webOrigin = helpers.runtime.getConfig().webOrigin;
-    const target = new URL("/", webOrigin);
-    target.hash = "#/drive";
+    const target = new URL("/drive", webOrigin);
 
     const rawError = c.req.query("error");
     if (rawError !== undefined && rawError.length > 0) {

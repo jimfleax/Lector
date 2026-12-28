@@ -92,6 +92,76 @@ export function useLoaderSettled(enabled: boolean, loading: boolean, graceMs = 1
   return !enabled || settled;
 }
 
+export interface SplashLoadingBarProps {
+  readonly label?: string | undefined;
+  readonly color?: string | undefined;
+  readonly trackColor?: string | undefined;
+  readonly labelColor?: string | undefined;
+  readonly width?: number | undefined;
+}
+
+export function SplashLoadingBar({
+  label = "Preparing your library…",
+  color = SPLASH_COLOR,
+  trackColor = "rgba(57, 95, 162, 0.16)",
+  labelColor = "rgba(57, 95, 162, 0.78)",
+  width = 96,
+}: SplashLoadingBarProps) {
+  const prefersReducedMotion = useReducedMotion() === true;
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: "0.65rem",
+      }}
+    >
+      <div
+        aria-hidden="true"
+        style={{
+          position: "relative",
+          width,
+          height: 2,
+          borderRadius: 999,
+          backgroundColor: trackColor,
+          overflow: "hidden",
+        }}
+      >
+        <motion.div
+          initial={prefersReducedMotion ? { x: 0, scaleX: 1 } : { x: "-100%" }}
+          animate={prefersReducedMotion ? { opacity: [0.45, 0.9, 0.45] } : { x: "100%" }}
+          transition={{
+            duration: prefersReducedMotion ? 1.8 : 1.35,
+            repeat: Number.POSITIVE_INFINITY,
+            ease: "easeInOut",
+          }}
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: 999,
+            backgroundColor: color,
+            transformOrigin: "center",
+          }}
+        />
+      </div>
+      <span
+        aria-live="polite"
+        style={{
+          fontFamily: SPLASH_FONT_FAMILY,
+          fontSize: "0.95rem",
+          letterSpacing: "0.02em",
+          color: labelColor,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
 export interface SplashScreenProps {
   readonly isAppReady: boolean;
   readonly loadingMessage?: string | undefined;
@@ -310,53 +380,8 @@ export function SplashScreen({ isAppReady, loadingMessage, onComplete }: SplashS
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: "0.65rem",
-              }}
             >
-              <div
-                aria-hidden="true"
-                style={{
-                  position: "relative",
-                  width: 96,
-                  height: 2,
-                  borderRadius: 999,
-                  backgroundColor: "rgba(57, 95, 162, 0.16)",
-                  overflow: "hidden",
-                }}
-              >
-                <motion.div
-                  initial={prefersReducedMotion ? { x: 0, scaleX: 1 } : { x: "-100%" }}
-                  animate={prefersReducedMotion ? { opacity: [0.45, 0.9, 0.45] } : { x: "100%" }}
-                  transition={{
-                    duration: prefersReducedMotion ? 1.8 : 1.35,
-                    repeat: Number.POSITIVE_INFINITY,
-                    ease: "easeInOut",
-                  }}
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    borderRadius: 999,
-                    backgroundColor: SPLASH_COLOR,
-                    transformOrigin: "center",
-                  }}
-                />
-              </div>
-              <span
-                aria-live="polite"
-                style={{
-                  fontFamily: SPLASH_FONT_FAMILY,
-                  fontSize: "0.95rem",
-                  letterSpacing: "0.02em",
-                  color: "rgba(57, 95, 162, 0.78)",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {loadingMessage ?? "Preparing your library…"}
-              </span>
+              <SplashLoadingBar label={loadingMessage ?? "Preparing your library…"} />
             </motion.div>
           )}
         </AnimatePresence>

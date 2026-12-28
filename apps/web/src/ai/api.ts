@@ -9,11 +9,7 @@ import {
   AiUsageEnvelopeSchema,
   ErrorEnvelopeSchema,
 } from "@lector/contracts";
-import {
-  CSRF_HEADER_NAME,
-  readCookieValue,
-  resolveCsrfTokenFromCookies,
-} from "../auth/api-client.js";
+import { ApiError, createHttpTransport } from "../lib/http.js";
 
 export interface AiStructuredError {
   readonly code: string;
@@ -23,12 +19,7 @@ export interface AiStructuredError {
   readonly requestId?: string;
 }
 
-export class AiApiError extends Error implements AiStructuredError {
-  readonly status: number;
-  readonly code: string;
-  readonly retryAfterSeconds?: number;
-  readonly requestId?: string;
-
+export class AiApiError extends ApiError implements AiStructuredError {
   constructor(
     status: number,
     code: string,
@@ -38,16 +29,8 @@ export class AiApiError extends Error implements AiStructuredError {
       readonly requestId?: string;
     },
   ) {
-    super(message);
+    super(status, code, message, options);
     this.name = "AiApiError";
-    this.status = status;
-    this.code = code;
-    if (options?.retryAfterSeconds !== undefined) {
-      this.retryAfterSeconds = options.retryAfterSeconds;
-    }
-    if (options?.requestId !== undefined) {
-      this.requestId = options.requestId;
-    }
   }
 }
 
@@ -62,29 +45,7 @@ export interface CreateAiApiClientOptions {
   readonly fetchFn?: typeof fetch;
   readonly getCookie?: (name: string) => string | undefined;
   readonly getCsrfToken?: () => string | undefined;
-}
-
-function defaultGetCookie(name: string): string | undefined {
-  if (typeof document === "undefined" || typeof document.cookie !== "string") {
-    return undefined;
-  }
-  return readCookieValue(document.cookie, name);
-}
-
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-}
-
-async function parseJsonSafe(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text.trim() === "") {
-    return null;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
+  readonly onUnauthorized?: (error: Error) => void;
 }
 
 /**
@@ -156,75 +117,32 @@ function toSafeAiApiError(response: Response, body: unknown): AiApiError {
  * Reuses centralized CSRF resolution and never logs prompts, selected text, or keys.
  */
 export function createAiApiClient(options: CreateAiApiClientOptions = {}): AiApiClient {
-  const baseUrl = normalizeBaseUrl(options.baseUrl ?? "/api/v1");
-  const fetchImpl = options.fetchFn ?? fetch;
-  const readCookie = options.getCookie ?? defaultGetCookie;
-
-  function resolveCsrfToken(): string | undefined {
-    return resolveCsrfTokenFromCookies(readCookie, options.getCsrfToken);
-  }
-
-  async function requestJson(
-    path: string,
-    init: {
-      method: "GET" | "POST";
-      body?: unknown;
-      includeCsrfToken?: boolean;
-    },
-  ): Promise<unknown> {
-    const headers = new Headers();
-    headers.set("Accept", "application/json");
-
-    if (init.body !== undefined) {
-      headers.set("Content-Type", "application/json");
-    }
-    if (init.includeCsrfToken) {
-      const csrfToken = resolveCsrfToken();
-      if (csrfToken !== undefined && csrfToken !== "") {
-        headers.set(CSRF_HEADER_NAME, csrfToken);
-      }
-    }
-
-    const requestInit: RequestInit = {
-      method: init.method,
-      credentials: "include",
-      headers,
-    };
-    if (init.body !== undefined) {
-      requestInit.body = JSON.stringify(init.body);
-    }
-
-    const response = await fetchImpl(`${baseUrl}${path}`, requestInit);
-    const body = await parseJsonSafe(response);
-
-    if (!response.ok) {
-      throw toSafeAiApiError(response, body);
-    }
-    return body;
-  }
+  const transport = createHttpTransport({
+    baseUrl: options.baseUrl ?? "/api/v1",
+    ...(options.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
+    ...(options.getCookie !== undefined ? { getCookie: options.getCookie } : {}),
+    ...(options.getCsrfToken !== undefined ? { getCsrfToken: options.getCsrfToken } : {}),
+    ...(options.onUnauthorized !== undefined ? { onUnauthorized: options.onUnauthorized } : {}),
+    toError: toSafeAiApiError,
+  });
 
   return {
     async requestAi(body: AiRequest): Promise<AiResponseData> {
       const validated = AiRequestSchema.parse(body);
-      const responseBody = await requestJson("/ai/requests", {
+      const responseBody = await transport.requestJson("/ai/requests", {
         method: "POST",
         body: validated,
-        includeCsrfToken: true,
       });
       return AiResponseEnvelopeSchema.parse(responseBody).data;
     },
 
     async getCapabilities(): Promise<AiCapabilitiesData> {
-      const responseBody = await requestJson("/ai/capabilities", {
-        method: "GET",
-      });
+      const responseBody = await transport.requestJson("/ai/capabilities", { method: "GET" });
       return AiCapabilitiesEnvelopeSchema.parse(responseBody).data;
     },
 
     async getUsage(): Promise<AiUsageData> {
-      const responseBody = await requestJson("/ai/usage", {
-        method: "GET",
-      });
+      const responseBody = await transport.requestJson("/ai/usage", { method: "GET" });
       return AiUsageEnvelopeSchema.parse(responseBody).data;
     },
   };

@@ -40,6 +40,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.js";
+import { SplashLoadingBar } from "../SplashScreen.js";
 import { Input } from "../components/ui/input.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../components/ui/sheet.js";
 import { Textarea } from "../components/ui/textarea.js";
@@ -118,7 +119,7 @@ interface VocabDraft {
 interface FontCapableController {
   readonly registerFontFace?: (
     family: string,
-    data: ArrayBuffer,
+    data: Blob | ArrayBuffer,
     descriptors?: FontFaceDescriptors,
   ) => Promise<void>;
 }
@@ -136,8 +137,48 @@ function hasFontFaceHook(
   );
 }
 
+function findBundledFontFaceRules(
+  family: string,
+): ReadonlyArray<{ readonly url: string; readonly weight: string; readonly style: string }> {
+  if (typeof document === "undefined") {
+    return [];
+  }
+  const normalizedTarget = family.replace(/["']/g, "").trim().toLowerCase();
+  const matches: Array<{ url: string; weight: string; style: string }> = [];
+  for (let i = 0; i < document.styleSheets.length; i += 1) {
+    const sheet = document.styleSheets[i];
+    if (!sheet) continue;
+    let rules: CSSRuleList;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue;
+    }
+    for (let j = 0; j < rules.length; j += 1) {
+      const rule = rules[j];
+      if (!rule || !(rule instanceof CSSFontFaceRule)) {
+        continue;
+      }
+      const ruleFamily = rule.style.fontFamily.replace(/["']/g, "").trim().toLowerCase();
+      if (ruleFamily !== normalizedTarget) {
+        continue;
+      }
+      const src = rule.style.getPropertyValue("src");
+      const urlMatch = /url\((?:["']?)([^"')]+)(?:["']?)\)/.exec(src);
+      if (!urlMatch?.[1]) {
+        continue;
+      }
+      const weight = rule.style.fontWeight || "400";
+      const style = rule.style.fontStyle || "normal";
+      matches.push({ url: urlMatch[1], weight, style });
+    }
+  }
+  return matches;
+}
+
 export interface ReaderShellProps {
   readonly book: BookRecord;
+  readonly accountId?: string | null;
   readonly api: Pick<LibraryApiClient, "getProgress" | "upsertProgress">;
   readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly onBack: () => void;
@@ -183,6 +224,7 @@ export interface ReaderShellProps {
 export function ReaderShell(props: ReaderShellProps) {
   const {
     book,
+    accountId = null,
     api,
     fileStore,
     onBack,
@@ -296,6 +338,7 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const internalController = useReaderController({
     book,
+    accountId,
     api,
     fileStore,
     onActivityEvent: handleActivityEvent,
@@ -316,6 +359,15 @@ export function ReaderShell(props: ReaderShellProps) {
     void controller.applyPresentation({ theme: prefs.theme });
   }, [controller, prefs.theme]);
 
+  const lastSyncedColumnCountRef = useRef<1 | 2 | null>(null);
+  useEffect(() => {
+    if (lastSyncedColumnCountRef.current === prefs.columnCount) {
+      return;
+    }
+    lastSyncedColumnCountRef.current = prefs.columnCount;
+    void controller.applyPresentation({ columnCount: prefs.columnCount });
+  }, [controller, prefs.columnCount]);
+
   const handleApplyFont = useCallback(
     (fontFamily: string | undefined) => {
       if (fontFamily) {
@@ -329,18 +381,44 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const fonts = useReaderFonts({ onApplyFont: handleApplyFont });
 
-  const lastSyncedFontIdRef = useRef<string | null>(null);
+  const lastSyncedFontKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const selected = fonts.selectedFont;
-    if (lastSyncedFontIdRef.current === selected.id) {
+    if (controller.status !== "ready") {
       return;
     }
-    lastSyncedFontIdRef.current = selected.id;
+    const fontSyncKey = `${book.publicId}:${selected.id}`;
+    if (lastSyncedFontKeyRef.current === fontSyncKey) {
+      return;
+    }
+    lastSyncedFontKeyRef.current = fontSyncKey;
     void controller.applyPresentation({ fontFamily: selected.family });
 
-    if (selected.id === BUNDLED_DEFAULT_FONT.id || !hasFontFaceHook(controller)) {
+    if (!hasFontFaceHook(controller)) {
       return;
     }
+
+    if (selected.id === BUNDLED_DEFAULT_FONT.id) {
+      const faceRules = findBundledFontFaceRules(selected.family);
+      for (const rule of faceRules) {
+        void fetch(rule.url)
+          .then((res) => (res.ok ? res.arrayBuffer() : null))
+          .then(async (buffer) => {
+            if (!buffer) {
+              return;
+            }
+            await controller.registerFontFace(selected.family, buffer, {
+              weight: rule.weight,
+              style: rule.style,
+            });
+          })
+          .catch(() => {
+            // Ignore font registration errors in engines without iframe support.
+          });
+      }
+      return;
+    }
+
     const subset = selected.subset ?? "latin";
     const weight = selected.weight ?? 400;
     const style = selected.style === "italic" ? "italic" : "normal";
@@ -360,7 +438,7 @@ export function ReaderShell(props: ReaderShellProps) {
       .catch(() => {
         // Ignore font registration errors in engines without iframe support.
       });
-  }, [controller, fonts.selectedFont]);
+  }, [book.publicId, controller, fonts.selectedFont]);
 
   const [tocOpen, setTocOpen] = useState(false);
   const [showAnnotations, setShowAnnotations] = useState(defaultShowAnnotations);
@@ -670,7 +748,13 @@ export function ReaderShell(props: ReaderShellProps) {
       theme={prefs.theme}
       prefersDark={prefs.prefersDark}
       pinPrefs={prefs.pinPrefs}
-      onChangePresentation={(settings) => void controller.applyPresentation(settings)}
+      onChangePresentation={(settings) => {
+        if (settings.columnCount === 1 || settings.columnCount === 2) {
+          prefs.setColumnCount(settings.columnCount);
+          lastSyncedColumnCountRef.current = settings.columnCount;
+        }
+        void controller.applyPresentation(settings);
+      }}
       onChangeZoom={(zoom) => void controller.setZoom(zoom)}
       onChangeTheme={handleThemeChange}
       onChangePinPref={prefs.setPinPref}
@@ -733,8 +817,8 @@ export function ReaderShell(props: ReaderShellProps) {
       style={themeVars}
       className={
         prefs.readerMode
-          ? "relative flex min-h-svh w-full flex-col bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200"
-          : "relative flex min-h-[calc(100svh-5rem)] w-full flex-col overflow-hidden rounded-[18px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200"
+          ? "relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200"
+          : "relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[18px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200"
       }
     >
       <a
@@ -787,7 +871,7 @@ export function ReaderShell(props: ReaderShellProps) {
         </div>
       )}
 
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {controller.status === "downloading" ? (
           <section
             aria-label="Downloading book from Google Drive"
@@ -885,12 +969,20 @@ export function ReaderShell(props: ReaderShellProps) {
               />
             </div>
           </section>
-        ) : (
-          controller.status === "loading" && (
-            <p className="m-0 px-6 pt-4 font-sans text-[0.8125rem] text-[var(--reader-muted)]">
-              Opening book…
-            </p>
-          )
+        ) : null}
+
+        {(controller.status === "idle" || controller.status === "loading") && (
+          <div
+            role="status"
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+          >
+            <SplashLoadingBar
+              label="Loading book…"
+              color="var(--reader-accent)"
+              trackColor="var(--reader-border)"
+              labelColor="var(--reader-muted)"
+            />
+          </div>
         )}
 
         {showEdgeNav && (
@@ -922,9 +1014,11 @@ export function ReaderShell(props: ReaderShellProps) {
           hidden={controller.missingFile}
           style={{
             flex: 1,
-            minHeight: 420,
+            minHeight: 0,
+            height: "100%",
             width: "100%",
             boxSizing: "border-box",
+            overflow: controller.presentation.layout === "scroll" ? "auto" : "hidden",
             overflowWrap: "break-word",
             backgroundColor: "var(--reader-canvas)",
             color: "var(--reader-ink)",

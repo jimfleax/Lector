@@ -7,6 +7,8 @@ export {
   epubCapabilities,
   FoliateEpubEngine,
   type FoliateEpubEngineOptions,
+  type PaginatorLayoutAttrs,
+  resolvePaginatorLayoutAttrs,
 } from "./epub-engine.js";
 export {
   EPUB_CSP_CONTENT,

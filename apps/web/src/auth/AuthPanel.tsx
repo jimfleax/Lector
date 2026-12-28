@@ -1,6 +1,7 @@
 import type { ThemePreference, UserProfile } from "@lector/contracts";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppLink } from "../AppLink.js";
 import { getWebEnv } from "../env.js";
 import { type AuthApiClient, AuthApiError, createAuthApiClient } from "./api-client.js";
 
@@ -553,21 +554,21 @@ export function AuthPanel({
             }}
           >
             By signing in, you agree to our{" "}
-            <a
-              href="#/terms"
+            <AppLink
+              to={{ kind: "legal", route: "terms" }}
               className="underline underline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#395fa2]"
               style={{ color: "var(--muted-foreground, #526074)" }}
             >
               Terms of Service
-            </a>{" "}
+            </AppLink>{" "}
             and{" "}
-            <a
-              href="#/privacy"
+            <AppLink
+              to={{ kind: "legal", route: "privacy" }}
               className="underline underline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#395fa2]"
               style={{ color: "var(--muted-foreground, #526074)" }}
             >
               Privacy Policy
-            </a>
+            </AppLink>
             .
           </p>
         )}

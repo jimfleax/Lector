@@ -167,6 +167,7 @@ describe("capability-driven control gating", () => {
     const controls = deriveControlVisibility(textCapabilities);
     expect(controls).toEqual({
       showLayoutToggle: false,
+      showColumnToggle: true,
       showPagination: false,
       showFontControls: true,
       showThemeControl: true,
@@ -194,6 +195,7 @@ describe("capability-driven control gating", () => {
     const controls = deriveControlVisibility(pdfCapabilities);
     expect(controls).toEqual({
       showLayoutToggle: false,
+      showColumnToggle: false,
       showPagination: true,
       showFontControls: false,
       showThemeControl: true,
@@ -221,6 +223,7 @@ describe("capability-driven control gating", () => {
     const controls = deriveControlVisibility(epubCapabilities);
     expect(controls).toEqual({
       showLayoutToggle: true,
+      showColumnToggle: true,
       showPagination: true,
       showFontControls: true,
       showThemeControl: true,

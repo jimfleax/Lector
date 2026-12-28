@@ -1,6 +1,4 @@
 import {
-  ErrorEnvelopeSchema,
-  PublicIdSchema,
   type ReadingActivityData,
   ReadingActivityEnvelopeSchema,
   type ReadingActivityQuery,
@@ -17,24 +15,17 @@ import {
   UpsertReadingGoalRequestSchema,
 } from "@lector/contracts";
 import {
-  CSRF_HEADER_NAME,
-  readCookieValue,
-  resolveCsrfTokenFromCookies,
-} from "../auth/api-client.js";
+  ApiError,
+  buildQueryString,
+  createHttpTransport,
+  encodePublicId,
+  extractErrorEnvelope,
+} from "../lib/http.js";
 
-export class ActivityApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly requestId?: string;
-
+export class ActivityApiError extends ApiError {
   constructor(status: number, code: string, message: string, requestId?: string) {
-    super(message);
+    super(status, code, message, requestId !== undefined ? { requestId } : undefined);
     this.name = "ActivityApiError";
-    this.status = status;
-    this.code = code;
-    if (requestId !== undefined) {
-      this.requestId = requestId;
-    }
   }
 }
 
@@ -58,116 +49,30 @@ export interface CreateActivityApiClientOptions {
   readonly fetchFn?: typeof fetch;
   readonly getCookie?: (name: string) => string | undefined;
   readonly getCsrfToken?: () => string | undefined;
-}
-
-function defaultGetCookie(name: string): string | undefined {
-  if (typeof document === "undefined" || typeof document.cookie !== "string") {
-    return undefined;
-  }
-  return readCookieValue(document.cookie, name);
-}
-
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-}
-
-function encodePublicId(id: string): string {
-  return encodeURIComponent(PublicIdSchema.parse(id));
-}
-
-function buildQueryString(params: Record<string, string | number | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") {
-      search.set(key, String(value));
-    }
-  }
-  const qs = search.toString();
-  return qs === "" ? "" : `?${qs}`;
-}
-
-async function parseJsonSafe(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text.trim() === "") {
-    return null;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
-}
-
-function toSafeActivityApiError(status: number, body: unknown): ActivityApiError {
-  const parsed = ErrorEnvelopeSchema.safeParse(body);
-  if (parsed.success) {
-    return new ActivityApiError(
-      status,
-      parsed.data.error.code,
-      parsed.data.error.message,
-      parsed.data.error.requestId,
-    );
-  }
-  return new ActivityApiError(status, "REQUEST_FAILED", `Request failed with status ${status}`);
+  readonly onUnauthorized?: (error: Error) => void;
 }
 
 export function createActivityApiClient(
   options: CreateActivityApiClientOptions,
 ): ActivityApiClient {
-  const baseUrl = normalizeBaseUrl(options.baseUrl);
-  const fetchImpl = options.fetchFn ?? fetch;
-  const readCookie = options.getCookie ?? defaultGetCookie;
-
-  function resolveCsrfToken(): string | undefined {
-    return resolveCsrfTokenFromCookies(readCookie, options.getCsrfToken);
-  }
-
-  async function requestJson(
-    path: string,
-    init: {
-      method: "GET" | "POST" | "PATCH" | "PUT";
-      body?: unknown;
-      includeCsrfToken?: boolean;
+  const transport = createHttpTransport({
+    baseUrl: options.baseUrl,
+    ...(options.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
+    ...(options.getCookie !== undefined ? { getCookie: options.getCookie } : {}),
+    ...(options.getCsrfToken !== undefined ? { getCsrfToken: options.getCsrfToken } : {}),
+    ...(options.onUnauthorized !== undefined ? { onUnauthorized: options.onUnauthorized } : {}),
+    toError(response, body) {
+      const info = extractErrorEnvelope(response.status, body);
+      return new ActivityApiError(info.status, info.code, info.message, info.requestId);
     },
-  ): Promise<{ status: number; body: unknown }> {
-    const headers = new Headers();
-    headers.set("Accept", "application/json");
-
-    if (init.body !== undefined) {
-      headers.set("Content-Type", "application/json");
-    }
-    if (init.includeCsrfToken) {
-      const csrfToken = resolveCsrfToken();
-      if (csrfToken !== undefined && csrfToken !== "") {
-        headers.set(CSRF_HEADER_NAME, csrfToken);
-      }
-    }
-
-    const requestInit: RequestInit = {
-      method: init.method,
-      credentials: "include",
-      headers,
-    };
-    if (init.body !== undefined) {
-      requestInit.body = JSON.stringify(init.body);
-    }
-
-    const response = await fetchImpl(`${baseUrl}${path}`, requestInit);
-    const body = await parseJsonSafe(response);
-
-    if (!response.ok) {
-      throw toSafeActivityApiError(response.status, body);
-    }
-    return { status: response.status, body };
-  }
+  });
 
   return {
     async startReadingSession(input: StartReadingSessionRequest): Promise<ReadingSession> {
       const validated = StartReadingSessionRequestSchema.parse(input);
-      const { body } = await requestJson("/reading-sessions", {
+      const body = await transport.requestJson("/reading-sessions", {
         method: "POST",
         body: validated,
-        includeCsrfToken: true,
       });
       return ReadingSessionEnvelopeSchema.parse(body).data;
     },
@@ -177,10 +82,9 @@ export function createActivityApiClient(
       input: UpdateReadingSessionRequest,
     ): Promise<ReadingSession> {
       const validated = UpdateReadingSessionRequestSchema.parse(input);
-      const { body } = await requestJson(`/reading-sessions/${encodePublicId(sessionId)}`, {
+      const body = await transport.requestJson(`/reading-sessions/${encodePublicId(sessionId)}`, {
         method: "PATCH",
         body: validated,
-        includeCsrfToken: true,
       });
       return ReadingSessionEnvelopeSchema.parse(body).data;
     },
@@ -194,7 +98,7 @@ export function createActivityApiClient(
         cursor: validated.cursor,
         limit: validated.limit,
       });
-      const { body } = await requestJson(`/reading-activity${qs}`, { method: "GET" });
+      const body = await transport.requestJson(`/reading-activity${qs}`, { method: "GET" });
       const parsed = ReadingActivityEnvelopeSchema.parse(body);
       return {
         summary: parsed.data.summary,
@@ -204,16 +108,15 @@ export function createActivityApiClient(
     },
 
     async getReadingGoals(): Promise<ReadingGoal> {
-      const { body } = await requestJson("/reading-goals", { method: "GET" });
+      const body = await transport.requestJson("/reading-goals", { method: "GET" });
       return ReadingGoalEnvelopeSchema.parse(body).data;
     },
 
     async upsertReadingGoals(input: UpsertReadingGoalRequest): Promise<ReadingGoal> {
       const validated = UpsertReadingGoalRequestSchema.parse(input);
-      const { body } = await requestJson("/reading-goals", {
+      const body = await transport.requestJson("/reading-goals", {
         method: "PUT",
         body: validated,
-        includeCsrfToken: true,
       });
       return ReadingGoalEnvelopeSchema.parse(body).data;
     },

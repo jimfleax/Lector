@@ -39,7 +39,7 @@ export interface ReaderTopBarProps {
 }
 
 const READER_ICON_BUTTON_CLASS =
-  "size-8 rounded-[10px] text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] aria-pressed:bg-[var(--reader-surface)] aria-pressed:text-[var(--reader-accent)]";
+  "size-8 rounded-[10px] text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] aria-pressed:bg-[var(--reader-accent-soft)] aria-pressed:text-[var(--reader-accent)]";
 
 export function ReaderTopBar({
   title,

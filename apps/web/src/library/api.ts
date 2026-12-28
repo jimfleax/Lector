@@ -15,8 +15,6 @@ import {
   CreateBookRequestSchema,
   type CreateCollectionRequest,
   CreateCollectionRequestSchema,
-  ErrorEnvelopeSchema,
-  PublicIdSchema,
   type ReadingProgress,
   ReadingProgressEnvelopeSchema,
   type UpdateBookPreferencesRequest,
@@ -29,24 +27,17 @@ import {
   UpsertReadingProgressRequestSchema,
 } from "@lector/contracts";
 import {
-  CSRF_HEADER_NAME,
-  readCookieValue,
-  resolveCsrfTokenFromCookies,
-} from "../auth/api-client.js";
+  ApiError,
+  buildQueryString,
+  createHttpTransport,
+  encodePublicId,
+  extractErrorEnvelope,
+} from "../lib/http.js";
 
-export class LibraryApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly requestId?: string;
-
+export class LibraryApiError extends ApiError {
   constructor(status: number, code: string, message: string, requestId?: string) {
-    super(message);
+    super(status, code, message, requestId !== undefined ? { requestId } : undefined);
     this.name = "LibraryApiError";
-    this.status = status;
-    this.code = code;
-    if (requestId !== undefined) {
-      this.requestId = requestId;
-    }
   }
 }
 
@@ -84,106 +75,21 @@ export interface CreateLibraryApiClientOptions {
   readonly fetchFn?: typeof fetch;
   readonly getCookie?: (name: string) => string | undefined;
   readonly getCsrfToken?: () => string | undefined;
-}
-
-function defaultGetCookie(name: string): string | undefined {
-  if (typeof document === "undefined" || typeof document.cookie !== "string") {
-    return undefined;
-  }
-  return readCookieValue(document.cookie, name);
-}
-
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-}
-
-function encodePublicId(id: string): string {
-  return encodeURIComponent(PublicIdSchema.parse(id));
-}
-
-function buildQueryString(params: Record<string, string | number | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") {
-      search.set(key, String(value));
-    }
-  }
-  const qs = search.toString();
-  return qs === "" ? "" : `?${qs}`;
-}
-
-async function parseJsonSafe(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text.trim() === "") {
-    return null;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
-}
-
-function toSafeLibraryApiError(status: number, body: unknown): LibraryApiError {
-  const parsed = ErrorEnvelopeSchema.safeParse(body);
-  if (parsed.success) {
-    return new LibraryApiError(
-      status,
-      parsed.data.error.code,
-      parsed.data.error.message,
-      parsed.data.error.requestId,
-    );
-  }
-  return new LibraryApiError(status, "REQUEST_FAILED", `Request failed with status ${status}`);
+  readonly onUnauthorized?: (error: Error) => void;
 }
 
 export function createLibraryApiClient(options: CreateLibraryApiClientOptions): LibraryApiClient {
-  const baseUrl = normalizeBaseUrl(options.baseUrl);
-  const fetchImpl = options.fetchFn ?? fetch;
-  const readCookie = options.getCookie ?? defaultGetCookie;
-
-  function resolveCsrfToken(): string | undefined {
-    return resolveCsrfTokenFromCookies(readCookie, options.getCsrfToken);
-  }
-
-  async function requestJson(
-    path: string,
-    init: {
-      method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
-      body?: unknown;
-      includeCsrfToken?: boolean;
+  const transport = createHttpTransport({
+    baseUrl: options.baseUrl,
+    ...(options.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
+    ...(options.getCookie !== undefined ? { getCookie: options.getCookie } : {}),
+    ...(options.getCsrfToken !== undefined ? { getCsrfToken: options.getCsrfToken } : {}),
+    ...(options.onUnauthorized !== undefined ? { onUnauthorized: options.onUnauthorized } : {}),
+    toError(response, body) {
+      const info = extractErrorEnvelope(response.status, body);
+      return new LibraryApiError(info.status, info.code, info.message, info.requestId);
     },
-  ): Promise<{ status: number; body: unknown }> {
-    const headers = new Headers();
-    headers.set("Accept", "application/json");
-
-    if (init.body !== undefined) {
-      headers.set("Content-Type", "application/json");
-    }
-    if (init.includeCsrfToken) {
-      const csrfToken = resolveCsrfToken();
-      if (csrfToken !== undefined && csrfToken !== "") {
-        headers.set(CSRF_HEADER_NAME, csrfToken);
-      }
-    }
-
-    const requestInit: RequestInit = {
-      method: init.method,
-      credentials: "include",
-      headers,
-    };
-    if (init.body !== undefined) {
-      requestInit.body = JSON.stringify(init.body);
-    }
-
-    const response = await fetchImpl(`${baseUrl}${path}`, requestInit);
-    const body = await parseJsonSafe(response);
-
-    if (!response.ok) {
-      throw toSafeLibraryApiError(response.status, body);
-    }
-    return { status: response.status, body };
-  }
+  });
 
   return {
     async listBooks(query = {}): Promise<PaginatedResult<BookRecord>> {
@@ -196,7 +102,7 @@ export function createLibraryApiClient(options: CreateLibraryApiClientOptions): 
         cursor: validated.cursor,
         limit: validated.limit,
       });
-      const { body } = await requestJson(`/books${qs}`, { method: "GET" });
+      const body = await transport.requestJson(`/books${qs}`, { method: "GET" });
       const parsed = BookListEnvelopeSchema.parse(body);
       return {
         items: parsed.data,
@@ -206,16 +112,12 @@ export function createLibraryApiClient(options: CreateLibraryApiClientOptions): 
 
     async createBook(input: CreateBookRequest): Promise<BookRecord> {
       const validated = CreateBookRequestSchema.parse(input);
-      const { body } = await requestJson("/books", {
-        method: "POST",
-        body: validated,
-        includeCsrfToken: true,
-      });
+      const body = await transport.requestJson("/books", { method: "POST", body: validated });
       return BookEnvelopeSchema.parse(body).data;
     },
 
     async getBook(bookId: string): Promise<BookRecord> {
-      const { body } = await requestJson(`/books/${encodePublicId(bookId)}`, {
+      const body = await transport.requestJson(`/books/${encodePublicId(bookId)}`, {
         method: "GET",
       });
       return BookEnvelopeSchema.parse(body).data;
@@ -223,23 +125,19 @@ export function createLibraryApiClient(options: CreateLibraryApiClientOptions): 
 
     async updateBook(bookId: string, input: UpdateBookRequest): Promise<BookRecord> {
       const validated = UpdateBookRequestSchema.parse(input);
-      const { body } = await requestJson(`/books/${encodePublicId(bookId)}`, {
+      const body = await transport.requestJson(`/books/${encodePublicId(bookId)}`, {
         method: "PATCH",
         body: validated,
-        includeCsrfToken: true,
       });
       return BookEnvelopeSchema.parse(body).data;
     },
 
     async deleteBook(bookId: string): Promise<void> {
-      await requestJson(`/books/${encodePublicId(bookId)}`, {
-        method: "DELETE",
-        includeCsrfToken: true,
-      });
+      await transport.requestVoid(`/books/${encodePublicId(bookId)}`, { method: "DELETE" });
     },
 
     async getBookPreferences(bookId: string): Promise<BookPreferences> {
-      const { body } = await requestJson(`/books/${encodePublicId(bookId)}/preferences`, {
+      const body = await transport.requestJson(`/books/${encodePublicId(bookId)}/preferences`, {
         method: "GET",
       });
       return BookPreferencesEnvelopeSchema.parse(body).data;
@@ -250,17 +148,16 @@ export function createLibraryApiClient(options: CreateLibraryApiClientOptions): 
       input: UpdateBookPreferencesRequest,
     ): Promise<BookPreferences> {
       const validated = UpdateBookPreferencesRequestSchema.parse(input);
-      const { body } = await requestJson(`/books/${encodePublicId(bookId)}/preferences`, {
+      const body = await transport.requestJson(`/books/${encodePublicId(bookId)}/preferences`, {
         method: "PUT",
         body: validated,
-        includeCsrfToken: true,
       });
       return BookPreferencesEnvelopeSchema.parse(body).data;
     },
 
     async getProgress(bookId: string): Promise<ReadingProgress | null> {
       try {
-        const { body } = await requestJson(`/books/${encodePublicId(bookId)}/progress`, {
+        const body = await transport.requestJson(`/books/${encodePublicId(bookId)}/progress`, {
           method: "GET",
         });
         if (body === null) {
@@ -280,10 +177,9 @@ export function createLibraryApiClient(options: CreateLibraryApiClientOptions): 
       input: UpsertReadingProgressRequest,
     ): Promise<ReadingProgress> {
       const validated = UpsertReadingProgressRequestSchema.parse(input);
-      const { body } = await requestJson(`/books/${encodePublicId(bookId)}/progress`, {
+      const body = await transport.requestJson(`/books/${encodePublicId(bookId)}/progress`, {
         method: "PUT",
         body: validated,
-        includeCsrfToken: true,
       });
       return ReadingProgressEnvelopeSchema.parse(body).data;
     },
@@ -293,7 +189,7 @@ export function createLibraryApiClient(options: CreateLibraryApiClientOptions): 
         cursor: query.cursor,
         limit: query.limit,
       });
-      const { body } = await requestJson(`/collections${qs}`, { method: "GET" });
+      const body = await transport.requestJson(`/collections${qs}`, { method: "GET" });
       const parsed = CollectionListEnvelopeSchema.parse(body);
       return {
         items: parsed.data,
@@ -303,10 +199,9 @@ export function createLibraryApiClient(options: CreateLibraryApiClientOptions): 
 
     async createCollection(input: CreateCollectionRequest): Promise<Collection> {
       const validated = CreateCollectionRequestSchema.parse(input);
-      const { body } = await requestJson("/collections", {
+      const body = await transport.requestJson("/collections", {
         method: "POST",
         body: validated,
-        includeCsrfToken: true,
       });
       return CollectionEnvelopeSchema.parse(body).data;
     },
@@ -316,39 +211,31 @@ export function createLibraryApiClient(options: CreateLibraryApiClientOptions): 
       input: UpdateCollectionRequest,
     ): Promise<Collection> {
       const validated = UpdateCollectionRequestSchema.parse(input);
-      const { body } = await requestJson(`/collections/${encodePublicId(collectionId)}`, {
+      const body = await transport.requestJson(`/collections/${encodePublicId(collectionId)}`, {
         method: "PATCH",
         body: validated,
-        includeCsrfToken: true,
       });
       return CollectionEnvelopeSchema.parse(body).data;
     },
 
     async deleteCollection(collectionId: string): Promise<void> {
-      await requestJson(`/collections/${encodePublicId(collectionId)}`, {
+      await transport.requestVoid(`/collections/${encodePublicId(collectionId)}`, {
         method: "DELETE",
-        includeCsrfToken: true,
       });
     },
 
     async addBookToCollection(collectionId: string, bookId: string): Promise<CollectionMembership> {
-      const { body } = await requestJson(
+      const body = await transport.requestJson(
         `/collections/${encodePublicId(collectionId)}/books/${encodePublicId(bookId)}`,
-        {
-          method: "PUT",
-          includeCsrfToken: true,
-        },
+        { method: "PUT" },
       );
       return CollectionMembershipEnvelopeSchema.parse(body).data;
     },
 
     async removeBookFromCollection(collectionId: string, bookId: string): Promise<void> {
-      await requestJson(
+      await transport.requestVoid(
         `/collections/${encodePublicId(collectionId)}/books/${encodePublicId(bookId)}`,
-        {
-          method: "DELETE",
-          includeCsrfToken: true,
-        },
+        { method: "DELETE" },
       );
     },
   };

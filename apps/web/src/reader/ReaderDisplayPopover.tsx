@@ -1,11 +1,21 @@
-import type {
-  PdfZoomMode,
-  ReaderCapabilities,
-  ReaderLayoutMode,
-  ReaderPresentationSettings,
-  ReaderTheme,
+import {
+  type PdfZoomMode,
+  type ReaderCapabilities,
+  type ReaderColumnCount,
+  type ReaderLayoutMode,
+  type ReaderPresentationSettings,
+  type ReaderTheme,
+  getColumnLayoutScale,
+  getEffectiveColumnCount,
 } from "@lector/reader-core";
-import { AlignJustify, AlignLeft, BookOpen, ScrollText } from "lucide-react";
+import {
+  AlignJustify,
+  AlignLeft,
+  BookOpen,
+  Columns2,
+  RectangleVertical,
+  ScrollText,
+} from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { Separator } from "@/components/ui/separator.js";
@@ -46,7 +56,13 @@ const SECTION_LABEL_CLASS =
 const VALUE_CLASS = "font-sans text-[0.75rem] font-medium tabular-nums text-[var(--reader-ink)]";
 
 const SEGMENT_BUTTON_CLASS =
-  "inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]";
+  "inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]";
+
+const ACTIVE_SEGMENT_CLASS =
+  "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]";
+
+const INACTIVE_SEGMENT_CLASS =
+  "text-[var(--reader-muted)] hover:bg-[var(--reader-canvas)]/60 hover:text-[var(--reader-ink)]";
 
 const ZOOM_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
   { value: "fit-width", label: "Fit width" },
@@ -77,13 +93,27 @@ export function ReaderDisplayPanelBody({
 }: ReaderDisplayPanelBodyProps) {
   const controls = deriveControlVisibility(capabilities);
   const activePalette = resolveReaderTheme(theme, prefersDark);
+  const layout: ReaderLayoutMode = presentation.layout ?? "paginated";
+  const columnCount: ReaderColumnCount = presentation.columnCount ?? 2;
+  const effectiveColumnCount = getEffectiveColumnCount(layout, columnCount);
+  const layoutScale = getColumnLayoutScale(effectiveColumnCount);
   const fontSize = presentation.fontSize ?? 18;
-  const lineHeight = presentation.lineHeight ?? 1.6;
-  const margins = presentation.margins ?? 24;
-  const measureCh = presentation.measureCh ?? 68;
+  const lineHeight = presentation.lineHeight ?? layoutScale.defaultLineHeight;
+  const margins = Math.max(
+    layoutScale.margins.min,
+    Math.min(layoutScale.margins.max, presentation.margins ?? layoutScale.margins.defaultValue),
+  );
+  const measureCh = Math.max(
+    layoutScale.measureCh.min,
+    Math.min(
+      layoutScale.measureCh.max,
+      presentation.measureCh ?? layoutScale.measureCh.defaultValue,
+    ),
+  );
   const letterSpacing = presentation.letterSpacing ?? 0;
   const textAlign = presentation.textAlign ?? "left";
-  const layout: ReaderLayoutMode = presentation.layout ?? "paginated";
+  const showColumnControl =
+    controls.showColumnToggle && (!controls.showLayoutToggle || layout === "paginated");
   const zoomValue = zoom.mode === "custom" ? String(zoom.scale) : zoom.mode;
 
   return (
@@ -104,7 +134,7 @@ export function ReaderDisplayPanelBody({
                   className={cn(
                     "flex cursor-pointer items-center gap-2 rounded-[10px] border p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
                     isSelected
-                      ? "border-[var(--reader-accent)] bg-[var(--reader-surface)]"
+                      ? "border-[var(--reader-accent)] bg-[var(--reader-accent-soft)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
                       : "border-[var(--reader-border)] bg-transparent hover:bg-[var(--reader-surface)]",
                   )}
                 >
@@ -119,7 +149,12 @@ export function ReaderDisplayPanelBody({
                     Aa
                   </span>
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-[0.75rem] font-medium leading-tight text-[var(--reader-ink)]">
+                    <span
+                      className={cn(
+                        "truncate text-[0.75rem] font-medium leading-tight",
+                        isSelected ? "text-[var(--reader-accent)]" : "text-[var(--reader-ink)]",
+                      )}
+                    >
                       {palette.label}
                     </span>
                     <span className="text-[0.6875rem] leading-tight tabular-nums text-[var(--reader-muted)]">
@@ -143,9 +178,7 @@ export function ReaderDisplayPanelBody({
               onClick={() => onChangePresentation({ layout: "paginated" })}
               className={cn(
                 SEGMENT_BUTTON_CLASS,
-                layout === "paginated"
-                  ? "bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-                  : "text-[var(--reader-muted)] hover:text-[var(--reader-ink)]",
+                layout === "paginated" ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
               )}
             >
               <BookOpen className="size-3.5" strokeWidth={1.75} />
@@ -157,15 +190,51 @@ export function ReaderDisplayPanelBody({
               onClick={() => onChangePresentation({ layout: "scroll" })}
               className={cn(
                 SEGMENT_BUTTON_CLASS,
-                layout === "scroll"
-                  ? "bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-                  : "text-[var(--reader-muted)] hover:text-[var(--reader-ink)]",
+                layout === "scroll" ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
               )}
             >
               <ScrollText className="size-3.5" strokeWidth={1.75} />
               Scroll
             </button>
           </div>
+        </section>
+      ) : null}
+
+      {showColumnControl ? (
+        <section aria-label="Columns" className="flex flex-col gap-2">
+          <span className={SECTION_LABEL_CLASS}>Columns</span>
+          <div className="flex gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1">
+            <button
+              type="button"
+              aria-label="One column"
+              aria-pressed={columnCount === 1}
+              onClick={() => onChangePresentation({ columnCount: 1 })}
+              className={cn(
+                SEGMENT_BUTTON_CLASS,
+                columnCount === 1 ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
+              )}
+            >
+              <RectangleVertical className="size-3.5" strokeWidth={1.75} />
+              One
+            </button>
+            <button
+              type="button"
+              aria-label="Two columns"
+              aria-pressed={columnCount === 2}
+              onClick={() => onChangePresentation({ columnCount: 2 })}
+              className={cn(
+                SEGMENT_BUTTON_CLASS,
+                columnCount === 2 ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
+              )}
+            >
+              <Columns2 className="size-3.5" strokeWidth={1.75} />
+              Two
+            </button>
+          </div>
+          <p className="m-0 text-[0.6875rem] leading-snug text-[var(--reader-muted)]">
+            Margins, measure, and line height adapt to {columnCount === 1 ? "single" : "two"}-column
+            view.
+          </p>
         </section>
       ) : null}
 
@@ -218,9 +287,9 @@ export function ReaderDisplayPanelBody({
             </div>
             <Slider
               aria-label="Margins"
-              min={0}
-              max={96}
-              step={4}
+              min={layoutScale.margins.min}
+              max={layoutScale.margins.max}
+              step={layoutScale.margins.step}
               value={[margins]}
               onValueChange={([value]) => {
                 if (typeof value === "number" && Number.isFinite(value)) {
@@ -237,9 +306,9 @@ export function ReaderDisplayPanelBody({
             </div>
             <Slider
               aria-label="Measure"
-              min={52}
-              max={85}
-              step={1}
+              min={layoutScale.measureCh.min}
+              max={layoutScale.measureCh.max}
+              step={layoutScale.measureCh.step}
               value={[measureCh]}
               onValueChange={([value]) => {
                 if (typeof value === "number" && Number.isFinite(value)) {
@@ -277,9 +346,7 @@ export function ReaderDisplayPanelBody({
                 onClick={() => onChangePresentation({ textAlign: "left" })}
                 className={cn(
                   SEGMENT_BUTTON_CLASS,
-                  textAlign === "left"
-                    ? "bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-                    : "text-[var(--reader-muted)] hover:text-[var(--reader-ink)]",
+                  textAlign === "left" ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
                 )}
               >
                 <AlignLeft className="size-3.5" strokeWidth={1.75} />
@@ -291,9 +358,7 @@ export function ReaderDisplayPanelBody({
                 onClick={() => onChangePresentation({ textAlign: "justify" })}
                 className={cn(
                   SEGMENT_BUTTON_CLASS,
-                  textAlign === "justify"
-                    ? "bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-                    : "text-[var(--reader-muted)] hover:text-[var(--reader-ink)]",
+                  textAlign === "justify" ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
                 )}
               >
                 <AlignJustify className="size-3.5" strokeWidth={1.75} />
@@ -395,7 +460,7 @@ export function ReaderDisplayPopover({
           size="icon"
           aria-label="Display settings"
           className={cn(
-            "size-8 rounded-[10px] font-display text-[0.9375rem] font-medium text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=open]:bg-[var(--reader-surface)] data-[state=open]:text-[var(--reader-accent)]",
+            "size-8 rounded-[10px] font-display text-[0.9375rem] font-medium text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=open]:bg-[var(--reader-accent-soft)] data-[state=open]:text-[var(--reader-accent)]",
             className,
           )}
         >

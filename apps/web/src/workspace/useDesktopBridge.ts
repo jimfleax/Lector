@@ -1,0 +1,79 @@
+import type { DesktopAppInfo, DesktopAuthStorageStatus } from "@lector/contracts";
+import { useCallback, useEffect, useState } from "react";
+import { type LectorDesktopBridge, getDesktopBridge } from "../desktop-bridge.js";
+
+/**
+ * Encapsulates optional Electron desktop bridge metadata and desktop Google OAuth flow.
+ * Returns `bridge: null` in regular browsers with zero extra DOM or side effects.
+ */
+export function useDesktopBridge() {
+  const [bridge] = useState<LectorDesktopBridge | null>(() => getDesktopBridge());
+  const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
+  const [storageStatus, setStorageStatus] = useState<DesktopAuthStorageStatus | null>(null);
+  const [oauthBusy, setOauthBusy] = useState(false);
+  const [oauthMessage, setOauthMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!bridge) {
+      return;
+    }
+    let cancelled = false;
+    void bridge
+      .getAppInfo()
+      .then((res) => {
+        if (!cancelled && res.ok) {
+          setAppInfo(res.data);
+        }
+      })
+      .catch(() => {});
+    void bridge
+      .getAuthStorageStatus()
+      .then((res) => {
+        if (!cancelled && res.ok) {
+          setStorageStatus(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge]);
+
+  const startDesktopSignIn = useCallback(() => {
+    if (!bridge || oauthBusy) {
+      return;
+    }
+    setOauthBusy(true);
+    setOauthMessage(null);
+    void bridge
+      .startOAuth()
+      .then((res) => {
+        if (!res.ok) {
+          setOauthMessage("Desktop sign-in failed. Please try again.");
+          return;
+        }
+        if (res.data.status === "unconfigured") {
+          setOauthMessage("Desktop Google sign-in is not configured in this build.");
+        } else if (res.data.status === "failed") {
+          setOauthMessage("Desktop Google sign-in failed. Please try again.");
+        } else if (res.data.status === "cancelled") {
+          setOauthMessage("Desktop Google sign-in was cancelled.");
+        }
+      })
+      .catch(() => {
+        setOauthMessage("Desktop sign-in failed. Please try again.");
+      })
+      .finally(() => {
+        setOauthBusy(false);
+      });
+  }, [bridge, oauthBusy]);
+
+  return {
+    bridge,
+    appInfo,
+    storageStatus,
+    oauthBusy,
+    oauthMessage,
+    startDesktopSignIn,
+  };
+}

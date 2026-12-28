@@ -26,6 +26,8 @@ export type ReaderThemeCssProperties = React.CSSProperties & {
   "--reader-surface": string;
   "--reader-muted": string;
   "--reader-accent": string;
+  "--reader-accent-soft": string;
+  "--reader-accent-ring": string;
   "--reader-border": string;
 };
 
@@ -55,6 +57,8 @@ export function getReaderThemeCssVars(
     "--reader-surface": palette.surface,
     "--reader-muted": palette.muted,
     "--reader-accent": palette.accent,
+    "--reader-accent-soft": hexToRgba(palette.accent, palette.isDark ? 0.2 : 0.14),
+    "--reader-accent-ring": hexToRgba(palette.accent, palette.isDark ? 0.42 : 0.3),
     "--reader-border": hexToRgba(palette.ink, palette.isDark ? 0.16 : 0.12),
   };
 }

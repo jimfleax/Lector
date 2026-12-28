@@ -47,6 +47,12 @@ declare module "foliate-js/paginator.js" {
     setStyles?(styles: string): void;
     open(book: unknown): Promise<void>;
     goTo(target: { index?: number; anchor?: unknown; fraction?: number }): Promise<void>;
+    prev?(distance?: number): Promise<void>;
+    next?(distance?: number): Promise<void>;
+    firstSection?(): Promise<void>;
+    lastSection?(): Promise<void>;
+    render?(): void;
+    getContents?(): ReadonlyArray<{ index?: number; doc?: Document | null }>;
     destroy?(): void;
   }
 }

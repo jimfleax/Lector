@@ -1,17 +1,19 @@
-import type { BookRecord, UpsertReadingProgressRequest } from "@lector/contracts";
-import type {
-  DecoratableReaderEngine,
-  NavigableReaderEngine,
-  PdfZoomMode,
-  ReaderAnchor,
-  ReaderCapabilities,
-  ReaderDecoration,
-  ReaderEngine,
-  ReaderLocator,
-  ReaderPresentationSettings,
-  ReaderSelection,
-  TocItem,
-  ZoomableReaderEngine,
+import type { BookRecord, ReadingProgress, UpsertReadingProgressRequest } from "@lector/contracts";
+import {
+  type DecoratableReaderEngine,
+  type NavigableReaderEngine,
+  type PdfZoomMode,
+  type ReaderAnchor,
+  type ReaderCapabilities,
+  type ReaderDecoration,
+  type ReaderEngine,
+  type ReaderLocator,
+  type ReaderPresentationSettings,
+  type ReaderSelection,
+  type TocItem,
+  TWO_COLUMN_LAYOUT_SCALE,
+  type ZoomableReaderEngine,
+  adaptPresentationForColumnChange,
 } from "@lector/reader-core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LibraryApiClient } from "../library/api.js";
@@ -21,6 +23,15 @@ import type { SessionFileStore } from "../library/session-file-store.js";
 import { hasGoogleDriveSource, isPersistentFileStore } from "../library/useBookTransfers.js";
 import { toSafeImportErrorMessage } from "../library/useLibrary.js";
 import { fromContractAnchor, toContractAnchor } from "./anchor-adapters.js";
+import {
+  isBrowserOffline,
+  isReadingProgressRecord,
+  markLocalProgressSynced,
+  readLocalProgress,
+  reconcileServerProgress,
+  toUpsertProgressPayload,
+  writeLocalProgress,
+} from "./progress-store.js";
 import {
   type CreateEngineForFormatOptions,
   createEngineForFormat,
@@ -43,6 +54,7 @@ export const EMPTY_CAPABILITIES: ReaderCapabilities = {
 
 export interface ReaderControlVisibility {
   readonly showLayoutToggle: boolean;
+  readonly showColumnToggle: boolean;
   readonly showPagination: boolean;
   readonly showFontControls: boolean;
   readonly showThemeControl: boolean;
@@ -53,6 +65,7 @@ export interface ReaderControlVisibility {
 export function deriveControlVisibility(capabilities: ReaderCapabilities): ReaderControlVisibility {
   return {
     showLayoutToggle: capabilities.pagination && capabilities.reflowable,
+    showColumnToggle: capabilities.reflowable,
     showPagination: capabilities.pagination,
     showFontControls: capabilities.fontAdjustment,
     showThemeControl: capabilities.themeAdjustment,
@@ -75,6 +88,7 @@ export type ReaderActivityEvent =
 
 export interface BindReaderEngineEventsOptions {
   readonly bookId: string;
+  readonly accountId?: string | null;
   readonly engine: ReaderEngine;
   readonly scheduler: ProgressSyncScheduler;
   readonly onCapabilitiesChange: (capabilities: ReaderCapabilities) => void;
@@ -83,11 +97,15 @@ export interface BindReaderEngineEventsOptions {
   readonly onSelectionChange: (selection: ReaderSelection | null) => void;
   readonly onError: (message: string) => void;
   readonly onActivityEvent?: (event: ReaderActivityEvent) => void;
+  readonly shouldSyncProgress?: () => boolean;
 }
+
+const LIVE_PROGRESS_TIMEOUT_MS = 3000;
 
 export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): () => void {
   const {
     bookId,
+    accountId = null,
     engine,
     scheduler,
     onCapabilitiesChange,
@@ -96,6 +114,7 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
     onSelectionChange,
     onError,
     onActivityEvent,
+    shouldSyncProgress,
   } = options;
 
   return engine.subscribe((event) => {
@@ -110,11 +129,25 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
         const timestamp = new Date().toISOString();
         onLocatorChange(event.locator);
         onProgressChange(event.locator.progression);
-        scheduler.schedule(bookId, {
-          progress: event.locator.progression,
-          anchor: toContractAnchor(event.locator.native),
-          clientTimestamp: timestamp,
-        });
+        if (!shouldSyncProgress || shouldSyncProgress()) {
+          const payload: UpsertReadingProgressRequest = {
+            progress: event.locator.progression,
+            anchor: toContractAnchor(event.locator.native),
+            clientTimestamp: timestamp,
+          };
+          writeLocalProgress(
+            bookId,
+            {
+              progress: payload.progress,
+              anchor: payload.anchor,
+              clientTimestamp: timestamp,
+              lastReadAt: timestamp,
+              pendingSync: true,
+            },
+            accountId,
+          );
+          scheduler.schedule(bookId, payload);
+        }
         onActivityEvent?.({
           type: "locationchange",
           locator: event.locator,
@@ -166,6 +199,7 @@ export function createProgressSyncScheduler(
   api: Pick<LibraryApiClient, "upsertProgress">,
   debounceMs = DEFAULT_PROGRESS_DEBOUNCE_MS,
   onError?: (error: unknown) => void,
+  accountId?: string | null,
 ): ProgressSyncScheduler {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending: { bookId: string; payload: UpsertReadingProgressRequest } | null = null;
@@ -176,8 +210,14 @@ export function createProgressSyncScheduler(
     }
     const current = pending;
     pending = null;
+    if (isBrowserOffline()) {
+      return;
+    }
     try {
-      await api.upsertProgress(current.bookId, current.payload);
+      const saved = await api.upsertProgress(current.bookId, current.payload);
+      if (isReadingProgressRecord(saved)) {
+        markLocalProgressSynced(current.bookId, saved, accountId);
+      }
     } catch (error) {
       onError?.(error);
     }
@@ -239,6 +279,7 @@ function isZoomableEngine(engine: ReaderEngine): engine is ZoomableReaderEngine 
 
 export interface UseReaderControllerOptions {
   readonly book: BookRecord;
+  readonly accountId?: string | null;
   readonly api: Pick<LibraryApiClient, "getProgress" | "upsertProgress">;
   readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly debounceMs?: number;
@@ -289,6 +330,11 @@ export interface UseReaderControllerResult {
   stepPage(delta: -1 | 1): Promise<void>;
   clearSelection(): void;
   applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void>;
+  registerFontFace?(
+    family: string,
+    data: Blob | ArrayBuffer,
+    descriptors?: FontFaceDescriptors,
+  ): Promise<void>;
 }
 
 export function useReaderController(
@@ -296,6 +342,7 @@ export function useReaderController(
 ): UseReaderControllerResult {
   const {
     book,
+    accountId = null,
     api,
     fileStore,
     debounceMs = DEFAULT_PROGRESS_DEBOUNCE_MS,
@@ -313,6 +360,8 @@ export function useReaderController(
   const mountElRef = useRef<HTMLElement | null>(null);
   const schedulerRef = useRef<ProgressSyncScheduler | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
+  const isRestoringProgressRef = useRef(false);
+  const openSeqRef = useRef(0);
   const onActivityEventRef = useRef(onActivityEvent);
   onActivityEventRef.current = onActivityEvent;
   const onDownloadFromDriveRef = useRef(onDownloadFromDrive);
@@ -337,15 +386,19 @@ export function useReaderController(
   const [downloadProgress, setDownloadProgress] = useState<DriveDownloadProgress | null>(null);
   const [capabilities, setCapabilities] = useState<ReaderCapabilities>(EMPTY_CAPABILITIES);
   const [locator, setLocator] = useState<ReaderLocator | null>(null);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState(
+    () => readLocalProgress(book.publicId, accountId)?.progress ?? 0,
+  );
   const [toc, setToc] = useState<readonly TocItem[]>([]);
   const [selection, setSelection] = useState<ReaderSelection | null>(null);
   const [presentation, setPresentation] = useState<ReaderPresentationSettings>({
     layout: book.format === "pdf" || book.format === "epub" ? "paginated" : "scroll",
+    columnCount: 2,
     theme: "light",
-    fontSize: 16,
-    lineHeight: 1.5,
-    margins: 16,
+    fontSize: 18,
+    lineHeight: TWO_COLUMN_LAYOUT_SCALE.defaultLineHeight,
+    margins: TWO_COLUMN_LAYOUT_SCALE.margins.defaultValue,
+    measureCh: TWO_COLUMN_LAYOUT_SCALE.measureCh.defaultValue,
   });
   const [zoom, setZoomState] = useState<PdfZoomMode>({ mode: "fit-width" });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -374,7 +427,11 @@ export function useReaderController(
   }, []);
 
   const open = useCallback(async () => {
+    const seq = ++openSeqRef.current;
     await close();
+    if (seq !== openSeqRef.current) {
+      return;
+    }
     setErrorMessage(null);
     setDownloadProgress(null);
 
@@ -440,7 +497,7 @@ export function useReaderController(
 
     setStatus("loading");
 
-    const scheduler = createProgressSyncScheduler(api, debounceMs);
+    const scheduler = createProgressSyncScheduler(api, debounceMs, undefined, accountId);
     schedulerRef.current = scheduler;
 
     const mountEl = mountElRef.current ?? undefined;
@@ -458,8 +515,10 @@ export function useReaderController(
     const engine = engineFactory(book.format, engineOptions);
     engineRef.current = engine;
 
+    isRestoringProgressRef.current = true;
     unsubscribeRef.current = bindReaderEngineEvents({
       bookId: book.publicId,
+      accountId,
       engine,
       scheduler,
       onCapabilitiesChange: setCapabilities,
@@ -467,6 +526,7 @@ export function useReaderController(
       onProgressChange: setProgress,
       onSelectionChange: setSelection,
       onError: setErrorMessage,
+      shouldSyncProgress: () => !isRestoringProgressRef.current,
       onActivityEvent: (event) => {
         onActivityEventRef.current?.(event);
       },
@@ -474,42 +534,140 @@ export function useReaderController(
 
     try {
       const source = createReadableBinarySourceFromFile(resolvedFile, book.contentFingerprint);
+      const localSaved = readLocalProgress(book.publicId, accountId);
+      if (localSaved) {
+        setProgress(localSaved.progress);
+      }
+
+      // Start live fetch in parallel with engine open so both settle together.
+      const liveFetchPromise: Promise<
+        { readonly ok: true; readonly record: ReadingProgress | null } | { readonly ok: false }
+      > = isBrowserOffline()
+        ? Promise.resolve({ ok: false })
+        : api.getProgress(book.publicId).then(
+            (record) => ({ ok: true as const, record }),
+            () => ({ ok: false as const }),
+          );
+
       await engine.open(source);
+      if (seq !== openSeqRef.current) {
+        await engine.close().catch(() => {});
+        return;
+      }
       setCapabilities(engine.capabilities);
 
       if (isNavigableEngine(engine)) {
         const nextToc = await engine.getToc().catch(() => []);
+        if (seq !== openSeqRef.current) return;
         setToc(nextToc);
       } else {
         setToc([]);
       }
 
-      const saved = await api.getProgress(book.publicId).catch(() => null);
-      if (saved?.anchor) {
-        await engine.goTo(fromContractAnchor(saved.anchor)).catch(() => {});
+      let liveOutcome:
+        | { readonly ok: true; readonly record: ReadingProgress | null }
+        | { readonly ok: false };
+      if (localSaved?.anchor !== undefined) {
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        liveOutcome = await Promise.race([
+          liveFetchPromise,
+          new Promise<{ readonly ok: false }>((resolve) => {
+            timeoutId = setTimeout(() => resolve({ ok: false }), LIVE_PROGRESS_TIMEOUT_MS);
+          }),
+        ]);
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId);
+        }
+        // If we timed out and fell back to local, still reconcile in the background
+        // when the live fetch resolves (timestamp-guarded so newer turns aren't clobbered).
+        if (!liveOutcome.ok && !isBrowserOffline()) {
+          void liveFetchPromise.then((late) => {
+            if (!late.ok) {
+              return;
+            }
+            const reconciledLate = reconcileServerProgress(book.publicId, late.record, accountId);
+            if (reconciledLate.winner === "local" && reconciledLate.shouldPush) {
+              scheduler.schedule(book.publicId, toUpsertProgressPayload(reconciledLate.snapshot));
+            }
+          });
+        }
+      } else {
+        liveOutcome = await liveFetchPromise;
+      }
+      if (seq !== openSeqRef.current) return;
+
+      let anchorToRestore = localSaved?.anchor;
+      let progressToRestore = localSaved?.progress;
+      if (liveOutcome.ok) {
+        const reconciled = reconcileServerProgress(book.publicId, liveOutcome.record, accountId);
+        anchorToRestore = reconciled.snapshot?.anchor;
+        progressToRestore = reconciled.snapshot?.progress;
+        if (reconciled.winner === "local" && reconciled.shouldPush) {
+          scheduler.schedule(book.publicId, toUpsertProgressPayload(reconciled.snapshot));
+        }
       }
 
+      // Apply presentation (font size, line height, margins, theme) BEFORE restoring anchor
+      // so page breaks match the saved fraction and reopen lands on the exact page.
       await engine.applyPresentation(presentationRef.current);
+
+      if (anchorToRestore) {
+        await engine.goTo(fromContractAnchor(anchorToRestore)).catch(() => {});
+      }
+
       const current = await engine.getCurrentLocation();
       setLocator(current);
-      setProgress(current?.progression ?? saved?.progress ?? 0);
+      setProgress(progressToRestore ?? current?.progression ?? 0);
+      isRestoringProgressRef.current = false;
       setStatus("ready");
       if (isPersistentFileStore(fileStore)) {
         void fileStore.touchLastOpened(book.publicId).catch(() => {});
       }
       onBookOpenedRef.current?.(book);
     } catch (error) {
+      isRestoringProgressRef.current = false;
       setStatus("error");
       setErrorMessage(toSafeImportErrorMessage(error));
     }
-  }, [api, book, close, debounceMs, driveConnected, engineFactory, fileStore, pdfWorkerSrc]);
+  }, [
+    accountId,
+    api,
+    book,
+    close,
+    debounceMs,
+    driveConnected,
+    engineFactory,
+    fileStore,
+    pdfWorkerSrc,
+  ]);
 
   useEffect(() => {
     void open();
+    const handleFlush = () => {
+      void schedulerRef.current?.flush();
+    };
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        handleFlush();
+      }
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", handleFlush);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
     return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pagehide", handleFlush);
+      }
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+      openSeqRef.current += 1;
       downloadAbortRef.current?.abort();
       downloadAbortRef.current = null;
-      schedulerRef.current?.cancel();
+      void schedulerRef.current?.flush();
       unsubscribeRef.current?.();
       unsubscribeRef.current = null;
       const engine = engineRef.current;
@@ -546,13 +704,15 @@ export function useReaderController(
   }, []);
 
   const applyPresentation = useCallback(async (settings: ReaderPresentationSettings) => {
-    setPresentation((prev) => ({ ...prev, ...settings }));
+    const nextSettings = adaptPresentationForColumnChange(presentationRef.current, settings);
+    presentationRef.current = nextSettings;
+    setPresentation(nextSettings);
     const engine = engineRef.current;
     if (!engine) {
       return;
     }
     try {
-      await engine.applyPresentation(settings);
+      await engine.applyPresentation(nextSettings);
     } catch (error) {
       setErrorMessage(toSafeImportErrorMessage(error));
     }
@@ -574,7 +734,21 @@ export function useReaderController(
   const stepPage = useCallback(
     async (delta: -1 | 1) => {
       const engine = engineRef.current;
-      if (!engine || !locator) {
+      if (!engine) {
+        return;
+      }
+      if (
+        "stepPage" in engine &&
+        typeof (engine as { stepPage?: (d: -1 | 1) => Promise<void> }).stepPage === "function"
+      ) {
+        try {
+          await (engine as { stepPage: (d: -1 | 1) => Promise<void> }).stepPage(delta);
+        } catch (error) {
+          setErrorMessage(toSafeImportErrorMessage(error));
+        }
+        return;
+      }
+      if (!locator) {
         return;
       }
       if (locator.native.kind === "pdf") {
@@ -604,6 +778,28 @@ export function useReaderController(
     }
   }, []);
 
+  const registerFontFace = useCallback(
+    async (family: string, data: Blob | ArrayBuffer, descriptors?: FontFaceDescriptors) => {
+      const engine = engineRef.current;
+      if (!engine || !("registerFontFace" in engine)) {
+        return;
+      }
+      const fn = (
+        engine as {
+          registerFontFace?: (
+            family: string,
+            data: Blob | ArrayBuffer,
+            descriptors?: FontFaceDescriptors,
+          ) => Promise<void>;
+        }
+      ).registerFontFace;
+      if (typeof fn === "function") {
+        await fn.call(engine, family, data, descriptors);
+      }
+    },
+    [],
+  );
+
   return {
     status,
     missingFile: status === "missing_file" || status === "download_error",
@@ -628,5 +824,6 @@ export function useReaderController(
     stepPage,
     clearSelection,
     applyDecorations,
+    registerFontFace,
   };
 }

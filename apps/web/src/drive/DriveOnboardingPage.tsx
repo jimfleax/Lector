@@ -1,5 +1,6 @@
 import type { UserProfile } from "@lector/contracts";
 import { BookOpen, Cloud, LogOut, ShieldCheck } from "lucide-react";
+import { AppLink } from "@/AppLink.js";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -206,12 +207,12 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
                 Privacy Policy
               </button>
             ) : (
-              <a
-                href="#/privacy"
+              <AppLink
+                to={{ kind: "legal", route: "privacy" }}
                 className="text-[var(--ns-accent)] underline underline-offset-4 hover:opacity-80"
               >
                 Privacy Policy
-              </a>
+              </AppLink>
             )}
           </p>
         </Reveal>

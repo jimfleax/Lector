@@ -12,9 +12,9 @@ import DOMPurify from "dompurify";
 import { unzipSync } from "fflate";
 
 export const EPUB_CSP_CONTENT =
-  "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: blob:;";
+  "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:;";
 
-export const EPUB_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${EPUB_CSP_CONTENT}">`;
+export const EPUB_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${EPUB_CSP_CONTENT}" />`;
 
 const UNSAFE_XML_ENTITY_RE = /<!ENTITY\b|<!DOCTYPE\b[^>]*(?:\bSYSTEM\b|\bPUBLIC\b|\[)/i;
 const EXTERNAL_URL_RE = /^(?:https?:|\/\/|ftp:)/i;
@@ -287,8 +287,77 @@ export function sanitizeEpubXhtml(rawHtml: string, domWindow?: unknown): Sanitiz
           ALLOW_DATA_ATTR: false,
         });
         purify.removeAllHooks();
+        const sanitizedStr = String(clean);
+        // Serialize through DOMParser + XMLSerializer so void tags (<meta/>, <br/>, <img/>)
+        // and the XHTML namespace are guaranteed valid when loaded as application/xhtml+xml.
+        const winLike = win as {
+          DOMParser?: new () => {
+            parseFromString(
+              markup: string,
+              type: string,
+            ): {
+              documentElement: {
+                setAttribute(name: string, value: string): void;
+                getAttribute(name: string): string | null;
+                insertBefore?(node: unknown, ref: unknown): unknown;
+                firstChild?: unknown;
+              };
+              head?: {
+                querySelectorAll(sel: string): ArrayLike<{ remove(): void }>;
+                prepend?(node: unknown): void;
+                appendChild(node: unknown): unknown;
+                firstChild?: unknown;
+                insertBefore(node: unknown, ref: unknown): unknown;
+              } | null;
+              createElement(tag: string): {
+                setAttribute(name: string, value: string): void;
+              };
+            };
+          };
+          XMLSerializer?: new () => {
+            serializeToString(doc: unknown): string;
+          };
+        };
+        if (
+          typeof winLike.DOMParser === "function" &&
+          typeof winLike.XMLSerializer === "function"
+        ) {
+          const doc = new winLike.DOMParser().parseFromString(sanitizedStr, "text/html");
+          if (!doc.documentElement.getAttribute("xmlns")) {
+            doc.documentElement.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+          }
+          let head = doc.head ?? null;
+          if (!head && doc.documentElement.insertBefore) {
+            const createdHead = doc.createElement("head") as unknown as NonNullable<
+              typeof doc.head
+            >;
+            doc.documentElement.insertBefore(createdHead, doc.documentElement.firstChild ?? null);
+            head = createdHead;
+          }
+          if (head) {
+            const existingMetas = head.querySelectorAll(
+              'meta[http-equiv="Content-Security-Policy" i]',
+            );
+            for (let i = 0; i < existingMetas.length; i += 1) {
+              existingMetas[i]?.remove();
+            }
+            const meta = doc.createElement("meta");
+            meta.setAttribute("http-equiv", "Content-Security-Policy");
+            meta.setAttribute("content", EPUB_CSP_CONTENT);
+            if (typeof head.prepend === "function") {
+              head.prepend(meta);
+            } else {
+              head.insertBefore(meta, head.firstChild ?? null);
+            }
+          }
+          const xhtml = new winLike.XMLSerializer().serializeToString(doc);
+          return {
+            html: xhtml,
+            sanitizerUsed: "dompurify",
+          };
+        }
         return {
-          html: injectCspMeta(String(clean)),
+          html: injectCspMeta(sanitizedStr),
           sanitizerUsed: "dompurify",
         };
       }
