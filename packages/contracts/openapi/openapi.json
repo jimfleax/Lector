@@ -10898,7 +10898,7 @@
                 }
               }
             },
-            "description": "CSRF rejected or account deleting"
+            "description": "CSRF rejected"
           },
           "404": {
             "content": {
@@ -16857,7 +16857,7 @@
                 }
               }
             },
-            "description": "CSRF rejected or account deleting"
+            "description": "CSRF rejected"
           },
           "404": {
             "content": {
@@ -22639,7 +22639,7 @@
                 }
               }
             },
-            "description": "CSRF rejected or account deleting"
+            "description": "CSRF rejected"
           },
           "404": {
             "content": {
@@ -23120,7 +23120,7 @@
                 }
               }
             },
-            "description": "CSRF rejected or account deleting"
+            "description": "CSRF rejected"
           },
           "404": {
             "content": {
