@@ -216,8 +216,7 @@ Reference: [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheats
 
 - Per-action consent.
 - Minimal text/context transmission.
-- Endpoint-specific no-training policy verification.
-- Safety retention disclosed; no false ZDR claim.
+- `disclosed_free_tier` policy ([ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md)): mandatory per-request `disclosureWarning` + explicit consent dialog (zero silent sends, zero full-book uploads, `tools: []`, no paid fallback); no false ZDR claim.
 - No provider keys in clients.
 - Shared cache limited to context-independent outputs.
 - No contextual cross-user cache.

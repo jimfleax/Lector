@@ -67,7 +67,7 @@ A requirement marked **Alpha** is expected before public alpha. A requirement ma
 Technical documentation for frameworks, identity providers, storage systems, model providers, hosting plans and platform policies changes over time. The links in this package are authoritative references reviewed on 27 December 2026 where practicable, not permanent guarantees. Recheck them immediately before implementation and release, especially:
 
 - Google OAuth client types, consent verification and Drive API scope policy.
-- OpenRouter model endpoint pricing, provider training/retention policies and free quotas.
+- Direct AI provider endpoints (Google AI Studio, Mistral AI, Cloudflare Workers AI) pricing, retention/training disclosures and free quotas (supersedes OpenRouter per [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md)).
 - Vercel Hobby plan eligibility, function/schedule limits and commercial-use terms.
 - Cloudflare R2 free-tier limits and billing behavior.
 - MongoDB Atlas tier behavior and backup/export compatibility.
@@ -79,7 +79,7 @@ Links are included in the specialist documents. If a source conflicts with this 
 ## 6. Important scope and evidence caveats
 
 1. The product decision register contains two historical IDs, D-12 and D-13, whose exact statements were not preserved in the consolidated discovery record available during document generation. They are intentionally marked as missing historical text. No requirement has been fabricated for them. Recover their exact wording from the original discovery transcript before relying on those IDs.
-2. The EPUB engine is not yet finally selected. Readium Web is the preferred prototype candidate, but the project currently describes itself as work in progress and the comparison with epub.js must be completed before a production commitment.
+2. The EPUB engine is standardized on `foliate-js@1.0.1` per [ADR 0009](./adr/0009-epub-engine-readium-web.md) (superseding the initial Readium Web vs `epub.js` provisional candidate).
 3. This package specifies broad support targets for several formats. A file extension is not a compatibility guarantee. Each parser/renderer, DRM limitation, conversion path and supported feature must be tested and documented.
 4. The zero-additional-monthly-cost objective is a design constraint, not a guarantee that all third-party free tiers will remain free or sufficient. Quota exhaustion must fail safely rather than silently incur charges.
 5. The public alpha is India-first, adult-only and non-commercial. The specification preserves the agreed minimal eligibility and availability posture; it does not introduce an elaborate age-verification system or geofencing product feature.

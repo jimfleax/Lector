@@ -39,7 +39,7 @@ flowchart TB
 
   DB[(MongoDB Atlas)]
   DRIVEAPI[(User's Google Drive)]
-  OPENROUTER[OpenRouter / approved model endpoints]
+  AIPROVIDERS[Direct AI waterfall: Gemini / Mistral / Cloudflare Workers AI]
   R2[(Encrypted backup object storage)]
 
   WEB --> SHARED
@@ -48,7 +48,7 @@ flowchart TB
   DESKTOP -->|HTTPS REST| BACKEND
   BACKEND --> DB
   BACKEND --> DRIVEAPI
-  BACKEND --> OPENROUTER
+  BACKEND --> AIPROVIDERS
   OPS --> R2
   WEB -. local metadata .-> IDB[(IndexedDB)]
   WEB -. local book binaries .-> OPFS[(OPFS)]
@@ -224,7 +224,7 @@ The zero-cost objective is contingent on remaining within each provider's quota 
 
 ## 7. Architecture decisions requiring proof
 
-- Readium Web versus epub.js: prototype both with same fixtures and web/Electron targets.
+- EPUB engine: accepted as `foliate-js@1.0.1` per [ADR 0009](./adr/0009-epub-engine-readium-web.md) (superseding the initial Readium Web vs `epub.js` prototype note).
 - Desktop persistence for metadata and outbox: test IndexedDB/OPFS in Electron versus a local database adapter before choosing.
 - Large Drive file transfer: prove full download, integrity validation, cancellation/resume and token isolation.
 - Vercel scheduled backup: prove the chosen backup implementation fits runtime, package-size, memory and schedule constraints.

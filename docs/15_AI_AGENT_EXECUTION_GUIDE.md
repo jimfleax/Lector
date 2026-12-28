@@ -13,7 +13,7 @@ When instructions conflict, apply this hierarchy:
 
 1. Explicit, current product-owner instruction in the active task.
 2. Confirmed product decisions D-01–D-73 (excluding D-12 and D-13, whose historical text is missing and tracked under [R-01](./14_RISKS_OPEN_ITEMS.md)) in [13_DECISION_LOG.md](./13_DECISION_LOG.md).
-3. Technical decisions T-01–T-55 (confirmed, except T-14 which is Provisional pending bake-off) in [13_DECISION_LOG.md](./13_DECISION_LOG.md).
+3. Technical decisions T-01–T-55 (confirmed; T-14 accepted as `foliate-js@1.0.1` per [ADR 0009](./adr/0009-epub-engine-readium-web.md)) in [13_DECISION_LOG.md](./13_DECISION_LOG.md).
 4. Relevant specialist specification (reader, sync, AI, security, data, API, operations).
 5. Technical PRD and system architecture.
 6. Roadmap and implementation suggestions.
@@ -65,7 +65,7 @@ Do not automatically delete or rewrite working functionality.
 ## 5. Architecture enforcement rules
 
 - Domain packages cannot import Hono, Mongoose, Electron or browser APIs.
-- React UI cannot call OpenRouter or MongoDB directly.
+- React UI cannot call AI providers or MongoDB directly.
 - All AI requests go through Hono.
 - All external provider integrations sit behind adapters.
 - Mongoose remains in persistence infrastructure.
@@ -90,7 +90,7 @@ Before choosing/updating a library or provider:
 - Record the exact version/endpoint and date verified.
 - Add an ADR when the decision affects architecture or stored data.
 
-For the EPUB engine, the agent MUST perform the Readium/epub.js comparison described in [06_READER_ARCHITECTURE.md](./06_READER_ARCHITECTURE.md) rather than picking one from preference alone.
+For the EPUB engine, `foliate-js@1.0.1` is accepted per [ADR 0009](./adr/0009-epub-engine-readium-web.md) and [06_READER_ARCHITECTURE.md](./06_READER_ARCHITECTURE.md).
 
 ## 7. Data and migration safety
 

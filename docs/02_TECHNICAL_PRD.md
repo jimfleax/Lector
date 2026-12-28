@@ -28,14 +28,14 @@ The system is designed as a TypeScript monorepo with a shared React application 
 | Migration | Explicit versioned scripts | Confirmed |
 | Background jobs | No dedicated queue initially | Confirmed |
 | Transactions | Minimal; prefer atomic single-document operations | Confirmed |
-| EPUB | Prototype Readium Web and epub.js; Readium is provisional preference | Open validation |
+| EPUB | `foliate-js@1.0.1` ([ADR 0009](./adr/0009-epub-engine-readium-web.md)) | Confirmed |
 | PDF | Mozilla PDF.js with custom Lector UI | Confirmed |
 | Browser metadata | IndexedDB | Confirmed |
 | Browser book files | OPFS | Confirmed |
 | Desktop books | Dedicated managed directory | Confirmed |
 | Cloud book read | Fully download before reading | Confirmed |
 | Sync | Background, platform-specific scheduler | Confirmed |
-| AI | Backend-only via provider adapter; OpenRouter initial gateway | Confirmed |
+| AI | Backend-only via provider adapter; direct Gemini → Mistral → Cloudflare Workers AI waterfall ([ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md)) | Confirmed |
 | AI free models | Verified allowlist; no paid automatic fallback | Confirmed |
 | Deployment | Vercel for web/API initially | Existing product direction; verify plan eligibility and quotas |
 | Backups | Encrypted exports to low-cost object storage such as R2, subject to proof | Technical recommendation based on zero-cost constraint |
@@ -75,8 +75,7 @@ The system is designed as a TypeScript monorepo with a shared React application 
 
 - Lector MUST NOT transmit book text to AI by default.
 - AI requests MUST contain only the selected passage and limited surrounding context necessary for the requested task.
-- The provider must not train on submitted Lector content.
-- Safety/abuse retention is allowed only under the selected disclosed no-training policy; do not claim Zero Data Retention.
+- Free-tier endpoints follow the approved `disclosed_free_tier` policy ([ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md)): mandatory per-request `disclosureWarning` + explicit consent dialog (zero silent sends, zero full-book uploads, `tools: []`, no paid fallback); do not claim Zero Data Retention.
 - Logs MUST exclude book content, selected passages, prompts, responses, access tokens, refresh tokens and session credentials.
 - User data export and deletion MUST be supported.
 
@@ -108,7 +107,7 @@ The detailed proposed layout appears in `03_SYSTEM_ARCHITECTURE.md`. The key con
 - `apps/desktop` owns Electron main/preload/renderer composition.
 - `apps/api` owns Hono route registration and deployment entry point.
 - Shared packages contain domain models, application services, Zod contracts, reader abstractions, synchronization protocol and reusable UI.
-- Infrastructure packages contain Mongoose models/repositories, Google clients, OpenRouter adapters and platform storage implementations.
+- Infrastructure packages contain Mongoose models/repositories, Google clients, direct AI provider adapters and platform storage implementations.
 - Domain packages MUST NOT depend on apps or infrastructure.
 
 Do not create a package for every small utility. Package boundaries must reflect stable responsibilities and independent testability.
@@ -160,7 +159,7 @@ The precise desktop local metadata implementation should be chosen during a smal
 - All renderers implement a shared reader lifecycle and capability interface.
 - Format-specific anchors are stored in a common envelope with strongly typed payloads.
 - Reader UI consistency is more important than forcing identical controls on all formats.
-- Readium Web and epub.js must be evaluated with the same test corpus before choosing an EPUB engine.
+- `foliate-js@1.0.1` is the accepted EPUB engine ([ADR 0009](./adr/0009-epub-engine-readium-web.md)), superseding the initial Readium Web vs `epub.js` bake-off note.
 - PDF.js is the selected PDF rendering foundation.
 - Conversion paths must preserve enough structure and text mapping for navigation and annotations where feasible.
 - DRM circumvention is prohibited.
@@ -203,4 +202,4 @@ See `09_SECURITY_PRIVACY.md` and `10_INFRASTRUCTURE_OPERATIONS.md`. At minimum:
 
 ## 13. Decision governance
 
-The authoritative technical decision register is `13_DECISION_LOG.md`. T-14 (EPUB engine) remains provisional pending prototype results. Mongoose is the recommended ODM implementation, not an irreversible product requirement. Exact providers, quotas, hosting plan fit and reader library versions must be verified at implementation time.
+The authoritative technical decision register is `13_DECISION_LOG.md`. T-14 (EPUB engine) is accepted as `foliate-js@1.0.1` per [ADR 0009](./adr/0009-epub-engine-readium-web.md). Mongoose is the recommended ODM implementation, not an irreversible product requirement. Exact providers, quotas, hosting plan fit and reader library versions must be verified at implementation time.

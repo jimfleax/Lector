@@ -5,6 +5,8 @@
 
 ## 1. Scope
 
+> **Superseded by §14 / [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md):** OpenRouter has been removed from runtime routing. Lector uses a direct Gemini → Mistral → Cloudflare Workers AI waterfall.
+
 Initial AI capabilities are contextual reading aids:
 
 - Definitions of selected words and phrases.
@@ -13,7 +15,7 @@ Initial AI capabilities are contextual reading aids:
 - Simplification or clarification where appropriate.
 - Vocabulary assistance and saving.
 
-Advanced flashcards, spaced repetition, quizzes and mastery tracking are later-phase features. Lector uses OpenRouter as the initial gateway through a provider-independent adapter. The system is designed for free inference and must never silently incur paid inference charges.
+Advanced flashcards, spaced repetition, quizzes and mastery tracking are later-phase features. Lector uses a direct multi-provider waterfall through a provider-independent adapter (see §14). The system is designed for free inference and must never silently incur paid inference charges.
 
 ## 2. Non-negotiable policy
 
@@ -21,7 +23,7 @@ Advanced flashcards, spaced repetition, quizzes and mastery tracking are later-p
 2. Every request is initiated by an explicit user action.
 3. Before sending book-derived text, the UI discloses the selected passage and surrounding context being sent.
 4. Do not send an entire book or chapter by default.
-5. Only model endpoints with a verified no-training policy may receive Lector content.
+5. Free-tier model endpoints follow the approved `disclosed_free_tier` policy ([ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md)): mandatory per-request `disclosureWarning` + explicit consent dialog (zero silent sends, zero full-book uploads, `tools: []`, no paid fallback).
 6. Provider safety/abuse retention may be allowed only within the disclosed policy selected by the product owner; Lector must not describe this as Zero Data Retention.
 7. Only manually approved free model endpoints are used.
 8. Fallback is free-only. When all approved routes fail or are exhausted, return an understandable unavailable state.
@@ -29,6 +31,8 @@ Advanced flashcards, spaced repetition, quizzes and mastery tracking are later-p
 10. User-specific task quotas and aggregate provider limits are both enforced.
 
 ## 3. Request architecture
+
+> **Superseded by §14 / [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md):** OpenRouter references below are historical; runtime routing uses the direct Gemini → Mistral → Cloudflare Workers AI waterfall.
 
 ```mermaid
 sequenceDiagram
@@ -60,6 +64,8 @@ sequenceDiagram
 ```
 
 ## 4. Provider abstraction
+
+> **Superseded by §14 / [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md):** OpenRouter references below are historical; runtime routing uses direct OpenAI-compatible provider endpoints.
 
 Application code calls a task-level service such as `explainSelection`, `defineTerm` or `translateSelection`. The service depends on a provider adapter interface rather than OpenRouter-specific request objects.
 
@@ -102,6 +108,8 @@ Do not place the entire book in the prompt. Default contextual window should be 
 
 ## 6. Privacy and provider allowlist
 
+> **Superseded by §14 / [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md):** OpenRouter endpoint/plan notes below are historical. See §14.4 for the active `disclosed_free_tier` policy and `config/ai-allowlist.json`.
+
 Maintain a version-controlled configuration for approved model endpoints. Each entry should include:
 
 - Exact model ID.
@@ -121,6 +129,8 @@ The chosen policy is no-training, not mandatory ZDR. If future user feedback or 
 Do not assume that an OpenRouter routing setting guarantees every other part of the provider chain is compliant. Verify endpoint-specific policy and keep an auditable allowlist snapshot.
 
 ## 7. Free-only model routing
+
+> **Superseded by §14 / [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md):** OpenRouter quota/routing notes below are historical. See §14.1–§14.2 for the active 4-step direct waterfall.
 
 - Use exact approved free endpoint IDs.
 - Do not use a generic router that might select paid models unless the returned route can be proven free before invocation.
@@ -207,6 +217,8 @@ Book text is untrusted data. The system prompt must clearly delimit it as quoted
 
 ## 12. AI acceptance criteria
 
+> **Superseded by §14 / [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md):** References to OpenRouter credentials and strict no-training policies below are superseded by direct waterfall keys (`GEMINI_API_KEY`, `MISTRAL_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_API_TOKEN`) and `disclosed_free_tier` with mandatory per-request `disclosureWarning` + explicit consent dialog.
+
 - No request occurs until explicit user action and consent confirmation.
 - Network inspection verifies that only selected text and bounded context are transmitted.
 - Client bundles contain no OpenRouter credentials.
@@ -219,6 +231,8 @@ Book text is untrusted data. The system prompt must clearly delimit it as quoted
 - User and system quotas both work under concurrent requests.
 
 ## 13. Sources to recheck
+
+> **Superseded by §14.5 / [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md):** OpenRouter links below are historical; active provider docs are listed in §14.5.
 
 - [OpenRouter provider data policies](https://openrouter.ai/docs/guides/privacy/provider-logging)
 - [OpenRouter Zero Data Retention](https://openrouter.ai/docs/guides/features/zdr)

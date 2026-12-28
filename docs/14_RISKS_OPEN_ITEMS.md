@@ -12,7 +12,7 @@ Discovery is complete, but implementation readiness does not mean every library,
 | ID | Risk | Impact | Required mitigation / evidence | Gate |
 |---|---|---|---|---|
 | R-01 | D-12 and D-13 historical statements are missing from the consolidated record | Potential lost product requirement | Recover exact text from original discovery transcript; do not infer | Before final product baseline is treated as complete source archive |
-| R-02 | EPUB engine maturity/compatibility is not proven | Reader instability or rework | Readium/epub.js bake-off against same corpus; freeze with ADR | Before EPUB production implementation |
+| R-02 | EPUB engine maturity/compatibility is not proven | Reader instability or rework | **Resolved:** standardized on `foliate-js@1.0.1` per [ADR 0009](./adr/0009-epub-engine-readium-web.md) | Closed ([ADR 0009](./adr/0009-epub-engine-readium-web.md)) |
 | R-03 | Broad format list may overstate real compatibility | User disappointment, data/annotation issues | Build per-format capability matrix and declare Alpha subset | Before public alpha |
 | R-04 | MOBI/AZW3 DRM and variants | Unsupported files may appear to be broken | Explicitly reject DRM-protected files; test DRM-free variants | Before claiming MOBI/AZW3 support |
 | R-05 | Browser OPFS/IndexedDB quota/eviction | Offline book binary may disappear | Persist-storage request, quota UX, missing-file recovery; preserve metadata | Before web offline alpha |
@@ -44,7 +44,7 @@ Discovery is complete, but implementation readiness does not mean every library,
 
 ### Reader
 
-- Readium Web versus epub.js prototype and final choice.
+- ~~Readium Web versus epub.js prototype and final choice.~~ Resolved: `foliate-js@1.0.1` accepted per [ADR 0009](./adr/0009-epub-engine-readium-web.md).
 - Validate EPUB fixed-layout and scripted publication behavior.
 - Choose conversion libraries for DOCX/RTF/FB2/MOBI/AZW3 after license/security/quality checks.
 - Define Alpha format subset and capability matrix.
@@ -119,7 +119,7 @@ Public web alpha MUST NOT proceed while any of the following remains unresolved:
 3. Data-loss defect in local persistence, outbox or sync conflict handling.
 4. Backup and restoration drill not demonstrated.
 5. RPO/RTO target not evidenced by a real restore test.
-6. AI endpoint policy not verified for no-training.
+6. AI endpoint `disclosed_free_tier` policy (`disclosureWarning` + explicit per-request consent dialog; zero silent sends, zero full-book uploads, `tools: []`, no paid fallback) not enforced per [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md).
 7. AI route can silently choose a paid model.
 8. No clear account deletion/export behavior.
 9. Required legal/privacy review not completed.
