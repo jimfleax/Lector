@@ -1,4 +1,6 @@
 import type { AiResponseData } from "@lector/contracts";
+import { Badge } from "../components/ui/badge.js";
+import { Button } from "../components/ui/button.js";
 
 export interface AiResultPanelProps {
   readonly result: AiResponseData;
@@ -22,35 +24,58 @@ function getCacheBadgeLabel(result: AiResponseData): string {
   return "live";
 }
 
+function getCacheBadgeVariant(result: AiResponseData): "accent" | "neutral" | "success" {
+  if (result.cacheTier === "client_idb") {
+    return "accent";
+  }
+  if (result.cacheTier === "server_shared" || result.cacheTier === "server_private") {
+    return "neutral";
+  }
+  if (result.cacheHit) {
+    return "neutral";
+  }
+  return "success";
+}
+
 export function AiResultPanel(props: AiResultPanelProps) {
   const { result, onSaveToVocabulary, onClose } = props;
   const cacheLabel = getCacheBadgeLabel(result);
+  const cacheVariant = getCacheBadgeVariant(result);
 
   return (
-    <section aria-label="AI result">
-      <header>
-        <h3>AI result: {result.task}</h3>
-        <span>{cacheLabel}</span>
+    <section
+      aria-label="AI result"
+      className="flex flex-col gap-3 rounded-[18px] bg-[var(--surface-soft)] p-4 sm:p-5"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="m-0 font-[var(--font-display)] text-[1.2rem] font-medium capitalize text-[var(--foreground)]">
+          AI result: {result.task}
+        </h3>
+        <Badge variant={cacheVariant}>{cacheLabel}</Badge>
       </header>
 
-      <pre>{result.outputText}</pre>
+      <pre className="m-0 whitespace-pre-wrap break-words rounded-[12px] bg-[var(--background)]/80 p-3.5 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
+        {result.outputText}
+      </pre>
 
-      <footer>
-        <span>
-          {result.providerSlug} / {result.modelId}
-        </span>
-        {result.remainingDailyForTask !== undefined && (
-          <span>Remaining today: {result.remainingDailyForTask}</span>
-        )}
-        <div>
-          {onSaveToVocabulary && (
-            <button type="button" onClick={() => onSaveToVocabulary(result)}>
-              Save to vocabulary
-            </button>
+      <footer className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-sans text-[0.75rem] tabular-nums text-[var(--muted-foreground)]">
+          <span>
+            {result.providerSlug} / {result.modelId}
+          </span>
+          {result.remainingDailyForTask !== undefined && (
+            <span>Remaining today: {result.remainingDailyForTask}</span>
           )}
-          <button type="button" onClick={onClose}>
+        </div>
+        <div className="flex items-center gap-2">
+          {onSaveToVocabulary && (
+            <Button variant="secondary" size="sm" onClick={() => onSaveToVocabulary(result)}>
+              Save to vocabulary
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
       </footer>
     </section>
