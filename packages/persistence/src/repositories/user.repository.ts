@@ -1,5 +1,5 @@
 import type { UserRepository, UserUpdatePatch } from "@lector/application";
-import type { PublicId, UserRecord } from "@lector/domain";
+import type { PublicId, UserRecord, UserStatus } from "@lector/domain";
 import { UserModel, type UserDoc } from "../models/index.js";
 import { translatePersistenceError } from "./errors.js";
 import { toUserRecord } from "./mappers.js";
@@ -79,6 +79,21 @@ export class MongoUserRepository implements UserRepository {
     const updated = await UserModel.findOneAndUpdate(
       { publicId: ownerId },
       { $set: setFields },
+      { returnDocument: "after", runValidators: true },
+    )
+      .lean<UserDoc>()
+      .exec();
+    return updated === null ? null : toUserRecord(updated);
+  }
+
+  async updateStatus(
+    ownerId: PublicId,
+    status: UserStatus,
+    updatedAt: Date,
+  ): Promise<UserRecord | null> {
+    const updated = await UserModel.findOneAndUpdate(
+      { publicId: ownerId },
+      { $set: { status, updatedAt } },
       { returnDocument: "after", runValidators: true },
     )
       .lean<UserDoc>()

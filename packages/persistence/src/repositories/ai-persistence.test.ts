@@ -109,6 +109,7 @@ describe("ai_cache, ai_usage, and vocabulary aiDefinition schemas & indexes", ()
       "0004_sync_indexes",
       "0005_drive_credentials_indexes",
       "0006_ai_indexes",
+      "0007_phase7_indexes",
     ]);
   });
 });
