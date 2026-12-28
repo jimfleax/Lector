@@ -1,0 +1,21 @@
+appId: dev.lector.desktop
+productName: Lector
+forceCodeSigning: false
+files:
+  - "dist/**"
+  - "package.json"
+directories:
+  output: dist-pack
+linux:
+  target:
+    - AppImage
+    - tar.gz
+win:
+  target:
+    - dir
+    - zip
+mac:
+  identity: null
+  target:
+    - dir
+    - zip
