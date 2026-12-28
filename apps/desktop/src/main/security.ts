@@ -25,7 +25,7 @@ export function buildHardenedWebPreferences(preloadPath: string): HardenedWebPre
 }
 
 export function buildDesktopCspHeader(apiOrigin?: string): string {
-  const connectSources = ["'self'"];
+  const connectSources = ["'self'", "https://api.fontsource.org", "https://cdn.jsdelivr.net"];
   if (apiOrigin) {
     let parsed: URL;
     try {
@@ -46,6 +46,7 @@ export function buildDesktopCspHeader(apiOrigin?: string): string {
     "base-uri 'self'",
     "frame-ancestors 'none'",
     "img-src 'self' data:",
+    "font-src 'self' data: blob:",
     "style-src 'self' 'unsafe-inline'",
     "worker-src 'self' blob:",
     "frame-src 'self' data:",

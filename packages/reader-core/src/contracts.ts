@@ -108,7 +108,17 @@ export interface TocItem {
   readonly children?: readonly TocItem[] | undefined;
 }
 
-export type ReaderTheme = "light" | "dark" | "sepia" | "system";
+export type ReaderTheme =
+  | "warm-paper"
+  | "crisp-daylight"
+  | "sepia-paper"
+  | "soft-sage"
+  | "matte-charcoal"
+  | "night-amber"
+  | "light"
+  | "dark"
+  | "sepia"
+  | "system";
 export type ReaderLayoutMode = "paginated" | "scroll";
 
 export interface ReaderPresentationSettings {
@@ -118,6 +128,9 @@ export interface ReaderPresentationSettings {
   readonly fontSize?: number | undefined;
   readonly lineHeight?: number | undefined;
   readonly margins?: number | undefined;
+  readonly measureCh?: number | undefined;
+  readonly letterSpacing?: number | undefined;
+  readonly textAlign?: "left" | "justify" | undefined;
 }
 
 export interface ReaderCapabilities {

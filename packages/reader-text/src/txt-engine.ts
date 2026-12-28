@@ -7,15 +7,17 @@
  *
  * Zero node:* imports.
  */
-import type {
-  ReadableBinarySource,
-  ReaderAnchor,
-  ReaderCapabilities,
-  ReaderEvent,
-  ReaderLocator,
-  ReaderPresentationSettings,
-  ReaderSelection,
-  SelectableReaderEngine,
+import {
+  type ReadableBinarySource,
+  type ReaderAnchor,
+  type ReaderCapabilities,
+  type ReaderEvent,
+  type ReaderLocator,
+  type ReaderPresentationSettings,
+  type ReaderSelection,
+  type SelectableReaderEngine,
+  resolveReaderTheme,
+  sanitizeFontFamily,
 } from "@lector/reader-core";
 import {
   buildTextQuoteAnchor,
@@ -103,14 +105,8 @@ export function sliceTxtWindow(
 }
 
 function themeColors(theme: ReaderPresentationSettings["theme"]): { bg: string; fg: string } {
-  switch (theme) {
-    case "dark":
-      return { bg: "#141414", fg: "#eaeaea" };
-    case "sepia":
-      return { bg: "#f4ecd8", fg: "#3b2f2f" };
-    default:
-      return { bg: "#ffffff", fg: "#1a1a1a" };
-  }
+  const palette = resolveReaderTheme(theme);
+  return { bg: palette.canvas, fg: palette.ink };
 }
 
 export class TxtReaderEngine implements SelectableReaderEngine {
@@ -254,8 +250,9 @@ export class TxtReaderEngine implements SelectableReaderEngine {
     const colors = themeColors(this.presentation.theme);
     this.container.style.backgroundColor = colors.bg;
     this.container.style.color = colors.fg;
-    if (this.presentation.fontFamily !== undefined) {
-      this.container.style.fontFamily = this.presentation.fontFamily;
+    const safeFont = sanitizeFontFamily(this.presentation.fontFamily);
+    if (safeFont !== undefined) {
+      this.container.style.fontFamily = `"${safeFont}"`;
     }
     if (this.presentation.fontSize !== undefined) {
       this.container.style.fontSize = `${this.presentation.fontSize}px`;
@@ -265,6 +262,16 @@ export class TxtReaderEngine implements SelectableReaderEngine {
     }
     if (this.presentation.margins !== undefined) {
       this.container.style.padding = `${this.presentation.margins}px`;
+    }
+    if (this.presentation.measureCh !== undefined) {
+      this.container.style.maxWidth = `${this.presentation.measureCh}ch`;
+      this.container.style.marginInline = "auto";
+    }
+    if (this.presentation.letterSpacing !== undefined) {
+      this.container.style.letterSpacing = `${this.presentation.letterSpacing}em`;
+    }
+    if (this.presentation.textAlign === "left" || this.presentation.textAlign === "justify") {
+      this.container.style.textAlign = this.presentation.textAlign;
     }
   }
 

@@ -7,15 +7,17 @@
  *
  * Zero node:* imports.
  */
-import type {
-  ReadableBinarySource,
-  ReaderAnchor,
-  ReaderCapabilities,
-  ReaderEvent,
-  ReaderLocator,
-  ReaderPresentationSettings,
-  ReaderSelection,
-  SelectableReaderEngine,
+import {
+  type ReadableBinarySource,
+  type ReaderAnchor,
+  type ReaderCapabilities,
+  type ReaderEvent,
+  type ReaderLocator,
+  type ReaderPresentationSettings,
+  type ReaderSelection,
+  type SelectableReaderEngine,
+  resolveReaderTheme,
+  sanitizeFontFamily,
 } from "@lector/reader-core";
 import {
   buildTextQuoteAnchor,
@@ -60,16 +62,11 @@ export interface HtmlReaderEngineOptions {
 }
 
 function buildPresentationCss(settings: ReaderPresentationSettings): string {
-  const rules: string[] = [];
-  if (settings.theme === "dark") {
-    rules.push("background-color: #141414", "color: #eaeaea");
-  } else if (settings.theme === "sepia") {
-    rules.push("background-color: #f4ecd8", "color: #3b2f2f");
-  } else {
-    rules.push("background-color: #ffffff", "color: #1a1a1a");
-  }
-  if (settings.fontFamily !== undefined) {
-    rules.push(`font-family: ${settings.fontFamily}`);
+  const palette = resolveReaderTheme(settings.theme);
+  const rules: string[] = [`background-color: ${palette.canvas}`, `color: ${palette.ink}`];
+  const safeFont = sanitizeFontFamily(settings.fontFamily);
+  if (safeFont !== undefined) {
+    rules.push(`font-family: "${safeFont}"`);
   }
   if (settings.fontSize !== undefined) {
     rules.push(`font-size: ${settings.fontSize}px`);
@@ -79,6 +76,15 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
   }
   if (settings.margins !== undefined) {
     rules.push(`padding: ${settings.margins}px`);
+  }
+  if (settings.measureCh !== undefined) {
+    rules.push(`max-width: ${settings.measureCh}ch`, "margin-inline: auto");
+  }
+  if (settings.letterSpacing !== undefined) {
+    rules.push(`letter-spacing: ${settings.letterSpacing}em`);
+  }
+  if (settings.textAlign === "left" || settings.textAlign === "justify") {
+    rules.push(`text-align: ${settings.textAlign}`);
   }
   return `body { margin: 0; ${rules.join("; ")}; }`;
 }
