@@ -1,0 +1,286 @@
+import type {
+  BookFormat,
+  BookRecord,
+  CatalogAssetDto,
+  CatalogBookDto,
+  CatalogImportResponseData,
+  CatalogSourceStatus,
+} from "@lector/contracts";
+import {
+  type ImportFileInput,
+  ImportValidationError,
+  type ValidatedImportResult,
+  validateImportFile,
+} from "@lector/reader-core";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CatalogApiError,
+  type CatalogApiClient,
+  type CatalogSearchParams,
+  type CatalogSuggestionsParams,
+  createCatalogApiClient,
+} from "./catalog-api.js";
+
+const FORMAT_PRIORITY: readonly BookFormat[] = ["epub", "pdf", "txt", "html"];
+
+export interface CatalogFileStore {
+  saveFile(publicId: string, file: File): Promise<unknown>;
+}
+
+export interface UseCatalogOptions {
+  readonly apiClient?: CatalogApiClient;
+  readonly fileStore?: CatalogFileStore;
+  readonly validateFn?: (input: ImportFileInput) => Promise<ValidatedImportResult>;
+  readonly autoLoadSuggestions?: boolean;
+  readonly onImported?: (book: BookRecord) => void;
+}
+
+export interface RunCatalogImportPipelineOptions {
+  readonly book: CatalogBookDto;
+  readonly preferredFormat?: BookFormat;
+  readonly apiClient: CatalogApiClient;
+  readonly fileStore?: CatalogFileStore;
+  readonly validateFn?: (input: ImportFileInput) => Promise<ValidatedImportResult>;
+  readonly operationId?: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface UseCatalogResult {
+  readonly suggestions: readonly CatalogBookDto[];
+  readonly searchResults: readonly CatalogBookDto[];
+  readonly sourcesStatus: readonly CatalogSourceStatus[];
+  readonly loadingSuggestions: boolean;
+  readonly loadingSearch: boolean;
+  readonly importingId: string | null;
+  readonly error: string | null;
+  loadSuggestions(filter?: CatalogSuggestionsParams): Promise<void>;
+  search(query: CatalogSearchParams): Promise<void>;
+  addToLibrary(book: CatalogBookDto, preferredFormat?: BookFormat): Promise<BookRecord | null>;
+}
+
+function generateUuid(): string {
+  if (
+    typeof globalThis.crypto !== "undefined" &&
+    typeof globalThis.crypto.randomUUID === "function"
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function selectBestCatalogAsset(
+  assets: readonly CatalogAssetDto[],
+  preferredFormat?: BookFormat,
+): CatalogAssetDto | null {
+  if (assets.length === 0) {
+    return null;
+  }
+  if (preferredFormat) {
+    const exact = assets.find((asset) => asset.format === preferredFormat);
+    if (exact) {
+      return exact;
+    }
+  }
+  for (const format of FORMAT_PRIORITY) {
+    const match = assets.find((asset) => asset.format === format);
+    if (match) {
+      return match;
+    }
+  }
+  return assets[0] ?? null;
+}
+
+export function toSafeCatalogErrorMessage(error: unknown): string {
+  if (error instanceof CatalogApiError) {
+    if (error.status === 429 && error.retryAfterSec !== undefined) {
+      return `Too many requests. Please retry in ${error.retryAfterSec}s.`;
+    }
+    return error.message;
+  }
+  if (error instanceof ImportValidationError) {
+    return `Downloaded file rejected: ${error.message}`;
+  }
+  if (error instanceof TypeError) {
+    return "Offline or network unavailable. Check your connection and try again.";
+  }
+  if (error instanceof Error && error.message.trim() !== "") {
+    return error.message;
+  }
+  return "An unexpected catalog error occurred.";
+}
+
+export function formatCatalogSourcesStatus(
+  statuses: readonly CatalogSourceStatus[],
+): string | null {
+  const degraded = statuses.filter(
+    (item) => item.status !== "ok" && item.status !== "cached" && item.status !== "skipped",
+  );
+  if (degraded.length === 0) {
+    return null;
+  }
+  const labels = degraded.map((item) => {
+    if (item.status === "timeout") {
+      return `${item.source} timed out`;
+    }
+    if (item.status === "rate_limited") {
+      return item.retryAfterSec !== undefined
+        ? `${item.source} rate limited (retry in ${item.retryAfterSec}s)`
+        : `${item.source} rate limited`;
+    }
+    return `${item.source} unavailable`;
+  });
+  return `${labels.join(", ")} — showing other sources`;
+}
+
+export async function runCatalogImportPipeline(
+  options: RunCatalogImportPipelineOptions,
+): Promise<CatalogImportResponseData> {
+  const asset = selectBestCatalogAsset(options.book.assets, options.preferredFormat);
+  if (!asset) {
+    throw new Error("No supported download asset is available for this book.");
+  }
+
+  const validate = options.validateFn ?? validateImportFile;
+  const operationId = options.operationId ?? generateUuid();
+  const downloaded = await options.apiClient.downloadCatalogItemStream(
+    options.book.catalogId,
+    asset.format,
+    asset.assetId,
+    options.signal,
+  );
+
+  // Validate bytes BEFORE storing in OPFS or registering with backend.
+  const validated = await validate({
+    fileName: downloaded.filename,
+    bytes: downloaded.bytes,
+    mimeType: downloaded.contentType,
+  });
+
+  if (options.fileStore) {
+    const copy = new Uint8Array(downloaded.bytes.byteLength);
+    copy.set(downloaded.bytes);
+    const file = new File([copy.buffer], validated.fileName, {
+      type: downloaded.contentType || asset.mimeType,
+    });
+    await options.fileStore.saveFile(operationId, file);
+  }
+
+  return options.apiClient.importCatalogBook(options.book.catalogId, {
+    operationId,
+    assetId: asset.assetId,
+    format: validated.format,
+    originalFilename: validated.fileName,
+    sha256: validated.contentFingerprint,
+    byteSize: validated.byteLength,
+    storageTarget: "local_only",
+  });
+}
+
+function markBookInLibrary(
+  items: readonly CatalogBookDto[],
+  catalogId: string,
+  libraryBookPublicId: string,
+): CatalogBookDto[] {
+  return items.map((item) =>
+    item.catalogId === catalogId ? { ...item, alreadyInLibrary: true, libraryBookPublicId } : item,
+  );
+}
+
+export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
+  const clientRef = useRef<CatalogApiClient | null>(null);
+  if (!clientRef.current) {
+    clientRef.current = options.apiClient ?? createCatalogApiClient();
+  }
+  const apiClient = options.apiClient ?? clientRef.current;
+
+  const [suggestions, setSuggestions] = useState<readonly CatalogBookDto[]>([]);
+  const [searchResults, setSearchResults] = useState<readonly CatalogBookDto[]>([]);
+  const [sourcesStatus, setSourcesStatus] = useState<readonly CatalogSourceStatus[]>([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [loadingSearch, setLoadingSearch] = useState(false);
+  const [importingId, setImportingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadSuggestions = useCallback(
+    async (filter?: CatalogSuggestionsParams) => {
+      setLoadingSuggestions(true);
+      setError(null);
+      try {
+        const res = await apiClient.getSuggestions(filter);
+        setSuggestions(res.data.items);
+        setSourcesStatus(res.data.sourcesStatus);
+      } catch (err) {
+        setError(toSafeCatalogErrorMessage(err));
+      } finally {
+        setLoadingSuggestions(false);
+      }
+    },
+    [apiClient],
+  );
+
+  const search = useCallback(
+    async (query: CatalogSearchParams) => {
+      setLoadingSearch(true);
+      setError(null);
+      try {
+        const res = await apiClient.searchCatalog(query);
+        setSearchResults(res.data.items);
+        setSourcesStatus(res.data.sourcesStatus);
+      } catch (err) {
+        setError(toSafeCatalogErrorMessage(err));
+      } finally {
+        setLoadingSearch(false);
+      }
+    },
+    [apiClient],
+  );
+
+  const addToLibrary = useCallback(
+    async (book: CatalogBookDto, preferredFormat?: BookFormat): Promise<BookRecord | null> => {
+      setImportingId(book.catalogId);
+      setError(null);
+      try {
+        const result = await runCatalogImportPipeline({
+          book,
+          apiClient,
+          ...(preferredFormat !== undefined ? { preferredFormat } : {}),
+          ...(options.fileStore !== undefined ? { fileStore: options.fileStore } : {}),
+          ...(options.validateFn !== undefined ? { validateFn: options.validateFn } : {}),
+        });
+        setSuggestions((prev) => markBookInLibrary(prev, book.catalogId, result.book.publicId));
+        setSearchResults((prev) => markBookInLibrary(prev, book.catalogId, result.book.publicId));
+        options.onImported?.(result.book);
+        return result.book;
+      } catch (err) {
+        setError(toSafeCatalogErrorMessage(err));
+        return null;
+      } finally {
+        setImportingId(null);
+      }
+    },
+    [apiClient, options.fileStore, options.onImported, options.validateFn],
+  );
+
+  useEffect(() => {
+    if (options.autoLoadSuggestions) {
+      void loadSuggestions();
+    }
+  }, [options.autoLoadSuggestions, loadSuggestions]);
+
+  return {
+    suggestions,
+    searchResults,
+    sourcesStatus,
+    loadingSuggestions,
+    loadingSearch,
+    importingId,
+    error,
+    loadSuggestions,
+    search,
+    addToLibrary,
+  };
+}
