@@ -1,6 +1,7 @@
 import type {
   BookRecord,
   BookReview,
+  CatalogBookDto,
   DeletionStatusData,
   DesktopAppInfo,
   DesktopAuthStorageStatus,
@@ -36,6 +37,8 @@ import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
 import { type AnnotationsApiClient, createAnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
+import { type CatalogApiClient, createCatalogApiClient } from "./catalog/catalog-api.js";
+import { useCatalog } from "./catalog/useCatalog.js";
 import { type LectorDesktopBridge, getDesktopBridge } from "./desktop-bridge.js";
 import { DiscoverView } from "./discover/DiscoverView.js";
 import { type DiscoverApiClient, createDiscoverApiClient } from "./discover/discover-api.js";
@@ -104,6 +107,7 @@ export interface AppWorkspaceProps {
   readonly localAiCache?: LocalAiCache;
   readonly ai?: UseAiResult;
   readonly discoverApi?: DiscoverApiClient;
+  readonly catalogApi?: CatalogApiClient;
   readonly reviewsApi?: ReviewsApiClient;
   readonly settingsApi?: SettingsApiClient;
   readonly onClearLocalData?: () => void;
@@ -111,6 +115,7 @@ export interface AppWorkspaceProps {
   readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly initialBooks?: readonly BookRecord[];
   readonly initialSuggestions?: readonly DiscoverySuggestion[];
+  readonly initialCatalogSuggestions?: readonly CatalogBookDto[];
   readonly initialPersonalizedHome?: boolean;
   /** Defaults to true so authenticated users auto-load their library on mount. */
   readonly autoLoadLibrary?: boolean;
@@ -160,6 +165,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     localAiCache,
     ai: externalAi,
     discoverApi,
+    catalogApi,
     reviewsApi,
     settingsApi,
     onClearLocalData,
@@ -167,6 +173,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     fileStore,
     initialBooks,
     initialSuggestions = [],
+    initialCatalogSuggestions = [],
     initialPersonalizedHome = true,
     autoLoadLibrary = true,
     autoLoadAnnotations = true,
@@ -215,6 +222,10 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     () => discoverApi ?? createDiscoverApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
     [discoverApi],
   );
+  const fallbackCatalogApi = useMemo(
+    () => catalogApi ?? createCatalogApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
+    [catalogApi],
+  );
   const fallbackReviewsApi = useMemo(
     () => reviewsApi ?? createReviewsApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
     [reviewsApi],
@@ -235,6 +246,16 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     fileStore,
     autoLoad: autoLoadLibrary,
   });
+  const catalog = useCatalog({
+    apiClient: fallbackCatalogApi,
+    ...(persistentStore !== undefined ? { fileStore: persistentStore } : {}),
+    autoLoadSuggestions: false,
+    onImported: () => {
+      void library.refresh();
+    },
+  });
+  const catalogSuggestions =
+    catalog.suggestions.length > 0 ? catalog.suggestions : initialCatalogSuggestions;
   const libraryLoadStartedRef = useRef(false);
   useEffect(() => {
     if (library.loading) {
@@ -317,9 +338,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   // Phase 7: Discover, Home personalization, Private Reviews, Settings (lazy-loaded per tab/book)
   const [taxonomy, setTaxonomy] = useState<readonly DiscoveryInterest[]>([]);
   const [selectedInterestIds, setSelectedInterestIds] = useState<readonly string[]>([]);
-  const [suggestions, setSuggestions] =
-    useState<readonly DiscoverySuggestion[]>(initialSuggestions);
-  const [catalogVersion, setCatalogVersion] = useState<string | undefined>(undefined);
+  const [suggestions] = useState<readonly DiscoverySuggestion[]>(initialSuggestions);
   const [discoverLoading, setDiscoverLoading] = useState(false);
   const [discoverSaving, setDiscoverSaving] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
@@ -358,21 +377,21 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     setDiscoverLoading(true);
     setDiscoverError(null);
     try {
-      const [interestsData, suggestionsData] = await Promise.all([
-        fallbackDiscoverApi.getInterests(),
-        fallbackDiscoverApi.getSuggestions(),
-      ]);
+      const interestsData = await fallbackDiscoverApi.getInterests();
       setTaxonomy(interestsData.taxonomy);
       setSelectedInterestIds(interestsData.selectedInterestIds);
-      setSuggestions(suggestionsData.suggestions);
-      setCatalogVersion(suggestionsData.catalogVersion);
+      const topics =
+        interestsData.selectedInterestIds.length > 0
+          ? interestsData.selectedInterestIds.join(",")
+          : undefined;
+      await catalog.loadSuggestions(topics ? { topics } : undefined);
       setDiscoverLoaded(true);
     } catch (err) {
       setDiscoverError(err instanceof Error ? err.message : "Failed to load discovery data.");
     } finally {
       setDiscoverLoading(false);
     }
-  }, [fallbackDiscoverApi]);
+  }, [catalog.loadSuggestions, fallbackDiscoverApi]);
 
   const handleSaveInterests = useCallback(
     (interestIds: string[]) => {
@@ -383,9 +402,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         .then(async (updated) => {
           setTaxonomy(updated.taxonomy);
           setSelectedInterestIds(updated.selectedInterestIds);
-          const nextSuggestions = await fallbackDiscoverApi.getSuggestions();
-          setSuggestions(nextSuggestions.suggestions);
-          setCatalogVersion(nextSuggestions.catalogVersion);
+          const topics =
+            updated.selectedInterestIds.length > 0
+              ? updated.selectedInterestIds.join(",")
+              : undefined;
+          await catalog.loadSuggestions(topics ? { topics } : undefined);
         })
         .catch((err) => {
           setDiscoverError(err instanceof Error ? err.message : "Failed to save interests.");
@@ -394,7 +415,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           setDiscoverSaving(false);
         });
     },
-    [fallbackDiscoverApi],
+    [catalog.loadSuggestions, fallbackDiscoverApi],
   );
 
   const refreshSettings = useCallback(async () => {
@@ -645,9 +666,14 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           summary={activity.summary}
           goals={activity.goals}
           suggestions={suggestions}
+          catalogSuggestions={catalogSuggestions}
+          importingCatalogId={catalog.importingId}
           personalizedHome={personalizedHome}
           onOpenBook={onOpenBook}
           onNavigate={onSelectTab}
+          onAddCatalogBook={(book, preferredFormat) => {
+            void catalog.addToLibrary(book, preferredFormat);
+          }}
         />
       ) : activeTab === "library" ? (
         <LibraryView
@@ -693,12 +719,23 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           taxonomy={taxonomy}
           selectedInterestIds={selectedInterestIds}
           suggestions={suggestions}
-          {...(catalogVersion !== undefined ? { catalogVersion } : {})}
+          catalogSuggestions={catalogSuggestions}
+          catalogSearchResults={catalog.searchResults}
+          sourcesStatus={catalog.sourcesStatus}
           loading={discoverLoading}
+          loadingCatalog={discoverLoading || catalog.loadingSuggestions}
+          loadingCatalogSearch={catalog.loadingSearch}
+          importingCatalogId={catalog.importingId}
+          catalogError={catalog.error}
           saving={discoverSaving}
           error={discoverError}
           onSaveInterests={handleSaveInterests}
           onRefreshSuggestions={() => void refreshDiscover()}
+          onLoadCatalogSuggestions={(filter) => void catalog.loadSuggestions(filter)}
+          onSearchCatalog={(query) => void catalog.search(query)}
+          onAddCatalogBook={(book, preferredFormat) => {
+            void catalog.addToLibrary(book, preferredFormat);
+          }}
         />
       ) : activeTab === "settings" ? (
         <SettingsView
@@ -819,6 +856,7 @@ export function App({
   const driveApi = useMemo(() => createDriveApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const aiApi = useMemo(() => createAiApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const discoverApi = useMemo(() => createDiscoverApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  const catalogApi = useMemo(() => createCatalogApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const reviewsApi = useMemo(() => createReviewsApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const settingsApi = useMemo(() => createSettingsApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const drivePickerLoader = useMemo(
@@ -1146,6 +1184,7 @@ export function App({
             drive={drive}
             aiApi={aiApi}
             discoverApi={discoverApi}
+            catalogApi={catalogApi}
             reviewsApi={reviewsApi}
             settingsApi={settingsApi}
             onClearLocalData={handleClearLocalData}
