@@ -83,12 +83,7 @@ function makeUsage(overrides: Partial<AiUsageData> = {}): AiUsageData {
   };
 }
 
-function makeInMemoryLocalCache(): {
-  cache: LocalAiCache;
-  map: Map<string, LocalAiCacheValue>;
-  getSpy: ReturnType<typeof vi.fn>;
-  setSpy: ReturnType<typeof vi.fn>;
-} {
+function makeInMemoryLocalCache() {
   const map = new Map<string, LocalAiCacheValue>();
   const getSpy = vi.fn(async (input: LocalAiCacheKeyInput) => {
     const key = buildLocalAiCacheKey(input);
