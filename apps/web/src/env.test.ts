@@ -173,9 +173,12 @@ describe("scanTextForSecretKeys", () => {
 
   it("detects leaked server env key names and VITE_-prefixed variants", () => {
     const leaked =
-      'const a="OPENROUTER_API_KEY";const b="VITE_MONGODB_URI";const c="SESSION_SECRET";const d="DRIVE_TOKEN_ENCRYPTION_KEY";';
+      'const a="OPENROUTER_API_KEY";const b="VITE_MONGODB_URI";const c="SESSION_SECRET";const d="DRIVE_TOKEN_ENCRYPTION_KEY";const e="GEMINI_API_KEY";const f="MISTRAL_API_KEY";const g="CLOUDFLARE_AI_API_TOKEN";';
     expect(scanTextForSecretKeys(leaked)).toEqual([
+      "CLOUDFLARE_AI_API_TOKEN",
       "DRIVE_TOKEN_ENCRYPTION_KEY",
+      "GEMINI_API_KEY",
+      "MISTRAL_API_KEY",
       "MONGODB_URI",
       "OPENROUTER_API_KEY",
       "SESSION_SECRET",

@@ -543,8 +543,25 @@ describe("App wiring", () => {
     expect(settingsApi.getDeletionStatus).not.toHaveBeenCalled();
   });
 
-  it("passes loaded books into HomeView instead of an empty array", () => {
-    const book = makeBook({ title: "Gitanjali", authors: ["Rabindranath Tagore"] });
+  it("passes loaded books and computed lastReadBook into HomeView Continue Reading", () => {
+    const finishedBook = makeBook({
+      publicId: "11111111-1111-4111-8111-111111111111",
+      title: "Older Finished Book",
+      status: "finished",
+      updatedAt: "2026-12-28T12:00:00.000Z",
+    });
+    const olderReading = makeBook({
+      publicId: "22222222-2222-4222-8222-222222222222",
+      title: "Earlier Reading Book",
+      status: "reading",
+      updatedAt: "2026-12-26T10:00:00.000Z",
+    });
+    const latestReading = makeBook({
+      title: "Gitanjali",
+      authors: ["Rabindranath Tagore"],
+      status: "reading",
+      updatedAt: "2026-12-27T10:00:00.000Z",
+    });
     const html = renderToStaticMarkup(
       createElement(AppWorkspace, {
         activeTab: "home",
@@ -559,13 +576,16 @@ describe("App wiring", () => {
         syncApi: makeStubSyncApi(),
         sync: makeStubSync(),
         fileStore: createSessionFileStore(),
-        initialBooks: [book],
+        initialBooks: [finishedBook, olderReading, latestReading],
       }),
     );
 
     expect(html).toContain('aria-label="Home"');
+    expect(html).toContain('aria-label="Continue Reading"');
     expect(html).toContain("Gitanjali");
     expect(html).toContain("Rabindranath Tagore");
+    expect(html).toContain("Resume");
+    expect(html).not.toContain("No book in progress.");
   });
 });
 
@@ -850,5 +870,34 @@ describe("Phase 7 wiring", () => {
     expect(withReview).toContain("Private — only visible to you");
     expect(withReview).toContain("Your review");
     expect(withReview).toContain("Thoughtful essay.");
+  });
+});
+
+describe("Audit core bug regressions", () => {
+  it("guards defaultAiDefinition in AppWorkspace to task === define and defaults autoLoad flags safely", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
+    const indexHtml = fs.readFileSync(path.resolve(import.meta.dirname, "../index.html"), "utf8");
+
+    // FE-01 & FE-02: AppWorkspace defaults autoLoad* and trackReadingActivity to true
+    expect(appSource).toContain("autoLoadLibrary = true");
+    expect(appSource).toContain("autoLoadAnnotations = true");
+    expect(appSource).toContain("autoLoadVocabulary = true");
+    expect(appSource).toContain("autoLoadActivity = true");
+    expect(appSource).toContain("trackReadingActivity = true");
+    expect(appSource).toContain("autoLoadSync = true");
+    expect(appSource).toContain("autoLoadDrive = true");
+    expect(appSource).toContain("autoLoadAi = true");
+    expect(appSource).toContain("autoLoadPhase7 = true");
+
+    // FE-05: Only define task pre-fills defaultAiDefinition
+    expect(appSource).toContain('ai.result?.task === "define"');
+
+    // FE-13: No destructive key={settingsVersion} remount
+    expect(appSource).not.toContain("key={settingsVersion}");
+
+    // FE-09: No YOUR_DOMAIN placeholder in index.html
+    expect(indexHtml).not.toContain("YOUR_DOMAIN");
   });
 });
