@@ -57,6 +57,7 @@ describe("generate-openapi", () => {
       "/api/v1/annotations",
       "/api/v1/annotations/{annotationId}",
       "/api/v1/auth/google",
+      "/api/v1/auth/google/desktop-exchange",
       "/api/v1/auth/logout",
       "/api/v1/auth/session",
       "/api/v1/auth/session/refresh",

@@ -123,6 +123,10 @@ import { createFileDiscoveryCatalogPort } from "./discovery/catalog-loader.js";
 import { GoogleDriveClientError, createGoogleDriveClient } from "./drive/google-drive-client.js";
 import { createFflateZipAdapter } from "./export/fflate-zip-adapter.js";
 import {
+  type DesktopCodeExchanger,
+  exchangeGoogleDesktopAuthCode,
+} from "./security/desktop-oauth.js";
+import {
   DriveTokenCryptoError,
   createDriveDownloadTicketService,
   createDriveOAuthStateService,
@@ -145,6 +149,8 @@ export interface AppConfig {
   readonly sessionSecret?: string | undefined;
   readonly googleClientId?: string | undefined;
   readonly googleClientSecret?: string | undefined;
+  readonly googleDesktopClientId?: string | undefined;
+  readonly googleDesktopClientSecret?: string | undefined;
   readonly googleDriveRedirectUri?: string | undefined;
   readonly driveTokenEncryptionKey?: string | undefined;
   readonly driveTokenKeyVersion?: number | undefined;
@@ -160,6 +166,8 @@ export interface AppConfig {
 export interface CreateAppDeps {
   readonly config?: Partial<AppConfig> | undefined;
   readonly verifier?: GoogleIdTokenVerifier | undefined;
+  readonly desktopVerifier?: GoogleIdTokenVerifier | undefined;
+  readonly desktopCodeExchanger?: DesktopCodeExchanger | undefined;
   readonly userRepo?: UserRepository | undefined;
   readonly identityRepo?: ExternalIdentityRepository | undefined;
   readonly sessionRepo?: SessionRepository | undefined;
@@ -216,6 +224,12 @@ export interface ResolvedAuthDeps {
 export interface ResolvedGoogleAuthDeps extends ResolvedAuthDeps {
   readonly externalIdentities: ExternalIdentityRepository;
   readonly googleVerifier: GoogleIdTokenVerifier;
+}
+
+export interface ResolvedDesktopGoogleAuthDeps extends ResolvedGoogleAuthDeps {
+  readonly clientId: string;
+  readonly clientSecret?: string | undefined;
+  readonly codeExchanger: DesktopCodeExchanger;
 }
 
 export interface ResolvedLibraryDeps {
@@ -1350,6 +1364,10 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
   const googleClientId = overrides?.googleClientId ?? nonEmpty(process.env.GOOGLE_CLIENT_ID);
   const googleClientSecret =
     overrides?.googleClientSecret ?? nonEmpty(process.env.GOOGLE_CLIENT_SECRET);
+  const googleDesktopClientId =
+    overrides?.googleDesktopClientId ?? nonEmpty(process.env.GOOGLE_DESKTOP_CLIENT_ID);
+  const googleDesktopClientSecret =
+    overrides?.googleDesktopClientSecret ?? nonEmpty(process.env.GOOGLE_DESKTOP_CLIENT_SECRET);
   const googleDriveRedirectUri =
     overrides?.googleDriveRedirectUri ?? nonEmpty(process.env.GOOGLE_DRIVE_REDIRECT_URI);
   const driveTokenEncryptionKey =
@@ -1375,6 +1393,8 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     sessionSecret,
     googleClientId,
     googleClientSecret,
+    googleDesktopClientId,
+    googleDesktopClientSecret,
     googleDriveRedirectUri,
     driveTokenEncryptionKey,
     driveTokenKeyVersion,
@@ -1480,6 +1500,7 @@ export interface LazyRuntime {
   readonly logger: LoggerPort;
   readonly resolveAuthDeps: () => Promise<ResolvedAuthDeps | null>;
   readonly resolveGoogleAuthDeps: () => Promise<ResolvedGoogleAuthDeps | null>;
+  readonly resolveDesktopGoogleAuthDeps: () => Promise<ResolvedDesktopGoogleAuthDeps | null>;
   readonly resolveLibraryDeps: () => Promise<ResolvedLibraryDeps | null>;
   readonly resolvePhase3Deps: () => Promise<ResolvedPhase3Deps | null>;
   readonly resolveSyncDeps: () => Promise<ResolvedSyncDeps | null>;
@@ -1549,6 +1570,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   const aiCircuitBreaker = deps.aiCircuitBreaker ?? new AiCircuitBreaker();
   let cachedTokenService: { secret: string; service: SessionTokenService } | undefined;
   let cachedVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
+  let cachedDesktopVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
 
   let strictEnvValidated = false;
   const getConfig = (): AppConfig => {
@@ -1775,6 +1797,50 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
       sessions: getSessionRepo(),
       googleVerifier,
       sessionTokens,
+    };
+  };
+
+  const getDesktopVerifier = (config: AppConfig): GoogleIdTokenVerifier | null => {
+    if (deps.desktopVerifier !== undefined) {
+      return deps.desktopVerifier;
+    }
+    if (config.googleDesktopClientId === undefined) {
+      return null;
+    }
+    if (cachedDesktopVerifier?.clientId !== config.googleDesktopClientId) {
+      cachedDesktopVerifier = {
+        clientId: config.googleDesktopClientId,
+        verifier: createGoogleIdTokenVerifier({ clientId: config.googleDesktopClientId }),
+      };
+    }
+    return cachedDesktopVerifier.verifier;
+  };
+
+  const resolveDesktopGoogleAuthDeps = async (): Promise<ResolvedDesktopGoogleAuthDeps | null> => {
+    const config = getConfig();
+    if (config.googleDesktopClientId === undefined) {
+      return null;
+    }
+    const sessionTokens = getTokenService(config);
+    const googleVerifier = getDesktopVerifier(config);
+    if (sessionTokens === null || googleVerifier === null) {
+      return null;
+    }
+
+    const connected = await ensureReposConnected(config);
+    if (!connected) {
+      return null;
+    }
+
+    return {
+      users: getUserRepo(),
+      externalIdentities: getIdentityRepo(),
+      sessions: getSessionRepo(),
+      googleVerifier,
+      sessionTokens,
+      clientId: config.googleDesktopClientId,
+      clientSecret: config.googleDesktopClientSecret,
+      codeExchanger: deps.desktopCodeExchanger ?? exchangeGoogleDesktopAuthCode,
     };
   };
 
@@ -2164,6 +2230,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     logger,
     resolveAuthDeps,
     resolveGoogleAuthDeps,
+    resolveDesktopGoogleAuthDeps,
     resolveLibraryDeps,
     resolvePhase3Deps,
     resolveSyncDeps,

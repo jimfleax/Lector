@@ -58,6 +58,8 @@ describe("parseApiEnv", () => {
       SESSION_SECRET: VALID_SESSION_SECRET,
       GOOGLE_CLIENT_ID: "id.apps.googleusercontent.com",
       GOOGLE_CLIENT_SECRET: "google-secret",
+      GOOGLE_DESKTOP_CLIENT_ID: "desktop-id.apps.googleusercontent.com",
+      GOOGLE_DESKTOP_CLIENT_SECRET: "desktop-secret",
       GOOGLE_DRIVE_REDIRECT_URI:
         "https://api.lector.example/api/v1/integrations/google-drive/callback",
       DRIVE_TOKEN_ENCRYPTION_KEY: VALID_32_BYTE_BASE64,
@@ -76,6 +78,8 @@ describe("parseApiEnv", () => {
     expect(env.MONGODB_URI).toContain("lector_prod");
     expect(env.DRIVE_TOKEN_ENCRYPTION_KEY).toBe(VALID_32_BYTE_BASE64);
     expect(env.DRIVE_TOKEN_KEY_VERSION).toBe("v1");
+    expect(env.GOOGLE_DESKTOP_CLIENT_ID).toBe("desktop-id.apps.googleusercontent.com");
+    expect(env.GOOGLE_DESKTOP_CLIENT_SECRET).toBe("desktop-secret");
     expect(env.GEMINI_API_KEY).toBe("gemini-key");
     expect(env.MISTRAL_API_KEY).toBe("mistral-key");
     expect(env.CLOUDFLARE_ACCOUNT_ID).toBe("cf-account-id");

@@ -25,6 +25,7 @@ import { registerActivityRoutes } from "./activity-routes.js";
 import { registerAiRoutes } from "./ai-routes.js";
 import { registerAnnotationRoutes } from "./annotation-routes.js";
 import { registerDeletionRoutes } from "./deletion-routes.js";
+import { registerDesktopAuthRoutes } from "./desktop-auth-routes.js";
 import { registerDiscoveryRoutes } from "./discovery-routes.js";
 import { registerDriveRoutes } from "./drive-routes.js";
 import { registerExportRoutes } from "./export-routes.js";
@@ -939,6 +940,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       errorResponse(c, 503, "CONFIG_UNAVAILABLE", message),
   };
 
+  registerDesktopAuthRoutes(instance, { runtime, resolveRequestId });
   registerLibraryRoutes(instance, routeHelpers);
   registerAnnotationRoutes(instance, routeHelpers);
   registerVocabularyRoutes(instance, routeHelpers);

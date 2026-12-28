@@ -2,7 +2,11 @@ import { join } from "node:path";
 import type { DesktopAppInfo } from "@lector/contracts";
 import { createDesktopCredentialStore, type SafeStorageAdapter } from "@lector/platform-desktop";
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from "electron";
-import { createDesktopMainHandlers, registerDesktopIpcHandlers } from "./ipc-handlers.js";
+import {
+  createDesktopMainHandlers,
+  exchangeDesktopOAuthWithApi,
+  registerDesktopIpcHandlers,
+} from "./ipc-handlers.js";
 import { configureDesktopCsp, createDesktopWindow, getRendererAllowedOrigin } from "./window.js";
 
 function normalizePlatform(value: NodeJS.Platform): DesktopAppInfo["platform"] {
@@ -44,7 +48,8 @@ async function bootstrap(): Promise<void> {
   });
   const allowedOrigin = getRendererAllowedOrigin();
 
-  configureDesktopCsp(process.env["LECTOR_API_ORIGIN"]);
+  const apiOrigin = process.env["LECTOR_API_ORIGIN"];
+  configureDesktopCsp(apiOrigin);
 
   const handlers = createDesktopMainHandlers({
     libraryDir,
@@ -70,8 +75,22 @@ async function bootstrap(): Promise<void> {
       return selection.filePaths[0] ?? null;
     },
     googleDesktopClientId: process.env["GOOGLE_DESKTOP_CLIENT_ID"],
+    apiOrigin: apiOrigin ?? "",
     openExternalUrl: async (url) => {
       await shell.openExternal(url);
+    },
+    onOAuthCallback: async (params) => {
+      const result = await exchangeDesktopOAuthWithApi({
+        apiOrigin,
+        code: params.code,
+        codeVerifier: params.codeVerifier,
+        redirectUri: params.redirectUri,
+        state: params.state,
+        credentialStore,
+      });
+      if (!result.ok) {
+        throw new Error(result.errorCode);
+      }
     },
   });
 
