@@ -1,3 +1,6 @@
+import { Button } from "@/components/ui/button.js";
+import { Reveal } from "@/components/ui/motion-primitives.js";
+
 export interface DriveConnectStepProps {
   readonly busy?: boolean;
   readonly error?: string | null;
@@ -9,37 +12,48 @@ export function DriveConnectStep(props: DriveConnectStepProps) {
   const { busy = false, error = null, onConnect, onSkip } = props;
 
   return (
-    <section
-      aria-label="Connect Google Drive"
-      style={{
-        border: "1px solid #d4d4d8",
-        borderRadius: 6,
-        padding: "0.75rem",
-        margin: "1rem 0",
-      }}
-    >
-      <h2 style={{ margin: "0 0 0.5rem", fontSize: "1.1rem" }}>Connect Google Drive (optional)</h2>
-      <p style={{ margin: "0 0 0.5rem" }}>
-        Connect your Google Drive to keep ebooks in your own cloud folder. You can skip this step
-        and continue reading local files.
-      </p>
-      <p style={{ margin: "0 0 0.75rem", fontSize: "0.85rem", color: "#52525b" }}>
-        Scope disclosure: Lector requests only the <code>drive.file</code> scope. Lector can only
-        access files it creates or files you explicitly pick, and never scans unrelated Drive files.
-      </p>
-      {error && (
-        <p role="alert" style={{ margin: "0 0 0.75rem", color: "#991b1b" }}>
-          {error}
+    <Reveal className="mx-auto w-full max-w-[1000px] font-sans text-[var(--foreground)]">
+      <section
+        aria-label="Connect Google Drive"
+        className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+      >
+        <div className="flex flex-col gap-2">
+          <h2 className="m-0 font-serif text-[1.5rem] leading-tight font-normal tracking-[-0.015em] text-[var(--foreground)] sm:text-[1.75rem]">
+            Connect Google Drive (optional)
+          </h2>
+          <p className="m-0 max-w-[62ch] text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]">
+            Connect your Google Drive to keep ebooks in your own cloud folder. You can skip this
+            step and continue reading local files.
+          </p>
+        </div>
+
+        <p className="m-0 max-w-[68ch] rounded-[14px] bg-[var(--background)] px-4 py-3 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
+          Scope disclosure: Lector requests only the{" "}
+          <code className="rounded bg-[var(--surface-soft)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--foreground)]">
+            drive.file
+          </code>{" "}
+          scope. Lector can only access files it creates or files you explicitly pick, and never
+          scans unrelated Drive files.
         </p>
-      )}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-        <button type="button" disabled={busy} onClick={onConnect}>
-          Connect Google Drive
-        </button>
-        <button type="button" disabled={busy} onClick={onSkip}>
-          Skip for now
-        </button>
-      </div>
-    </section>
+
+        {error && (
+          <p
+            role="alert"
+            className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] text-[var(--destructive)]"
+          >
+            {error}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button type="button" variant="default" disabled={busy} onClick={onConnect}>
+            Connect Google Drive
+          </Button>
+          <Button type="button" variant="ghost" disabled={busy} onClick={onSkip}>
+            Skip for now
+          </Button>
+        </div>
+      </section>
+    </Reveal>
   );
 }

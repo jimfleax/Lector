@@ -189,10 +189,15 @@ describe("DrivePanel", () => {
       }),
     );
 
+    expect(html).toContain('role="status"');
     expect(html).toContain("50%");
+    expect(html).toContain("width:50%");
     expect(html).toContain("Cancel download");
     expect(html).toContain("512 B");
     expect(html).toContain("1.0 KB");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("font-serif");
+    expect(html).toContain("tabular-nums");
   });
 
   it("hides delete button for non-managed Drive files and requires explicit confirmation for managed files", () => {
@@ -245,6 +250,7 @@ describe("DrivePanel", () => {
       }),
     );
     expect(managedConfirmHtml).toContain("Managed Uploaded Book");
+    expect(managedConfirmHtml).toContain('aria-label="Confirm deletion of Managed Uploaded Book"');
     expect(managedConfirmHtml).toContain('type="checkbox"');
     expect(managedConfirmHtml).toMatch(/<button[^>]*disabled=""[^>]*>Confirm delete<\/button>/);
     expect(managedConfirmHtml).toContain("Cancel");
