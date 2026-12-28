@@ -1,0 +1,313 @@
+import { epubCapabilities } from "@lector/reader-epub";
+import { pdfCapabilities } from "@lector/reader-pdf";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { ReaderBottomBar } from "./ReaderBottomBar.js";
+import { ReaderDisplayPanelBody, ReaderDisplayPopover } from "./ReaderDisplayPopover.js";
+import { ReaderShortcutsDialog, ReaderShortcutsList } from "./ReaderShortcutsDialog.js";
+import { ReaderTopBar } from "./ReaderTopBar.js";
+import {
+  READER_THEMES,
+  READER_THEME_IDS,
+  getReaderThemeCssVars,
+  resolveReaderTheme,
+} from "./reader-themes.js";
+import {
+  DEFAULT_READER_PIN_PREFS,
+  READER_MODE_PREFS_STORAGE_KEY,
+  READER_THEME_STORAGE_KEY,
+  readStoredPinPrefs,
+  readStoredTheme,
+  writeStoredPinPrefs,
+  writeStoredTheme,
+} from "./useReaderPreferences.js";
+import { READER_SHORTCUT_SPECS, classifyReaderKeyEvent } from "./useReaderShortcuts.js";
+
+describe("reader-themes", () => {
+  it("exposes all 6 canonical themes and maps CSS variables cleanly", () => {
+    expect(READER_THEME_IDS).toEqual([
+      "warm-paper",
+      "crisp-daylight",
+      "sepia-paper",
+      "soft-sage",
+      "matte-charcoal",
+      "night-amber",
+    ]);
+
+    for (const id of READER_THEME_IDS) {
+      const palette = READER_THEMES[id];
+      const vars = getReaderThemeCssVars(id);
+      expect(vars["--reader-canvas"]).toBe(palette.canvas);
+      expect(vars["--reader-ink"]).toBe(palette.ink);
+      expect(vars["--reader-surface"]).toBe(palette.surface);
+      expect(vars["--reader-muted"]).toBe(palette.muted);
+      expect(vars["--reader-accent"]).toBe(palette.accent);
+      expect(vars["--reader-border"]).toMatch(/^rgba\(\d+, \d+, \d+, 0\.1[26]\)$/);
+    }
+  });
+
+  it("resolves system theme according to prefersDark", () => {
+    expect(resolveReaderTheme("system", false).id).toBe("warm-paper");
+    expect(resolveReaderTheme("system", true).id).toBe("matte-charcoal");
+    expect(getReaderThemeCssVars("system", true)["--reader-canvas"]).toBe(
+      READER_THEMES["matte-charcoal"].canvas,
+    );
+  });
+});
+
+describe("useReaderPreferences storage helpers", () => {
+  it("persists and recovers pin prefs and theme safely", () => {
+    const map = new Map<string, string>();
+    const storage: Storage = {
+      get length() {
+        return map.size;
+      },
+      clear: () => map.clear(),
+      getItem: (key) => map.get(key) ?? null,
+      key: (index) => Array.from(map.keys())[index] ?? null,
+      removeItem: (key) => {
+        map.delete(key);
+      },
+      setItem: (key, value) => {
+        map.set(key, value);
+      },
+    };
+
+    expect(readStoredPinPrefs(storage)).toEqual(DEFAULT_READER_PIN_PREFS);
+    expect(readStoredTheme(false, storage)).toBe("warm-paper");
+    expect(readStoredTheme(true, storage)).toBe("matte-charcoal");
+
+    writeStoredPinPrefs({ pinTopBar: true, pinBottomBar: false, pinQuickActions: true }, storage);
+    expect(map.get(READER_MODE_PREFS_STORAGE_KEY)).toBe(
+      JSON.stringify({ pinTopBar: true, pinBottomBar: false, pinQuickActions: true }),
+    );
+    expect(readStoredPinPrefs(storage)).toEqual({
+      pinTopBar: true,
+      pinBottomBar: false,
+      pinQuickActions: true,
+    });
+
+    writeStoredTheme("night-amber", storage);
+    expect(map.get(READER_THEME_STORAGE_KEY)).toBe("night-amber");
+    expect(readStoredTheme(false, storage)).toBe("night-amber");
+  });
+
+  it("falls back cleanly when storage throws", () => {
+    const brokenStorage: Storage = {
+      length: 0,
+      clear: () => {
+        throw new Error("denied");
+      },
+      getItem: () => {
+        throw new Error("denied");
+      },
+      key: () => null,
+      removeItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    };
+
+    expect(readStoredPinPrefs(brokenStorage)).toEqual(DEFAULT_READER_PIN_PREFS);
+    expect(readStoredTheme(true, brokenStorage)).toBe("matte-charcoal");
+    expect(() => writeStoredPinPrefs(DEFAULT_READER_PIN_PREFS, brokenStorage)).not.toThrow();
+    expect(() => writeStoredTheme("soft-sage", brokenStorage)).not.toThrow();
+  });
+});
+
+describe("classifyReaderKeyEvent", () => {
+  it("maps navigation and reader action keys", () => {
+    expect(classifyReaderKeyEvent({ key: "ArrowRight" })).toBe("next-page");
+    expect(classifyReaderKeyEvent({ key: "PageDown" })).toBe("next-page");
+    expect(classifyReaderKeyEvent({ key: " " })).toBe("next-page");
+    expect(classifyReaderKeyEvent({ key: "ArrowLeft" })).toBe("prev-page");
+    expect(classifyReaderKeyEvent({ key: "PageUp" })).toBe("prev-page");
+    expect(classifyReaderKeyEvent({ key: " ", shiftKey: true })).toBe("prev-page");
+    expect(classifyReaderKeyEvent({ key: "Home" })).toBe("go-start");
+    expect(classifyReaderKeyEvent({ key: "End" })).toBe("go-end");
+    expect(classifyReaderKeyEvent({ key: "r" })).toBe("toggle-reader-mode");
+    expect(classifyReaderKeyEvent({ key: "R" })).toBe("toggle-reader-mode");
+    expect(classifyReaderKeyEvent({ key: "f" })).toBe("toggle-fullscreen");
+    expect(classifyReaderKeyEvent({ key: "F" })).toBe("toggle-fullscreen");
+    expect(classifyReaderKeyEvent({ key: "t" })).toBe("toggle-toc");
+    expect(classifyReaderKeyEvent({ key: "a" })).toBe("toggle-annotations");
+    expect(classifyReaderKeyEvent({ key: "b" })).toBe("bookmark");
+    expect(classifyReaderKeyEvent({ key: "[" })).toBe("decrease-font-size");
+    expect(classifyReaderKeyEvent({ key: "]" })).toBe("increase-font-size");
+    expect(classifyReaderKeyEvent({ key: "?" })).toBe("toggle-shortcuts");
+    expect(classifyReaderKeyEvent({ key: "Escape" })).toBe("escape");
+  });
+
+  it("ignores editable elements and modifier combos", () => {
+    expect(classifyReaderKeyEvent({ key: "ArrowRight", target: { tagName: "INPUT" } })).toBeNull();
+    expect(classifyReaderKeyEvent({ key: " ", target: { tagName: "TEXTAREA" } })).toBeNull();
+    expect(classifyReaderKeyEvent({ key: "r", target: { tagName: "SELECT" } })).toBeNull();
+    expect(
+      classifyReaderKeyEvent({
+        key: "t",
+        target: {
+          tagName: "DIV",
+          getAttribute: (name) => (name === "contenteditable" ? "true" : null),
+        },
+      }),
+    ).toBeNull();
+    expect(classifyReaderKeyEvent({ key: "ArrowRight", ctrlKey: true })).toBeNull();
+    expect(classifyReaderKeyEvent({ key: "f", metaKey: true })).toBeNull();
+    expect(classifyReaderKeyEvent({ key: "b", altKey: true })).toBeNull();
+    expect(classifyReaderKeyEvent({ key: " ", ctrlKey: true, shiftKey: true })).toBeNull();
+    expect(classifyReaderKeyEvent({ key: "ArrowRight", defaultPrevented: true })).toBeNull();
+    expect(classifyReaderKeyEvent({ key: "ArrowRight", isComposing: true })).toBeNull();
+  });
+});
+
+describe("reader chrome SSR rendering", () => {
+  it("renders ReaderTopBar with title, slots, and fullscreen gating", () => {
+    const htmlSupported = renderToStaticMarkup(
+      createElement(ReaderTopBar, {
+        title: "The Discovery of India",
+        onBack: vi.fn(),
+        showToc: true,
+        tocOpen: false,
+        onToggleToc: vi.fn(),
+        displayPopover: createElement("button", { type: "button" }, "Aa"),
+        fontPopover: createElement("button", { type: "button" }, "Font"),
+        annotationsOpen: true,
+        onToggleAnnotations: vi.fn(),
+        bookmarked: true,
+        onBookmark: vi.fn(),
+        readerMode: true,
+        onToggleReaderMode: vi.fn(),
+        isFullscreen: false,
+        fullscreenSupported: true,
+        onToggleFullscreen: vi.fn(),
+        moreMenu: createElement("button", { type: "button" }, "More"),
+      }),
+    );
+
+    expect(htmlSupported).toContain("Back to library");
+    expect(htmlSupported).toContain("The Discovery of India");
+    expect(htmlSupported).toContain("font-display");
+    expect(htmlSupported).toContain('aria-label="Table of contents"');
+    expect(htmlSupported).toContain('aria-label="Annotations"');
+    expect(htmlSupported).toContain('aria-label="Bookmark"');
+    expect(htmlSupported).toContain('aria-label="Reader Mode"');
+    expect(htmlSupported).toContain('aria-pressed="true"');
+    expect(htmlSupported).toContain('aria-label="Fullscreen"');
+    expect(htmlSupported).toContain("Font");
+    expect(htmlSupported).toContain("More");
+
+    const htmlUnsupported = renderToStaticMarkup(
+      createElement(ReaderTopBar, {
+        title: "Untitled",
+        onBack: vi.fn(),
+        fullscreenSupported: false,
+        onToggleFullscreen: vi.fn(),
+      }),
+    );
+    expect(htmlUnsupported).not.toContain('aria-label="Fullscreen"');
+  });
+
+  it("renders ReaderBottomBar with pagination, live percentage, and shortcuts button", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReaderBottomBar, {
+        progress: 0.426,
+        chapterLabel: "Chapter IV — The Quest",
+        showPagination: true,
+        onPrevPage: vi.fn(),
+        onNextPage: vi.fn(),
+        onSeekProgress: vi.fn(),
+        onOpenShortcuts: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('aria-label="Previous"');
+    expect(html).toContain('aria-label="Next"');
+    expect(html).toContain("Chapter IV — The Quest");
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain("tabular-nums");
+    expect(html).toContain("43%");
+    expect(html).toContain('aria-label="Keyboard shortcuts"');
+  });
+
+  it("renders ReaderDisplayPopover trigger and capability-gated ReaderDisplayPanelBody", () => {
+    const triggerHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPopover, {
+        capabilities: epubCapabilities,
+        presentation: { fontSize: 18, lineHeight: 1.6, margins: 24, layout: "paginated" },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    expect(triggerHtml).toContain('aria-label="Display settings"');
+    expect(triggerHtml).toContain("Aa");
+
+    const epubBodyHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: { fontSize: 18, lineHeight: 1.6, margins: 24, layout: "paginated" },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    for (const id of READER_THEME_IDS) {
+      expect(epubBodyHtml).toContain(READER_THEMES[id].label);
+      expect(epubBodyHtml).toContain(READER_THEMES[id].contrast);
+    }
+    expect(epubBodyHtml).toContain("Font size");
+    expect(epubBodyHtml).toContain("Line height");
+    expect(epubBodyHtml).toContain("Margins");
+    expect(epubBodyHtml).toContain("Measure");
+    expect(epubBodyHtml).toContain("Letter spacing");
+    expect(epubBodyHtml).toContain("Text align");
+    expect(epubBodyHtml).toContain("Paginated");
+    expect(epubBodyHtml).toContain("Scroll");
+    expect(epubBodyHtml).not.toContain('aria-label="Zoom"');
+    expect(epubBodyHtml).toContain("Pin top bar");
+    expect(epubBodyHtml).toContain("Pin bottom bar");
+    expect(epubBodyHtml).toContain("Pin quick actions");
+
+    const pdfBodyHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: pdfCapabilities,
+        presentation: {},
+        zoom: { mode: "custom", scale: 1.25 },
+        theme: "matte-charcoal",
+        pinPrefs: { pinTopBar: true, pinBottomBar: false, pinQuickActions: false },
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    expect(pdfBodyHtml).toContain('aria-label="Zoom"');
+    expect(pdfBodyHtml).toContain("125%");
+    expect(pdfBodyHtml).not.toContain("Font size");
+    expect(pdfBodyHtml).toContain("Pin top bar");
+  });
+
+  it("renders ReaderShortcutsDialog and ReaderShortcutsList with <kbd> badges", () => {
+    const dialogHtml = renderToStaticMarkup(
+      createElement(ReaderShortcutsDialog, { open: true, onOpenChange: vi.fn() }),
+    );
+    expect(dialogHtml).toBeDefined();
+
+    const listHtml = renderToStaticMarkup(createElement(ReaderShortcutsList));
+    expect(listHtml).toContain("<kbd");
+    for (const spec of READER_SHORTCUT_SPECS) {
+      expect(listHtml).toContain(spec.label);
+    }
+  });
+});
