@@ -275,6 +275,27 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
     });
   });
 
+  it("fails closed as unconfigured when onOAuthCallback is not supplied", async () => {
+    const openExternalUrl = vi.fn();
+    const { invoke } = setupWiredIpc({
+      libraryDir,
+      credFile,
+      safeStorage: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+      googleDesktopClientId: "test-client-id.apps.googleusercontent.com",
+      openExternalUrl,
+    });
+
+    const result = await invoke("auth:startOAuth");
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        status: "unconfigured",
+        errorCode: "OAUTH_NOT_CONFIGURED",
+      },
+    });
+    expect(openExternalUrl).not.toHaveBeenCalled();
+  });
+
   it("completes PKCE loopback OAuth on matching state and rejects mismatching state", async () => {
     const onOAuthCallback = vi.fn<
       (params: {

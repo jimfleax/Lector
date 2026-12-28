@@ -94,6 +94,10 @@ export const bookSchema = new Schema<BookDoc>(
 );
 
 bookSchema.index({ ownerId: 1, updatedAt: -1 }, { name: "idx_books_owner_updated" });
+bookSchema.index(
+  { ownerId: 1, updatedAt: 1, publicId: 1 },
+  { name: "idx_books_owner_updated_public_asc" },
+);
 bookSchema.index({ ownerId: 1, publicId: 1 }, { unique: true, name: "uniq_books_owner_public_id" });
 
 export const BookModel: Model<BookDoc> =

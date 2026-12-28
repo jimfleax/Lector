@@ -58,3 +58,18 @@ export {
   type SignDriveOAuthStateInput,
   type VerifyDriveDownloadTicketExpected,
 } from "./drive-crypto.js";
+export {
+  DEFAULT_RATE_LIMITS,
+  buildAllowedOrigins,
+  buildCorsMiddleware,
+  buildSecurityHeadersMiddleware,
+  classifyRateLimitGroup,
+  createSlidingWindowRateLimiter,
+  extractClientIp,
+  type HttpRateLimiter,
+  type RateLimitConfig,
+  type RateLimitDecision,
+  type RateLimitGroup,
+  type RateLimitRule,
+  type SlidingWindowRateLimiterOptions,
+} from "./http-security.js";

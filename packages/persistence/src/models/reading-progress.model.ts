@@ -42,6 +42,10 @@ readingProgressSchema.index(
   { ownerId: 1, lastReadAt: -1 },
   { name: "idx_progress_owner_last_read" },
 );
+readingProgressSchema.index(
+  { ownerId: 1, updatedAt: 1, bookId: 1 },
+  { name: "idx_progress_owner_updated_book_asc" },
+);
 
 export const ReadingProgressModel: Model<ReadingProgressDoc> =
   (mongoose.models.ReadingProgress as Model<ReadingProgressDoc> | undefined) ??

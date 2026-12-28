@@ -56,7 +56,6 @@ describe("parseApiEnv", () => {
       WEB_ORIGIN: "https://lector.example",
       MONGODB_URI: "mongodb+srv://user:pass@cluster.mongodb.net/lector_prod?retryWrites=true",
       SESSION_SECRET: VALID_SESSION_SECRET,
-      COOKIE_DOMAIN: "lector.example",
       GOOGLE_CLIENT_ID: "id.apps.googleusercontent.com",
       GOOGLE_CLIENT_SECRET: "google-secret",
       GOOGLE_DRIVE_REDIRECT_URI:

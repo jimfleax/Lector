@@ -51,6 +51,7 @@ import {
   AI_CONSENT_VERSION,
   DRIVE_BOOKS_FOLDER_NAME,
   DRIVE_ROOT_FOLDER_NAME,
+  EXPORT_LIMITS,
   type AiAllowlist,
   type AiRetentionClass,
   type DeletionJobRecord,
@@ -132,6 +133,7 @@ import {
   createMetadataLogger,
   generateOpaqueToken,
   hashSessionToken,
+  type HttpRateLimiter,
 } from "./security/index.js";
 
 export interface AppConfig {
@@ -201,6 +203,8 @@ export interface CreateAppDeps {
   readonly clock?: Clock | undefined;
   readonly idGenerator?: IdGenerator | undefined;
   readonly logger?: LoggerPort | undefined;
+  /** Optional HTTP rate limiter override. Pass `null` to disable in flood tests. */
+  readonly rateLimiter?: HttpRateLimiter | null | undefined;
 }
 
 export interface ResolvedAuthDeps {
@@ -340,14 +344,35 @@ function createMongoExportDataSource(): ExportDataSourcePort {
         sessionDocs,
       ] = await Promise.all([
         UserModel.findOne({ publicId: ownerId }).lean<UserDoc>().exec(),
-        BookModel.find({ ownerId, deletedAt: null }).lean<BookDoc[]>().exec(),
-        CollectionModel.find({ ownerId, deletedAt: null }).lean<CollectionDoc[]>().exec(),
-        ReadingProgressModel.find({ ownerId }).lean<ReadingProgressDoc[]>().exec(),
-        AnnotationModel.find({ ownerId, deletedAt: null }).lean<AnnotationDoc[]>().exec(),
-        VocabularyEntryModel.find({ ownerId, deletedAt: null }).lean<VocabularyEntryDoc[]>().exec(),
-        ReviewModel.find({ ownerId }).lean<ReviewDoc[]>().exec(),
-        ReadingGoalModel.find({ ownerId }).lean<ReadingGoalDoc[]>().exec(),
-        ReadingSessionModel.find({ ownerId }).lean<ReadingSessionDoc[]>().exec(),
+        BookModel.find({ ownerId, deletedAt: null })
+          .limit(EXPORT_LIMITS.maxBooks + 1)
+          .lean<BookDoc[]>()
+          .exec(),
+        CollectionModel.find({ ownerId, deletedAt: null })
+          .limit(EXPORT_LIMITS.maxCollections + 1)
+          .lean<CollectionDoc[]>()
+          .exec(),
+        ReadingProgressModel.find({ ownerId })
+          .limit(EXPORT_LIMITS.maxBooks + 1)
+          .lean<ReadingProgressDoc[]>()
+          .exec(),
+        AnnotationModel.find({ ownerId, deletedAt: null })
+          .limit(EXPORT_LIMITS.maxAnnotations + 1)
+          .lean<AnnotationDoc[]>()
+          .exec(),
+        VocabularyEntryModel.find({ ownerId, deletedAt: null })
+          .limit(EXPORT_LIMITS.maxVocabulary + 1)
+          .lean<VocabularyEntryDoc[]>()
+          .exec(),
+        ReviewModel.find({ ownerId })
+          .limit(EXPORT_LIMITS.maxReviews + 1)
+          .lean<ReviewDoc[]>()
+          .exec(),
+        ReadingGoalModel.find({ ownerId }).limit(10).lean<ReadingGoalDoc[]>().exec(),
+        ReadingSessionModel.find({ ownerId })
+          .limit(EXPORT_LIMITS.maxSessions + 1)
+          .lean<ReadingSessionDoc[]>()
+          .exec(),
       ]);
 
       const bookTitles = new Map(bookDocs.map((doc) => [doc.publicId, doc.title]));
@@ -1378,6 +1403,60 @@ export function isStrictProduction(config: AppConfig): boolean {
   return config.nodeEnv === "production" && config.vercelEnv !== "preview";
 }
 
+function extractMongoDbName(uri: string): string {
+  const match = /^mongodb(?:\+srv)?:\/\/[^/]+\/([^?]*)/.exec(uri);
+  return match?.[1] ?? "";
+}
+
+function isValidUrl(value: string): boolean {
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates strict production & preview database safety requirements lazily on
+ * first request (never at module import time) without breaking non-prod/mock tests.
+ */
+function assertStrictRuntimeEnv(config: AppConfig, overrides?: Partial<AppConfig>): void {
+  const errors: string[] = [];
+
+  if (isStrictProduction(config)) {
+    const rawApiBaseUrl = overrides?.apiBaseUrl ?? nonEmpty(process.env.API_BASE_URL);
+    const rawWebOrigin = overrides?.webOrigin ?? nonEmpty(process.env.WEB_ORIGIN);
+
+    if (rawApiBaseUrl === undefined) {
+      if (overrides === undefined) {
+        errors.push("API_BASE_URL (required_in_production)");
+      }
+    } else if (!isValidUrl(rawApiBaseUrl)) {
+      errors.push("API_BASE_URL (invalid_url)");
+    }
+
+    if (rawWebOrigin === undefined) {
+      if (overrides === undefined) {
+        errors.push("WEB_ORIGIN (required_in_production)");
+      }
+    } else if (!isValidUrl(rawWebOrigin)) {
+      errors.push("WEB_ORIGIN (invalid_url)");
+    }
+  }
+
+  if (config.vercelEnv === "preview" && config.mongodbUri !== undefined) {
+    const dbName = extractMongoDbName(config.mongodbUri);
+    if (dbName.toLowerCase().includes("prod")) {
+      errors.push("MONGODB_URI (preview_targets_prod_db)");
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Invalid API environment configuration: ${errors.join(", ")}`);
+  }
+}
+
 export function createDefaultLogger(): LoggerPort {
   const metadataLogger = createMetadataLogger();
   return {
@@ -1471,7 +1550,15 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   let cachedTokenService: { secret: string; service: SessionTokenService } | undefined;
   let cachedVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
 
-  const getConfig = (): AppConfig => resolveAppConfig(deps.config);
+  let strictEnvValidated = false;
+  const getConfig = (): AppConfig => {
+    const config = resolveAppConfig(deps.config);
+    if (!strictEnvValidated) {
+      assertStrictRuntimeEnv(config, deps.config);
+      strictEnvValidated = true;
+    }
+    return config;
+  };
 
   const ensureReposConnected = async (config: AppConfig): Promise<boolean> => {
     const needsMongo =
