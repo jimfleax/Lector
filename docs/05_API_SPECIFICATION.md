@@ -83,6 +83,7 @@ The following is the initial endpoint map. Exact DTO property names and validati
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/auth/google` | Verify Google identity assertion and create/login Lector account |
+| POST | `/auth/google/desktop-exchange` | Exchange desktop system-browser OAuth code + PKCE `codeVerifier` for a Lector session *(contract defined; live route gated on Desktop OAuth client registration)* |
 | POST | `/auth/session/refresh` | Rotate or refresh Lector session where applicable |
 | POST | `/auth/logout` | Revoke current session |
 | GET | `/auth/session` | Return current session/user summary |
@@ -97,6 +98,8 @@ The following is the initial endpoint map. Exact DTO property names and validati
 | PATCH | `/users/me/privacy` | Update canonical privacy settings |
 
 The identity endpoint MUST verify the token on the server, including signature, issuer, audience and expiry. Use Google's stable `sub` claim to identify the external account. See [Google ID token verification](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token).
+
+**Desktop OAuth exchange contract (`POST /api/v1/auth/google/desktop-exchange`):** Accepts `{ code, codeVerifier, redirectUri, state, deviceName? }` (see `DesktopGoogleExchangeRequestSchema` in `@lector/contracts`). Enforces PKCE `S256` with `codeVerifier` length `43..128`, a single-use `state`, and a strict loopback-only `redirectUri` (`http://127.0.0.1:<port>/...` or `http://[::1]:<port>/...`). Live backend route activation is gated on registering a Google Desktop OAuth client (`ADR 0017`, `T-32`, `R-09`).
 
 ### 3.2 Google Drive
 
