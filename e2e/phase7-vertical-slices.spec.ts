@@ -523,6 +523,58 @@ async function setupMockRoutes(page: Page, state: MockState): Promise<void> {
     });
   });
 
+  await page.route("**/api/v1/catalog/suggestions*", async (route) => {
+    const reqUrl = new URL(route.request().url());
+    const topicsParam = reqUrl.searchParams.get("topics");
+    const topics = topicsParam
+      ? topicsParam
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean)
+      : state.selectedInterests;
+    const filtered =
+      topics.length === 0
+        ? ALL_SUGGESTIONS
+        : ALL_SUGGESTIONS.filter((item) => item.interestIds.some((id) => topics.includes(id)));
+    const items = filtered.map((item) => ({
+      catalogId: `gutenberg:${item.id}`,
+      source: "gutenberg",
+      externalId: item.id,
+      title: item.title,
+      authors: item.authors,
+      languages: [item.language],
+      subjects: item.interestIds,
+      description: item.summary,
+      licenseStatus: "public_domain",
+      attributionUrl: item.sourceUrl,
+      assets: [
+        {
+          assetId: `${item.id}-${item.format}`,
+          format: item.format,
+          mimeType: item.format === "epub" ? "application/epub+zip" : "text/plain",
+          deliveryMode: "stream",
+          directCorsAllowed: false,
+          requiresGeneration: false,
+          licenseLabel: "Public Domain (US)",
+          verifiedAt: ISO_NOW,
+        },
+      ],
+      alreadyInLibrary: false,
+    }));
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: {
+          items,
+          appliedFilters: { sort: "relevance" },
+          sourcesStatus: [{ source: "gutenberg", status: "ok", itemCount: items.length }],
+        },
+        page: { limit: 20, nextCursor: null },
+      }),
+    });
+  });
+
   await page.route("**/api/v1/books/*/review", async (route) => {
     if (route.request().method() === "PUT") {
       const body = route.request().postDataJSON() as { rating: number; note?: string };
