@@ -12,6 +12,7 @@
     "build": "pnpm run build:main && pnpm run build:preload && pnpm run build:renderer",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit",
     "test": "vitest run",
+    "smoke": "node scripts/smoke.mjs",
     "pack:dir": "electron-builder --dir",
     "clean": "rm -rf dist"
   },

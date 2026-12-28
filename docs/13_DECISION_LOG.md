@@ -123,7 +123,7 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 | T-19 | EPUB layout preference stored per book | Confirmed |
 | T-20 | Kindle-inspired reader workflow with consistent cross-format interaction language | Confirmed |
 | T-21 | Browser IndexedDB for structured data and OPFS for book binaries | Confirmed |
-| T-22 | Dedicated managed desktop library directory; retain original filename metadata | Confirmed |
+| T-22 | Dedicated managed desktop library directory; retain original filename metadata | Confirmed — implemented in `@lector/platform-desktop` (`library-fs`) and wired into `apps/desktop` per [ADR 0017](./adr/0017-phase9-electron-desktop.md) |
 | T-23 | Fully download cloud books before reading | Confirmed |
 | T-24 | Automatic background synchronization, with platform-appropriate triggers | Confirmed |
 | T-25 | Debounced local-first reading progress persistence | Confirmed |
@@ -133,7 +133,7 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 | T-29 | Optional Google Drive consent step during onboarding; can skip and connect later | Confirmed |
 | T-30 | `drive.file` as initial Google Drive scope | Confirmed |
 | T-31 | Backend-managed encrypted Drive refresh tokens | Confirmed |
-| T-32 | Electron OAuth authorization code + PKCE through system browser | Confirmed direction; backend exchange needs prototype validation |
+| T-32 | Electron OAuth authorization code + PKCE through system browser | Confirmed direction — loopback PKCE client wired in `@lector/platform-desktop` + `apps/desktop` per [ADR 0017](./adr/0017-phase9-electron-desktop.md); live Google Desktop OAuth client + server `desktop-exchange` route remain open (`R-09`) |
 | T-33 | Immediate local Drive disconnection, remote revocation and credential deletion; pending retry if offline | Confirmed |
 | T-34 | All AI requests through backend | Confirmed |
 | T-35 | Per-action explicit AI consent | Confirmed |
@@ -142,7 +142,7 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 | T-38 | Free-only fallback; no automatic paid inference | Confirmed |
 | T-39 | Global cache only for context-independent reusable requests; contextual outputs private or uncached | Confirmed with privacy safeguard |
 | T-40 | Per-task user quotas plus aggregate provider quotas | Confirmed |
-| T-41 | Hybrid sessions: web secure cookies; Electron main process and OS secure storage | Confirmed |
+| T-41 | Hybrid sessions: web secure cookies; Electron main process and OS secure storage | Confirmed — Electron `safeStorage` + Linux `basic_text` → `session_only` fallback wired per [ADR 0017](./adr/0017-phase9-electron-desktop.md) |
 | T-42 | Balanced ebook isolation; scripts disabled by default, active content restricted and isolated | Confirmed |
 | T-43 | Hardened file-import validation and resource limits | Confirmed |
 | T-44 | Application encryption for sensitive secrets; platform/database encryption for ordinary data | Confirmed |
@@ -151,7 +151,7 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 | T-47 | Automated operational alerts for critical failures | Confirmed |
 | T-48 | Layered testing: unit, integration, API contract, E2E and security tests | Confirmed |
 | T-49 | Version-controlled reader regression corpus, including adversarial fixtures | Confirmed |
-| T-50 | Windows, macOS and Linux desktop support target | Confirmed; OS versions/architectures to define |
+| T-50 | Windows, macOS and Linux desktop support target | Confirmed — unsigned alpha 3-OS build matrix configured in `.github/workflows/desktop.yml` per [ADR 0017](./adr/0017-phase9-electron-desktop.md); physical 3-OS QA and signing certs remain open |
 | T-51 | Benchmark realistic workloads before setting numeric performance targets | Confirmed |
 | T-52 | Automated CI/CD with PR checks, preview deployments and protected production release | Confirmed |
 | T-53 | Pre-deployment backward-compatible migrations; destructive contraction in a later release | Confirmed with compatibility safeguard |

@@ -2,10 +2,11 @@
 
 Lector is a cross-platform ebook reader and reading ecosystem built as a TypeScript monorepo using **pnpm workspaces** and **Turborepo**.
 
-## Status (Phases 0–8)
+## Status (Phases 0–9)
 
 - **Phases 0–7 implemented:** Auth/sessions/CSRF, library & multi-format readers (EPUB/PDF/TXT/HTML), annotations/vocabulary/activity, offline IndexedDB/OPFS + field-aware sync outbox, Google Drive (`drive.file` + encrypted refresh tokens), direct multi-provider free-tier AI waterfall ([ADR 0014](./docs/adr/0014-ai-gateway-openrouter-policy.md)), streamed ZIP export, curated discovery catalog, and resumable account deletion ([ADR 0015](./docs/adr/0015-phase7-export-discovery-deletion.md)).
 - **Phase 8 tooling & ops docs:** [ADR 0016](./docs/adr/0016-phase8-backups-alerts-alpha-gate.md), 12 operational runbooks in [`docs/runbooks/`](./docs/runbooks/incident-triage-comms.md), and [Public Alpha Launch Checklist](./docs/alpha/public-alpha-checklist.md). External R2 backup workflows, live Atlas restore drill (`R-18`), secret rotation, and legal/terms reviews remain **OPEN — external**.
+- **Phase 9 desktop shell (unsigned alpha):** [ADR 0017](./docs/adr/0017-phase9-electron-desktop.md), `@lector/platform-desktop` (managed library FS, `safeStorage` with Linux `basic_text` → `session_only` fallback, PKCE loopback OAuth, IPC validators), hardened Electron shell in [`apps/desktop/`](./apps/desktop/), Linux headless smoke (`pnpm --filter @lector/desktop smoke`), and 3-OS unsigned build matrix in [`.github/workflows/desktop.yml`](./.github/workflows/desktop.yml). Live Google Desktop OAuth client + server `desktop-exchange` route (`R-09`), code signing/notarization/auto-updater certs (`R-21`), and physical 3-OS QA remain **OPEN — external**.
 - **Migrations (`0001`–`0007`):** Located in [`packages/persistence/src/migrations/`](./packages/persistence/src/migrations/) (`0001_identity_indexes` through `0007_phase7_indexes`).
 
 ## Documentation
@@ -30,7 +31,7 @@ All canonical Product PRD and engineering specifications are in [`docs/`](./docs
 apps/
   web/                # React + Vite browser application (launch platform)
   api/                # Hono modular monolith REST + OpenAPI backend
-  desktop/            # Electron + Vite + React desktop shell (Phase 9)
+  desktop/            # Electron + Vite + React desktop shell (Phase 9 unsigned alpha)
 packages/
   config/             # Shared TypeScript configs
   domain/             # Pure domain entities, value objects, invariants
