@@ -901,3 +901,24 @@ describe("Audit core bug regressions", () => {
     expect(indexHtml).not.toContain("YOUR_DOMAIN");
   });
 });
+
+describe("URL hash router wiring", () => {
+  it("keeps App initial tab and book resolution wired to router helpers", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
+
+    expect(appSource).toContain("initialTab ?? readCurrentRoute().tab");
+    expect(appSource).toContain("readCurrentRoute().bookId");
+    expect(appSource).toContain("subscribeRouteChange");
+    expect(appSource).toContain("navigateToRoute");
+    expect(appSource).toContain("onResolvePendingBook");
+  });
+
+  it("renders App with explicit initialTab override without touching window", () => {
+    const html = renderToStaticMarkup(
+      createElement<AppProps>(App, { autoLoadSession: false, initialTab: "settings" }),
+    );
+    expect(html).toContain("<h1>Lector</h1>");
+  });
+});
