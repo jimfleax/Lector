@@ -47,7 +47,7 @@
 | D-30 | Automatically create visible `My Drive/Lector/Books/` folder | Confirmed |
 | D-31 | Manage Lector-created Drive files; import existing Drive files explicitly through Google Picker; do not scan entire Drive | Confirmed |
 | D-32 | Synchronize progress, bookmarks, highlights, notes, vocabulary and other Lector data across signed-in devices | Confirmed |
-| D-33 | Provider-independent AI adapter, OpenRouter as initial gateway, other adapters/fallbacks possible | Confirmed |
+| D-33 | Provider-independent AI adapter, OpenRouter as initial gateway, other adapters/fallbacks possible | Superseded by [ADR 0014](./adr/0014-ai-gateway-openrouter-policy.md) (direct multi-provider waterfall; `OPENROUTER_*` API env cleanup in [ADR 0016](./adr/0016-phase8-backups-alerts-alpha-gate.md)) |
 | D-34 | Zero-cost inference objective using free models/tiers and graceful quota/provider failure | Confirmed objective; no guarantee of unlimited free capacity |
 | D-35 | AI context defaults to selected text plus surrounding sentence/paragraph, not entire book/chapter | Confirmed |
 | D-36 | Google sign-in only initially | Confirmed |
@@ -155,8 +155,8 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 | T-51 | Benchmark realistic workloads before setting numeric performance targets | Confirmed |
 | T-52 | Automated CI/CD with PR checks, preview deployments and protected production release | Confirmed |
 | T-53 | Pre-deployment backward-compatible migrations; destructive contraction in a later release | Confirmed with compatibility safeguard |
-| T-54 | Automated backup verification and isolated restoration tests | Confirmed |
-| T-55 | Email for critical operational alerts | Confirmed; provider TBD |
+| T-54 | Automated backup verification and isolated restoration tests | Confirmed — local AES-256-GCM + SHA-256 tooling per [ADR 0016](./adr/0016-phase8-backups-alerts-alpha-gate.md); scheduled R2 workflows deferred until credentials ready |
+| T-55 | Email for critical operational alerts | Confirmed — vendor-agnostic `AlertTransport` (`dry-run`/`resend`/`webhook`/`smtp`) per [ADR 0016](./adr/0016-phase8-backups-alerts-alpha-gate.md); live provider selection open |
 
 ## 4. Technical recommendations that are not separate owner decisions
 

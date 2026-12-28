@@ -21,6 +21,7 @@ Lightweight records capturing Phase 0 tooling, contract, deployment, and testing
 | [0013](./0013-google-drive-integration.md) | Google Drive Integration | Accepted | `D-28`, `D-30`, `D-31`, `D-38`, `D-39`, `D-56`, `T-04`, `T-05`, `T-09`, `T-10`, `T-11`, `T-13`, `T-23`, `T-29`, `T-30`, `T-31`, `T-32`, `T-33`, `T-43`, `T-44`, `T-45`, `T-46`, `T-48`, `T-53`, `R-09`, `R-10`, `R-11` |
 | [0014](./0014-ai-gateway-openrouter-policy.md) | AI Multi-Provider Direct Waterfall Policy (Supersedes OpenRouter Gateway) | Accepted | `D-17`, `D-73`, `R-12`, `R-13`, `R-14`, `R-15`, `R-27` |
 | [0015](./0015-phase7-export-discovery-deletion.md) | Phase 7 Data Export, Curated Discovery Catalog, and Resumable Account Deletion | Accepted | `D-39`, `D-46`, `D-51`, `D-53`, `D-59`, `T-12`, `T-13`, `R-26` |
+| [0016](./0016-phase8-backups-alerts-alpha-gate.md) | Phase 8 Backups, Alerts, Dependency Audit, and Alpha Gate | Accepted | `D-06`, `D-55`, `D-57`, `D-63`, `D-64`, `D-66`, `D-67`, `D-68`, `D-69`, `D-72`, `D-73`, `T-11`, `T-46`, `T-47`, `T-52`, `T-53`, `T-54`, `T-55`, `R-16`, `R-17`, `R-18`, `R-19`, `R-23`, `R-24`, `R-25` |
 
 ## Format
 
