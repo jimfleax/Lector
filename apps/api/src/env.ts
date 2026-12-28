@@ -79,12 +79,6 @@ const ApiEnvSchema = z
     MISTRAL_API_KEY: optionalString,
     CLOUDFLARE_ACCOUNT_ID: optionalString,
     CLOUDFLARE_AI_API_TOKEN: optionalString,
-    // Deprecated — kept optional for backward compatibility with existing tests
-    OPENROUTER_API_KEY: optionalString,
-    OPENROUTER_BASE_URL: z.preprocess(
-      emptyToUndefined,
-      z.string().url().default("https://openrouter.ai/api/v1"),
-    ),
     R2_ACCOUNT_ID: optionalString,
     R2_ACCESS_KEY_ID: optionalString,
     R2_SECRET_ACCESS_KEY: optionalString,
