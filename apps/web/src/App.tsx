@@ -53,6 +53,7 @@ import type { SessionFileStore } from "./library/session-file-store.js";
 import { useLibrary } from "./library/useLibrary.js";
 import { ReaderShell } from "./reader/ReaderShell.js";
 import { type ReviewsApiClient, createReviewsApiClient } from "./reviews/reviews-api.js";
+import { type AppTab, navigateToRoute, readCurrentRoute, subscribeRouteChange } from "./router.js";
 import { SettingsView } from "./settings/SettingsView.js";
 import { type SettingsApiClient, createSettingsApiClient } from "./settings/settings-api.js";
 import { ConflictResolutionPanel } from "./sync/ConflictResolutionPanel.js";
@@ -64,15 +65,7 @@ import { type UseSyncResult, runLogoutGate, useSync } from "./sync/useSync.js";
 import { VocabularyView } from "./vocabulary/VocabularyView.js";
 import { type VocabularyApiClient, createVocabularyApiClient } from "./vocabulary/api.js";
 
-export type AppTab =
-  | "home"
-  | "library"
-  | "annotations"
-  | "vocabulary"
-  | "activity"
-  | "drive"
-  | "discover"
-  | "settings";
+export type { AppTab };
 
 const NAV_ITEMS: readonly { readonly id: AppTab; readonly label: string }[] = [
   { id: "home", label: "Home" },
@@ -91,6 +84,10 @@ export interface AppWorkspaceProps {
   readonly activeBook: BookRecord | null;
   readonly onOpenBook: (book: BookRecord) => void;
   readonly onCloseBook: () => void;
+  /** Book ID requested by URL hash (`#/books/<id>`), resolved once library books load. */
+  readonly pendingBookId?: string | null;
+  /** Called with the matched book when found, or `null` when missing/deleted after load. */
+  readonly onResolvePendingBook?: (book: BookRecord | null) => void;
   readonly libraryApi: LibraryApiClient;
   readonly annotationsApi: AnnotationsApiClient;
   readonly vocabularyApi: VocabularyApiClient;
@@ -145,6 +142,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     activeBook,
     onOpenBook,
     onCloseBook,
+    pendingBookId = null,
+    onResolvePendingBook,
     libraryApi,
     annotationsApi,
     vocabularyApi,
@@ -233,6 +232,42 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     fileStore,
     autoLoad: autoLoadLibrary,
   });
+  const libraryLoadStartedRef = useRef(false);
+  useEffect(() => {
+    if (library.loading) {
+      libraryLoadStartedRef.current = true;
+    }
+  }, [library.loading]);
+  useEffect(() => {
+    if (!pendingBookId || !onResolvePendingBook) {
+      return;
+    }
+    if (activeBook?.publicId === pendingBookId) {
+      onResolvePendingBook(activeBook);
+      return;
+    }
+    const candidates = library.books.length > 0 ? library.books : (initialBooks ?? []);
+    const match = candidates.find((book) => book.publicId === pendingBookId);
+    if (match) {
+      onResolvePendingBook(match);
+      return;
+    }
+    if (autoLoadLibrary && (!libraryLoadStartedRef.current || library.loading)) {
+      return;
+    }
+    if (!autoLoadLibrary && !initialBooks) {
+      return;
+    }
+    onResolvePendingBook(null);
+  }, [
+    activeBook,
+    autoLoadLibrary,
+    initialBooks,
+    library.books,
+    library.loading,
+    onResolvePendingBook,
+    pendingBookId,
+  ]);
   const annotations = useAnnotations(annotationsApi, { autoLoad: autoLoadAnnotations });
   const activity = useActivity(activityApi, { autoLoad: autoLoadActivity });
 
@@ -552,7 +587,6 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             type="button"
             aria-current={activeTab === item.id && activeBook === null ? "page" : undefined}
             onClick={() => {
-              onCloseBook();
               onSelectTab(item.id);
             }}
           >
@@ -697,6 +731,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
 }
 
 export interface AppProps {
+  /** Explicit initial tab override (useful for unit tests); otherwise derived from URL hash. */
+  readonly initialTab?: AppTab;
   /** Defaults to getWebEnv().autoLoadSession (true unless VITE_AUTO_LOAD_SESSION=false/0). */
   readonly autoLoadSession?: boolean;
   /** Defaults to autoLoadSession so prod auto-loads while VITE_AUTO_LOAD_SESSION=false CI e2e stays isolated. */
@@ -720,6 +756,7 @@ export interface AppProps {
 }
 
 export function App({
+  initialTab,
   autoLoadSession,
   autoLoadSync,
   autoLoadDrive,
@@ -749,8 +786,11 @@ export function App({
   const resolvedTrackReadingActivity = trackReadingActivity ?? resolvedAutoLoadSession;
   const [authView, setAuthView] = useState<AuthView>("signed_out");
   const [authUser, setAuthUser] = useState<UserProfile | null>(null);
-  const [activeTab, setActiveTab] = useState<AppTab>("library");
+  const [activeTab, setActiveTab] = useState<AppTab>(() => initialTab ?? readCurrentRoute().tab);
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
+  const [pendingBookId, setPendingBookId] = useState<string | null>(
+    () => readCurrentRoute().bookId,
+  );
   const [logoutWarningOpen, setLogoutWarningOpen] = useState(false);
 
   const logoutResolverRef = useRef<((proceed: boolean) => void) | null>(null);
@@ -886,14 +926,59 @@ export function App({
     const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
     window.history.replaceState(null, "", nextUrl);
     setActiveTab("drive");
+    setPendingBookId(null);
+    navigateToRoute({ tab: "drive", bookId: null }, { replace: true });
     void drive.completeConnect({ code, state });
   }, [authView, drive]);
+
+  useEffect(() => {
+    return subscribeRouteChange((route) => {
+      setActiveTab(route.tab);
+      if (route.bookId === null) {
+        setPendingBookId(null);
+        setActiveBook(null);
+        return;
+      }
+      setPendingBookId(route.bookId);
+    });
+  }, []);
+
+  const handleSelectTab = useCallback((tab: AppTab) => {
+    setActiveBook(null);
+    setPendingBookId(null);
+    setActiveTab(tab);
+    navigateToRoute({ tab, bookId: null });
+  }, []);
+
+  const handleOpenBook = useCallback((book: BookRecord) => {
+    setPendingBookId(null);
+    setActiveBook(book);
+    navigateToRoute({ tab: "library", bookId: book.publicId });
+  }, []);
+
+  const handleCloseBook = useCallback(() => {
+    setPendingBookId(null);
+    setActiveBook(null);
+    navigateToRoute({ tab: activeTab, bookId: null });
+  }, [activeTab]);
+
+  const handleResolvePendingBook = useCallback((book: BookRecord | null) => {
+    setPendingBookId(null);
+    if (book) {
+      setActiveBook(book);
+      return;
+    }
+    setActiveBook(null);
+    setActiveTab("library");
+    navigateToRoute({ tab: "library", bookId: null }, { replace: true });
+  }, []);
 
   const handleAuthStateChange = useCallback((view: AuthView, user: UserProfile | null) => {
     setAuthView(view);
     setAuthUser(user);
     if (view !== "ready") {
       setActiveBook(null);
+      setPendingBookId(null);
       setActiveTab("library");
     }
   }, []);
@@ -962,10 +1047,12 @@ export function App({
           <AppWorkspace
             key={authUser?.id ?? "signed-out"}
             activeTab={activeTab}
-            onSelectTab={setActiveTab}
+            onSelectTab={handleSelectTab}
             activeBook={activeBook}
-            onOpenBook={setActiveBook}
-            onCloseBook={() => setActiveBook(null)}
+            onOpenBook={handleOpenBook}
+            onCloseBook={handleCloseBook}
+            pendingBookId={pendingBookId}
+            onResolvePendingBook={handleResolvePendingBook}
             libraryApi={libraryApi}
             annotationsApi={annotationsApi}
             vocabularyApi={vocabularyApi}
