@@ -1,0 +1,119 @@
+import { ArrowLeft } from "lucide-react";
+import { MotionConfig } from "motion/react";
+import { Button } from "@/components/ui/button.js";
+import { Reveal } from "@/components/ui/motion-primitives.js";
+import { Separator } from "@/components/ui/separator.js";
+
+export interface TermsOfServiceViewProps {
+  readonly onBack?: () => void;
+}
+
+const SECTIONS = [
+  {
+    title: "Acceptance of these terms",
+    body: "By signing in to or using Lector, you agree to these draft terms. If you do not agree, please discontinue use and remove any local files or connected permissions.",
+  },
+  {
+    title: "Your account",
+    body: "Access is authenticated via Google OAuth. You are responsible for keeping your Google account secure and for activity carried out under your session.",
+  },
+  {
+    title: "Your books & content",
+    body: "You bring your own books and documents to Lector. You retain ownership of everything you import, annotate, or write, and you are responsible for ensuring you have the right to use those files.",
+  },
+  {
+    title: "Optional Google Drive integration",
+    body: "If you choose to connect Google Drive, Lector uses only the drive.file scope to manage files created by Lector or explicitly selected by you. You may disconnect Drive at any time.",
+  },
+  {
+    title: "Acceptable use",
+    body: "Please use Lector respectfully. Do not attempt to abuse service limits, bypass access controls, disrupt availability for others, or upload unlawful content.",
+  },
+  {
+    title: "Export, deletion & changes",
+    body: "You can export your reading data or delete your account at any time. Lector is provided as-is while these draft terms are refined ahead of final publication.",
+  },
+] as const;
+
+function handleDefaultBack(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  if (window.history.length > 1) {
+    window.history.back();
+    return;
+  }
+  window.location.hash = "#/";
+}
+
+export function TermsOfServiceView({ onBack }: TermsOfServiceViewProps) {
+  const handleBack = onBack ?? handleDefaultBack;
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-svh bg-[var(--background)] text-[var(--foreground)]">
+        <main className="mx-auto w-full max-w-[680px] px-6 py-10 sm:px-8 sm:py-14">
+          <Reveal>
+            <header className="flex items-center justify-between gap-4">
+              <a
+                href="#/"
+                className="font-display text-[1.625rem] font-medium leading-none tracking-[0.015em] text-[var(--ns-accent)] no-underline focus-visible:rounded-sm"
+              >
+                Lector
+              </a>
+              <Button variant="ghost" size="sm" onClick={handleBack}>
+                <ArrowLeft aria-hidden="true" />
+                Back
+              </Button>
+            </header>
+
+            <div className="mt-12 sm:mt-14">
+              <h1 className="m-0 font-display text-[2.25rem] font-normal leading-[1.1] tracking-[-0.015em] text-[var(--foreground)] sm:text-[2.75rem]">
+                Terms of Service
+              </h1>
+              <p className="mt-3 font-sans text-[0.875rem] text-[var(--muted-foreground)] tabular-nums">
+                Draft · Last updated December 2026
+              </p>
+            </div>
+
+            <aside
+              aria-label="Draft notice"
+              className="mt-8 rounded-[16px] bg-[var(--surface-soft)] px-5 py-4 font-sans text-[0.875rem] leading-[1.6] text-[var(--muted-foreground)]"
+            >
+              This document is a working draft summarizing how Lector may be used. A finalized
+              version will replace this notice after formal legal review.
+            </aside>
+
+            <Separator className="my-8" />
+
+            <article className="space-y-8 font-sans text-[0.9375rem] leading-[1.68] text-[var(--foreground)]">
+              {SECTIONS.map((section) => (
+                <section key={section.title}>
+                  <h2 className="m-0 font-sans text-[0.9375rem] font-semibold tracking-[-0.01em] text-[var(--foreground)]">
+                    {section.title}
+                  </h2>
+                  <p className="mt-2 mb-0 text-[var(--muted-foreground)]">{section.body}</p>
+                </section>
+              ))}
+            </article>
+
+            <Separator className="my-10" />
+
+            <footer className="flex flex-wrap items-center justify-between gap-4 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+              <a
+                href="#/privacy"
+                className="text-[var(--ns-accent)] underline-offset-4 hover:underline"
+              >
+                Privacy Policy
+              </a>
+              <Button variant="ghost" size="sm" onClick={handleBack}>
+                <ArrowLeft aria-hidden="true" />
+                Back
+              </Button>
+            </footer>
+          </Reveal>
+        </main>
+      </div>
+    </MotionConfig>
+  );
+}
