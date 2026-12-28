@@ -2,6 +2,8 @@ import type {
   BookRecord,
   BookReview,
   DeletionStatusData,
+  DesktopAppInfo,
+  DesktopAuthStorageStatus,
   DiscoveryInterest,
   DiscoverySuggestion,
   ExportJob,
@@ -34,6 +36,7 @@ import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
 import { type AnnotationsApiClient, createAnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
+import { type LectorDesktopBridge, getDesktopBridge } from "./desktop-bridge.js";
 import { DiscoverView } from "./discover/DiscoverView.js";
 import { type DiscoverApiClient, createDiscoverApiClient } from "./discover/discover-api.js";
 import { DriveConnectStep } from "./drive/DriveConnectStep.js";
@@ -786,6 +789,13 @@ export function App({
   const resolvedTrackReadingActivity = trackReadingActivity ?? resolvedAutoLoadSession;
   const [authView, setAuthView] = useState<AuthView>("signed_out");
   const [authUser, setAuthUser] = useState<UserProfile | null>(null);
+  const [desktopBridge] = useState<LectorDesktopBridge | null>(() => getDesktopBridge());
+  const [desktopAppInfo, setDesktopAppInfo] = useState<DesktopAppInfo | null>(null);
+  const [desktopStorageStatus, setDesktopStorageStatus] = useState<DesktopAuthStorageStatus | null>(
+    null,
+  );
+  const [desktopOAuthBusy, setDesktopOAuthBusy] = useState(false);
+  const [desktopOAuthMessage, setDesktopOAuthMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>(() => initialTab ?? readCurrentRoute().tab);
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
   const [pendingBookId, setPendingBookId] = useState<string | null>(
@@ -1014,6 +1024,61 @@ export function App({
     void deleteAccountDatabase(accountId).catch(() => {});
   }, [accountFileStore, accountId]);
 
+  useEffect(() => {
+    if (!desktopBridge) {
+      return;
+    }
+    let cancelled = false;
+    void desktopBridge
+      .getAppInfo()
+      .then((res) => {
+        if (!cancelled && res.ok) {
+          setDesktopAppInfo(res.data);
+        }
+      })
+      .catch(() => {});
+    void desktopBridge
+      .getAuthStorageStatus()
+      .then((res) => {
+        if (!cancelled && res.ok) {
+          setDesktopStorageStatus(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [desktopBridge]);
+
+  const handleDesktopSignIn = useCallback(() => {
+    if (!desktopBridge || desktopOAuthBusy) {
+      return;
+    }
+    setDesktopOAuthBusy(true);
+    setDesktopOAuthMessage(null);
+    void desktopBridge
+      .startOAuth()
+      .then((res) => {
+        if (!res.ok) {
+          setDesktopOAuthMessage("Desktop sign-in failed. Please try again.");
+          return;
+        }
+        if (res.data.status === "unconfigured") {
+          setDesktopOAuthMessage("Desktop Google sign-in is not configured in this build.");
+        } else if (res.data.status === "failed") {
+          setDesktopOAuthMessage("Desktop Google sign-in failed. Please try again.");
+        } else if (res.data.status === "cancelled") {
+          setDesktopOAuthMessage("Desktop Google sign-in was cancelled.");
+        }
+      })
+      .catch(() => {
+        setDesktopOAuthMessage("Desktop sign-in failed. Please try again.");
+      })
+      .finally(() => {
+        setDesktopOAuthBusy(false);
+      });
+  }, [desktopBridge, desktopOAuthBusy]);
+
   return (
     <AppShell>
       <main
@@ -1028,6 +1093,23 @@ export function App({
         <p style={{ marginBottom: "1.5rem", color: "#52525b" }}>
           India-first, non-commercial alpha reading workspace.
         </p>
+        {desktopBridge && (
+          <aside role="status" style={{ marginBottom: "1rem" }}>
+            <p>Desktop ({desktopAppInfo?.signingStatus ?? "unsigned_alpha"})</p>
+            {desktopStorageStatus && !desktopStorageStatus.persistentAllowed && (
+              <p>
+                {desktopStorageStatus.warning ??
+                  "OS keyring unavailable; credentials are stored for this session only (session_only)."}
+              </p>
+            )}
+            {authView !== "ready" && (
+              <button type="button" onClick={handleDesktopSignIn} disabled={desktopOAuthBusy}>
+                Sign in with Google (Desktop)
+              </button>
+            )}
+            {desktopOAuthMessage && <p>{desktopOAuthMessage}</p>}
+          </aside>
+        )}
         {/* autoLoad* and trackReadingActivity default to resolvedAutoLoadSession (true in prod, false when VITE_AUTO_LOAD_SESSION=false in CI e2e) */}
         <AuthPanel
           autoLoadSession={resolvedAutoLoadSession}

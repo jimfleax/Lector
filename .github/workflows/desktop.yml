@@ -10,11 +10,13 @@ on:
       - "desktop-v*"
     paths:
       - "apps/desktop/**"
+      - "apps/web/**"
       - "packages/platform-desktop/**"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
       - "apps/desktop/**"
+      - "apps/web/**"
       - "packages/platform-desktop/**"
       - ".github/workflows/desktop.yml"
 
@@ -31,6 +33,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @lector/web... build
       - run: pnpm --filter @lector/desktop... build
       - run: pnpm --filter @lector/platform-desktop test
       - run: pnpm --filter @lector/desktop test
@@ -69,6 +72,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @lector/web... build
       - run: pnpm --filter @lector/desktop... build
       - run: pnpm --filter @lector/desktop exec electron-builder ${{ matrix.builder_args }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

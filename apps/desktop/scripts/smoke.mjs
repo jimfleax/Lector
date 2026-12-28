@@ -52,12 +52,32 @@ async function runSmoke() {
 
   try {
     const win = await app.firstWindow();
+    const pageErrors = [];
+    win.on("pageerror", (error) => {
+      pageErrors.push(error instanceof Error ? error.message : String(error));
+    });
     await win.waitForLoadState("domcontentloaded");
 
     const url = win.url();
     assert.ok(
       url.startsWith("file://") && url.includes("dist/renderer/index.html"),
       `Unexpected renderer URL: ${url}`,
+    );
+
+    await win.waitForFunction(() => {
+      const root = document.querySelector("#root");
+      return root !== null && root.children.length > 0;
+    });
+
+    const reactMounted = await win.evaluate(() => {
+      const root = document.querySelector("#root");
+      return root !== null && root.children.length > 0;
+    });
+    assert.equal(reactMounted, true, "Shared React web app must mount inside #root");
+    assert.equal(
+      pageErrors.length,
+      0,
+      `Expected zero pageerror exceptions on boot; got: ${pageErrors.join(" | ")}`,
     );
 
     const globalsCheck = await win.evaluate(() => {

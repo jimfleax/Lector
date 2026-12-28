@@ -47,6 +47,8 @@ export function buildDesktopCspHeader(apiOrigin?: string): string {
     "frame-ancestors 'none'",
     "img-src 'self' data:",
     "style-src 'self' 'unsafe-inline'",
+    "worker-src 'self' blob:",
+    "frame-src 'self' data:",
     `connect-src ${connectSources.join(" ")}`,
   ].join("; ");
 }
