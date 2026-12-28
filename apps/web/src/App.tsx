@@ -112,15 +112,23 @@ export interface AppWorkspaceProps {
   readonly initialBooks?: readonly BookRecord[];
   readonly initialSuggestions?: readonly DiscoverySuggestion[];
   readonly initialPersonalizedHome?: boolean;
-  /** Defaults to false until e2e mocks POST /reading-sessions (unconfigured API returns 503). */
+  /** Defaults to true so authenticated users auto-load their library on mount. */
+  readonly autoLoadLibrary?: boolean;
+  /** Defaults to true so authenticated users auto-load annotations on mount. */
+  readonly autoLoadAnnotations?: boolean;
+  /** Defaults to true so authenticated users auto-load vocabulary on mount. */
+  readonly autoLoadVocabulary?: boolean;
+  /** Defaults to true so authenticated users auto-load reading activity on mount. */
+  readonly autoLoadActivity?: boolean;
+  /** Defaults to true so ReaderShell records reading sessions in production. */
   readonly trackReadingActivity?: boolean;
-  /** Defaults to false so unconfigured CI e2e emits 0 unexpected sync fetches. */
+  /** Defaults to true so authenticated users auto-load sync status on mount. */
   readonly autoLoadSync?: boolean;
-  /** Defaults to false so unconfigured CI e2e emits 0 unexpected Drive fetches. */
+  /** Defaults to true so authenticated users auto-load Drive status on mount. */
   readonly autoLoadDrive?: boolean;
-  /** Defaults to false so unconfigured CI e2e emits 0 unexpected AI fetches. */
+  /** Defaults to true so authenticated users auto-load AI capabilities on mount. */
   readonly autoLoadAi?: boolean;
-  /** Defaults to false so unconfigured CI e2e emits 0 unexpected Phase 7 fetches on mount. */
+  /** Defaults to true so authenticated users auto-load Discover, Settings, and book reviews. */
   readonly autoLoadPhase7?: boolean;
 }
 
@@ -158,11 +166,15 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     initialBooks,
     initialSuggestions = [],
     initialPersonalizedHome = true,
-    trackReadingActivity = false,
-    autoLoadSync = false,
-    autoLoadDrive = false,
-    autoLoadAi = false,
-    autoLoadPhase7 = false,
+    autoLoadLibrary = true,
+    autoLoadAnnotations = true,
+    autoLoadVocabulary = true,
+    autoLoadActivity = true,
+    trackReadingActivity = true,
+    autoLoadSync = true,
+    autoLoadDrive = true,
+    autoLoadAi = true,
+    autoLoadPhase7 = true,
   } = props;
 
   const fallbackSyncApi = useMemo(
@@ -219,12 +231,46 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   const library = useLibrary({
     api: libraryApi,
     fileStore,
-    autoLoad: false,
+    autoLoad: autoLoadLibrary,
   });
-  const annotations = useAnnotations(annotationsApi, { autoLoad: false });
-  const activity = useActivity(activityApi, { autoLoad: false });
+  const annotations = useAnnotations(annotationsApi, { autoLoad: autoLoadAnnotations });
+  const activity = useActivity(activityApi, { autoLoad: autoLoadActivity });
 
   const homeBooks = library.books.length > 0 ? library.books : (initialBooks ?? []);
+  const lastReadBook = useMemo(() => {
+    const readingBooks = homeBooks.filter((book) => book.status === "reading");
+    if (readingBooks.length === 0) {
+      return null;
+    }
+    return readingBooks.reduce((latest, candidate) =>
+      candidate.updatedAt > latest.updatedAt ? candidate : latest,
+    );
+  }, [homeBooks]);
+  const [lastReadProgress, setLastReadProgress] = useState<number | null>(null);
+  const lastReadBookId = lastReadBook?.publicId ?? null;
+
+  useEffect(() => {
+    if (!lastReadBookId || !autoLoadLibrary) {
+      setLastReadProgress(null);
+      return;
+    }
+    let cancelled = false;
+    void libraryApi
+      .getProgress(lastReadBookId)
+      .then((record) => {
+        if (!cancelled) {
+          setLastReadProgress(record?.progress ?? null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLastReadProgress(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoLoadLibrary, lastReadBookId, libraryApi]);
 
   const [quota, setQuota] = useState<StorageQuotaInfo | null>(null);
   const [persisted, setPersisted] = useState<boolean | "unsupported" | null>(null);
@@ -242,11 +288,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   const [discoverLoaded, setDiscoverLoaded] = useState(false);
 
   const [personalizedHome, setPersonalizedHome] = useState<boolean>(initialPersonalizedHome);
-  const [settingsVersion, setSettingsVersion] = useState(0);
   const [loadedPrivacy, setLoadedPrivacy] = useState<PrivacySettings | undefined>(undefined);
   const [loadedExportJobs, setLoadedExportJobs] = useState<readonly ExportJob[]>([]);
   const [loadedDeletionStatus, setLoadedDeletionStatus] = useState<DeletionStatusData | null>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const [activeReview, setActiveReview] = useState<BookReview | null>(null);
   const [reviewSaving, setReviewSaving] = useState(false);
@@ -314,6 +360,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   );
 
   const refreshSettings = useCallback(async () => {
+    setSettingsError(null);
     try {
       const [privacy, jobs, deletion] = await Promise.all([
         fallbackSettingsApi.getPrivacySettings(),
@@ -325,8 +372,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       setLoadedExportJobs(jobs);
       setLoadedDeletionStatus(deletion);
       setSettingsLoaded(true);
-      setSettingsVersion((v) => v + 1);
-    } catch {
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : "Failed to load settings.");
       setSettingsLoaded(true);
     }
   }, [fallbackSettingsApi]);
@@ -351,8 +398,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         .then((loaded) => {
           setActiveReview(loaded);
         })
-        .catch(() => {
+        .catch((err) => {
           setActiveReview(null);
+          setReviewError(err instanceof Error ? err.message : "Failed to load review.");
         });
     },
     [fallbackReviewsApi],
@@ -523,10 +571,10 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             annotationsApi={annotationsApi}
             vocabularyApi={vocabularyApi}
             {...(trackReadingActivity ? { activityApi } : {})}
-            autoLoadAnnotations={false}
+            autoLoadAnnotations={autoLoadAnnotations}
             onRequestAi={(draft) => void ai.requestWithConsent(draft)}
             aiBusy={ai.loading}
-            {...(ai.result !== null ? { defaultAiDefinition: ai.result.outputText } : {})}
+            {...(ai.result?.task === "define" ? { defaultAiDefinition: ai.result.outputText } : {})}
             review={activeReview}
             reviewSaving={reviewSaving}
             reviewError={reviewError}
@@ -555,6 +603,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       ) : activeTab === "home" ? (
         <HomeView
           books={homeBooks}
+          lastReadBook={lastReadBook}
+          lastReadProgress={lastReadProgress}
           summary={activity.summary}
           goals={activity.goals}
           suggestions={suggestions}
@@ -568,12 +618,12 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           fileStore={fileStore}
           library={library}
           onOpenBook={onOpenBook}
-          autoLoad={false}
+          autoLoad={autoLoadLibrary}
         />
       ) : activeTab === "annotations" ? (
         <AnnotationsReviewView annotations={annotations} />
       ) : activeTab === "vocabulary" ? (
-        <VocabularyView api={vocabularyApi} autoLoad={false} />
+        <VocabularyView api={vocabularyApi} autoLoad={autoLoadVocabulary} />
       ) : activeTab === "drive" ? (
         <>
           {(!drive.status || drive.status.status === "disconnected") && (
@@ -615,16 +665,17 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         />
       ) : activeTab === "settings" ? (
         <SettingsView
-          key={settingsVersion}
           api={wrappedSettingsApi}
           {...(loadedPrivacy !== undefined ? { initialPrivacy: loadedPrivacy } : {})}
           initialExportJobs={loadedExportJobs}
           initialDeletionStatus={loadedDeletionStatus}
+          loadError={settingsError}
+          onRetryLoad={() => void refreshSettings()}
           {...(onClearLocalData ? { onClearLocalData } : {})}
         />
       ) : (
         <>
-          <ActivityView api={activityApi} activity={activity} autoLoad={false} />
+          <ActivityView api={activityApi} activity={activity} autoLoad={autoLoadActivity} />
           <GoalsEditor
             goals={activity.goals}
             saving={activity.savingGoals}
@@ -648,19 +699,37 @@ export function AppWorkspace(props: AppWorkspaceProps) {
 export interface AppProps {
   /** Defaults to getWebEnv().autoLoadSession (true unless VITE_AUTO_LOAD_SESSION=false/0). */
   readonly autoLoadSession?: boolean;
-  /** Defaults to false so unconfigured CI e2e emits 0 unexpected sync fetches. */
+  /** Defaults to autoLoadSession so prod auto-loads while VITE_AUTO_LOAD_SESSION=false CI e2e stays isolated. */
   readonly autoLoadSync?: boolean;
-  /** Defaults to false so unconfigured CI e2e emits 0 unexpected Drive fetches. */
+  /** Defaults to autoLoadSession so prod auto-loads while VITE_AUTO_LOAD_SESSION=false CI e2e stays isolated. */
   readonly autoLoadDrive?: boolean;
-  /** Defaults to false so unconfigured CI e2e emits 0 unexpected AI fetches. */
+  /** Defaults to autoLoadSession so prod auto-loads while VITE_AUTO_LOAD_SESSION=false CI e2e stays isolated. */
   readonly autoLoadAi?: boolean;
+  /** Defaults to autoLoadSession so prod auto-loads while VITE_AUTO_LOAD_SESSION=false CI e2e stays isolated. */
+  readonly autoLoadPhase7?: boolean;
+  /** Defaults to autoLoadSession so prod auto-loads while VITE_AUTO_LOAD_SESSION=false CI e2e stays isolated. */
+  readonly autoLoadLibrary?: boolean;
+  /** Defaults to autoLoadSession so prod auto-loads while VITE_AUTO_LOAD_SESSION=false CI e2e stays isolated. */
+  readonly autoLoadAnnotations?: boolean;
+  /** Defaults to autoLoadSession so prod auto-loads while VITE_AUTO_LOAD_SESSION=false CI e2e stays isolated. */
+  readonly autoLoadVocabulary?: boolean;
+  /** Defaults to autoLoadSession so prod auto-loads while VITE_AUTO_LOAD_SESSION=false CI e2e stays isolated. */
+  readonly autoLoadActivity?: boolean;
+  /** Defaults to autoLoadSession so prod tracks reading activity while isolated CI e2e avoids unmocked 503s. */
+  readonly trackReadingActivity?: boolean;
 }
 
 export function App({
   autoLoadSession,
-  autoLoadSync = false,
-  autoLoadDrive = false,
-  autoLoadAi = false,
+  autoLoadSync,
+  autoLoadDrive,
+  autoLoadAi,
+  autoLoadPhase7,
+  autoLoadLibrary,
+  autoLoadAnnotations,
+  autoLoadVocabulary,
+  autoLoadActivity,
+  trackReadingActivity,
 }: AppProps = {}) {
   const {
     apiBaseUrl,
@@ -669,6 +738,15 @@ export function App({
     autoLoadSession: envAutoLoadSession,
   } = getWebEnv();
   const resolvedAutoLoadSession = autoLoadSession ?? envAutoLoadSession;
+  const resolvedAutoLoadSync = autoLoadSync ?? resolvedAutoLoadSession;
+  const resolvedAutoLoadDrive = autoLoadDrive ?? resolvedAutoLoadSession;
+  const resolvedAutoLoadAi = autoLoadAi ?? resolvedAutoLoadSession;
+  const resolvedAutoLoadPhase7 = autoLoadPhase7 ?? resolvedAutoLoadSession;
+  const resolvedAutoLoadLibrary = autoLoadLibrary ?? resolvedAutoLoadSession;
+  const resolvedAutoLoadAnnotations = autoLoadAnnotations ?? resolvedAutoLoadSession;
+  const resolvedAutoLoadVocabulary = autoLoadVocabulary ?? resolvedAutoLoadSession;
+  const resolvedAutoLoadActivity = autoLoadActivity ?? resolvedAutoLoadSession;
+  const resolvedTrackReadingActivity = trackReadingActivity ?? resolvedAutoLoadSession;
   const [authView, setAuthView] = useState<AuthView>("signed_out");
   const [authUser, setAuthUser] = useState<UserProfile | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>("library");
@@ -777,14 +855,14 @@ export function App({
   const sync = useSync({
     api: syncApi,
     accountId,
-    autoLoadSync: authView === "ready" && autoLoadSync,
+    autoLoadSync: authView === "ready" && resolvedAutoLoadSync,
   });
 
   const drive = useDrive({
     driveApi,
     fileStore,
     pickerLoader: drivePickerLoader,
-    autoLoad: authView === "ready" && autoLoadDrive,
+    autoLoad: authView === "ready" && resolvedAutoLoadDrive,
   });
 
   const handledDriveCallbackRef = useRef(false);
@@ -865,7 +943,7 @@ export function App({
         <p style={{ marginBottom: "1.5rem", color: "#52525b" }}>
           India-first, non-commercial alpha reading workspace.
         </p>
-        {/* autoLoadSession defaults to true via getWebEnv() (CI e2e sets VITE_AUTO_LOAD_SESSION=false); autoLoadSync stays false by default */}
+        {/* autoLoad* and trackReadingActivity default to resolvedAutoLoadSession (true in prod, false when VITE_AUTO_LOAD_SESSION=false in CI e2e) */}
         <AuthPanel
           autoLoadSession={resolvedAutoLoadSession}
           onAuthStateChange={handleAuthStateChange}
@@ -905,9 +983,15 @@ export function App({
             {...(localAiCache !== undefined ? { localAiCache } : {})}
             accountId={authUser?.id ?? null}
             fileStore={fileStore}
-            autoLoadSync={autoLoadSync}
-            autoLoadDrive={autoLoadDrive}
-            autoLoadAi={autoLoadAi}
+            autoLoadSync={resolvedAutoLoadSync}
+            autoLoadDrive={resolvedAutoLoadDrive}
+            autoLoadAi={resolvedAutoLoadAi}
+            autoLoadPhase7={resolvedAutoLoadPhase7}
+            autoLoadLibrary={resolvedAutoLoadLibrary}
+            autoLoadAnnotations={resolvedAutoLoadAnnotations}
+            autoLoadVocabulary={resolvedAutoLoadVocabulary}
+            autoLoadActivity={resolvedAutoLoadActivity}
+            trackReadingActivity={resolvedTrackReadingActivity}
           />
         )}
       </main>

@@ -5,7 +5,7 @@ import type {
   StartDeletionRequest,
   UpdatePrivacySettingsRequest,
 } from "@lector/contracts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DeleteAccountPanel } from "./DeleteAccountPanel.js";
 import { ExportPanel } from "./ExportPanel.js";
 import { PrivacyPanel } from "./PrivacyPanel.js";
@@ -24,34 +24,58 @@ export interface SettingsViewProps {
   readonly initialExportJobs?: readonly ExportJob[];
   readonly initialDeletionStatus?: DeletionStatusData | null;
   readonly initialDeletionResumeToken?: string;
+  readonly loadError?: string | null;
+  readonly onRetryLoad?: () => void;
   readonly onClearLocalData?: () => void;
 }
 
 export function SettingsView(props: SettingsViewProps) {
   const {
     api,
-    initialPrivacy = DEFAULT_PRIVACY_SETTINGS,
-    initialExportJobs = [],
-    initialDeletionStatus = null,
+    initialPrivacy,
+    initialExportJobs,
+    initialDeletionStatus,
     initialDeletionResumeToken,
+    loadError = null,
+    onRetryLoad,
     onClearLocalData,
   } = props;
 
-  const [privacy, setPrivacy] = useState<PrivacySettings>(initialPrivacy);
+  const [privacy, setPrivacy] = useState<PrivacySettings>(
+    initialPrivacy ?? DEFAULT_PRIVACY_SETTINGS,
+  );
   const [privacySaving, setPrivacySaving] = useState(false);
   const [privacyError, setPrivacyError] = useState<string | null>(null);
 
-  const [exportJobs, setExportJobs] = useState<readonly ExportJob[]>(initialExportJobs);
+  const [exportJobs, setExportJobs] = useState<readonly ExportJob[]>(initialExportJobs ?? []);
   const [downloading, setDownloading] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [lastJobId, setLastJobId] = useState<string | undefined>(undefined);
 
   const [deletionStatus, setDeletionStatus] = useState<DeletionStatusData | null>(
-    initialDeletionStatus,
+    initialDeletionStatus ?? null,
   );
   const [resumeToken, setResumeToken] = useState<string | undefined>(initialDeletionResumeToken);
   const [deletionBusy, setDeletionBusy] = useState(false);
   const [deletionError, setDeletionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialPrivacy !== undefined) {
+      setPrivacy(initialPrivacy);
+    }
+  }, [initialPrivacy]);
+
+  useEffect(() => {
+    if (initialExportJobs !== undefined) {
+      setExportJobs(initialExportJobs);
+    }
+  }, [initialExportJobs]);
+
+  useEffect(() => {
+    if (initialDeletionStatus !== undefined) {
+      setDeletionStatus(initialDeletionStatus);
+    }
+  }, [initialDeletionStatus]);
 
   async function handleSavePrivacy(patch: UpdatePrivacySettingsRequest) {
     setPrivacySaving(true);
@@ -135,6 +159,16 @@ export function SettingsView(props: SettingsViewProps) {
   return (
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
+      {loadError && (
+        <div role="alert">
+          <p>{loadError}</p>
+          {onRetryLoad && (
+            <button type="button" onClick={onRetryLoad}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
       <PrivacyPanel
         settings={privacy}
         saving={privacySaving}

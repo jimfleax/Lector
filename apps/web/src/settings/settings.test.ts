@@ -258,4 +258,23 @@ describe("Settings components", () => {
     expect(html).toContain("Download data export (ZIP)");
     expect(html).toContain("confirmDeleteManagedDriveFiles");
   });
+
+  it("renders loadError alert banner and Retry button when settings refresh fails", () => {
+    const api = createSettingsApiClient({
+      fetchFn: vi.fn(async () => jsonResponse({ data: PRIVACY, meta: { requestId: REQ_ID } })),
+    });
+    const html = renderToStaticMarkup(
+      createElement(SettingsView, {
+        api,
+        initialPrivacy: PRIVACY,
+        initialExportJobs: EXPORT_JOBS,
+        loadError: "Service temporarily unavailable",
+        onRetryLoad: () => undefined,
+      }),
+    );
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Service temporarily unavailable");
+    expect(html).toContain("Retry");
+  });
 });
