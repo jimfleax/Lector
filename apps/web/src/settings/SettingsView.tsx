@@ -6,6 +6,9 @@ import type {
   UpdatePrivacySettingsRequest,
 } from "@lector/contracts";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button.js";
+import { Reveal } from "@/components/ui/motion-primitives.js";
+import { Separator } from "@/components/ui/separator.js";
 import { DeleteAccountPanel } from "./DeleteAccountPanel.js";
 import { ExportPanel } from "./ExportPanel.js";
 import { PrivacyPanel } from "./PrivacyPanel.js";
@@ -157,40 +160,70 @@ export function SettingsView(props: SettingsViewProps) {
   }
 
   return (
-    <section aria-labelledby="settings-heading">
-      <h2 id="settings-heading">Settings</h2>
+    <section
+      aria-labelledby="settings-heading"
+      className="mx-auto flex w-full max-w-[1000px] flex-col gap-10 px-6 py-8 sm:px-10 sm:py-10 lg:px-16 lg:py-12"
+    >
+      <Reveal className="flex flex-col gap-2">
+        <h2
+          id="settings-heading"
+          className="m-0 font-display text-[clamp(2rem,3vw,2.5rem)] font-normal leading-tight tracking-[-0.01em] text-[var(--foreground)]"
+        >
+          Settings
+        </h2>
+        <p className="m-0 font-sans text-[0.9375rem] text-[var(--muted-foreground)]">
+          Manage your privacy preferences, data portability, and account lifecycle.
+        </p>
+      </Reveal>
+
       {loadError && (
-        <div role="alert">
-          <p>{loadError}</p>
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-[14px] bg-[var(--destructive-soft)] px-5 py-4 font-sans text-[0.875rem] text-[var(--destructive)]"
+        >
+          <p className="m-0">{loadError}</p>
           {onRetryLoad && (
-            <button type="button" onClick={onRetryLoad}>
+            <Button variant="outline" size="sm" onClick={onRetryLoad}>
               Retry
-            </button>
+            </Button>
           )}
         </div>
       )}
-      <PrivacyPanel
-        settings={privacy}
-        saving={privacySaving}
-        error={privacyError}
-        onSave={handleSavePrivacy}
-      />
-      <ExportPanel
-        jobs={exportJobs}
-        downloading={downloading}
-        error={exportError}
-        lastJobId={lastJobId}
-        onDownload={handleDownloadExport}
-      />
-      <DeleteAccountPanel
-        status={deletionStatus}
-        deletionResumeToken={resumeToken}
-        busy={deletionBusy}
-        error={deletionError}
-        onStartDeletion={handleStartDeletion}
-        onResumeDeletion={handleResumeDeletion}
-        {...(onClearLocalData ? { onClearLocalData } : {})}
-      />
+
+      <Reveal delay={0.04}>
+        <PrivacyPanel
+          settings={privacy}
+          saving={privacySaving}
+          error={privacyError}
+          onSave={handleSavePrivacy}
+        />
+      </Reveal>
+
+      <Separator />
+
+      <Reveal delay={0.08}>
+        <ExportPanel
+          jobs={exportJobs}
+          downloading={downloading}
+          error={exportError}
+          lastJobId={lastJobId}
+          onDownload={handleDownloadExport}
+        />
+      </Reveal>
+
+      <Separator />
+
+      <Reveal delay={0.12}>
+        <DeleteAccountPanel
+          status={deletionStatus}
+          deletionResumeToken={resumeToken}
+          busy={deletionBusy}
+          error={deletionError}
+          onStartDeletion={handleStartDeletion}
+          onResumeDeletion={handleResumeDeletion}
+          {...(onClearLocalData ? { onClearLocalData } : {})}
+        />
+      </Reveal>
     </section>
   );
 }
