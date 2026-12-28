@@ -2,6 +2,12 @@
 
 Lector is a cross-platform ebook reader and reading ecosystem built as a TypeScript monorepo using **pnpm workspaces** and **Turborepo**.
 
+## Status (Phases 0–8)
+
+- **Phases 0–7 implemented:** Auth/sessions/CSRF, library & multi-format readers (EPUB/PDF/TXT/HTML), annotations/vocabulary/activity, offline IndexedDB/OPFS + field-aware sync outbox, Google Drive (`drive.file` + encrypted refresh tokens), direct multi-provider free-tier AI waterfall ([ADR 0014](./docs/adr/0014-ai-gateway-openrouter-policy.md)), streamed ZIP export, curated discovery catalog, and resumable account deletion ([ADR 0015](./docs/adr/0015-phase7-export-discovery-deletion.md)).
+- **Phase 8 tooling & ops docs:** [ADR 0016](./docs/adr/0016-phase8-backups-alerts-alpha-gate.md), 12 operational runbooks in [`docs/runbooks/`](./docs/runbooks/incident-triage-comms.md), and [Public Alpha Launch Checklist](./docs/alpha/public-alpha-checklist.md). External R2 backup workflows, live Atlas restore drill (`R-18`), secret rotation, and legal/terms reviews remain **OPEN — external**.
+- **Migrations (`0001`–`0007`):** Located in [`packages/persistence/src/migrations/`](./packages/persistence/src/migrations/) (`0001_identity_indexes` through `0007_phase7_indexes`).
+
 ## Documentation
 
 All canonical Product PRD and engineering specifications are in [`docs/`](./docs/00_README.md):
@@ -10,7 +16,12 @@ All canonical Product PRD and engineering specifications are in [`docs/`](./docs
 - Product scope: [`docs/01_PRODUCT_PRD.md`](./docs/01_PRODUCT_PRD.md)
 - Technical PRD: [`docs/02_TECHNICAL_PRD.md`](./docs/02_TECHNICAL_PRD.md)
 - System Architecture: [`docs/03_SYSTEM_ARCHITECTURE.md`](./docs/03_SYSTEM_ARCHITECTURE.md)
+- ADRs: [`docs/adr/README.md`](./docs/adr/README.md)
+- Operational Runbooks (12): [`docs/runbooks/`](./docs/runbooks/)
+- Public Alpha Launch Checklist: [`docs/alpha/public-alpha-checklist.md`](./docs/alpha/public-alpha-checklist.md)
 - Implementation Roadmap: [`docs/12_IMPLEMENTATION_ROADMAP.md`](./docs/12_IMPLEMENTATION_ROADMAP.md)
+- Decision Log: [`docs/13_DECISION_LOG.md`](./docs/13_DECISION_LOG.md)
+- Risks & Open Items: [`docs/14_RISKS_OPEN_ITEMS.md`](./docs/14_RISKS_OPEN_ITEMS.md)
 - AI Agent Execution Guide: [`docs/15_AI_AGENT_EXECUTION_GUIDE.md`](./docs/15_AI_AGENT_EXECUTION_GUIDE.md)
 
 ## Monorepo Layout
@@ -51,9 +62,14 @@ pnpm install
 # Build all packages and apps
 pnpm build
 
-# Typecheck and run tests
+# Lint, format, boundaries, OpenAPI, typecheck, and tests
+pnpm lint
+pnpm format:check
+pnpm check:boundaries
+pnpm openapi:check
 pnpm typecheck
 pnpm test
+pnpm test:e2e
 
 # Start development servers
 pnpm dev:api   # http://localhost:3001
