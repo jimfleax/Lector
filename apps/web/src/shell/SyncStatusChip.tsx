@@ -1,0 +1,115 @@
+import { RefreshCw } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import { type SyncUiStatus, deriveSyncStatusLabel } from "@/sync/useSync.js";
+
+export interface SyncStatusChipProps {
+  readonly status: SyncUiStatus;
+  readonly pendingCount: number;
+  readonly conflictCount: number;
+  readonly lastSyncAt: string | null;
+  readonly errorMessage: string | null;
+  readonly onSyncNow: () => void;
+}
+
+function getStatusDotColor(status: SyncUiStatus, conflictCount: number): string {
+  if (conflictCount > 0) {
+    return "#d97706";
+  }
+  switch (status) {
+    case "syncing":
+      return "var(--ns-accent)";
+    case "offline":
+      return "#64748b";
+    case "error":
+      return "#dc2626";
+    case "auth_expired":
+    case "conflicts":
+      return "#d97706";
+    default:
+      return "#16a34a";
+  }
+}
+
+export function SyncStatusChip({
+  status,
+  pendingCount,
+  conflictCount,
+  lastSyncAt,
+  errorMessage,
+  onSyncNow,
+}: SyncStatusChipProps) {
+  const label = deriveSyncStatusLabel(status);
+  const syncing = status === "syncing";
+  const dotColor = getStatusDotColor(status, conflictCount);
+
+  return (
+    <section aria-label="Sync status" aria-live="polite" className="mt-2">
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            data-status={status}
+            className="flex w-full cursor-pointer appearance-none items-center justify-between rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left font-sans text-[0.8rem] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <span
+                aria-hidden="true"
+                className="size-[7px] shrink-0 rounded-full"
+                style={{ backgroundColor: dotColor }}
+              />
+              <span className="truncate">{label}</span>
+            </span>
+            {(pendingCount > 0 || conflictCount > 0) && (
+              <span className="ml-2 shrink-0 text-[0.72rem] tabular-nums text-[var(--foreground)]">
+                {conflictCount > 0 ? `${conflictCount}!` : pendingCount}
+              </span>
+            )}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent side="top" align="start" className="w-64">
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-[0.84rem] font-medium text-[var(--foreground)]">
+                <span
+                  aria-hidden="true"
+                  className="size-2 rounded-full"
+                  style={{ backgroundColor: dotColor }}
+                />
+                {label}
+              </span>
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={onSyncNow}
+                className="inline-flex cursor-pointer appearance-none items-center gap-1.5 rounded-[8px] border-0 bg-[var(--surface-soft)] px-2.5 py-1.5 font-sans text-[0.78rem] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+              >
+                <RefreshCw className={syncing ? "size-3 animate-spin" : "size-3"} strokeWidth={2} />
+                {syncing ? "Syncing…" : "Sync now"}
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1 text-[0.76rem] text-[var(--muted-foreground)]">
+              {pendingCount > 0 && <span>{pendingCount} pending changes</span>}
+              {conflictCount > 0 && (
+                <span>
+                  {conflictCount} {conflictCount === 1 ? "conflict" : "conflicts"} to resolve
+                </span>
+              )}
+              {lastSyncAt ? (
+                <span>Last synced: {lastSyncAt}</span>
+              ) : (
+                <span>No sync completed this session.</span>
+              )}
+            </div>
+
+            {errorMessage && (
+              <p role="alert" className="m-0 text-[0.76rem] text-[#b91c1c] dark:text-[#fca5a5]">
+                {errorMessage}
+              </p>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </section>
+  );
+}

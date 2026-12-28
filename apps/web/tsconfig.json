@@ -1,7 +1,10 @@
 {
   "extends": "@lector/config/tsconfig.react.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   },
   "include": ["src"]
 }

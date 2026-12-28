@@ -311,6 +311,7 @@ describe("LibraryView", () => {
         onOpenBook: () => {},
         library: {
           books: [book],
+          hasMoreBooks: false,
           collections: [makeCollection()],
           activeCollectionId: null,
           activeBook: null,

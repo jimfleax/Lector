@@ -118,6 +118,7 @@ export interface UseLibraryOptions {
 
 export interface UseLibraryResult {
   readonly books: readonly BookRecord[];
+  readonly hasMoreBooks: boolean;
   readonly collections: readonly Collection[];
   readonly activeCollectionId: string | null;
   readonly activeBook: BookRecord | null;
@@ -139,6 +140,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
   const { api, fileStore, autoLoad = true } = options;
 
   const [books, setBooks] = useState<readonly BookRecord[]>([]);
+  const [hasMoreBooks, setHasMoreBooks] = useState(false);
   const [collections, setCollections] = useState<readonly Collection[]>([]);
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
@@ -158,10 +160,13 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       setErrorMessage(null);
       try {
         const [booksPage, collectionsPage] = await Promise.all([
-          api.listBooks(targetCollectionId ? { collectionId: targetCollectionId } : {}),
+          api.listBooks(
+            targetCollectionId ? { collectionId: targetCollectionId, limit: 100 } : { limit: 100 },
+          ),
           api.listCollections(),
         ]);
         setBooks(booksPage.items);
+        setHasMoreBooks(booksPage.nextCursor !== null);
         setCollections(collectionsPage.items);
       } catch (error) {
         setErrorMessage(toSafeImportErrorMessage(error));
@@ -267,6 +272,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
 
   return {
     books,
+    hasMoreBooks,
     collections,
     activeCollectionId,
     activeBook,

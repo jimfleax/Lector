@@ -324,9 +324,6 @@ async function signInAndAttest(page: Page, navigate = true): Promise<void> {
     .getByTestId("google-signin-button-container")
     .getByRole("button", { name: "Sign in with Google" })
     .click();
-  await expect(page.getByRole("heading", { name: "Before you start" })).toBeVisible();
-  await page.getByRole("checkbox", { name: /18\+/i }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 }
 
@@ -501,7 +498,8 @@ test.describe("Phase 6 AI reader flow E2E", () => {
     expect(aiRequests).toHaveLength(1);
 
     // 4. Account isolation: sign out Account A, sign in Account B -> cache miss!
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 
     currentAccount = ACCOUNT_B;

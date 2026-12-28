@@ -7,7 +7,6 @@ import {
   AuthPanel,
   GOOGLE_SIGN_IN_BUTTON_OPTIONS,
   type GoogleAccountsIdApi,
-  buildOnboardingPatch,
   deriveAuthView,
   isGoogleSignInConfigured,
   promptGoogleSignIn,
@@ -43,16 +42,14 @@ describe("deriveAuthView", () => {
     expect(deriveAuthView({ status: "signed_out", user: null })).toBe("signed_out");
   });
 
-  it("returns onboarding when authenticated without adultAttestedAt", () => {
+  it("returns ready when authenticated regardless of adultAttestedAt", () => {
     expect(
       deriveAuthView({
         status: "authenticated",
         user: makeUser({ eligibility: {} }),
       }),
-    ).toBe("onboarding");
-  });
+    ).toBe("ready");
 
-  it("returns ready when authenticated with adultAttestedAt set", () => {
     expect(
       deriveAuthView({
         status: "authenticated",
@@ -62,23 +59,6 @@ describe("deriveAuthView", () => {
         }),
       }),
     ).toBe("ready");
-  });
-});
-
-describe("buildOnboardingPatch", () => {
-  it("builds strict attestation payload without DOB or ID document fields", () => {
-    const patch = buildOnboardingPatch(true, ALPHA_POLICY_VERSION);
-    expect(patch).toEqual({
-      attestAdult: true,
-      acceptAlphaPolicyVersion: ALPHA_POLICY_VERSION,
-    });
-    expect("dateOfBirth" in patch).toBe(false);
-    expect("idDocument" in patch).toBe(false);
-    expect("country" in patch).toBe(false);
-  });
-
-  it("throws when user has not confirmed 18+ attestation", () => {
-    expect(() => buildOnboardingPatch(false, ALPHA_POLICY_VERSION)).toThrow(/18\+/);
   });
 });
 
@@ -107,27 +87,57 @@ describe("toSafeErrorMessage", () => {
 });
 
 describe("AuthPanel SSR rendering", () => {
-  it("renders signed-out view with Google entry, India alpha notice, and Drive-optional note", () => {
+  it("renders minimal signed-out view with Google entry and legal links, without alpha/region labels", () => {
     const html = renderToStaticMarkup(createElement(AuthPanel, { autoLoadSession: false }));
+    expect(html).toContain('aria-label="Sign in to Lector"');
+    expect(html).toContain("Read without distraction");
     expect(html).toContain("Sign in with Google");
-    expect(html).toMatch(/India/i);
-    expect(html).toMatch(/non-commercial/i);
-    expect(html).toMatch(/Google Drive/i);
-    expect(html).toMatch(/optional/i);
+    expect(html).toContain("<svg");
+    expect(html).toContain("By signing in, you agree to our");
+    expect(html).toContain('href="#/privacy"');
+    expect(html).toContain("Privacy Policy");
+    expect(html).toContain('href="#/terms"');
+    expect(html).toContain("Terms of Service");
+    expect(html).not.toMatch(/Your library and notes stay private/i);
+    expect(html).not.toMatch(/Google Drive is optional/i);
+    expect(html).not.toMatch(/India/i);
+    expect(html).not.toMatch(/non-commercial/i);
+    expect(html).not.toMatch(/alpha/i);
+    expect(html).not.toMatch(/18\+/);
   });
 
-  it("renders onboarding view with 18+ checkbox and zero DOB/ID/geofence inputs", () => {
+  it("renders Google entry and inline legal notice without a card wrapper when embedded", () => {
+    const html = renderToStaticMarkup(
+      createElement(AuthPanel, { autoLoadSession: false, embedded: true }),
+    );
+    expect(html).toContain('aria-label="Sign in to Lector"');
+    expect(html).toContain("Sign in with Google");
+    expect(html).toContain("Privacy Policy");
+    expect(html).toContain("Terms of Service");
+    expect(html).not.toContain("lector-auth-card");
+    expect(html).not.toContain("rounded-[20px]");
+  });
+
+  it("omits signed-out legal links when hideFootnote is true", () => {
+    const html = renderToStaticMarkup(
+      createElement(AuthPanel, { autoLoadSession: false, embedded: true, hideFootnote: true }),
+    );
+    expect(html).toContain("Sign in with Google");
+    expect(html).not.toContain("Privacy Policy");
+    expect(html).not.toContain("Terms of Service");
+  });
+
+  it("renders ready view directly for authenticated user without age consent screen", () => {
     const html = renderToStaticMarkup(
       createElement(AuthPanel, {
         autoLoadSession: false,
-        initialUser: makeUser({ eligibility: {} }),
+        initialUser: makeUser({ displayName: "Meera", eligibility: {} }),
       }),
     );
-    expect(html).toContain('type="checkbox"');
-    expect(html).toMatch(/18\+/);
-    expect(html).not.toMatch(/date of birth/i);
-    expect(html).not.toMatch(/passport|aadhaar|pan card|id document/i);
-    expect(html).not.toMatch(/geofenc|location permission/i);
+    expect(html).toContain("Welcome, Meera");
+    expect(html).not.toContain("Before you start");
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).not.toMatch(/18\+/);
   });
 
   it("renders ready view with display name, theme preference selector, Drive skip note, and Sign out", () => {
@@ -163,12 +173,13 @@ describe("AuthPanel SSR rendering", () => {
 });
 
 describe("GIS button and prompt moment handling", () => {
-  it("uses official standard outline large signin_with button config", () => {
+  it("uses official standard outline large pill signin_with button config", () => {
     expect(GOOGLE_SIGN_IN_BUTTON_OPTIONS).toEqual({
       type: "standard",
       theme: "outline",
       size: "large",
       text: "signin_with",
+      shape: "pill",
     });
   });
 

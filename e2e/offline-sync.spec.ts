@@ -547,9 +547,6 @@ async function signInAndAttest(page: Page): Promise<void> {
     .getByTestId("google-signin-button-container")
     .getByRole("button", { name: "Sign in with Google" })
     .click();
-  await expect(page.getByRole("heading", { name: "Before you start" })).toBeVisible();
-  await page.getByRole("checkbox", { name: /18\+/i }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 }
 
@@ -1279,9 +1276,6 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     // Switch to Account B and verify zero pending ops leaked from Account A
     currentAccount = ACCOUNT_B;
     await signInBtn.click();
-    await expect(page.getByRole("heading", { name: "Before you start" })).toBeVisible();
-    await page.getByRole("checkbox", { name: /18\+/i }).check();
-    await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 
     await page.getByRole("button", { name: "Sync now" }).click();
