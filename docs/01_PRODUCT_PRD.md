@@ -157,7 +157,7 @@ Metrics must distinguish format-dependent measures. A PDF page and an EPUB perce
 
 ### 6.7 Discovery, rating and review
 
-Initial discovery relies on user-selected interests and curated suggestions rather than a dependency on an external global book catalogue. Users may assign private star ratings and optional written reviews. The initial recommendation system learns preferences from explicit interests and Lector's own available feedback without requiring external catalogue integration.
+Initial discovery relies on user-selected interests, curated suggestions, and a bounded **Open Catalog integration** restricted strictly to public-domain and explicitly open-access, DRM-free sources (`docs/18_OPEN_CATALOG_PRD.md`, `ADR 0018`). Users may browse interest-filtered suggestions (served from seeded/cached metadata with zero live upstream fan-out), search enabled Tier 1 open catalogs (`gutenberg` offline dump/seed, `doab`, `openlibrary_ia` with IA rights verification, `wikisource`), and download/import enabled formats (`epub`, `pdf`, `txt`, `html`) into their own device/Drive storage. Users may assign private star ratings and optional written reviews. No commercial catalogue aggregation, lending/CDL scans, or central Lector ebook binary storage is included.
 
 ### 6.8 Collections and statuses
 
@@ -198,7 +198,7 @@ Create and maintain a format capability matrix covering open/render, navigation,
 ## 8. Product non-goals for initial release
 
 - Circumventing DRM or decrypting protected Kindle books.
-- Full external book-catalogue aggregation.
+- Full external commercial book-catalogue aggregation (restricted strictly to public-domain and open-access, DRM-free sources per `18_OPEN_CATALOG_PRD.md` and `ADR 0018`; no commercial APIs, lending, or CDL).
 - A children-specific product mode.
 - A dedicated parental dashboard or parental controls.
 - Complex age verification or geofencing systems.
