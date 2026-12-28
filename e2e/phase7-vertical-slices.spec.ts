@@ -790,9 +790,10 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await page.getByRole("button", { name: "Save review" }).click();
     await expect.poll(() => state.review?.rating).toBe(4);
 
-    // Close and re-open book to verify persistence
+    // Close and re-open book to verify persistence (lazy-loaded on click)
     await page.getByRole("button", { name: "Back to library" }).click();
     await page.getByRole("button", { name: "Open" }).click();
+    await page.getByRole("button", { name: "Load review" }).click();
     await expect(page.locator('select[name="rating"]')).toHaveValue("4");
     await expect(page.locator('textarea[name="note"]')).toHaveValue(xssNote);
 

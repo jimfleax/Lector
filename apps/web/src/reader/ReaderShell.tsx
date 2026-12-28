@@ -97,6 +97,7 @@ export interface ReaderShellProps {
   readonly review?: BookReview | null;
   readonly reviewSaving?: boolean;
   readonly reviewError?: string | null;
+  readonly onLoadReview?: (bookId: string) => void;
   readonly onSaveReview?: (bookId: string, input: UpsertBookReviewRequest) => void;
 }
 
@@ -121,6 +122,7 @@ export function ReaderShell(props: ReaderShellProps) {
     review = null,
     reviewSaving = false,
     reviewError = null,
+    onLoadReview,
     onSaveReview,
   } = props;
 
@@ -614,6 +616,11 @@ export function ReaderShell(props: ReaderShellProps) {
       )}
       {onSaveReview !== undefined && (
         <div style={{ marginTop: "1rem" }}>
+          {onLoadReview !== undefined && (
+            <button type="button" onClick={() => onLoadReview(book.publicId)}>
+              Load review
+            </button>
+          )}
           <BookReviewCard
             bookId={book.publicId}
             initialReview={review}

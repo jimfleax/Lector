@@ -343,9 +343,29 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     }
   }, [activeTab, autoLoadPhase7, settingsLoaded, refreshSettings]);
 
+  const handleLoadReview = useCallback(
+    (bookId: string) => {
+      setReviewError(null);
+      void fallbackReviewsApi
+        .getBookReview(bookId)
+        .then((loaded) => {
+          setActiveReview(loaded);
+        })
+        .catch(() => {
+          setActiveReview(null);
+        });
+    },
+    [fallbackReviewsApi],
+  );
+
   const activeBookId = activeBook?.publicId ?? null;
   useEffect(() => {
     if (!activeBookId) {
+      setActiveReview(null);
+      setReviewError(null);
+      return;
+    }
+    if (!autoLoadPhase7) {
       setActiveReview(null);
       setReviewError(null);
       return;
@@ -367,7 +387,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeBookId, fallbackReviewsApi]);
+  }, [activeBookId, autoLoadPhase7, fallbackReviewsApi]);
 
   const handleSaveReview = useCallback(
     (bookId: string, input: UpsertBookReviewRequest) => {
@@ -510,6 +530,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             review={activeReview}
             reviewSaving={reviewSaving}
             reviewError={reviewError}
+            onLoadReview={handleLoadReview}
             onSaveReview={handleSaveReview}
           />
           {ai.error !== null && (
