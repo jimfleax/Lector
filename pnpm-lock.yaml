@@ -208,6 +208,9 @@ importers:
       '@lector/persistence':
         specifier: workspace:*
         version: link:../../packages/persistence
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
       google-auth-library:
         specifier: ^11.4.1
         version: 11.4.1(supports-color@7.2.0)

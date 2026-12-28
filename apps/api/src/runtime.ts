@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   AiCircuitBreaker,
   AiUnavailableError,
+  type AccountDeletionExecutorPort,
   type AiAllowlistProvider,
   type AiCacheRepository,
   type AiProvider,
@@ -13,12 +14,18 @@ import {
   type Clock,
   type CollectionMembershipRepository,
   type CollectionRepository,
+  type DeletionJobRepository,
+  type DeletionTokenPort,
+  type DiscoveryCatalogPort,
   type DriveBookSourceRepository,
   type DriveCredentialRepository,
   type DriveDownloadTicketService,
   type DriveOAuthStateService,
   type DriveTokenCipher,
   type DriveUseCaseDeps,
+  type ExportArchiveBuilderPort,
+  type ExportDataSourcePort,
+  type ExportJobRepository,
   type ExternalIdentityRepository,
   type GoogleDriveProvider,
   type GoogleIdTokenVerifier,
@@ -29,6 +36,7 @@ import {
   type ReadingGoalRepository,
   type ReadingProgressRepository,
   type ReadingSessionRepository,
+  type ReviewRepository,
   type SessionRepository,
   type SessionTokenService,
   type SyncConflictRecord,
@@ -45,9 +53,15 @@ import {
   DRIVE_ROOT_FOLDER_NAME,
   type AiAllowlist,
   type AiRetentionClass,
+  type DeletionJobRecord,
+  type DeletionStepName,
+  type DriveProvider,
+  type PublicId,
 } from "@lector/domain";
 import {
+  AnnotationModel,
   BookModel,
+  CollectionModel,
   MongoAiCacheRepository,
   MongoAiUsageRepository,
   MongoAnnotationRepository,
@@ -55,23 +69,47 @@ import {
   MongoBookRepository,
   MongoCollectionMembershipRepository,
   MongoCollectionRepository,
+  MongoDeletionJobRepository,
   MongoDriveCredentialRepository,
+  MongoExportJobRepository,
   MongoExternalIdentityRepository,
   MongoReadingGoalRepository,
   MongoReadingProgressRepository,
   MongoReadingSessionRepository,
+  MongoReviewRepository,
   MongoSessionRepository,
   MongoSyncConflictRepository,
   MongoSyncPullRepository,
   MongoSyncReceiptRepository,
   MongoUserRepository,
   MongoVocabularyEntryRepository,
+  ReadingGoalModel,
+  ReadingProgressModel,
+  ReadingSessionModel,
+  ReviewModel,
+  UserModel,
+  VocabularyEntryModel,
   connectDatabase,
   pingDatabase,
+  purgeUserAiPrivateCache,
+  purgeUserData,
+  purgeUserIdentityAndRecord,
+  purgeUserSessions,
+  purgeUserSyncState,
   toBookRecord,
+  toReadingSessionRecord,
+  toReviewRecord,
+  type AnnotationDoc,
   type BookDoc,
+  type CollectionDoc,
+  type ReadingGoalDoc,
+  type ReadingProgressDoc,
+  type ReadingSessionDoc,
+  type ReviewDoc,
   type SyncConflictRecord as PersistedSyncConflictRecord,
   type SyncReceiptRecord as PersistedSyncReceiptRecord,
+  type UserDoc,
+  type VocabularyEntryDoc,
 } from "@lector/persistence";
 import {
   createDisabledAiAllowlist,
@@ -80,7 +118,9 @@ import {
   loadAiAllowlistFromFile,
 } from "./ai/allowlist-loader.js";
 import { WaterfallAiClient } from "./ai/waterfall-client.js";
+import { createFileDiscoveryCatalogPort } from "./discovery/catalog-loader.js";
 import { GoogleDriveClientError, createGoogleDriveClient } from "./drive/google-drive-client.js";
+import { createFflateZipAdapter } from "./export/fflate-zip-adapter.js";
 import {
   DriveTokenCryptoError,
   createDriveDownloadTicketService,
@@ -147,6 +187,14 @@ export interface CreateAppDeps {
   readonly aiCircuitBreaker?: AiCircuitBreaker | undefined;
   readonly aiQuotaLimits?: AiQuotaLimits | undefined;
   readonly aiDisclosureWarnings?: readonly string[] | undefined;
+  readonly discoveryCatalogPort?: DiscoveryCatalogPort | undefined;
+  readonly reviewRepo?: ReviewRepository | undefined;
+  readonly exportJobRepo?: ExportJobRepository | undefined;
+  readonly exportDataSource?: ExportDataSourcePort | undefined;
+  readonly exportArchiveBuilder?: ExportArchiveBuilderPort | undefined;
+  readonly deletionJobRepo?: DeletionJobRepository | undefined;
+  readonly deletionExecutor?: AccountDeletionExecutorPort | undefined;
+  readonly deletionTokenPort?: DeletionTokenPort | undefined;
   readonly tokenService?: SessionTokenService | undefined;
   readonly pingDb?: ((timeoutMs: number) => Promise<"ok" | "unavailable">) | undefined;
   readonly ensureDbConnected?: ((uri: string) => Promise<unknown>) | undefined;
@@ -215,6 +263,274 @@ export interface ResolvedAiDeps {
   readonly consentVersion: string;
   readonly quotaLimits?: AiQuotaLimits | undefined;
   readonly disclosureWarnings: readonly string[];
+}
+
+export interface ResolvedPhase7Deps {
+  readonly users: UserRepository;
+  readonly books: BookRepository;
+  readonly catalogPort: DiscoveryCatalogPort;
+  readonly reviewRepo: ReviewRepository;
+  readonly exportJobRepo: ExportJobRepository;
+  readonly exportDataSource: ExportDataSourcePort;
+  readonly exportArchiveBuilder: ExportArchiveBuilderPort;
+  readonly deletionJobRepo: DeletionJobRepository;
+  readonly deletionExecutor: AccountDeletionExecutorPort;
+  readonly deletionTokenPort: DeletionTokenPort;
+}
+
+const DEFAULT_DRIVE_PROVIDER: DriveProvider = "google_drive";
+
+function createMongoExportJobAdapter(repo: MongoExportJobRepository): ExportJobRepository {
+  return {
+    create: (job) => repo.create(job),
+    async update(job) {
+      const updated = await repo.update(job.ownerId, job.publicId, {
+        state: job.state,
+        counts: job.counts,
+        ...(job.byteSize !== undefined ? { byteSize: job.byteSize } : {}),
+        ...(job.errorCode !== undefined ? { errorCode: job.errorCode } : {}),
+        ...(job.completedAt !== undefined ? { completedAt: job.completedAt } : {}),
+      });
+      return updated ?? job;
+    },
+    findByOwnerAndPublicId: (ownerId, publicId) => repo.findByOwnerAndPublicId(ownerId, publicId),
+    listByOwner: (ownerId) => repo.listByOwner(ownerId),
+  };
+}
+
+function createMongoDeletionJobAdapter(repo: MongoDeletionJobRepository): DeletionJobRepository {
+  return {
+    create: (job) => repo.create(job),
+    findLatestByAccount: (accountId) => repo.findLatestByAccount(accountId),
+    findByPublicId: (publicId) => repo.findByPublicId(publicId),
+    findByResumeTokenHash: (tokenHash) => repo.findByResumeTokenHash(tokenHash),
+    async update(job) {
+      const updated = await repo.update(job.publicId, {
+        state: job.state,
+        steps: job.steps,
+        ...(job.resumeTokenHash !== undefined ? { resumeTokenHash: job.resumeTokenHash } : {}),
+        ...(job.resumeTokenExpiresAt !== undefined
+          ? { resumeTokenExpiresAt: job.resumeTokenExpiresAt }
+          : {}),
+        ...(job.completedAt !== undefined ? { completedAt: job.completedAt } : {}),
+        updatedAt: job.updatedAt,
+      });
+      return updated ?? job;
+    },
+  };
+}
+
+const defaultDeletionTokenPort: DeletionTokenPort = {
+  generateToken: () => randomBytes(32).toString("base64url"),
+  hashToken: (raw: string) => createHash("sha256").update(raw, "utf8").digest("hex"),
+};
+
+function createMongoExportDataSource(): ExportDataSourcePort {
+  return {
+    async loadUserExportData(ownerId: PublicId) {
+      const [
+        userDoc,
+        bookDocs,
+        collectionDocs,
+        progressDocs,
+        annotationDocs,
+        vocabularyDocs,
+        reviewDocs,
+        goalDocs,
+        sessionDocs,
+      ] = await Promise.all([
+        UserModel.findOne({ publicId: ownerId }).lean<UserDoc>().exec(),
+        BookModel.find({ ownerId, deletedAt: null }).lean<BookDoc[]>().exec(),
+        CollectionModel.find({ ownerId, deletedAt: null }).lean<CollectionDoc[]>().exec(),
+        ReadingProgressModel.find({ ownerId }).lean<ReadingProgressDoc[]>().exec(),
+        AnnotationModel.find({ ownerId, deletedAt: null }).lean<AnnotationDoc[]>().exec(),
+        VocabularyEntryModel.find({ ownerId, deletedAt: null }).lean<VocabularyEntryDoc[]>().exec(),
+        ReviewModel.find({ ownerId }).lean<ReviewDoc[]>().exec(),
+        ReadingGoalModel.find({ ownerId }).lean<ReadingGoalDoc[]>().exec(),
+        ReadingSessionModel.find({ ownerId }).lean<ReadingSessionDoc[]>().exec(),
+      ]);
+
+      const bookTitles = new Map(bookDocs.map((doc) => [doc.publicId, doc.title]));
+
+      const profile: Readonly<Record<string, unknown>> =
+        userDoc === null
+          ? {}
+          : {
+              id: userDoc.publicId,
+              displayName: userDoc.displayName,
+              email: userDoc.email,
+              interests: userDoc.interests,
+              preferences: userDoc.preferences,
+              createdAt: userDoc.createdAt.toISOString(),
+              updatedAt: userDoc.updatedAt.toISOString(),
+            };
+
+      return {
+        profile,
+        books: bookDocs.map((doc) => ({
+          publicId: doc.publicId,
+          title: doc.title,
+          authors: doc.authors,
+          format: doc.format,
+          status: doc.status,
+          language: doc.language,
+          createdAt: doc.createdAt.toISOString(),
+          updatedAt: doc.updatedAt.toISOString(),
+        })),
+        collections: collectionDocs.map((doc) => ({
+          publicId: doc.publicId,
+          name: doc.name,
+          description: doc.description,
+          createdAt: doc.createdAt.toISOString(),
+          updatedAt: doc.updatedAt.toISOString(),
+        })),
+        progress: progressDocs.map((doc) => ({
+          bookId: doc.bookId,
+          format: doc.format,
+          progress: doc.progress,
+          lastReadAt: doc.lastReadAt.toISOString(),
+          updatedAt: doc.updatedAt.toISOString(),
+        })),
+        annotations: annotationDocs.map((doc) => ({
+          publicId: doc.publicId,
+          bookId: doc.bookId,
+          bookTitle: bookTitles.get(doc.bookId),
+          kind: doc.type,
+          quote: doc.selectedText,
+          note: doc.note,
+          color: doc.color,
+          createdAt: doc.createdAt.toISOString(),
+          updatedAt: doc.updatedAt.toISOString(),
+        })),
+        vocabulary: vocabularyDocs.map((doc) => ({
+          publicId: doc.publicId,
+          term: doc.term,
+          language: doc.language,
+          context: doc.context,
+          note: doc.note,
+          aiDefinition: doc.aiDefinition,
+          reviewStatus: doc.reviewStatus,
+          createdAt: doc.createdAt.toISOString(),
+          updatedAt: doc.updatedAt.toISOString(),
+        })),
+        reviews: reviewDocs.map((doc) => toReviewRecord(doc)),
+        goals: goalDocs.map((doc) => ({
+          dailyTargetMinutes: doc.dailyTargetMinutes,
+          weeklyTargetMinutes: doc.weeklyTargetMinutes,
+          dailyTargetPages: doc.dailyTargetPages,
+          weeklyTargetPages: doc.weeklyTargetPages,
+          timezone: doc.timezone,
+          updatedAt: doc.updatedAt.toISOString(),
+        })),
+        sessions: sessionDocs.map((doc) => toReadingSessionRecord(doc)),
+      };
+    },
+  };
+}
+
+function createMongoDeletionExecutor(
+  userRepo: UserRepository,
+  clock: Clock,
+  resolveDriveDeps: () => Promise<ResolvedDriveDeps | null>,
+): AccountDeletionExecutorPort {
+  return {
+    async setUserDeleting(accountId: PublicId) {
+      if (userRepo instanceof MongoUserRepository) {
+        await userRepo.updateStatus(accountId, "deleting", clock.now());
+      } else {
+        await UserModel.findOneAndUpdate(
+          { publicId: accountId },
+          { $set: { status: "deleting", updatedAt: clock.now() } },
+        ).exec();
+      }
+    },
+    async runStep(step: DeletionStepName, job: DeletionJobRecord) {
+      switch (step) {
+        case "sessions": {
+          await purgeUserSessions(job.accountId);
+          return;
+        }
+        case "ai_private_cache": {
+          await purgeUserAiPrivateCache(job.accountId);
+          return;
+        }
+        case "sync_state": {
+          await purgeUserSyncState(job.accountId);
+          return;
+        }
+        case "user_data": {
+          await purgeUserData(job.accountId);
+          return;
+        }
+        case "drive_revoke": {
+          const driveDeps = await resolveDriveDeps();
+          if (driveDeps === null) return;
+          const cred = await driveDeps.driveCredentialRepo.findByUserProvider(
+            job.accountId,
+            DEFAULT_DRIVE_PROVIDER,
+          );
+          if (cred === null || cred.encryptedRefreshToken === null) return;
+          const refreshToken = driveDeps.tokenCipher.decrypt(
+            cred.encryptedRefreshToken,
+            `${job.accountId}:${DEFAULT_DRIVE_PROVIDER}`,
+          );
+          const result = await driveDeps.driveProvider.revokeToken(refreshToken);
+          if (!result.revoked && !result.alreadyRevoked) {
+            throw new Error("DRIVE_REVOKE_FAILED");
+          }
+          await driveDeps.driveCredentialRepo.deleteByUserProvider(
+            job.accountId,
+            DEFAULT_DRIVE_PROVIDER,
+          );
+          return;
+        }
+        case "drive_managed_files": {
+          if (!job.confirmDeleteManagedDriveFiles) return;
+          const driveDeps = await resolveDriveDeps();
+          if (driveDeps === null) return;
+          const cred = await driveDeps.driveCredentialRepo.findByUserProvider(
+            job.accountId,
+            DEFAULT_DRIVE_PROVIDER,
+          );
+          if (cred === null || cred.encryptedRefreshToken === null) return;
+          const books = await BookModel.find({
+            ownerId: job.accountId,
+            "sources.kind": "google_drive",
+            "sources.isLectorManaged": true,
+          })
+            .lean<BookDoc[]>()
+            .exec();
+          const managedFileIds = new Set<string>();
+          for (const book of books) {
+            for (const source of book.sources) {
+              if (
+                source.kind === "google_drive" &&
+                source.isLectorManaged === true &&
+                typeof source.driveFileId === "string" &&
+                source.driveFileId.length > 0
+              ) {
+                managedFileIds.add(source.driveFileId);
+              }
+            }
+          }
+          if (managedFileIds.size === 0) return;
+          const refreshToken = driveDeps.tokenCipher.decrypt(
+            cred.encryptedRefreshToken,
+            `${job.accountId}:${DEFAULT_DRIVE_PROVIDER}`,
+          );
+          const { accessToken } = await driveDeps.driveProvider.refreshAccessToken(refreshToken);
+          for (const fileId of managedFileIds) {
+            await driveDeps.driveProvider.deleteFile(accessToken, fileId);
+          }
+          return;
+        }
+        case "identity_and_user": {
+          await purgeUserIdentityAndRecord(job.accountId);
+          return;
+        }
+      }
+    },
+  };
 }
 
 const defaultHashService: HashService = {
@@ -1090,6 +1406,7 @@ export interface LazyRuntime {
   readonly resolveSyncDeps: () => Promise<ResolvedSyncDeps | null>;
   readonly resolveDriveDeps: () => Promise<ResolvedDriveDeps | null>;
   readonly resolveAiDeps: () => Promise<ResolvedAiDeps>;
+  readonly resolvePhase7Deps: () => Promise<ResolvedPhase7Deps | null>;
   readonly checkDatabaseHealth: (
     timeoutMs: number,
   ) => Promise<"ok" | "unavailable" | "unconfigured">;
@@ -1143,6 +1460,13 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   let cachedDriveProvider: { cacheKey: string; provider: GoogleDriveProvider } | undefined;
   let cachedMongoAiCacheRepo: AiCacheRepository | undefined;
   let cachedMongoAiUsageRepo: AiUsageRepository | undefined;
+  let cachedDiscoveryCatalogPort: DiscoveryCatalogPort | undefined;
+  let cachedMongoReviewRepo: ReviewRepository | undefined;
+  let cachedMongoExportJobRepo: ExportJobRepository | undefined;
+  let cachedMongoExportDataSource: ExportDataSourcePort | undefined;
+  let cachedExportArchiveBuilder: ExportArchiveBuilderPort | undefined;
+  let cachedMongoDeletionJobRepo: DeletionJobRepository | undefined;
+  let cachedMongoDeletionExecutor: AccountDeletionExecutorPort | undefined;
   const aiCircuitBreaker = deps.aiCircuitBreaker ?? new AiCircuitBreaker();
   let cachedTokenService: { secret: string; service: SessionTokenService } | undefined;
   let cachedVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
@@ -1650,6 +1974,78 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     };
   };
 
+  const resolvePhase7Deps = async (): Promise<ResolvedPhase7Deps | null> => {
+    const config = getConfig();
+    const needsMongo =
+      deps.userRepo === undefined ||
+      deps.bookRepo === undefined ||
+      deps.reviewRepo === undefined ||
+      deps.exportJobRepo === undefined ||
+      deps.exportDataSource === undefined ||
+      deps.deletionJobRepo === undefined ||
+      deps.deletionExecutor === undefined;
+
+    if (needsMongo) {
+      if (config.mongodbUri === undefined) {
+        return null;
+      }
+      await ensureDbConnected(config.mongodbUri);
+    }
+
+    let catalogPort = deps.discoveryCatalogPort;
+    if (catalogPort === undefined) {
+      cachedDiscoveryCatalogPort ??= createFileDiscoveryCatalogPort();
+      catalogPort = cachedDiscoveryCatalogPort;
+    }
+    let reviewRepo = deps.reviewRepo;
+    if (reviewRepo === undefined) {
+      cachedMongoReviewRepo ??= new MongoReviewRepository();
+      reviewRepo = cachedMongoReviewRepo;
+    }
+    let exportJobRepo = deps.exportJobRepo;
+    if (exportJobRepo === undefined) {
+      cachedMongoExportJobRepo ??= createMongoExportJobAdapter(new MongoExportJobRepository());
+      exportJobRepo = cachedMongoExportJobRepo;
+    }
+    let exportDataSource = deps.exportDataSource;
+    if (exportDataSource === undefined) {
+      cachedMongoExportDataSource ??= createMongoExportDataSource();
+      exportDataSource = cachedMongoExportDataSource;
+    }
+    let exportArchiveBuilder = deps.exportArchiveBuilder;
+    if (exportArchiveBuilder === undefined) {
+      cachedExportArchiveBuilder ??= createFflateZipAdapter();
+      exportArchiveBuilder = cachedExportArchiveBuilder;
+    }
+    let deletionJobRepo = deps.deletionJobRepo;
+    if (deletionJobRepo === undefined) {
+      cachedMongoDeletionJobRepo ??= createMongoDeletionJobAdapter(
+        new MongoDeletionJobRepository(),
+      );
+      deletionJobRepo = cachedMongoDeletionJobRepo;
+    }
+    const users = getUserRepo();
+    let deletionExecutor = deps.deletionExecutor;
+    if (deletionExecutor === undefined) {
+      cachedMongoDeletionExecutor ??= createMongoDeletionExecutor(users, clock, resolveDriveDeps);
+      deletionExecutor = cachedMongoDeletionExecutor;
+    }
+    const deletionTokenPort = deps.deletionTokenPort ?? defaultDeletionTokenPort;
+
+    return {
+      users,
+      books: getBookRepo(),
+      catalogPort,
+      reviewRepo,
+      exportJobRepo,
+      exportDataSource,
+      exportArchiveBuilder,
+      deletionJobRepo,
+      deletionExecutor,
+      deletionTokenPort,
+    };
+  };
+
   const checkDatabaseHealth = async (
     timeoutMs: number,
   ): Promise<"ok" | "unavailable" | "unconfigured"> => {
@@ -1686,6 +2082,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     resolveSyncDeps,
     resolveDriveDeps,
     resolveAiDeps,
+    resolvePhase7Deps,
     checkDatabaseHealth,
   };
 }
