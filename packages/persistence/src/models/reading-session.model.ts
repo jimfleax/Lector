@@ -69,6 +69,10 @@ readingSessionSchema.index(
   { ownerId: 1, bookId: 1, startedAt: -1 },
   { name: "idx_sessions_owner_book_started" },
 );
+readingSessionSchema.index(
+  { ownerId: 1, updatedAt: 1, publicId: 1 },
+  { name: "idx_sessions_owner_updated_public_asc" },
+);
 
 export const ReadingSessionModel: Model<ReadingSessionDoc> =
   (mongoose.models.ReadingSession as Model<ReadingSessionDoc> | undefined) ??

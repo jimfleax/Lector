@@ -33,6 +33,10 @@ export const collectionSchema = new Schema<CollectionDoc>(
 
 collectionSchema.index({ ownerId: 1, updatedAt: -1 }, { name: "idx_collections_owner_updated" });
 collectionSchema.index(
+  { ownerId: 1, updatedAt: 1, publicId: 1 },
+  { name: "idx_collections_owner_updated_public_asc" },
+);
+collectionSchema.index(
   { ownerId: 1, publicId: 1 },
   { unique: true, name: "uniq_collections_owner_public_id" },
 );

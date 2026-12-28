@@ -67,7 +67,6 @@ const ApiEnvSchema = z
     // Phase-gated optional fields (validated when non-empty)
     MONGODB_URI: mongoUriSchema,
     SESSION_SECRET: sessionSecretSchema,
-    COOKIE_DOMAIN: optionalString,
     GOOGLE_CLIENT_ID: optionalString,
     GOOGLE_CLIENT_SECRET: optionalString,
     GOOGLE_DRIVE_REDIRECT_URI: optionalUrl,

@@ -41,10 +41,16 @@ import {
   shouldUseSecureCookies,
 } from "./runtime.js";
 import {
+  buildAllowedOrigins,
   buildClearCsrfCookie,
   buildClearSessionCookie,
+  buildCorsMiddleware,
   buildCsrfCookie,
+  buildSecurityHeadersMiddleware,
   buildSessionCookie,
+  classifyRateLimitGroup,
+  createSlidingWindowRateLimiter,
+  extractClientIp,
   generateOpaqueToken,
   getCsrfCookieName,
   getSessionCookieName,
@@ -337,6 +343,53 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
     await next();
     c.header("X-Request-Id", requestId);
   });
+
+  // SEC-01: Global HTTP security headers (resolved lazily so import never fails on missing prod env).
+  instance.use("*", async (c, next) => {
+    const config = runtime.getConfig();
+    const useHsts =
+      isStrictProduction(config) ||
+      config.apiBaseUrl.startsWith("https://") ||
+      config.webOrigin.startsWith("https://");
+    const middleware = buildSecurityHeadersMiddleware(useHsts);
+    return middleware(c, next);
+  });
+
+  // SEC-02: Explicit allowlist CORS middleware (never `*`).
+  instance.use("*", async (c, next) => {
+    const config = runtime.getConfig();
+    const allowedOrigins = buildAllowedOrigins(config.webOrigin, isStrictProduction(config));
+    const middleware = buildCorsMiddleware(allowedOrigins);
+    return middleware(c, next);
+  });
+
+  // SEC-03: In-memory sliding-window HTTP rate limiter (per-instance caveat on serverless).
+  const rateLimiter =
+    deps?.rateLimiter === undefined ? createSlidingWindowRateLimiter() : deps.rateLimiter;
+  if (rateLimiter !== null) {
+    instance.use("*", async (c, next) => {
+      const group = classifyRateLimitGroup(c.req.method, c.req.path);
+      if (group === null) {
+        return next();
+      }
+      const decision = rateLimiter.check(extractClientIp(c), group);
+      if (!decision.allowed) {
+        const requestId = resolveRequestId(c);
+        c.header("Retry-After", String(decision.retryAfterSeconds));
+        return c.json(
+          {
+            error: {
+              code: "RATE_LIMITED",
+              message: "Too many requests. Please try again later.",
+              requestId,
+            },
+          },
+          429,
+        );
+      }
+      return next();
+    });
+  }
 
   instance.notFound((c) => {
     const requestId = resolveRequestId(c);

@@ -156,7 +156,7 @@ export function createDesktopMainHandlers(
     getAuthStorageStatus: async () => credentialStore.getStorageStatus(),
     startOAuth: async () => {
       const clientId = googleDesktopClientId?.trim();
-      if (!clientId) {
+      if (!clientId || !onOAuthCallback) {
         return {
           status: "unconfigured",
           errorCode: "OAUTH_NOT_CONFIGURED",

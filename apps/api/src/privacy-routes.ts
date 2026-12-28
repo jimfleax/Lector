@@ -58,7 +58,7 @@ const patchPrivacyRoute = createRoute({
     },
     400: { description: "Validation error", content: errorContent },
     401: { description: "Authentication required", content: errorContent },
-    403: { description: "CSRF rejected or account deleting", content: errorContent },
+    403: { description: "CSRF rejected", content: errorContent },
     404: { description: "User not found", content: errorContent },
     503: { description: "Service not configured", content: errorContent },
   },
@@ -69,20 +69,6 @@ function unauthResponse(c: AppContext, resolveRequestId: (c: AppContext) => stri
   return c.json(
     { error: { code: "UNAUTHENTICATED" as const, message: "Authentication required.", requestId } },
     401,
-  );
-}
-
-function accountDeletingResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
-  const requestId = resolveRequestId(c);
-  return c.json(
-    {
-      error: {
-        code: "ACCOUNT_UNAVAILABLE" as const,
-        message: "Account is pending deletion.",
-        requestId,
-      },
-    },
-    403,
   );
 }
 
@@ -130,9 +116,6 @@ export function registerPrivacyRoutes(
       return sessionCheck.response;
     }
     if (MUTATING_METHODS.has(c.req.method)) {
-      if (sessionCheck.active.user.status === "deleting") {
-        return accountDeletingResponse(c, resolveRequestId);
-      }
       const csrfResult = helpers.checkDoubleSubmitCsrf(
         c,
         sessionCheck.config.webOrigin,

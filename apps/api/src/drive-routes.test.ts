@@ -780,4 +780,36 @@ describe("Google Drive API routes", () => {
 
     expect(stores.driveCredsByKey.get(`${alice.userId}:${DRIVE_PROVIDER}`)).toBeUndefined();
   });
+
+  it("rejects oversized Drive uploads pre-buffer with 413 PAYLOAD_TOO_LARGE ErrorEnvelope", async () => {
+    const { app, stores, signIn, connectDriveFor } = createTestHarness();
+    const alice = await signIn("alice-token");
+    await connectDriveFor(alice);
+    const bookId = randomUUID();
+    stores.booksByKey.set(`${alice.userId}:${bookId}`, {
+      publicId: bookId,
+      ownerId: alice.userId,
+      title: "Large Book",
+      authors: [],
+      format: "epub",
+      sources: [],
+      status: "want_to_read",
+      createdAt: new Date("2026-12-27T10:00:00Z"),
+      updatedAt: new Date("2026-12-27T10:00:00Z"),
+      schemaVersion: 1,
+    });
+
+    const res = await app.request(`/api/v1/integrations/google-drive/books/${bookId}/upload`, {
+      method: "POST",
+      headers: {
+        ...alice.authHeaders,
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(52 * 1024 * 1024),
+      },
+      body: new Uint8Array([1, 2, 3]),
+    });
+    expect(res.status).toBe(413);
+    const body = ErrorEnvelopeSchema.parse(await res.json());
+    expect(body.error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
 });
