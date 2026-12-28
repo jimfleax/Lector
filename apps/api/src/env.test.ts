@@ -12,7 +12,6 @@ describe("parseApiEnv", () => {
     expect(dev.PORT).toBe(3001);
     expect(dev.API_BASE_URL).toBe("http://localhost:3001");
     expect(dev.WEB_ORIGIN).toBe("http://localhost:5173");
-    expect(dev.OPENROUTER_BASE_URL).toBe("https://openrouter.ai/api/v1");
     expect(dev.DRIVE_TOKEN_KEY_VERSION).toBe("v1");
     expect(dev.DRIVE_TOKEN_ENCRYPTION_KEY_PREV).toBeUndefined();
 
@@ -35,7 +34,6 @@ describe("parseApiEnv", () => {
       MONGODB_URI: "",
       SESSION_SECRET: "",
       DRIVE_TOKEN_ENCRYPTION_KEY: "",
-      OPENROUTER_API_KEY: "",
       R2_ACCOUNT_ID: "",
     });
     expect(env.API_BASE_URL).toBe("https://api.lector.example");
@@ -68,8 +66,6 @@ describe("parseApiEnv", () => {
       MISTRAL_API_KEY: "mistral-key",
       CLOUDFLARE_ACCOUNT_ID: "cf-account-id",
       CLOUDFLARE_AI_API_TOKEN: "cf-ai-token",
-      OPENROUTER_API_KEY: "or-key",
-      OPENROUTER_BASE_URL: "https://openrouter.ai/api/v1",
       R2_ACCOUNT_ID: "acct",
       R2_ACCESS_KEY_ID: "access",
       R2_SECRET_ACCESS_KEY: "r2-secret",
