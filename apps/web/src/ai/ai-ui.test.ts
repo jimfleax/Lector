@@ -4,7 +4,7 @@ import {
   type AiResponseData,
   type AiUsageData,
 } from "@lector/contracts";
-import type { LocalAiCache, LocalAiCacheKeyInput, LocalAiCacheValue } from "@lector/platform-web";
+import type { LocalAiCacheKeyInput, LocalAiCacheValue } from "@lector/platform-web";
 import { buildLocalAiCacheKey } from "@lector/platform-web";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";

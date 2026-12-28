@@ -211,7 +211,7 @@ export function registerActivityRoutes(
 ): void {
   const { runtime, resolveRequestId } = helpers;
 
-  const activityGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+  const activityGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
     const sessionCheck = await helpers.requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;

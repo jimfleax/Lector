@@ -145,6 +145,10 @@ import {
 } from "./catalog/safe-outbound-fetcher.js";
 import { loadGutenbergSeedCatalogEntries } from "./catalog/seed-loader.js";
 import { createFileDiscoveryCatalogPort } from "./discovery/catalog-loader.js";
+import {
+  type ReadingQuoteService,
+  createReadingQuoteService,
+} from "./discovery/reading-quote-service.js";
 import { GoogleDriveClientError, createGoogleDriveClient } from "./drive/google-drive-client.js";
 import { createFflateZipAdapter } from "./export/fflate-zip-adapter.js";
 import {
@@ -184,6 +188,8 @@ export interface AppConfig {
   readonly mistralApiKey?: string | undefined;
   readonly cloudflareAccountId?: string | undefined;
   readonly cloudflareAiApiToken?: string | undefined;
+  readonly apiNinjasApiKey?: string | undefined;
+  readonly apiNinjasQuoteCategory?: string | undefined;
   readonly aiAllowlistPath?: string | undefined;
   readonly isSecureCookies?: boolean | undefined;
 }
@@ -223,6 +229,7 @@ export interface CreateAppDeps {
   readonly aiQuotaLimits?: AiQuotaLimits | undefined;
   readonly aiDisclosureWarnings?: readonly string[] | undefined;
   readonly discoveryCatalogPort?: DiscoveryCatalogPort | undefined;
+  readonly readingQuoteService?: ReadingQuoteService | undefined;
   readonly catalogEntryRepo?: CatalogEntryRepository | undefined;
   readonly catalogCacheRepo?: CatalogQueryCacheRepository | undefined;
   readonly catalogProviderStateRepo?: CatalogProviderStateRepository | undefined;
@@ -241,6 +248,7 @@ export interface CreateAppDeps {
   readonly tokenService?: SessionTokenService | undefined;
   readonly pingDb?: ((timeoutMs: number) => Promise<"ok" | "unavailable">) | undefined;
   readonly ensureDbConnected?: ((uri: string) => Promise<unknown>) | undefined;
+  readonly isShuttingDown?: (() => boolean) | undefined;
   readonly clock?: Clock | undefined;
   readonly idGenerator?: IdGenerator | undefined;
   readonly logger?: LoggerPort | undefined;
@@ -1539,6 +1547,9 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     overrides?.cloudflareAccountId ?? nonEmpty(process.env.CLOUDFLARE_ACCOUNT_ID);
   const cloudflareAiApiToken =
     overrides?.cloudflareAiApiToken ?? nonEmpty(process.env.CLOUDFLARE_AI_API_TOKEN);
+  const apiNinjasApiKey = overrides?.apiNinjasApiKey ?? nonEmpty(process.env.API_NINJAS_API_KEY);
+  const apiNinjasQuoteCategory =
+    overrides?.apiNinjasQuoteCategory ?? nonEmpty(process.env.API_NINJAS_QUOTE_CATEGORY);
   const aiAllowlistPath = overrides?.aiAllowlistPath;
 
   return {
@@ -1560,6 +1571,8 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     mistralApiKey,
     cloudflareAccountId,
     cloudflareAiApiToken,
+    apiNinjasApiKey,
+    apiNinjasQuoteCategory,
     aiAllowlistPath,
     isSecureCookies: overrides?.isSecureCookies,
   };
@@ -1665,6 +1678,7 @@ export interface LazyRuntime {
   readonly resolveAiDeps: () => Promise<ResolvedAiDeps>;
   readonly resolveCatalogDeps: () => Promise<ResolvedCatalogDeps | null>;
   readonly resolvePhase7Deps: () => Promise<ResolvedPhase7Deps | null>;
+  readonly getReadingQuoteService: () => ReadingQuoteService;
   readonly checkDatabaseHealth: (
     timeoutMs: number,
   ) => Promise<"ok" | "unavailable" | "unconfigured">;
@@ -1690,7 +1704,24 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   const clock: Clock = deps.clock ?? { now: () => new Date() };
   const idGenerator: IdGenerator = deps.idGenerator ?? { generate: () => randomUUID() };
   const logger: LoggerPort = deps.logger ?? createDefaultLogger();
-  const ensureDbConnected = deps.ensureDbConnected ?? connectDatabase;
+  const dbLogger = {
+    info: (message: string) => logger.info("mongodb_connection", { message }),
+    warn: (message: string) => logger.warn("mongodb_connection", { message }),
+    error: (message: string | Error) =>
+      logger.error("mongodb_connection", {
+        message: message instanceof Error ? message.message : message,
+      }),
+  };
+  const ensureDbConnected =
+    deps.ensureDbConnected ??
+    ((uri: string) => {
+      const config = getConfig();
+      const runtimeMode =
+        config.vercelEnv !== undefined || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+          ? "serverless"
+          : "stateful";
+      return connectDatabase(uri, { runtime: runtimeMode, logger: dbLogger });
+    });
 
   let cachedMongoUserRepo: UserRepository | undefined;
   let cachedMongoIdentityRepo: ExternalIdentityRepository | undefined;
@@ -2487,6 +2518,9 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   const checkDatabaseHealth = async (
     timeoutMs: number,
   ): Promise<"ok" | "unavailable" | "unconfigured"> => {
+    if (deps.isShuttingDown?.()) {
+      return "unavailable";
+    }
     if (deps.pingDb !== undefined) {
       try {
         return await withTimeout(deps.pingDb(timeoutMs), timeoutMs);
@@ -2508,6 +2542,24 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     }
   };
 
+  let cachedReadingQuoteService: ReadingQuoteService | undefined;
+
+  const getReadingQuoteService = (): ReadingQuoteService => {
+    if (deps.readingQuoteService !== undefined) {
+      return deps.readingQuoteService;
+    }
+    if (cachedReadingQuoteService === undefined) {
+      const config = getConfig();
+      cachedReadingQuoteService = createReadingQuoteService({
+        apiKey: config.apiNinjasApiKey,
+        categoryOverride: config.apiNinjasQuoteCategory,
+        clock,
+        logger,
+      });
+    }
+    return cachedReadingQuoteService;
+  };
+
   return {
     getConfig,
     clock,
@@ -2523,6 +2575,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     resolveAiDeps,
     resolveCatalogDeps,
     resolvePhase7Deps,
+    getReadingQuoteService,
     checkDatabaseHealth,
   };
 }

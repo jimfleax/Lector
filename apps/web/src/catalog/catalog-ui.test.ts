@@ -403,8 +403,9 @@ describe("useCatalog & import pipeline", () => {
     });
 
     expect(result.book.publicId).toBe(BOOK_ID);
-    expect(callOrder).toEqual(["download", "validate", "store", "import"]);
+    expect(callOrder).toEqual(["download", "validate", "import", "store"]);
     expect(fileStore.saveFile).toHaveBeenCalledTimes(1);
+    expect(fileStore.saveFile).toHaveBeenCalledWith(BOOK_ID, expect.any(File));
     expect(apiClient.importCatalogBook).toHaveBeenCalledTimes(1);
   });
 

@@ -359,7 +359,11 @@ describe("POST /api/v1/auth/google/desktop-exchange", () => {
     expect(cookies.some((c) => c.startsWith(`${CSRF_COOKIE_INSECURE}=`))).toBe(true);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0]!;
+    const firstCall = fetchMock.mock.calls[0];
+    if (!firstCall) {
+      throw new Error("Expected fetch call");
+    }
+    const [url, init] = firstCall;
     expect(url).toBe(GOOGLE_OAUTH_TOKEN_URL);
     expect(init?.method).toBe("POST");
     expect(init?.redirect).toBe("error");

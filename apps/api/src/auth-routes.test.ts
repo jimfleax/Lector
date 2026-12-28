@@ -647,5 +647,19 @@ describe("auth and user routes (T1.8)", () => {
     const prodBody = HealthEnvelopeSchema.parse(await prodRes.json());
     expect(prodBody.data.status).toBe("degraded");
     expect(prodBody.data.checks).toEqual({ database: "unconfigured" });
+
+    // shutting down -> 503 immediately without calling pingDb
+    const pingSpy = vi.fn(async () => "ok" as const);
+    const drainingApp = createApp({
+      config: { nodeEnv: "test" },
+      pingDb: pingSpy,
+      isShuttingDown: () => true,
+    });
+    const drainingRes = await drainingApp.request("/api/v1/health/ready");
+    expect(drainingRes.status).toBe(503);
+    expect(HealthEnvelopeSchema.parse(await drainingRes.json()).data.checks).toEqual({
+      database: "unavailable",
+    });
+    expect(pingSpy).not.toHaveBeenCalled();
   });
 });

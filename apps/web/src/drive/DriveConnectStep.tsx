@@ -4,15 +4,16 @@ import { Reveal } from "@/components/ui/motion-primitives.js";
 export interface DriveConnectStepProps {
   readonly busy?: boolean;
   readonly error?: string | null;
+  readonly unavailable?: boolean;
   readonly onConnect: () => void;
   readonly onSkip: () => void;
 }
 
 export function DriveConnectStep(props: DriveConnectStepProps) {
-  const { busy = false, error = null, onConnect, onSkip } = props;
+  const { busy = false, error = null, unavailable = false, onConnect, onSkip } = props;
 
   return (
-    <Reveal className="mx-auto w-full max-w-[1000px] font-sans text-[var(--foreground)]">
+    <Reveal className="mx-auto w-full max-w-[1200px] font-sans text-[var(--foreground)]">
       <section
         aria-label="Connect Google Drive"
         className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
@@ -36,20 +37,41 @@ export function DriveConnectStep(props: DriveConnectStepProps) {
           scans unrelated Drive files.
         </p>
 
-        {error && (
+        {unavailable ? (
           <p
-            role="alert"
-            className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] text-[var(--destructive)]"
+            role="status"
+            className="m-0 rounded-[12px] bg-[var(--background)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
           >
-            {error}
+            {error ??
+              "Google Drive is currently unavailable. You can keep reading and managing local files."}
           </p>
+        ) : (
+          error && (
+            <p
+              role="alert"
+              className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] text-[var(--destructive)]"
+            >
+              {error}
+            </p>
+          )
         )}
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button type="button" variant="default" disabled={busy} onClick={onConnect}>
+          <Button
+            type="button"
+            variant={unavailable ? "secondary" : "default"}
+            disabled={busy || unavailable}
+            title={unavailable ? "Google Drive is currently unavailable" : undefined}
+            onClick={onConnect}
+          >
             Connect Google Drive
           </Button>
-          <Button type="button" variant="ghost" disabled={busy} onClick={onSkip}>
+          <Button
+            type="button"
+            variant={unavailable ? "default" : "ghost"}
+            disabled={busy}
+            onClick={onSkip}
+          >
             Skip for now
           </Button>
         </div>

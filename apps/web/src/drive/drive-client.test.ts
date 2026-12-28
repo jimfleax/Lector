@@ -323,7 +323,10 @@ describe("downloadDriveBook", () => {
     expect(result.byteLength).toBe(content.byteLength);
     expect(progressEvents[progressEvents.length - 1]).toBe(content.byteLength);
     const saved = await fileStore.getFileAsync(BOOK_ID);
-    expect(new TextDecoder().decode(await saved!.arrayBuffer())).toBe(
+    if (!saved) {
+      throw new Error("Expected saved file");
+    }
+    expect(new TextDecoder().decode(await saved.arrayBuffer())).toBe(
       "Hello Lector offline book content!",
     );
     expect((await fileStore.getBinaryMeta(BOOK_ID))?.status).toBe("downloaded");
@@ -372,7 +375,10 @@ describe("downloadDriveBook", () => {
     ).rejects.toThrow(DriveDownloadError);
 
     const afterTruncated = await fileStore.getFileAsync(BOOK_ID);
-    expect(new TextDecoder().decode(await afterTruncated!.arrayBuffer())).toBe(
+    if (!afterTruncated) {
+      throw new Error("Expected file after truncated download");
+    }
+    expect(new TextDecoder().decode(await afterTruncated.arrayBuffer())).toBe(
       "Original valid book copy",
     );
 
@@ -390,7 +396,10 @@ describe("downloadDriveBook", () => {
     ).rejects.toThrow(DriveDownloadError);
 
     const afterCancel = await fileStore.getFileAsync(BOOK_ID);
-    expect(new TextDecoder().decode(await afterCancel!.arrayBuffer())).toBe(
+    if (!afterCancel) {
+      throw new Error("Expected file after cancelled download");
+    }
+    expect(new TextDecoder().decode(await afterCancel.arrayBuffer())).toBe(
       "Original valid book copy",
     );
     expect((await opfsBackend.listFiles("tmp")).length).toBe(0);

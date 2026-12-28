@@ -781,6 +781,37 @@ describe("Google Drive API routes", () => {
     expect(stores.driveCredsByKey.get(`${alice.userId}:${DRIVE_PROVIDER}`)).toBeUndefined();
   });
 
+  it("redirects GET OAuth callback cleanly to webOrigin/#/drive without requiring session", async () => {
+    const { app } = createTestHarness();
+
+    const okRes = await app.request(
+      "/api/v1/integrations/google-drive/callback?code=auth-code-1&state=signed-state-1",
+      { method: "GET", redirect: "manual" },
+    );
+    expect(okRes.status).toBe(302);
+    expect(okRes.headers.get("location")).toBe(
+      "http://localhost:5173/?drive_code=auth-code-1&drive_state=signed-state-1#/drive",
+    );
+
+    const deniedRes = await app.request(
+      "/api/v1/integrations/google-drive/callback?error=access_denied",
+      { method: "GET", redirect: "manual" },
+    );
+    expect(deniedRes.status).toBe(302);
+    expect(deniedRes.headers.get("location")).toBe(
+      "http://localhost:5173/?drive_error=access_denied#/drive",
+    );
+
+    const missingRes = await app.request("/api/v1/integrations/google-drive/callback", {
+      method: "GET",
+      redirect: "manual",
+    });
+    expect(missingRes.status).toBe(302);
+    expect(missingRes.headers.get("location")).toBe(
+      "http://localhost:5173/?drive_error=missing_code#/drive",
+    );
+  });
+
   it("rejects oversized Drive uploads pre-buffer with 413 PAYLOAD_TOO_LARGE ErrorEnvelope", async () => {
     const { app, stores, signIn, connectDriveFor } = createTestHarness();
     const alice = await signIn("alice-token");

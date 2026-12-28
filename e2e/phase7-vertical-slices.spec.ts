@@ -812,7 +812,7 @@ test.describe("Phase 7 vertical slices E2E", () => {
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.locator('input[name="personalizedHome"]').uncheck();
-    await page.getByRole("button", { name: "Save privacy settings" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
     await expect.poll(() => state.privacy.personalizedHome).toBe(false);
 
     await page.getByRole("button", { name: "Home", exact: true }).click();
@@ -880,7 +880,7 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await expect(page.getByText(/excluded by default/i)).toBeVisible();
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download data export (ZIP)" }).click();
+    await page.getByRole("button", { name: "Download my data" }).click();
     const download = await downloadPromise;
     const filePath = await download.path();
     expect(filePath).not.toBeNull();
@@ -913,22 +913,24 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await signInAndAttest(page);
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Clear local device cache" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Remove saved books from this device" }),
+    ).toBeVisible();
     await expect(page.getByText(BACKUP_DISCLOSURE)).toBeVisible();
 
     await page.locator('input[name="confirmAccountDeletion"]').check();
     await expect(page.locator('input[name="confirmDeleteManagedDriveFiles"]')).not.toBeChecked();
-    await page.getByRole("button", { name: "Delete account" }).click();
+    await page.getByRole("button", { name: "Delete my account" }).click();
 
-    await expect(page.getByText("drive_revoke", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Resume deletion" })).toBeVisible();
+    await expect(page.getByText("Disconnect Google Drive", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     expect(state.startDeletionRequests).toHaveLength(1);
     expect(state.startDeletionRequests[0]?.body.confirmDeleteManagedDriveFiles).toBe(false);
 
-    await page.getByRole("button", { name: "Resume deletion" }).click();
+    await page.getByRole("button", { name: "Try again" }).click();
     await expect.poll(() => state.resumeDeletionRequests.length).toBe(1);
     expect(state.resumeDeletionRequests[0]?.resumeHeader).toBe(DELETION_RESUME_TOKEN);
-    await expect(page.getByRole("button", { name: "Resume deletion" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
   });
 
   test("Account deletion sends confirmDeleteManagedDriveFiles=true when explicitly checked", async ({
@@ -942,7 +944,7 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.locator('input[name="confirmAccountDeletion"]').check();
     await page.locator('input[name="confirmDeleteManagedDriveFiles"]').check();
-    await page.getByRole("button", { name: "Delete account" }).click();
+    await page.getByRole("button", { name: "Delete my account" }).click();
 
     await expect.poll(() => state.startDeletionRequests.length).toBe(1);
     expect(state.startDeletionRequests[0]?.body.confirmDeleteManagedDriveFiles).toBe(true);
@@ -960,7 +962,7 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await page.locator('input[name="includeAiHistoryInExport"]').check();
     await page.locator('input[name="minimalDiagnosticsOnly"]').uncheck();
     await page.locator('input[name="shareAnonymousCrashReports"]').check();
-    await page.getByRole("button", { name: "Save privacy settings" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
 
     await expect.poll(() => state.privacyRequests.length).toBe(1);
     expect(state.privacyRequests[0]?.csrfHeader).toBe(TEST_CSRF_TOKEN);

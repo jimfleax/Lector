@@ -207,11 +207,12 @@ function createInMemoryStores() {
       if (options.bookId !== undefined) {
         items = items.filter((s) => s.bookId === options.bookId);
       }
-      if (options.from !== undefined) {
-        items = items.filter((s) => s.startedAt.getTime() >= options.from!.getTime());
+      const { from, to } = options;
+      if (from !== undefined) {
+        items = items.filter((s) => s.startedAt.getTime() >= from.getTime());
       }
-      if (options.to !== undefined) {
-        items = items.filter((s) => s.startedAt.getTime() <= options.to!.getTime());
+      if (to !== undefined) {
+        items = items.filter((s) => s.startedAt.getTime() <= to.getTime());
       }
       items.sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
       return items;

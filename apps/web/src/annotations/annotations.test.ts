@@ -373,7 +373,7 @@ describe("AnnotationsReviewView", () => {
     expect(html).toContain("var(--surface-soft)");
     expect(html).toContain("var(--font-display)");
     expect(html).toContain("var(--font-serif)");
-    expect(html).toContain("max-w-[1000px]");
+    expect(html).toContain("max-w-[1200px]");
     expect(html).toContain("tabular-nums");
     expect(html).toContain("Load more");
     expect(html).toContain("Jump");

@@ -4385,6 +4385,34 @@
                                   "minLength": 2,
                                   "type": "string"
                                 },
+                                "offlineRetentionDays": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        3
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        7
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        14
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        30
+                                      ],
+                                      "type": "number"
+                                    }
+                                  ]
+                                },
                                 "privacy": {
                                   "allOf": [
                                     {
@@ -4865,6 +4893,34 @@
                                   "maxLength": 35,
                                   "minLength": 2,
                                   "type": "string"
+                                },
+                                "offlineRetentionDays": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        3
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        7
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        14
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        30
+                                      ],
+                                      "type": "number"
+                                    }
+                                  ]
                                 },
                                 "privacy": {
                                   "allOf": [
@@ -5525,6 +5581,34 @@
                                       "minLength": 2,
                                       "type": "string"
                                     },
+                                    "offlineRetentionDays": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            3
+                                          ],
+                                          "type": "number"
+                                        },
+                                        {
+                                          "enum": [
+                                            7
+                                          ],
+                                          "type": "number"
+                                        },
+                                        {
+                                          "enum": [
+                                            14
+                                          ],
+                                          "type": "number"
+                                        },
+                                        {
+                                          "enum": [
+                                            30
+                                          ],
+                                          "type": "number"
+                                        }
+                                      ]
+                                    },
                                     "privacy": {
                                       "allOf": [
                                         {
@@ -5823,6 +5907,34 @@
                                   "maxLength": 35,
                                   "minLength": 2,
                                   "type": "string"
+                                },
+                                "offlineRetentionDays": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        3
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        7
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        14
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        30
+                                      ],
+                                      "type": "number"
+                                    }
+                                  ]
                                 },
                                 "privacy": {
                                   "allOf": [
@@ -16460,6 +16572,116 @@
         ]
       }
     },
+    "/api/v1/discover/quote": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1",
+                "true",
+                "0",
+                "false"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "author": {
+                          "maxLength": 160,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "cachedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "categories": {
+                          "items": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 12,
+                          "type": "array"
+                        },
+                        "dateKey": {
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                          "type": "string"
+                        },
+                        "quote": {
+                          "maxLength": 600,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "source": {
+                          "enum": [
+                            "api_ninjas",
+                            "fallback"
+                          ],
+                          "type": "string"
+                        },
+                        "work": {
+                          "maxLength": 240,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "quote",
+                        "author",
+                        "categories",
+                        "source",
+                        "dateKey",
+                        "cachedAt"
+                      ],
+                      "type": "object"
+                    },
+                    "meta": {
+                      "properties": {
+                        "nextCursor": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Reading quote"
+          }
+        },
+        "summary": "Get a daily cached reading quote (proxied from API Ninjas with curated fallback)",
+        "tags": [
+          "Discovery"
+        ]
+      }
+    },
     "/api/v1/discover/suggestions": {
       "get": {
         "parameters": [
@@ -24710,6 +24932,34 @@
                               "minLength": 2,
                               "type": "string"
                             },
+                            "offlineRetentionDays": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    3
+                                  ],
+                                  "type": "number"
+                                },
+                                {
+                                  "enum": [
+                                    7
+                                  ],
+                                  "type": "number"
+                                },
+                                {
+                                  "enum": [
+                                    14
+                                  ],
+                                  "type": "number"
+                                },
+                                {
+                                  "enum": [
+                                    30
+                                  ],
+                                  "type": "number"
+                                }
+                              ]
+                            },
                             "privacy": {
                               "allOf": [
                                 {
@@ -24975,6 +25225,34 @@
                         "minLength": 2,
                         "type": "string"
                       },
+                      "offlineRetentionDays": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              3
+                            ],
+                            "type": "number"
+                          },
+                          {
+                            "enum": [
+                              7
+                            ],
+                            "type": "number"
+                          },
+                          {
+                            "enum": [
+                              14
+                            ],
+                            "type": "number"
+                          },
+                          {
+                            "enum": [
+                              30
+                            ],
+                            "type": "number"
+                          }
+                        ]
+                      },
                       "privacy": {
                         "allOf": [
                           {
@@ -25094,6 +25372,34 @@
                               "maxLength": 35,
                               "minLength": 2,
                               "type": "string"
+                            },
+                            "offlineRetentionDays": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    3
+                                  ],
+                                  "type": "number"
+                                },
+                                {
+                                  "enum": [
+                                    7
+                                  ],
+                                  "type": "number"
+                                },
+                                {
+                                  "enum": [
+                                    14
+                                  ],
+                                  "type": "number"
+                                },
+                                {
+                                  "enum": [
+                                    30
+                                  ],
+                                  "type": "number"
+                                }
+                              ]
                             },
                             "privacy": {
                               "allOf": [

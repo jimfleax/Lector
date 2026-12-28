@@ -9,7 +9,7 @@
  *   IndexedDB metadata, annotations, vocabulary, and reading progress.
  */
 
-import type { BinaryMetaRecord } from "./idb-store.js";
+import type { BinaryMetaRecord, EvictionReason } from "./idb-store.js";
 
 export const DEFAULT_QUOTA_SAFETY_MARGIN_BYTES = 5 * 1024 * 1024;
 const SAFE_PUBLIC_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -61,6 +61,8 @@ export interface SaveBinaryInput {
   readonly expectedBytes?: number | undefined;
   readonly expectedSha256?: string | undefined;
   readonly contentType?: string | undefined;
+  readonly fileName?: string | undefined;
+  readonly lastOpenedAt?: string | undefined;
   readonly validateFn?: ((bytes: Uint8Array) => Promise<void> | void) | undefined;
   readonly signal?: AbortSignal | undefined;
 }
@@ -71,6 +73,8 @@ export interface OpfsBinaryStoreOptions {
   readonly uuidFactory?: (() => string) | undefined;
   readonly quotaSafetyMarginBytes?: number | undefined;
   readonly now?: (() => string) | undefined;
+  /** Optional callback invoked to free space before throwing OpfsQuotaError. */
+  readonly ensureQuota?: ((requiredBytes: number) => Promise<void>) | undefined;
 }
 
 export interface InMemoryOpfsOptions {
@@ -386,6 +390,7 @@ export class OpfsBinaryStore {
   private readonly uuidFactory: () => string;
   private readonly quotaSafetyMarginBytes: number;
   private readonly now: () => string;
+  private ensureQuota: ((requiredBytes: number) => Promise<void>) | undefined;
 
   constructor(options: OpfsBinaryStoreOptions) {
     this.metaStore = options.metaStore;
@@ -394,6 +399,11 @@ export class OpfsBinaryStore {
     this.quotaSafetyMarginBytes =
       options.quotaSafetyMarginBytes ?? DEFAULT_QUOTA_SAFETY_MARGIN_BYTES;
     this.now = options.now ?? (() => new Date().toISOString());
+    this.ensureQuota = options.ensureQuota;
+  }
+
+  setQuotaEvictor(fn: ((requiredBytes: number) => Promise<void>) | undefined): void {
+    this.ensureQuota = fn;
   }
 
   async getStorageQuota(): Promise<StorageQuotaInfo> {
@@ -437,7 +447,16 @@ export class OpfsBinaryStore {
     const destPath = bookPath(input.publicId);
     const bytes = await readAllBytes(input.data, input.signal);
 
-    const quotaInfo = await this.getStorageQuota();
+    let quotaInfo = await this.getStorageQuota();
+    if (
+      quotaInfo.supported &&
+      quotaInfo.available !== null &&
+      quotaInfo.available < bytes.byteLength + this.quotaSafetyMarginBytes &&
+      this.ensureQuota
+    ) {
+      await this.ensureQuota(bytes.byteLength + this.quotaSafetyMarginBytes);
+      quotaInfo = await this.getStorageQuota();
+    }
     if (
       quotaInfo.supported &&
       quotaInfo.available !== null &&
@@ -495,9 +514,11 @@ export class OpfsBinaryStore {
         sha256,
         sizeBytes: bytes.byteLength,
         verifiedAt: now,
+        lastOpenedAt: input.lastOpenedAt ?? now,
         updatedAt: now,
         ...(input.expectedBytes !== undefined ? { expectedBytes: input.expectedBytes } : {}),
         ...(input.contentType !== undefined ? { contentType: input.contentType } : {}),
+        ...(input.fileName !== undefined ? { fileName: input.fileName } : {}),
       };
       await this.metaStore.putBinaryMeta(record);
       return record;
@@ -510,6 +531,34 @@ export class OpfsBinaryStore {
     return this.backend.readFile(bookPath(publicId));
   }
 
+  async touchLastOpened(publicId: string): Promise<BinaryMetaRecord | null> {
+    const existing = await this.metaStore.getBinaryMeta(publicId);
+    if (!existing) {
+      return null;
+    }
+    const now = this.now();
+    const updated: BinaryMetaRecord = {
+      ...existing,
+      lastOpenedAt: now,
+      updatedAt: now,
+    };
+    await this.metaStore.putBinaryMeta(updated);
+    return updated;
+  }
+
+  async evictBinary(publicId: string, reason: EvictionReason): Promise<void> {
+    await this.backend.deleteFile(bookPath(publicId));
+    const existing = await this.metaStore.getBinaryMeta(publicId);
+    if (existing) {
+      await this.metaStore.putBinaryMeta({
+        ...existing,
+        status: "evicted",
+        evictionReason: reason,
+        updatedAt: this.now(),
+      });
+    }
+  }
+
   async clearCachedFile(publicId: string): Promise<void> {
     await this.backend.deleteFile(bookPath(publicId));
     const existing = await this.metaStore.getBinaryMeta(publicId);
@@ -517,6 +566,7 @@ export class OpfsBinaryStore {
       await this.metaStore.putBinaryMeta({
         ...existing,
         status: "missing",
+        evictionReason: "manual",
         updatedAt: this.now(),
       });
     }
@@ -539,6 +589,7 @@ export class OpfsBinaryStore {
         await this.metaStore.putBinaryMeta({
           ...record,
           status: "evicted",
+          evictionReason: "browser",
           updatedAt: now,
         });
         evicted.push(record.publicId);

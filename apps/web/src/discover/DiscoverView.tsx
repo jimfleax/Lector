@@ -82,7 +82,7 @@ export function DiscoverView(props: DiscoverViewProps) {
   return (
     <section
       aria-labelledby="discover-heading"
-      className="mx-auto flex w-full max-w-[1000px] flex-col gap-10 px-6 py-8 sm:gap-12 sm:px-10 sm:py-10 lg:px-16 lg:py-12"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
     >
       <Reveal className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -196,12 +196,12 @@ export function DiscoverView(props: DiscoverViewProps) {
               No suggestions found for the selected interests.
             </p>
           ) : (
-            <StaggerList className="m-0 flex list-none flex-col gap-2 p-0">
+            <StaggerList className="m-0 grid list-none grid-cols-1 gap-2 p-0 2xl:grid-cols-2">
               {suggestions.map((item) => {
                 const safeUrl = isSafeHttpsUrl(item.sourceUrl) ? item.sourceUrl : undefined;
                 return (
-                  <StaggerItem key={item.id}>
-                    <article className="flex items-start gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-5">
+                  <StaggerItem key={item.id} className="h-full">
+                    <article className="flex h-full items-start gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-5">
                       <BookPoster title={item.title} size="md" />
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <h4

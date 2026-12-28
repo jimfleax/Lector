@@ -1,5 +1,6 @@
 import type { BookRecord } from "@lector/contracts";
-import { BookOpen, FolderPlus, RefreshCw, Trash2, Upload } from "lucide-react";
+import type { BinaryMetaRecord } from "@lector/platform-web";
+import { BookOpen, Cloud, CloudUpload, FolderPlus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { type ChangeEvent, type FormEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -9,18 +10,29 @@ import { Skeleton } from "../components/ui/skeleton.js";
 import { BookPoster } from "../home/BookPoster.js";
 import { DottedProgressBar } from "../home/DottedProgressBar.js";
 import type { LibraryApiClient } from "./api.js";
+import type { PersistentFileStore } from "./persistent-file-store.js";
 import type { SessionFileStore } from "./session-file-store.js";
+import { type BookTransferState, hasGoogleDriveSource } from "./useBookTransfers.js";
 import { type UseLibraryResult, useLibrary } from "./useLibrary.js";
 
 export interface LibraryViewProps {
   readonly api: LibraryApiClient;
-  readonly fileStore: SessionFileStore;
+  readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly onOpenBook: (book: BookRecord) => void;
   readonly autoLoad?: boolean;
   /** Optional externally-managed hook result for tests or custom shells. */
   readonly library?: UseLibraryResult;
   /** Optional per-book reading progress (0..1) for DottedProgressBar. */
   readonly bookProgressById?: Readonly<Record<string, number | null>>;
+  /** Reactive OPFS binary metadata map keyed by book publicId. */
+  readonly binaryMetaById?: Readonly<Record<string, BinaryMetaRecord>>;
+  /** Live per-book Drive upload/download transfer state. */
+  readonly transfersByBookId?: Readonly<Record<string, BookTransferState>>;
+  /** Whether Google Drive is connected for auto-backup/backfill actions. */
+  readonly driveConnected?: boolean;
+  readonly onRetryUpload?: (bookId: string) => void;
+  readonly onCancelTransfer?: (bookId: string) => void;
+  readonly onBackUpLocalBooks?: () => void;
 }
 
 function getStatusBadgeVariant(status: BookRecord["status"]): "accent" | "success" | "neutral" {
@@ -55,6 +67,12 @@ export function LibraryView(props: LibraryViewProps) {
     autoLoad = true,
     library: externalLibrary,
     bookProgressById,
+    binaryMetaById,
+    transfersByBookId,
+    driveConnected = false,
+    onRetryUpload,
+    onCancelTransfer,
+    onBackUpLocalBooks,
   } = props;
   const internalLibrary = useLibrary({
     api,
@@ -92,6 +110,13 @@ export function LibraryView(props: LibraryViewProps) {
     void library.refresh(collectionId);
   };
 
+  const localOnlyCachedCount = library.books.filter((book) => {
+    const hasLocal =
+      library.hasSessionFile(book.publicId) ||
+      binaryMetaById?.[book.publicId]?.status === "downloaded";
+    return hasLocal && !hasGoogleDriveSource(book);
+  }).length;
+
   const bookCountLabel =
     library.books.length === 1
       ? "1 book"
@@ -100,7 +125,7 @@ export function LibraryView(props: LibraryViewProps) {
   return (
     <section
       aria-label="Library"
-      className="mx-auto flex w-full max-w-[1000px] flex-col gap-8 py-4 sm:gap-10 sm:py-6"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
     >
       <Reveal duration={0.32} yOffset={6}>
         <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
@@ -164,6 +189,18 @@ export function LibraryView(props: LibraryViewProps) {
               />
               <span>Refresh</span>
             </Button>
+
+            {driveConnected && onBackUpLocalBooks && localOnlyCachedCount > 0 && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={library.busy}
+                onClick={onBackUpLocalBooks}
+              >
+                <CloudUpload className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span>Back up {localOnlyCachedCount} to Drive</span>
+              </Button>
+            )}
           </div>
         </header>
       </Reveal>
@@ -282,7 +319,20 @@ export function LibraryView(props: LibraryViewProps) {
             <StaggerList>
               <ul aria-label="Books" className="m-0 flex list-none flex-col gap-2 p-0">
                 {library.books.map((book) => {
-                  const hasFile = library.hasSessionFile(book.publicId);
+                  const meta = binaryMetaById?.[book.publicId];
+                  const hasLocalFile =
+                    library.hasSessionFile(book.publicId) || meta?.status === "downloaded";
+                  const inDrive = hasGoogleDriveSource(book);
+                  const transfer = transfersByBookId?.[book.publicId];
+                  const isUploading =
+                    transfer?.status === "in_progress" && transfer.kind === "upload";
+                  const uploadFailed =
+                    (transfer?.status === "failed" || transfer?.status === "cancelled") &&
+                    transfer.kind === "upload";
+                  const uploadPercent =
+                    transfer?.fraction !== null && transfer?.fraction !== undefined
+                      ? Math.round(transfer.fraction * 100)
+                      : null;
                   const progress = bookProgressById?.[book.publicId] ?? null;
                   const sizeLabel = formatFileSize(book.fileSizeBytes);
                   const statusLabel = book.status.replace(/_/g, " ");
@@ -314,8 +364,76 @@ export function LibraryView(props: LibraryViewProps) {
                               {sizeLabel !== null && (
                                 <span className="px-1 tabular-nums">{sizeLabel}</span>
                               )}
-                              {!hasFile && <Badge variant="warning">File needed to open</Badge>}
+                              {hasLocalFile && (
+                                <Badge variant="success">
+                                  {book.status === "reading" ? "Pinned offline" : "Saved offline"}
+                                </Badge>
+                              )}
+                              {inDrive && (
+                                <Badge variant="neutral" className="inline-flex items-center gap-1">
+                                  <Cloud
+                                    className="size-3 shrink-0"
+                                    strokeWidth={1.75}
+                                    aria-hidden="true"
+                                  />
+                                  <span>In Drive</span>
+                                </Badge>
+                              )}
+                              {isUploading && (
+                                <Badge variant="accent">
+                                  Uploading…{uploadPercent !== null ? ` ${uploadPercent}%` : ""}
+                                </Badge>
+                              )}
+                              {uploadFailed && <Badge variant="warning">Upload failed</Badge>}
+                              {!hasLocalFile && inDrive && (
+                                <Badge variant="neutral">Cloud only</Badge>
+                              )}
+                              {!hasLocalFile && !inDrive && (
+                                <Badge variant="warning">File needed to open</Badge>
+                              )}
                             </div>
+
+                            {isUploading && (
+                              <div className="mt-2 flex max-w-[320px] items-center gap-2">
+                                <div
+                                  role="progressbar"
+                                  aria-label={`Uploading ${book.title} to Google Drive`}
+                                  aria-valuenow={uploadPercent ?? 0}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--dot-inactive)]"
+                                >
+                                  <div
+                                    className="h-full rounded-full bg-[var(--ns-accent)] transition-[width] duration-150"
+                                    style={{ width: `${uploadPercent ?? 15}%` }}
+                                  />
+                                </div>
+                                {onCancelTransfer && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onCancelTransfer(book.publicId)}
+                                    className="cursor-pointer border-0 bg-transparent p-0 font-sans text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                                  >
+                                    Cancel
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {uploadFailed && transfer?.errorMessage && (
+                              <div className="mt-2 flex flex-wrap items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
+                                <span>{transfer.errorMessage}</span>
+                                {driveConnected && onRetryUpload && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onRetryUpload(book.publicId)}
+                                    className="cursor-pointer border-0 bg-transparent p-0 font-medium text-[var(--ns-accent)] underline underline-offset-2"
+                                  >
+                                    Retry upload
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
 

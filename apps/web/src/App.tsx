@@ -8,6 +8,7 @@ import type {
   DiscoveryInterest,
   DiscoverySuggestion,
   ExportJob,
+  OfflineRetentionDays,
   PrivacySettings,
   ThemePreference,
   UpsertBookReviewRequest,
@@ -22,6 +23,7 @@ import {
   createLocalAiCache,
   deleteAccountDatabase,
   openIdbStore,
+  planOfflineEvictions,
 } from "@lector/platform-web";
 import { AppShell } from "@lector/ui";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
@@ -52,8 +54,10 @@ import { type LectorDesktopBridge, getDesktopBridge } from "./desktop-bridge.js"
 import { DiscoverView } from "./discover/DiscoverView.js";
 import { type DiscoverApiClient, createDiscoverApiClient } from "./discover/discover-api.js";
 import { DriveConnectStep } from "./drive/DriveConnectStep.js";
+import { DriveOnboardingPage } from "./drive/DriveOnboardingPage.js";
 import { DrivePanel } from "./drive/DrivePanel.js";
 import { type DriveApiClient, createDriveApiClient } from "./drive/api.js";
+import { downloadDriveBook } from "./drive/drive-downloader.js";
 import { type DrivePickerLoader, createDrivePickerLoader } from "./drive/picker-loader.js";
 import { type UseDriveState, useDrive } from "./drive/useDrive.js";
 import { getWebEnv } from "./env.js";
@@ -68,6 +72,11 @@ import {
   createPersistentFileStore,
 } from "./library/persistent-file-store.js";
 import type { SessionFileStore } from "./library/session-file-store.js";
+import {
+  hasGoogleDriveSource,
+  isPersistentFileStore,
+  useBookTransfers,
+} from "./library/useBookTransfers.js";
 import { useLibrary } from "./library/useLibrary.js";
 import { ReaderShell } from "./reader/ReaderShell.js";
 import { type ReviewsApiClient, createReviewsApiClient } from "./reviews/reviews-api.js";
@@ -100,6 +109,10 @@ export interface AppWorkspaceProps {
   readonly theme?: ThemePreference;
   readonly accountBusy?: boolean;
   readonly onThemeChange?: (theme: ThemePreference) => void;
+  readonly offlineRetentionDays?: OfflineRetentionDays;
+  readonly offlineRetentionSaving?: boolean;
+  readonly offlineRetentionError?: string | null;
+  readonly onSaveOfflineRetentionDays?: (days: OfflineRetentionDays) => void;
   readonly onSignOut?: () => void;
   readonly activeTab: AppTab;
   readonly onSelectTab: (tab: AppTab) => void;
@@ -155,18 +168,16 @@ export interface AppWorkspaceProps {
   readonly onReadinessChange?: (ready: boolean) => void;
 }
 
-function isPersistentFileStore(
-  store: SessionFileStore | PersistentFileStore,
-): store is PersistentFileStore {
-  return "saveFile" in store && "clearCachedFile" in store && "getStorageQuota" in store;
-}
-
 export function AppWorkspace(props: AppWorkspaceProps) {
   const {
     user = null,
     theme = user?.preferences.theme ?? "system",
     accountBusy = false,
     onThemeChange = () => {},
+    offlineRetentionDays: propRetentionDays,
+    offlineRetentionSaving = false,
+    offlineRetentionError = null,
+    onSaveOfflineRetentionDays,
     onSignOut = () => {},
     activeTab,
     onSelectTab,
@@ -265,17 +276,62 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   });
   const ai = externalAi ?? internalAi;
 
+  const driveConnected =
+    drive.isConfigured !== false &&
+    drive.status?.status === "connected" &&
+    Boolean(drive.status.hasRequiredScope);
+
+  const effectiveRetentionDays: OfflineRetentionDays =
+    propRetentionDays ??
+    (user?.preferences.offlineRetentionDays === 3 ||
+    user?.preferences.offlineRetentionDays === 7 ||
+    user?.preferences.offlineRetentionDays === 14 ||
+    user?.preferences.offlineRetentionDays === 30
+      ? user.preferences.offlineRetentionDays
+      : 3);
+
+  const refreshStorageStateRef = useRef<() => Promise<void>>(async () => {});
+  const upsertBookRef = useRef<(book: BookRecord) => void>(() => {});
+
+  const transfers = useBookTransfers({
+    driveApi: fallbackDriveApi,
+    fileStore,
+    driveConnected,
+    onUploadComplete: (result) => {
+      upsertBookRef.current(result.book);
+    },
+  });
+
+  const handleBookImportedForUpload = useCallback(
+    (book: BookRecord, file: File) => {
+      if (driveConnected && !hasGoogleDriveSource(book)) {
+        void transfers.startUpload(book.publicId, file);
+      }
+    },
+    [driveConnected, transfers],
+  );
+
   const library = useLibrary({
     api: libraryApi,
     fileStore,
     autoLoad: autoLoadLibrary,
+    onBookImported: handleBookImportedForUpload,
+    onLocalStorageChanged: () => {
+      void refreshStorageStateRef.current();
+    },
   });
+  upsertBookRef.current = library.upsertBook;
+
   const catalog = useCatalog({
     apiClient: fallbackCatalogApi,
     ...(persistentStore !== undefined ? { fileStore: persistentStore } : {}),
     autoLoadSuggestions: false,
-    onImported: () => {
-      void library.refresh();
+    onImported: (importedBook, savedFile) => {
+      library.upsertBook(importedBook);
+      void refreshStorageStateRef.current();
+      if (savedFile && driveConnected && !hasGoogleDriveSource(importedBook)) {
+        void transfers.startUpload(importedBook.publicId, savedFile);
+      }
     },
   });
   const catalogSuggestions =
@@ -643,6 +699,182 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     setQuota(nextQuota);
     setBinaryMetaList(nextMeta);
   }, [fileStore]);
+  refreshStorageStateRef.current = refreshStorageState;
+
+  const binaryMetaById = useMemo(() => {
+    const map: Record<string, BinaryMetaRecord> = {};
+    for (const meta of binaryMetaList) {
+      map[meta.publicId] = meta;
+    }
+    return map;
+  }, [binaryMetaList]);
+
+  const homeBooksRef = useRef(homeBooks);
+  homeBooksRef.current = homeBooks;
+  const activeBookRef = useRef(activeBook);
+  activeBookRef.current = activeBook;
+  const activeTransferIdsRef = useRef(transfers.activeTransferIds);
+  activeTransferIdsRef.current = transfers.activeTransferIds;
+  const retentionDaysRef = useRef(effectiveRetentionDays);
+  retentionDaysRef.current = effectiveRetentionDays;
+
+  const runOfflineRetentionCleanup = useCallback(
+    async (requiredBytes = 0) => {
+      if (!isPersistentFileStore(fileStore)) {
+        return;
+      }
+      const [metaRecords, quotaInfo] = await Promise.all([
+        fileStore.listBinaryMeta(),
+        fileStore.getStorageQuota(),
+      ]);
+      const booksById = new Map(
+        homeBooksRef.current.map((book) => [
+          book.publicId,
+          {
+            publicId: book.publicId,
+            status: book.status,
+            hasCloudBackup: hasGoogleDriveSource(book),
+          },
+        ]),
+      );
+      const protectedBookIds = new Set<string>(activeTransferIdsRef.current);
+      if (activeBookRef.current) {
+        protectedBookIds.add(activeBookRef.current.publicId);
+      }
+      const plan = planOfflineEvictions({
+        metaRecords,
+        booksById,
+        retentionDays: retentionDaysRef.current,
+        nowMs: Date.now(),
+        protectedBookIds,
+        requiredBytes,
+        availableBytes: quotaInfo.supported ? quotaInfo.available : null,
+        protectLocalOnlyFromAgeEviction: true,
+      });
+      if (plan.evictions.length > 0) {
+        for (const candidate of plan.evictions) {
+          await fileStore.evictFile(candidate.publicId, candidate.reason);
+        }
+      }
+      await refreshStorageState();
+    },
+    [fileStore, refreshStorageState],
+  );
+
+  // Register quota evictor so OPFS saves automatically free eligible non-reading books first.
+  useEffect(() => {
+    if (!isPersistentFileStore(fileStore)) {
+      return;
+    }
+    fileStore.setQuotaEvictor((requiredBytes) => runOfflineRetentionCleanup(requiredBytes));
+    return () => {
+      fileStore.setQuotaEvictor(undefined);
+    };
+  }, [fileStore, runOfflineRetentionCleanup]);
+
+  // Reconcile evictions and hydrate offline metadata once on mount / book load.
+  const initialCleanupDoneRef = useRef(false);
+  useEffect(() => {
+    if (!isPersistentFileStore(fileStore)) {
+      return;
+    }
+    if (!autoLoadLibrary && !autoLoadSync) {
+      return;
+    }
+    if (autoLoadLibrary && !libraryReady) {
+      return;
+    }
+    if (initialCleanupDoneRef.current) {
+      return;
+    }
+    initialCleanupDoneRef.current = true;
+    void fileStore
+      .reconcileEvictions()
+      .catch(() => {})
+      .then(() => runOfflineRetentionCleanup());
+  }, [autoLoadLibrary, autoLoadSync, fileStore, libraryReady, runOfflineRetentionCleanup]);
+
+  // Re-run retention cleanup when the user updates retentionDays.
+  const prevRetentionDaysRef = useRef(effectiveRetentionDays);
+  useEffect(() => {
+    if (prevRetentionDaysRef.current === effectiveRetentionDays) {
+      return;
+    }
+    prevRetentionDaysRef.current = effectiveRetentionDays;
+    void runOfflineRetentionCleanup();
+  }, [effectiveRetentionDays, runOfflineRetentionCleanup]);
+
+  // Throttled foreground cleanup on tab visibility return (ADR 0012).
+  const lastVisibilityCleanupRef = useRef(0);
+  useEffect(() => {
+    if (typeof document === "undefined" || !isPersistentFileStore(fileStore)) {
+      return;
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+      const nowMs = Date.now();
+      if (nowMs - lastVisibilityCleanupRef.current < 15 * 60 * 1000) {
+        return;
+      }
+      lastVisibilityCleanupRef.current = nowMs;
+      void runOfflineRetentionCleanup();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [fileStore, runOfflineRetentionCleanup]);
+
+  const handleDownloadFromDriveForReader = useCallback(
+    async (
+      book: BookRecord,
+      signal: AbortSignal,
+      onProgress: (p: {
+        loadedBytes: number;
+        totalBytes: number | null;
+        fraction: number | null;
+      }) => void,
+    ): Promise<File | null> => {
+      if (!isPersistentFileStore(fileStore)) {
+        return null;
+      }
+      const fileName =
+        book.originalFileName && book.originalFileName.trim().length > 0
+          ? book.originalFileName
+          : `${book.publicId}.${book.format}`;
+      await downloadDriveBook({
+        driveApi: fallbackDriveApi,
+        fileStore,
+        bookId: book.publicId,
+        fileName,
+        ...(book.contentFingerprint !== undefined
+          ? { expectedSha256: book.contentFingerprint }
+          : {}),
+        signal,
+        onProgress,
+      });
+      await refreshStorageState();
+      return (await fileStore.getFileAsync(book.publicId)) ?? null;
+    },
+    [fallbackDriveApi, fileStore, refreshStorageState],
+  );
+
+  const handleBookOpenedInReader = useCallback(
+    (book: BookRecord) => {
+      void refreshStorageState();
+      if (book.status === "want_to_read") {
+        void libraryApi
+          .updateBook(book.publicId, { status: "reading" })
+          .then((updated) => {
+            library.upsertBook(updated);
+          })
+          .catch(() => {});
+      }
+    },
+    [library, libraryApi, refreshStorageState],
+  );
 
   useEffect(() => {
     if (!autoLoadSync && !(activeTab === "activity" && activeBook === null)) {
@@ -652,14 +884,20 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   }, [activeBook, activeTab, autoLoadSync, refreshStorageState]);
 
   const storageEntries: readonly OfflineStorageEntry[] = useMemo(() => {
-    const titleById = new Map(homeBooks.map((book) => [book.publicId, book.title]));
-    return binaryMetaList.map((meta) => ({
-      publicId: meta.publicId,
-      title: titleById.get(meta.publicId) ?? meta.publicId,
-      status: meta.status,
-      sizeBytes: meta.sizeBytes,
-      updatedAt: meta.updatedAt,
-    }));
+    const bookById = new Map(homeBooks.map((book) => [book.publicId, book]));
+    return binaryMetaList.map((meta) => {
+      const book = bookById.get(meta.publicId);
+      return {
+        publicId: meta.publicId,
+        title: book?.title ?? meta.publicId,
+        status: meta.status,
+        sizeBytes: meta.sizeBytes,
+        updatedAt: meta.updatedAt,
+        ...(meta.lastOpenedAt !== undefined ? { lastOpenedAt: meta.lastOpenedAt } : {}),
+        ...(meta.evictionReason !== undefined ? { evictionReason: meta.evictionReason } : {}),
+        pinned: book?.status === "reading",
+      };
+    });
   }, [binaryMetaList, homeBooks]);
 
   const handleRequestPersist = useCallback(() => {
@@ -753,8 +991,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           <main
             className={
               isReaderModeFullBleed
-                ? "min-w-0 flex-1 box-border p-0"
-                : "min-w-0 flex-1 box-border px-6 py-8 sm:px-10 sm:py-10 lg:px-16 lg:py-12"
+                ? "flex min-w-0 flex-1 flex-col box-border p-0"
+                : "flex min-w-0 flex-1 flex-col box-border px-5 py-6 sm:px-8 sm:py-8 lg:px-[52px] lg:py-10"
             }
           >
             <ConflictResolutionPanel
@@ -777,6 +1015,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="flex flex-1 flex-col"
               >
                 {activeBook ? (
                   <>
@@ -789,6 +1028,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         onCloseBook();
                       }}
                       onReaderModeChange={setReaderModeActive}
+                      driveConnected={driveConnected}
+                      onDownloadFromDrive={handleDownloadFromDriveForReader}
+                      onBookOpened={handleBookOpenedInReader}
+                      onFileAttached={handleBookImportedForUpload}
+                      onConnectDrive={() => onSelectTab("drive")}
                       annotationsApi={annotationsApi}
                       vocabularyApi={vocabularyApi}
                       {...(trackReadingActivity ? { activityApi } : {})}
@@ -839,6 +1083,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                     importingCatalogId={catalog.importingId}
                     personalizedHome={personalizedHome}
                     userName={user?.displayName ?? null}
+                    quoteAutoLoad={autoLoadLibrary}
                     onOpenBook={onOpenBook}
                     onNavigate={onSelectTab}
                     onAddCatalogBook={(book, preferredFormat) => {
@@ -846,18 +1091,24 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                     }}
                   />
                 ) : activeTab === "library" ? (
-                  <div className="mx-auto w-full max-w-[1000px]">
+                  <div className="mx-auto w-full max-w-[1200px]">
                     <LibraryView
                       api={libraryApi}
                       fileStore={fileStore}
                       library={library}
                       bookProgressById={bookProgressById}
+                      binaryMetaById={binaryMetaById}
+                      transfersByBookId={transfers.transfersByBookId}
+                      driveConnected={driveConnected}
+                      onRetryUpload={(bookId) => void transfers.retryUpload(bookId)}
+                      onCancelTransfer={(bookId) => transfers.cancel(bookId)}
+                      onBackUpLocalBooks={() => void transfers.backUpLocalBooks(library.books)}
                       onOpenBook={onOpenBook}
                       autoLoad={autoLoadLibrary}
                     />
                   </div>
                 ) : activeTab === "annotations" ? (
-                  <div className="mx-auto w-full max-w-[1000px]">
+                  <div className="mx-auto w-full max-w-[1200px]">
                     <AnnotationsReviewView
                       annotations={annotations}
                       books={homeBooks}
@@ -872,15 +1123,16 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                     />
                   </div>
                 ) : activeTab === "vocabulary" ? (
-                  <div className="mx-auto w-full max-w-[1000px]">
+                  <div className="mx-auto w-full max-w-[1200px]">
                     <VocabularyView api={vocabularyApi} autoLoad={autoLoadVocabulary} />
                   </div>
                 ) : activeTab === "drive" ? (
-                  <div className="mx-auto w-full max-w-[1000px]">
+                  <div className="mx-auto w-full max-w-[1200px]">
                     {(!drive.status || drive.status.status === "disconnected") && (
                       <DriveConnectStep
                         busy={drive.isBusy || drive.isLoading}
                         error={drive.error}
+                        unavailable={drive.isConfigured === false}
                         onConnect={() => {
                           void drive.beginConnect().then((res) => {
                             if (res && typeof window !== "undefined") {
@@ -896,6 +1148,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       books={homeBooks}
                       onOpenBook={onOpenBook}
                       onBookImported={() => void library.refresh()}
+                      onBackUpLocalBooks={() => void transfers.backUpLocalBooks(library.books)}
                       onBookDownloaded={(book) => {
                         void refreshStorageState();
                         onOpenBook(book);
@@ -903,7 +1156,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                     />
                   </div>
                 ) : activeTab === "discover" ? (
-                  <div className="mx-auto w-full max-w-[1000px]">
+                  <div className="mx-auto w-full max-w-[1200px]">
                     <DiscoverView
                       taxonomy={taxonomy}
                       selectedInterestIds={selectedInterestIds}
@@ -928,7 +1181,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                     />
                   </div>
                 ) : activeTab === "settings" ? (
-                  <div className="mx-auto w-full max-w-[1000px]">
+                  <div className="mx-auto w-full max-w-[1200px]">
                     <SettingsView
                       api={wrappedSettingsApi}
                       {...(loadedPrivacy !== undefined ? { initialPrivacy: loadedPrivacy } : {})}
@@ -937,10 +1190,14 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       loadError={settingsError}
                       onRetryLoad={() => void refreshSettings()}
                       {...(onClearLocalData ? { onClearLocalData } : {})}
+                      offlineRetentionDays={effectiveRetentionDays}
+                      offlineRetentionSaving={offlineRetentionSaving}
+                      offlineRetentionError={offlineRetentionError}
+                      {...(onSaveOfflineRetentionDays ? { onSaveOfflineRetentionDays } : {})}
                     />
                   </div>
                 ) : (
-                  <div className="mx-auto w-full max-w-[1000px]">
+                  <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 sm:gap-8">
                     <ActivityView
                       api={activityApi}
                       activity={activity}
@@ -956,6 +1213,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       quota={quota}
                       persisted={persisted}
                       entries={storageEntries}
+                      retentionDays={effectiveRetentionDays}
+                      onRunCleanup={() => void runOfflineRetentionCleanup()}
                       onRequestPersist={handleRequestPersist}
                       onClearCachedFile={handleClearCachedFile}
                       onReselectFile={handleReselectFile}
@@ -1040,6 +1299,8 @@ export function App({
   );
   const [desktopOAuthBusy, setDesktopOAuthBusy] = useState(false);
   const [desktopOAuthMessage, setDesktopOAuthMessage] = useState<string | null>(null);
+  const [driveOnboardingSkipped, setDriveOnboardingSkipped] = useState(false);
+  const [driveCallbackError, setDriveCallbackError] = useState<string | null>(null);
   const [legalRoute, setLegalRoute] = useState<LegalRoute | null>(() =>
     typeof window !== "undefined" ? parseLegalRoute(window.location.hash) : null,
   );
@@ -1164,6 +1425,20 @@ export function App({
     autoLoad: authView === "ready" && resolvedAutoLoadDrive,
   });
 
+  useEffect(() => {
+    if (!accountId || typeof window === "undefined") {
+      setDriveOnboardingSkipped(false);
+      return;
+    }
+    try {
+      setDriveOnboardingSkipped(
+        window.sessionStorage.getItem(`lector:drive-onboarding-skipped:${accountId}`) === "1",
+      );
+    } catch {
+      setDriveOnboardingSkipped(false);
+    }
+  }, [accountId]);
+
   const handledDriveCallbackRef = useRef(false);
   useEffect(() => {
     if (authView !== "ready" || handledDriveCallbackRef.current) {
@@ -1173,21 +1448,34 @@ export function App({
       return;
     }
     const params = new URLSearchParams(window.location.search);
+    const driveError = params.get("drive_error");
     const code = params.get("drive_code");
     const state = params.get("drive_state");
-    if (!code || !state) {
+    if (!driveError && (!code || !state)) {
       return;
     }
     handledDriveCallbackRef.current = true;
+    params.delete("drive_error");
     params.delete("drive_code");
     params.delete("drive_state");
     const nextSearch = params.toString();
     const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
     window.history.replaceState(null, "", nextUrl);
-    setActiveTab("drive");
-    setPendingBookId(null);
-    navigateToRoute({ tab: "drive", bookId: null }, { replace: true });
-    void drive.completeConnect({ code, state });
+    if (driveError) {
+      setDriveCallbackError(
+        driveError === "access_denied"
+          ? "Google Drive access was cancelled. Connect whenever you are ready."
+          : "Google Drive connection could not be completed. Please try again.",
+      );
+      return;
+    }
+    if (code && state) {
+      setDriveCallbackError(null);
+      setActiveTab("drive");
+      setPendingBookId(null);
+      navigateToRoute({ tab: "drive", bookId: null }, { replace: true });
+      void drive.completeConnect({ code, state });
+    }
   }, [authView, drive]);
 
   useEffect(() => {
@@ -1287,14 +1575,52 @@ export function App({
     setShowSplash(false);
   }, []);
 
+  const handleContinueWithoutDrive = useCallback(() => {
+    setDriveCallbackError(null);
+    setDriveOnboardingSkipped(true);
+    if (accountId && typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem(`lector:drive-onboarding-skipped:${accountId}`, "1");
+      } catch {
+        // Ignore storage errors (private mode / quota).
+      }
+    }
+  }, [accountId]);
+
+  const handleOpenPrivacyFromOnboarding = useCallback(() => {
+    setLegalRoute("privacy");
+    if (typeof window !== "undefined") {
+      window.location.hash = "#/privacy";
+    }
+  }, []);
+
+  const driveCheckPending =
+    authView === "ready" &&
+    resolvedAutoLoadDrive &&
+    !driveOnboardingSkipped &&
+    drive.status === null &&
+    drive.error === null &&
+    driveCallbackError === null;
+
+  const showDriveOnboarding =
+    authView === "ready" &&
+    resolvedAutoLoadDrive &&
+    !driveOnboardingSkipped &&
+    !driveCheckPending &&
+    drive.status?.status !== "connected";
+
   const isAppReady =
-    legalRoute !== null || (authView !== "loading" && (authView !== "ready" || workspaceReady));
+    legalRoute !== null ||
+    (authView !== "loading" &&
+      (authView !== "ready" || showDriveOnboarding || (!driveCheckPending && workspaceReady)));
   const splashLoadingMessage =
     authView === "loading"
       ? "Verifying session…"
-      : authView === "ready" && !workspaceReady
-        ? "Preparing your library…"
-        : undefined;
+      : driveCheckPending
+        ? "Checking Google Drive…"
+        : authView === "ready" && !workspaceReady && !showDriveOnboarding
+          ? "Preparing your library…"
+          : undefined;
 
   const handleBeforeLogout = useCallback(async (): Promise<boolean> => {
     return runLogoutGate(sync.pendingCount, () => {
@@ -1321,6 +1647,45 @@ export function App({
 
   const currentTheme: ThemePreference = authUser?.preferences.theme ?? "system";
   useThemePreference(currentTheme);
+
+  const currentOfflineRetentionDays: OfflineRetentionDays =
+    authUser?.preferences.offlineRetentionDays === 3 ||
+    authUser?.preferences.offlineRetentionDays === 7 ||
+    authUser?.preferences.offlineRetentionDays === 14 ||
+    authUser?.preferences.offlineRetentionDays === 30
+      ? authUser.preferences.offlineRetentionDays
+      : 3;
+  const [offlineRetentionSaving, setOfflineRetentionSaving] = useState(false);
+  const [offlineRetentionError, setOfflineRetentionError] = useState<string | null>(null);
+
+  const handleSaveOfflineRetentionDays = useCallback(
+    (days: OfflineRetentionDays) => {
+      if (!authUser || offlineRetentionSaving) {
+        return;
+      }
+      setOfflineRetentionSaving(true);
+      setOfflineRetentionError(null);
+      void authApi
+        .updateMe({
+          preferences: {
+            ...authUser.preferences,
+            offlineRetentionDays: days,
+          },
+        })
+        .then((updated) => {
+          setAuthUser(updated);
+        })
+        .catch((err) => {
+          setOfflineRetentionError(
+            err instanceof Error ? err.message : "Failed to save retention policy.",
+          );
+        })
+        .finally(() => {
+          setOfflineRetentionSaving(false);
+        });
+    },
+    [authApi, authUser, offlineRetentionSaving],
+  );
 
   const handleThemeChange = useCallback(
     (nextTheme: ThemePreference) => {
@@ -1358,6 +1723,15 @@ export function App({
       setAccountBusy(true);
       try {
         await authApi.logout();
+        if (accountId && typeof window !== "undefined") {
+          try {
+            window.sessionStorage.removeItem(`lector:drive-onboarding-skipped:${accountId}`);
+          } catch {
+            // Ignore storage errors.
+          }
+        }
+        setDriveOnboardingSkipped(false);
+        setDriveCallbackError(null);
         setAuthUser(null);
         setAuthView("signed_out");
       } catch {
@@ -1366,7 +1740,7 @@ export function App({
         setAccountBusy(false);
       }
     })();
-  }, [accountBusy, authApi, handleBeforeLogout]);
+  }, [accountBusy, accountId, authApi, handleBeforeLogout]);
 
   const handleClearLocalData = useCallback(() => {
     if (!accountId || typeof globalThis.indexedDB === "undefined") {
@@ -1514,6 +1888,24 @@ export function App({
               <ReadingVideoPanel />
             </aside>
           </div>
+        ) : showDriveOnboarding ? (
+          <DriveOnboardingPage
+            user={authUser}
+            busy={drive.isBusy || drive.isLoading || accountBusy}
+            error={driveCallbackError ?? drive.error}
+            unavailable={drive.isConfigured === false}
+            onConnect={() => {
+              setDriveCallbackError(null);
+              void drive.beginConnect().then((res) => {
+                if (res && typeof window !== "undefined") {
+                  window.location.assign(res.authorizationUrl);
+                }
+              });
+            }}
+            onContinueWithoutDrive={handleContinueWithoutDrive}
+            onSignOut={handleSignOut}
+            onOpenPrivacy={handleOpenPrivacyFromOnboarding}
+          />
         ) : (
           <AppWorkspace
             key={authUser?.id ?? "signed-out"}
@@ -1521,6 +1913,10 @@ export function App({
             theme={currentTheme}
             accountBusy={accountBusy}
             onThemeChange={handleThemeChange}
+            offlineRetentionDays={currentOfflineRetentionDays}
+            offlineRetentionSaving={offlineRetentionSaving}
+            offlineRetentionError={offlineRetentionError}
+            onSaveOfflineRetentionDays={handleSaveOfflineRetentionDays}
             onSignOut={handleSignOut}
             activeTab={activeTab}
             onSelectTab={handleSelectTab}

@@ -6,6 +6,7 @@ export interface UserPreferencesDoc {
   language?: string;
   defaultReaderSettings?: Record<string, unknown>;
   privacy?: Record<string, boolean>;
+  offlineRetentionDays?: 3 | 7 | 14 | 30;
 }
 
 export interface UserEligibilityDoc {
@@ -34,6 +35,7 @@ const userPreferencesSchema = new Schema<UserPreferencesDoc>(
     language: { type: String, maxlength: 32 },
     defaultReaderSettings: { type: Schema.Types.Mixed },
     privacy: { type: Schema.Types.Mixed },
+    offlineRetentionDays: { type: Number, enum: [3, 7, 14, 30] },
   },
   { _id: false },
 );

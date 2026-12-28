@@ -225,7 +225,7 @@ export function registerSyncRoutes(
 ): void {
   const { runtime, resolveRequestId } = helpers;
 
-  const syncGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+  const syncGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
     // Gate 0 A2: keep /api/v1/sync/ack unregistered so it returns 404.
     if (c.req.path === "/api/v1/sync/ack") {
       await next();

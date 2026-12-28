@@ -80,6 +80,9 @@ const ApiEnvSchema = z
     MISTRAL_API_KEY: optionalString,
     CLOUDFLARE_ACCOUNT_ID: optionalString,
     CLOUDFLARE_AI_API_TOKEN: optionalString,
+    // Optional API Ninjas quotes proxy (backend-only; NEVER prefix with VITE_)
+    API_NINJAS_API_KEY: optionalString,
+    API_NINJAS_QUOTE_CATEGORY: optionalString,
     R2_ACCOUNT_ID: optionalString,
     R2_ACCESS_KEY_ID: optionalString,
     R2_SECRET_ACCESS_KEY: optionalString,

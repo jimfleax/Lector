@@ -16,23 +16,27 @@ const PRIVACY_FIELDS: ReadonlyArray<{
 }> = [
   {
     key: "personalizedHome",
-    label: "personalizedHome",
-    description: "Use your selected interests and reading progress to personalize the Home view.",
+    label: "Personalized home screen",
+    description:
+      "Tailor your Home screen using your favorite topics and what you're currently reading.",
   },
   {
     key: "includeAiHistoryInExport",
-    label: "includeAiHistoryInExport",
-    description: "Include saved AI history entries when generating a data export ZIP.",
+    label: "Include AI lookup history in downloads",
+    description:
+      "When you download a copy of your data, also include words and passages you asked AI to explain or translate.",
   },
   {
     key: "minimalDiagnosticsOnly",
-    label: "minimalDiagnosticsOnly",
-    description: "Restrict diagnostic events to essential reliability checks only.",
+    label: "Essential checks only",
+    description:
+      "Only collect the bare minimum technical info needed to keep Lector running reliably.",
   },
   {
     key: "shareAnonymousCrashReports",
-    label: "shareAnonymousCrashReports",
-    description: "Allow anonymous crash reports to help fix reader bugs.",
+    label: "Share anonymous crash reports",
+    description:
+      "If something breaks, send an anonymous report (with no personal info or book content) to help us fix it.",
   },
 ];
 
@@ -52,21 +56,21 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
   return (
     <section
       aria-labelledby="privacy-panel-heading"
-      className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+      className="flex h-full flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
     >
       <div className="flex flex-col gap-1">
         <h3
           id="privacy-panel-heading"
           className="m-0 font-display text-[1.5rem] font-normal leading-snug text-[var(--foreground)]"
         >
-          Privacy settings
+          Privacy
         </h3>
         <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-          Control how Lector personalizes your workspace and handles diagnostic data.
+          Decide what Lector uses to personalize your experience and what gets shared.
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+      <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-6">
         <fieldset disabled={saving} className="m-0 border-0 p-0">
           <legend className="sr-only">Privacy preferences</legend>
           <ul className="m-0 flex list-none flex-col divide-y divide-[var(--border)] p-0">
@@ -114,9 +118,9 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
           </p>
         )}
 
-        <div className="flex items-center justify-start">
+        <div className="mt-auto flex items-center justify-start">
           <Button type="submit" disabled={saving}>
-            {saving ? "Saving..." : "Save privacy settings"}
+            {saving ? "Saving…" : "Save changes"}
           </Button>
         </div>
       </form>

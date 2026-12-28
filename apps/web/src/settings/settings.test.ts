@@ -177,7 +177,7 @@ describe("settings-api", () => {
 });
 
 describe("Settings components", () => {
-  it("renders all 4 canonical privacy booleans in PrivacyPanel", () => {
+  it("renders all 4 canonical privacy toggles with friendly labels in PrivacyPanel", () => {
     const html = renderToStaticMarkup(
       createElement(PrivacyPanel, {
         settings: PRIVACY,
@@ -185,14 +185,18 @@ describe("Settings components", () => {
       }),
     );
 
-    expect(html).toContain("personalizedHome");
-    expect(html).toContain("includeAiHistoryInExport");
-    expect(html).toContain("minimalDiagnosticsOnly");
-    expect(html).toContain("shareAnonymousCrashReports");
-    expect(html).toContain("Save privacy settings");
+    expect(html).toContain('name="personalizedHome"');
+    expect(html).toContain('name="includeAiHistoryInExport"');
+    expect(html).toContain('name="minimalDiagnosticsOnly"');
+    expect(html).toContain('name="shareAnonymousCrashReports"');
+    expect(html).toContain("Personalized home screen");
+    expect(html).toContain("Include AI lookup history in downloads");
+    expect(html).toContain("Essential checks only");
+    expect(html).toContain("Share anonymous crash reports");
+    expect(html).toContain("Save changes");
   });
 
-  it("renders export exclusion notice, download button, and job list in ExportPanel", () => {
+  it("renders friendly export copy, download button, formatted size, and date in ExportPanel", () => {
     const html = renderToStaticMarkup(
       createElement(ExportPanel, {
         jobs: EXPORT_JOBS,
@@ -200,16 +204,14 @@ describe("Settings components", () => {
       }),
     );
 
-    expect(html).toContain(
-      "Includes JSON metadata, CSV reading stats, and Markdown/HTML notes. Original commercial book files are excluded by default.",
-    );
-    expect(html).toContain("Download data export (ZIP)");
-    expect(html).toContain("completed");
-    expect(html).toContain("2048");
-    expect(html).toContain(ISO_NOW);
+    expect(html).toContain("Your actual book files are not included.");
+    expect(html).toContain("Download my data");
+    expect(html).toContain("Ready");
+    expect(html).toContain("2.0 KB");
+    expect(html).not.toContain(ISO_NOW);
   });
 
-  it("renders separate unchecked-by-default Drive checkbox, backup disclosure, failed step, and XSS-safe text", () => {
+  it("renders separate unchecked-by-default Drive checkbox, backup note, friendly failed step, and XSS-safe text", () => {
     const html = renderToStaticMarkup(
       createElement(DeleteAccountPanel, {
         status: {
@@ -226,15 +228,16 @@ describe("Settings components", () => {
     expect(html).toContain('name="confirmAccountDeletion"');
     expect(html).toContain('name="confirmDeleteManagedDriveFiles"');
     expect(html).toContain(
-      "Also delete Lector-managed book copies from Google Drive (files you created outside Lector are never touched)",
+      "Also remove book copies that Lector saved to my Google Drive (other files in my Drive are never touched)",
     );
     // Both checkboxes unchecked by default
     expect(html).not.toMatch(/name="confirmAccountDeletion"[^>]*checked/);
     expect(html).not.toMatch(/name="confirmDeleteManagedDriveFiles"[^>]*checked/);
 
-    expect(html).toContain("drive_revoke");
-    expect(html).toContain("Resume deletion");
-    expect(html).toContain("Clear local device cache");
+    expect(html).toContain("Disconnect Google Drive");
+    expect(html).not.toContain("DRIVE_TIMEOUT");
+    expect(html).toContain("Try again");
+    expect(html).toContain("Remove saved books from this device");
     expect(html).toContain("Backups expire in 30 days.");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
@@ -254,8 +257,8 @@ describe("Settings components", () => {
       }),
     );
 
-    expect(html).toContain("Save privacy settings");
-    expect(html).toContain("Download data export (ZIP)");
+    expect(html).toContain("Save changes");
+    expect(html).toContain("Download my data");
     expect(html).toContain("confirmDeleteManagedDriveFiles");
   });
 
@@ -296,7 +299,7 @@ describe("Settings components", () => {
     expect(html).toContain('id="privacy-panel-heading"');
     expect(html).toContain('id="export-panel-heading"');
     expect(html).toContain('id="delete-account-heading"');
-    expect(html).toContain("max-w-[1000px]");
+    expect(html).toContain("max-w-[1200px]");
     expect(html).toContain("tabular-nums");
     expect(html).toContain("bg-[var(--surface-soft)]");
     expect(html).toContain("bg-[var(--destructive-soft)]");

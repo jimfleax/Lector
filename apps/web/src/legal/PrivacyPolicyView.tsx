@@ -48,7 +48,7 @@ export function PrivacyPolicyView({ onBack }: PrivacyPolicyViewProps) {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-svh bg-[var(--background)] text-[var(--foreground)]">
-        <main className="mx-auto w-full max-w-[680px] px-6 py-10 sm:px-8 sm:py-14">
+        <main className="mx-auto w-full max-w-[840px] px-5 py-9 sm:px-6 sm:py-12">
           <Reveal>
             <header className="flex items-center justify-between gap-4">
               <a
@@ -82,7 +82,7 @@ export function PrivacyPolicyView({ onBack }: PrivacyPolicyViewProps) {
 
             <Separator className="my-8" />
 
-            <article className="space-y-8 font-sans text-[0.9375rem] leading-[1.68] text-[var(--foreground)]">
+            <article className="max-w-[78ch] space-y-8 font-sans text-[0.9375rem] leading-[1.68] text-[var(--foreground)]">
               {SECTIONS.map((section) => (
                 <section key={section.title}>
                   <h2 className="m-0 font-sans text-[0.9375rem] font-semibold tracking-[-0.01em] text-[var(--foreground)]">

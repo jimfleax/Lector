@@ -759,7 +759,8 @@ describe("Phase 7 deletion use cases", () => {
       { jobs, tokens, clock },
       { resumeToken: started.deletionResumeToken },
     );
-    expect("resumeTokenHash" in status.job).toBe(false);
+    expect(status.job).not.toBeNull();
+    expect("resumeTokenHash" in (status.job ?? {})).toBe(false);
 
     // Expired token rejected
     advanceMs(DELETION_RESUME_TOKEN_TTL_MS + 1);

@@ -77,9 +77,9 @@ describe("createMetadataLogger", () => {
     expect(raw).not.toContain("nested-id-token");
 
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    expect(parsed["requestId"]).toBe("req-456");
-    expect(parsed["authorization"]).toBe("[REDACTED]");
-    expect(parsed["nested"]).toEqual({
+    expect(parsed.requestId).toBe("req-456");
+    expect(parsed.authorization).toBe("[REDACTED]");
+    expect(parsed.nested).toEqual({
       Authorization: "[REDACTED]",
       safeCount: 3,
       items: [{ id_token: "[REDACTED]", label: "ok" }],
@@ -91,12 +91,12 @@ describe("createMetadataLogger", () => {
     const logger = createMetadataLogger({ write: (line) => lines.push(line) });
 
     const obj: Record<string, unknown> = { ok: true };
-    obj["self"] = obj;
+    obj.self = obj;
 
     logger.warn("circular_test", obj);
     const parsed = JSON.parse(lines[0] ?? "{}") as Record<string, unknown>;
-    expect(parsed["ok"]).toBe(true);
-    expect(parsed["self"]).toBe("[Circular]");
+    expect(parsed.ok).toBe(true);
+    expect(parsed.self).toBe("[Circular]");
   });
 
   it("supports debug, info, warn, and error levels", () => {

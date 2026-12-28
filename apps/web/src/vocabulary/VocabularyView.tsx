@@ -74,7 +74,7 @@ export function VocabularyView(props: VocabularyViewProps) {
   return (
     <section
       aria-label="Vocabulary"
-      className="mx-auto flex w-full max-w-[1000px] flex-col gap-8 px-6 py-8 sm:px-10 sm:py-10 lg:px-16 lg:py-12"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
     >
       <Reveal duration={0.32} yOffset={6}>
         <header className="flex flex-wrap items-end justify-between gap-4">
@@ -186,13 +186,21 @@ export function VocabularyView(props: VocabularyViewProps) {
           </div>
         </Reveal>
       ) : (
-        <ul aria-label="Saved vocabulary terms" className="m-0 flex list-none flex-col gap-4 p-0">
+        <ul
+          aria-label="Saved vocabulary terms"
+          className="m-0 grid list-none grid-cols-1 gap-4 p-0 2xl:grid-cols-2"
+        >
           {vocabulary.entries.map((entry, index) => {
             const isEditing = editingEntryId === entry.publicId;
             return (
-              <li key={entry.publicId}>
-                <Reveal delay={Math.min(index * 0.04, 0.24)} duration={0.34} yOffset={8}>
-                  <article className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] px-5 py-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:px-6 sm:py-6">
+              <li key={entry.publicId} className="h-full">
+                <Reveal
+                  delay={Math.min(index * 0.04, 0.24)}
+                  duration={0.34}
+                  yOffset={8}
+                  className="h-full"
+                >
+                  <article className="flex h-full flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] px-5 py-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:px-6 sm:py-6">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div className="flex flex-wrap items-baseline gap-2.5">
                         <strong className="font-serif text-[1.5rem] font-medium leading-[1.2] tracking-[-0.01em] text-[var(--foreground)]">
@@ -290,7 +298,7 @@ export function VocabularyView(props: VocabularyViewProps) {
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-1">
                       <fieldset className="m-0 flex flex-wrap items-center gap-1 rounded-[12px] border-0 bg-[var(--background)]/70 p-1 dark:bg-[var(--background)]/40">
                         <legend className="sr-only">Status for {entry.term}</legend>
                         {VOCAB_REVIEW_STATUSES.map((status) => {

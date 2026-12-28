@@ -8,7 +8,9 @@ export interface GoalsEditorProps {
   readonly goals: ReadingGoal | null;
   readonly saving?: boolean;
   readonly errorMessage?: string | null;
-  readonly onSave: (input: UpsertReadingGoalRequest) => Promise<ReadingGoal | null> | void;
+  readonly onSave:
+    | ((input: UpsertReadingGoalRequest) => Promise<ReadingGoal | null>)
+    | ((input: UpsertReadingGoalRequest) => void);
 }
 
 function toInputValue(value: number | undefined): string {
@@ -130,7 +132,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
     <Reveal duration={0.34} yOffset={6}>
       <section
         aria-label="Reading Goals"
-        className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+        className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
       >
         <div>
           <h3
@@ -157,7 +159,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
         )}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-          <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="goal-dailyTargetMinutes"
@@ -242,7 +244,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
               />
             </div>
 
-            <div className="flex flex-col gap-1.5 sm:col-span-2 sm:max-w-[320px]">
+            <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-1">
               <label
                 htmlFor="goal-timezone"
                 className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"

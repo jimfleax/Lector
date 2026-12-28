@@ -110,7 +110,7 @@ export function registerPrivacyRoutes(
 ): void {
   const { runtime, resolveRequestId } = helpers;
 
-  const privacyGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+  const privacyGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
     const sessionCheck = await helpers.requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;

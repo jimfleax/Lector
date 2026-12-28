@@ -57,6 +57,7 @@ function makeController(
   return {
     status: "ready",
     missingFile: false,
+    downloadProgress: null,
     capabilities: { ...EMPTY_CAPABILITIES, textSelection: true, fontAdjustment: true },
     controls: deriveControlVisibility({
       ...EMPTY_CAPABILITIES,
@@ -78,6 +79,7 @@ function makeController(
     mountRef: () => {},
     open: async () => {},
     close: async () => {},
+    cancelDownload: () => {},
     reselectFile: async () => {},
     goTo: async () => {},
     applyPresentation: async () => {},

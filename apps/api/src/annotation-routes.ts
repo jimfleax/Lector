@@ -223,7 +223,7 @@ export function registerAnnotationRoutes(
 ): void {
   const { runtime, resolveRequestId } = helpers;
 
-  const annotationGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+  const annotationGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
     const sessionCheck = await helpers.requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;

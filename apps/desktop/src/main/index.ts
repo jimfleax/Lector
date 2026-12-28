@@ -48,7 +48,7 @@ async function bootstrap(): Promise<void> {
   });
   const allowedOrigin = getRendererAllowedOrigin();
 
-  const apiOrigin = process.env["LECTOR_API_ORIGIN"];
+  const apiOrigin = process.env.LECTOR_API_ORIGIN;
   configureDesktopCsp(apiOrigin);
 
   const handlers = createDesktopMainHandlers({
@@ -74,7 +74,7 @@ async function bootstrap(): Promise<void> {
       }
       return selection.filePaths[0] ?? null;
     },
-    googleDesktopClientId: process.env["GOOGLE_DESKTOP_CLIENT_ID"],
+    googleDesktopClientId: process.env.GOOGLE_DESKTOP_CLIENT_ID,
     apiOrigin: apiOrigin ?? "",
     openExternalUrl: async (url) => {
       await shell.openExternal(url);

@@ -553,7 +553,7 @@ export function registerLibraryRoutes(
 ): void {
   const { runtime, resolveRequestId } = helpers;
 
-  const libraryGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+  const libraryGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
     const sessionCheck = await helpers.requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;

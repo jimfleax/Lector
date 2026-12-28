@@ -1,0 +1,221 @@
+import type { UserProfile } from "@lector/contracts";
+import { BookOpen, Cloud, LogOut, ShieldCheck } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar.js";
+import { Button } from "@/components/ui/button.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu.js";
+import { Reveal, StaggerItem, StaggerList } from "@/components/ui/motion-primitives.js";
+import { getUserInitials } from "@/shell/UserAvatarMenu.js";
+
+export interface DriveOnboardingPageProps {
+  readonly user?: UserProfile | null;
+  readonly busy?: boolean;
+  readonly error?: string | null;
+  readonly unavailable?: boolean;
+  readonly onConnect: () => void;
+  readonly onContinueWithoutDrive: () => void;
+  readonly onSignOut: () => void;
+  readonly onOpenPrivacy?: () => void;
+}
+
+const REASONS = [
+  {
+    icon: Cloud,
+    title: "Your library stays yours",
+    description:
+      "Books are stored in a dedicated Lector folder inside your own Google Drive, never locked into a proprietary server.",
+  },
+  {
+    icon: BookOpen,
+    title: "Seamless reading across devices",
+    description:
+      "Open, sync, and cache your ebooks for offline reading across web and desktop without re-uploading files.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Strict minimal access",
+    description:
+      "Lector can only access the books it saves or files you choose to share—never anything else in your Drive.",
+  },
+] as const;
+
+export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
+  const {
+    user = null,
+    busy = false,
+    error = null,
+    unavailable = false,
+    onConnect,
+    onContinueWithoutDrive,
+    onSignOut,
+    onOpenPrivacy,
+  } = props;
+
+  const displayName = user?.displayName ?? "Reader";
+  const email = user?.email;
+  const avatarUrl = user?.avatarUrl;
+  const initials = getUserInitials(user);
+
+  return (
+    <div className="flex min-h-svh w-full flex-col bg-[var(--background)] px-5 py-6 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]">
+      <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
+        <span className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[var(--ns-accent)]">
+          Lector
+        </span>
+        <div className="flex items-center gap-1.5">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Account menu"
+                className="inline-flex size-9 shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+              >
+                <Avatar className="size-8">
+                  {avatarUrl && (
+                    <AvatarImage src={avatarUrl} alt={displayName} referrerPolicy="no-referrer" />
+                  )}
+                  <AvatarFallback>{initials}</AvatarFallback>
+                </Avatar>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel className="flex flex-col gap-0.5 py-2">
+                <span className="truncate text-[0.86rem] font-medium text-[var(--foreground)]">
+                  {displayName}
+                </span>
+                {email && (
+                  <span className="truncate text-[0.75rem] font-normal text-[var(--muted-foreground)]">
+                    {email}
+                  </span>
+                )}
+              </DropdownMenuLabel>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Sign out"
+            title="Sign out"
+            disabled={busy}
+            onClick={onSignOut}
+            className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+          >
+            <LogOut className="size-[18px]" strokeWidth={1.75} />
+          </Button>
+        </div>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center py-10 sm:py-14">
+        <Reveal className="flex flex-col gap-8">
+          <div className="flex flex-col gap-3">
+            <h1 className="m-0 font-serif text-[clamp(2rem,3.6vw,2.6rem)] leading-[1.12] font-normal tracking-[-0.02em] text-[var(--foreground)]">
+              Connect your Google Drive
+            </h1>
+            <p className="m-0 max-w-[56ch] text-[0.95rem] leading-relaxed text-[var(--muted-foreground)]">
+              Lector uses your Google Drive as the home for your ebooks so you keep complete
+              ownership of your library and reading experience.
+            </p>
+          </div>
+
+          <section
+            aria-label="Why Google Drive is needed"
+            className="rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+          >
+            <StaggerList className="m-0 flex list-none flex-col gap-5 p-0">
+              {REASONS.map((reason) => {
+                const Icon = reason.icon;
+                return (
+                  <StaggerItem key={reason.title}>
+                    <li className="flex items-start gap-4">
+                      <span
+                        aria-hidden="true"
+                        className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--background)] text-[var(--ns-accent)]"
+                      >
+                        <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                      </span>
+                      <div className="flex flex-col gap-1">
+                        <h2 className="m-0 font-serif text-[1.125rem] leading-snug font-normal text-[var(--foreground)]">
+                          {reason.title}
+                        </h2>
+                        <p className="m-0 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
+                          {reason.description}
+                        </p>
+                      </div>
+                    </li>
+                  </StaggerItem>
+                );
+              })}
+            </StaggerList>
+          </section>
+
+          {unavailable ? (
+            <p
+              role="status"
+              className="m-0 rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
+            >
+              {error ??
+                "Google Drive is currently unavailable. You can continue using Lector with local books."}
+            </p>
+          ) : (
+            error && (
+              <p
+                role="alert"
+                className="m-0 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--destructive)]"
+              >
+                {error}
+              </p>
+            )
+          )}
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+            <Button
+              type="button"
+              variant={unavailable ? "secondary" : "default"}
+              size="lg"
+              disabled={busy || unavailable}
+              title={unavailable ? "Google Drive is currently unavailable" : undefined}
+              onClick={onConnect}
+              className="sm:min-w-[220px]"
+            >
+              Connect Google Drive
+            </Button>
+            <Button
+              type="button"
+              variant={unavailable ? "default" : "ghost"}
+              size={unavailable ? "lg" : "default"}
+              disabled={busy}
+              onClick={onContinueWithoutDrive}
+            >
+              {unavailable ? "Continue with local library" : "Continue without Drive"}
+            </Button>
+          </div>
+
+          <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
+            You can connect or disconnect Google Drive anytime in settings.{" "}
+            {onOpenPrivacy ? (
+              <button
+                type="button"
+                onClick={onOpenPrivacy}
+                className="cursor-pointer border-0 bg-transparent p-0 font-sans text-[0.8125rem] text-[var(--ns-accent)] underline underline-offset-4 hover:opacity-80"
+              >
+                Privacy Policy
+              </button>
+            ) : (
+              <a
+                href="#/privacy"
+                className="text-[var(--ns-accent)] underline underline-offset-4 hover:opacity-80"
+              >
+                Privacy Policy
+              </a>
+            )}
+          </p>
+        </Reveal>
+      </main>
+    </div>
+  );
+}

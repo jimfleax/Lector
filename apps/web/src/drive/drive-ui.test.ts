@@ -3,8 +3,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { DriveConnectStep } from "./DriveConnectStep.js";
+import { DriveOnboardingPage } from "./DriveOnboardingPage.js";
 import { DrivePanel } from "./DrivePanel.js";
-import { REVOCATION_PENDING_MESSAGE, type UseDriveState } from "./useDrive.js";
+import {
+  DRIVE_UNAVAILABLE_MESSAGE,
+  REVOCATION_PENDING_MESSAGE,
+  type UseDriveState,
+  toSafeDriveErrorMessage,
+} from "./useDrive.js";
+import { DriveApiError } from "./api.js";
 
 const BOOK_MANAGED_ID = "11111111-1111-4111-8111-111111111111";
 const BOOK_PICKED_ID = "22222222-2222-4222-8222-222222222222";
@@ -96,6 +103,102 @@ describe("DriveConnectStep", () => {
     expect(html).toContain("Unable to connect right now.");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Connect Google Drive<\/button>/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Skip for now<\/button>/);
+  });
+});
+
+describe("DriveOnboardingPage", () => {
+  it("renders plain-language reasons, avatar menu + sign-out icon, no greeting, no jargon, no images", () => {
+    const html = renderToStaticMarkup(
+      createElement(DriveOnboardingPage, {
+        user: {
+          id: "user-1",
+          email: "ada@example.com",
+          displayName: "Ada Lovelace",
+          status: "active",
+          preferences: { theme: "system" },
+          eligibility: { adultAttestedAt: null, alphaPolicyVersion: null },
+          interests: [],
+          onboardingComplete: true,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+        onConnect: () => {},
+        onContinueWithoutDrive: () => {},
+        onSignOut: () => {},
+        onOpenPrivacy: () => {},
+      }),
+    );
+
+    expect(html).toContain("Connect your Google Drive");
+    expect(html).not.toContain("Welcome,");
+    expect(html).not.toContain("drive.file");
+    expect(html).toContain('aria-label="Account menu"');
+    expect(html).toContain("AL");
+    expect(html).toContain('aria-label="Sign out"');
+    expect(html).toContain("Your library stays yours");
+    expect(html).toContain("Connect Google Drive");
+    expect(html).toContain("Continue without Drive");
+    expect(html).toContain("Privacy Policy");
+    expect(html).not.toContain("<img");
+    expect(html).not.toMatch(/non-commercial|india-first|18\+/i);
+  });
+
+  it("shows error alert and maps CONFIG_UNAVAILABLE / network errors calmly", () => {
+    const message = toSafeDriveErrorMessage(
+      new DriveApiError(503, "CONFIG_UNAVAILABLE", "Google Drive integration is not configured."),
+    );
+    expect(message).toBe(DRIVE_UNAVAILABLE_MESSAGE);
+    expect(toSafeDriveErrorMessage(new TypeError("Failed to fetch"))).toMatch(
+      /local reading still works/i,
+    );
+
+    const html = renderToStaticMarkup(
+      createElement(DriveOnboardingPage, {
+        error: "Something failed",
+        onConnect: () => {},
+        onContinueWithoutDrive: () => {},
+        onSignOut: () => {},
+      }),
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Something failed");
+
+    const unavailableHtml = renderToStaticMarkup(
+      createElement(DriveOnboardingPage, {
+        unavailable: true,
+        error: message,
+        onConnect: () => {},
+        onContinueWithoutDrive: () => {},
+        onSignOut: () => {},
+      }),
+    );
+    expect(unavailableHtml).toContain('role="status"');
+    expect(unavailableHtml).not.toContain('role="alert"');
+    expect(unavailableHtml).toMatch(/<button[^>]*disabled=""[^>]*>Connect Google Drive<\/button>/);
+    expect(unavailableHtml).toContain("Continue with local library");
+  });
+
+  it("quietly disables Drive-only actions in DrivePanel when unavailable while keeping Open enabled", () => {
+    const drive = makeDriveState({
+      status: null,
+      isConfigured: false,
+      error: DRIVE_UNAVAILABLE_MESSAGE,
+    });
+    const html = renderToStaticMarkup(
+      createElement(DrivePanel, {
+        drive,
+        books: [makeBook({ title: "Local Classic" })],
+        onOpenBook: () => {},
+      }),
+    );
+
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain('role="alert"');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Connect Google Drive<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ensure Lector folder<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Open Google Picker<\/button>/);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Open<\/button>/);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Refresh status<\/button>/);
   });
 });
 

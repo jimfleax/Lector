@@ -1,0 +1,200 @@
+import type { ReadingQuote as ReadingQuoteData } from "@lector/contracts";
+import { Check, Copy, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  fetchReadingQuote,
+  getInstantFallbackQuote,
+  readCachedDailyQuote,
+} from "./reading-quote-api.js";
+
+export interface ReadingQuoteProps {
+  /** Optional pre-populated quote (useful for deterministic SSR/tests). */
+  readonly initialQuote?: ReadingQuoteData | null;
+  /** Whether to fetch the live daily quote from the API on mount. */
+  readonly autoLoad?: boolean;
+  /** Override API base URL (defaults to `VITE_API_BASE_URL` / `/api/v1`). */
+  readonly apiBaseUrl?: string;
+  /** Optional deterministic date for SSR fallback selection. */
+  readonly now?: Date;
+}
+
+const QUOTE_EASE = [0.22, 1, 0.36, 1] as const;
+
+export function ReadingQuote({
+  initialQuote = null,
+  autoLoad = true,
+  apiBaseUrl,
+  now,
+}: ReadingQuoteProps) {
+  const prefersReducedMotion = useReducedMotion() === true;
+  const [quote, setQuote] = useState<ReadingQuoteData>(
+    () => initialQuote ?? readCachedDailyQuote(now) ?? getInstantFallbackQuote(now),
+  );
+  const [refreshing, setRefreshing] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fallbackOffsetRef = useRef(0);
+
+  useEffect(() => {
+    if (!autoLoad) {
+      return;
+    }
+
+    const cached = readCachedDailyQuote(now);
+    if (cached !== null && cached.source === "api_ninjas") {
+      setQuote(cached);
+      return;
+    }
+
+    const controller = new AbortController();
+    void fetchReadingQuote({
+      ...(apiBaseUrl !== undefined ? { apiBaseUrl } : {}),
+      signal: controller.signal,
+    })
+      .then((next) => {
+        if (!controller.signal.aborted) {
+          setQuote(next);
+        }
+      })
+      .catch(() => {
+        // Silently keep the curated fallback quote when offline or unreachable.
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [apiBaseUrl, autoLoad, now]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleRefresh = useCallback(() => {
+    if (refreshing) {
+      return;
+    }
+    setRefreshing(true);
+    void fetchReadingQuote({
+      ...(apiBaseUrl !== undefined ? { apiBaseUrl } : {}),
+      refresh: true,
+    })
+      .then((next) => {
+        if (next.quote === quote.quote) {
+          fallbackOffsetRef.current += 1;
+          setQuote(getInstantFallbackQuote(new Date(), fallbackOffsetRef.current));
+          return;
+        }
+        setQuote(next);
+      })
+      .catch(() => {
+        fallbackOffsetRef.current += 1;
+        setQuote(getInstantFallbackQuote(new Date(), fallbackOffsetRef.current));
+      })
+      .finally(() => {
+        setRefreshing(false);
+      });
+  }, [apiBaseUrl, quote.quote, refreshing]);
+
+  const handleCopy = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+      return;
+    }
+    const attribution = quote.work ? `${quote.author}, ${quote.work}` : quote.author;
+    const text = `“${quote.quote}” — ${attribution}`;
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopied(true);
+        if (copyTimerRef.current !== null) {
+          clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = setTimeout(() => {
+          setCopied(false);
+        }, 1600);
+      })
+      .catch(() => {
+        // Ignore clipboard permission denials quietly.
+      });
+  }, [quote.author, quote.quote, quote.work]);
+
+  return (
+    <aside
+      aria-label="Daily reading quote"
+      className="group mx-auto mt-auto flex w-full max-w-[60ch] flex-col items-center px-2 pt-8 pb-2 text-center"
+    >
+      <span aria-hidden="true" className="mb-6 block h-px w-10 bg-[var(--border)]" />
+
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.figure
+          key={`${quote.dateKey}:${quote.quote}`}
+          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.28, ease: QUOTE_EASE }}
+          className="m-0 flex flex-col items-center gap-3"
+        >
+          <blockquote
+            className="m-0 font-normal italic leading-[1.65] tracking-[-0.005em] text-[var(--foreground)]/85"
+            style={{
+              fontFamily: "var(--font-serif)",
+              fontSize: "clamp(1.0625rem, 1.5vw, 1.1875rem)",
+            }}
+          >
+            “{quote.quote}”
+          </blockquote>
+
+          <figcaption className="flex flex-wrap items-center justify-center gap-2 font-sans text-[0.8rem] text-[var(--muted-foreground)]">
+            <span>
+              — {quote.author}
+              {quote.work ? (
+                <>
+                  , <cite className="font-serif text-[0.875rem] italic">{quote.work}</cite>
+                </>
+              ) : null}
+            </span>
+          </figcaption>
+        </motion.figure>
+      </AnimatePresence>
+
+      <div className="mt-3 flex items-center gap-1 opacity-70 transition-opacity duration-200 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+        <button
+          type="button"
+          onClick={handleCopy}
+          aria-label={copied ? "Quote copied" : "Copy quote"}
+          title={copied ? "Copied" : "Copy quote"}
+          className="inline-flex size-7 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+        >
+          {copied ? (
+            <Check
+              className="size-3.5 text-[var(--ns-accent)]"
+              strokeWidth={1.9}
+              aria-hidden="true"
+            />
+          ) : (
+            <Copy className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={refreshing}
+          aria-label="Show another reading quote"
+          title="Another quote"
+          className="inline-flex size-7 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+        >
+          <RefreshCw
+            className={`size-3.5 ${refreshing ? "animate-spin" : ""}`}
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+    </aside>
+  );
+}

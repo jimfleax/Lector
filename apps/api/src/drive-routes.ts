@@ -51,6 +51,8 @@ type AppVariables = {
 type AppContext = Context<{ Variables: AppVariables }>;
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const DRIVE_CALLBACK_PATH = "/api/v1/integrations/google-drive/callback";
+const MAX_OAUTH_PARAM_LENGTH = 4096;
 const MULTIPART_OVERHEAD_BYTES = 1024 * 1024; // 1 MiB allowance for multipart boundaries/headers
 const verifiedSessionByContext = new WeakMap<AppContext, SessionCheckSuccess>();
 
@@ -471,6 +473,10 @@ export function registerDriveRoutes(
   const { resolveRequestId } = helpers;
 
   const driveGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
+    if (c.req.method === "GET" && c.req.path === DRIVE_CALLBACK_PATH) {
+      await next();
+      return;
+    }
     const sessionCheck = await helpers.requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;
@@ -491,6 +497,35 @@ export function registerDriveRoutes(
   };
 
   instance.use("/api/v1/integrations/google-drive/*", driveGuard);
+
+  instance.get(DRIVE_CALLBACK_PATH, (c) => {
+    const webOrigin = helpers.runtime.getConfig().webOrigin;
+    const target = new URL("/", webOrigin);
+    target.hash = "#/drive";
+
+    const rawError = c.req.query("error");
+    if (rawError !== undefined && rawError.length > 0) {
+      const safeError = rawError === "access_denied" ? "access_denied" : "oauth_failed";
+      target.searchParams.set("drive_error", safeError);
+      return c.redirect(target.toString(), 302);
+    }
+
+    const code = c.req.query("code")?.trim();
+    const state = c.req.query("state")?.trim();
+    if (
+      !code ||
+      !state ||
+      code.length > MAX_OAUTH_PARAM_LENGTH ||
+      state.length > MAX_OAUTH_PARAM_LENGTH
+    ) {
+      target.searchParams.set("drive_error", "missing_code");
+      return c.redirect(target.toString(), 302);
+    }
+
+    target.searchParams.set("drive_code", code);
+    target.searchParams.set("drive_state", state);
+    return c.redirect(target.toString(), 302);
+  });
 
   instance.use(
     "/api/v1/integrations/google-drive/books/:bookId/upload",

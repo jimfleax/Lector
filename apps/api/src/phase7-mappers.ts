@@ -1,5 +1,6 @@
 import type {
   AccountDeletionStatusResult,
+  NullableAccountDeletionStatusResult,
   PublicDeletionJob,
   StartAccountDeletionResult,
   UserInterestsResult,
@@ -144,9 +145,11 @@ export function toDeletionJobDto(job: PublicDeletionJob): DeletionJob {
   return dto;
 }
 
-export function toDeletionStatusDataDto(result: AccountDeletionStatusResult): DeletionStatusData {
+export function toDeletionStatusDataDto(
+  result: AccountDeletionStatusResult | NullableAccountDeletionStatusResult,
+): DeletionStatusData {
   return {
-    job: toDeletionJobDto(result.job),
+    job: result.job === null ? null : toDeletionJobDto(result.job),
     backupRetentionDisclosure: result.backupRetentionDisclosure,
     localCleanupInstructions: [...result.localCleanupInstructions],
   };

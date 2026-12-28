@@ -13,6 +13,7 @@ import { CatalogBookCard } from "../catalog/CatalogBookCard.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
 import { BookPoster } from "./BookPoster.js";
 import { DottedProgressBar } from "./DottedProgressBar.js";
+import { ReadingQuote } from "./ReadingQuote.js";
 import {
   computeHomeMetrics,
   extractFirstName,
@@ -39,6 +40,7 @@ export interface HomeViewProps {
   readonly personalizedHome?: boolean;
   readonly userName?: string | null;
   readonly now?: Date;
+  readonly quoteAutoLoad?: boolean;
   readonly onOpenBook: (book: BookRecord) => void;
   readonly onNavigate: (target: HomeNavTarget) => void;
   readonly onAddCatalogBook?: (book: CatalogBookDto, preferredFormat?: BookFormat) => void;
@@ -63,6 +65,7 @@ export function HomeView(props: HomeViewProps) {
     personalizedHome = true,
     userName = null,
     now,
+    quoteAutoLoad = true,
     onOpenBook,
     onNavigate,
     onAddCatalogBook,
@@ -91,7 +94,7 @@ export function HomeView(props: HomeViewProps) {
   return (
     <section
       aria-label="Home"
-      className="mx-auto flex w-full max-w-[1000px] flex-col gap-12 py-4 sm:gap-14 sm:py-6"
+      className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-10 py-2 sm:gap-12 sm:py-4"
     >
       <motion.header
         initial={{ opacity: 0, y: 6 }}
@@ -122,7 +125,7 @@ export function HomeView(props: HomeViewProps) {
 
           {lastReadBook ? (
             <h2
-              className="m-0 mt-3 font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)]"
+              className="m-0 mt-5 font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)] sm:mt-6"
               style={{
                 fontFamily: "var(--font-display)",
                 fontSize: "clamp(2rem, 3.3vw, 2.75rem)",
@@ -139,9 +142,7 @@ export function HomeView(props: HomeViewProps) {
               >
                 <span className="min-w-0">
                   Continue reading{" "}
-                  <em className="font-normal italic underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-[var(--ns-accent)]">
-                    {lastReadBook.title}
-                  </em>
+                  <em className="lector-squiggle-title font-normal italic">{lastReadBook.title}</em>
                   ?
                 </span>
                 <ArrowRight
@@ -153,7 +154,7 @@ export function HomeView(props: HomeViewProps) {
             </h2>
           ) : (
             <h2
-              className="m-0 mt-3 font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)]"
+              className="m-0 mt-5 font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)] sm:mt-6"
               style={{
                 fontFamily: "var(--font-display)",
                 fontSize: "clamp(2rem, 3.3vw, 2.75rem)",
@@ -209,7 +210,7 @@ export function HomeView(props: HomeViewProps) {
             No books on your shelf yet.
           </p>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 2xl:grid-cols-2">
             {visibleBooks.map((book) => {
               const progress =
                 bookProgressById?.[book.publicId] ??
@@ -282,7 +283,7 @@ export function HomeView(props: HomeViewProps) {
               </button>
             )}
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {catalogSuggestions.slice(0, MAX_HOME_SUGGESTIONS).map((book) => (
               <CatalogBookCard
                 key={book.catalogId}
@@ -309,7 +310,7 @@ export function HomeView(props: HomeViewProps) {
               </button>
             )}
           </div>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          <ul className="m-0 grid list-none grid-cols-1 gap-1.5 p-0 2xl:grid-cols-2">
             {suggestions.slice(0, MAX_HOME_SUGGESTIONS).map((item) => {
               const safeUrl = isSafeHttpsUrl(item.sourceUrl) ? item.sourceUrl : undefined;
               return (
@@ -350,6 +351,8 @@ export function HomeView(props: HomeViewProps) {
           </ul>
         </section>
       ) : null}
+
+      <ReadingQuote autoLoad={quoteAutoLoad} {...(now !== undefined ? { now } : {})} />
     </section>
   );
 }

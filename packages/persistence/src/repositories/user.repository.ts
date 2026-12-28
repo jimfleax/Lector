@@ -66,6 +66,9 @@ export class MongoUserRepository implements UserRepository {
       if (patch.preferences.privacy !== undefined) {
         setFields["preferences.privacy"] = { ...patch.preferences.privacy };
       }
+      if (patch.preferences.offlineRetentionDays !== undefined) {
+        setFields["preferences.offlineRetentionDays"] = patch.preferences.offlineRetentionDays;
+      }
     }
     if (patch.eligibility !== undefined) {
       if (patch.eligibility.adultAttestedAt !== undefined) {

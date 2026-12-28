@@ -32,7 +32,7 @@ export interface UseCatalogOptions {
   readonly fileStore?: CatalogFileStore;
   readonly validateFn?: (input: ImportFileInput) => Promise<ValidatedImportResult>;
   readonly autoLoadSuggestions?: boolean;
-  readonly onImported?: (book: BookRecord) => void;
+  readonly onImported?: (book: BookRecord, file?: File) => void;
 }
 
 export interface RunCatalogImportPipelineOptions {
@@ -138,7 +138,7 @@ export function formatCatalogSourcesStatus(
 
 export async function runCatalogImportPipeline(
   options: RunCatalogImportPipelineOptions,
-): Promise<CatalogImportResponseData> {
+): Promise<CatalogImportResponseData & { readonly savedFile?: File }> {
   const asset = selectBestCatalogAsset(options.book.assets, options.preferredFormat);
   if (!asset) {
     throw new Error("No supported download asset is available for this book.");
@@ -153,23 +153,14 @@ export async function runCatalogImportPipeline(
     options.signal,
   );
 
-  // Validate bytes BEFORE storing in OPFS or registering with backend.
+  // Validate bytes BEFORE registering with the backend or storing in OPFS.
   const validated = await validate({
     fileName: downloaded.filename,
     bytes: downloaded.bytes,
     mimeType: downloaded.contentType,
   });
 
-  if (options.fileStore) {
-    const copy = new Uint8Array(downloaded.bytes.byteLength);
-    copy.set(downloaded.bytes);
-    const file = new File([copy.buffer], validated.fileName, {
-      type: downloaded.contentType || asset.mimeType,
-    });
-    await options.fileStore.saveFile(operationId, file);
-  }
-
-  return options.apiClient.importCatalogBook(options.book.catalogId, {
+  const imported = await options.apiClient.importCatalogBook(options.book.catalogId, {
     operationId,
     assetId: asset.assetId,
     format: validated.format,
@@ -178,6 +169,19 @@ export async function runCatalogImportPipeline(
     byteSize: validated.byteLength,
     storageTarget: "local_only",
   });
+
+  let savedFile: File | undefined;
+  if (options.fileStore) {
+    const copy = new Uint8Array(downloaded.bytes.byteLength);
+    copy.set(downloaded.bytes);
+    savedFile = new File([copy.buffer], validated.fileName, {
+      type: downloaded.contentType || asset.mimeType,
+    });
+    // Key OPFS entry by canonical book.publicId (not operationId) so reader lookup hits immediately.
+    await options.fileStore.saveFile(imported.book.publicId, savedFile);
+  }
+
+  return savedFile ? { ...imported, savedFile } : imported;
 }
 
 function markBookInLibrary(
@@ -253,7 +257,7 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
         });
         setSuggestions((prev) => markBookInLibrary(prev, book.catalogId, result.book.publicId));
         setSearchResults((prev) => markBookInLibrary(prev, book.catalogId, result.book.publicId));
-        options.onImported?.(result.book);
+        options.onImported?.(result.book, result.savedFile);
         return result.book;
       } catch (err) {
         setError(toSafeCatalogErrorMessage(err));

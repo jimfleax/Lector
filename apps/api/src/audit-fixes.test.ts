@@ -238,7 +238,10 @@ describe("audit fixes (SEC-01, SEC-02, SEC-03, BE-02, BE-05)", () => {
 
     const phase7 = await runtime.resolvePhase7Deps();
     expect(phase7).not.toBeNull();
-    await phase7!.exportDataSource.loadUserExportData("11111111-1111-4111-8111-111111111111", {
+    if (!phase7) {
+      throw new Error("Expected phase7 deps");
+    }
+    await phase7.exportDataSource.loadUserExportData("11111111-1111-4111-8111-111111111111", {
       includeAiHistory: false,
     });
 

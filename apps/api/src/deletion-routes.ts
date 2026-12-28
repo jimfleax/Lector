@@ -172,27 +172,30 @@ export function registerDeletionRoutes(
   const { runtime, resolveRequestId } = helpers;
   const verifiedDeleteSession = new WeakMap<Request, SessionCheckSuccess>();
 
-  instance.use("/api/v1/users/me", async (c: AppContext, next: Next): Promise<Response | void> => {
-    if (c.req.method !== "DELETE") {
+  instance.use(
+    "/api/v1/users/me",
+    async (c: AppContext, next: Next): Promise<Response | undefined> => {
+      if (c.req.method !== "DELETE") {
+        await next();
+        return;
+      }
+      const sessionCheck = await helpers.requireActiveSession(c);
+      if (!sessionCheck.ok) {
+        return sessionCheck.response;
+      }
+      const csrfResult = helpers.checkDoubleSubmitCsrf(
+        c,
+        sessionCheck.config.webOrigin,
+        sessionCheck.isSecure,
+        sessionCheck.cookies,
+      );
+      if (!csrfResult.ok) {
+        return helpers.csrfRejectedResponse(c);
+      }
+      verifiedDeleteSession.set(c.req.raw, sessionCheck);
       await next();
-      return;
-    }
-    const sessionCheck = await helpers.requireActiveSession(c);
-    if (!sessionCheck.ok) {
-      return sessionCheck.response;
-    }
-    const csrfResult = helpers.checkDoubleSubmitCsrf(
-      c,
-      sessionCheck.config.webOrigin,
-      sessionCheck.isSecure,
-      sessionCheck.cookies,
-    );
-    if (!csrfResult.ok) {
-      return helpers.csrfRejectedResponse(c);
-    }
-    verifiedDeleteSession.set(c.req.raw, sessionCheck);
-    await next();
-  });
+    },
+  );
 
   instance.openapi(startDeletionRoute, async (c) => {
     const sessionCheck = verifiedDeleteSession.get(c.req.raw);

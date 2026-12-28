@@ -612,7 +612,7 @@ test.describe("Open Catalog trusted API E2E", () => {
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.locator('input[name="personalizedHome"]').uncheck();
-    await page.getByRole("button", { name: "Save privacy settings" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
     await expect.poll(() => state.privacy.personalizedHome).toBe(false);
 
     await page.getByRole("button", { name: "Home", exact: true }).click();

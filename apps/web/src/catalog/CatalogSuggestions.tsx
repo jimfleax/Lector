@@ -168,9 +168,9 @@ export function CatalogSuggestions({
       ) : null}
 
       {items.length > 0 ? (
-        <StaggerList className="flex flex-col gap-3">
+        <StaggerList className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {items.map((book) => (
-            <StaggerItem key={book.catalogId}>
+            <StaggerItem key={book.catalogId} className="h-full">
               <CatalogBookCard
                 book={book}
                 importing={importingId === book.catalogId}

@@ -13,13 +13,17 @@ export interface AnnotationPanelProps {
   readonly errorMessage: string | null;
   readonly nextCursor?: string | null | undefined;
   readonly loadingMore?: boolean | undefined;
-  readonly onRefresh?: (() => void | Promise<unknown>) | undefined;
-  readonly onLoadMore?: (() => void | Promise<unknown>) | undefined;
+  readonly onRefresh?: (() => void) | (() => Promise<unknown>) | undefined;
+  readonly onLoadMore?: (() => void) | (() => Promise<unknown>) | undefined;
   readonly onJumpToAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
   readonly onUpdateNote?:
-    | ((annotationId: string, note: string, baseRevision: number) => void | Promise<unknown>)
+    | ((annotationId: string, note: string, baseRevision: number) => void)
+    | ((annotationId: string, note: string, baseRevision: number) => Promise<unknown>)
     | undefined;
-  readonly onDelete?: ((annotationId: string) => void | Promise<unknown>) | undefined;
+  readonly onDelete?:
+    | ((annotationId: string) => void)
+    | ((annotationId: string) => Promise<unknown>)
+    | undefined;
   readonly onRepairAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
 }
 

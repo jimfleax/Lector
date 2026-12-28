@@ -226,7 +226,7 @@ export async function exchangeDesktopOAuthWithApi(
     state: input.state,
   };
   if (input.deviceName && input.deviceName.trim().length > 0) {
-    payload["deviceName"] = input.deviceName.trim();
+    payload.deviceName = input.deviceName.trim();
   }
 
   let response: Response;

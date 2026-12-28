@@ -19,7 +19,6 @@ import {
   BookListEnvelopeSchema,
   BookPreferencesEnvelopeSchema,
   CollectionEnvelopeSchema,
-  CollectionListEnvelopeSchema,
   CollectionMembershipEnvelopeSchema,
   ErrorEnvelopeSchema,
   ReadingProgressEnvelopeSchema,
@@ -832,7 +831,10 @@ describe("library, preferences, collections, and progress routes (T2-11)", () =>
     expect(badLimit.status).toBe(400);
 
     // Progress replay idempotency
-    const bookId = createdIds[0]!;
+    const bookId = createdIds[0];
+    if (!bookId) {
+      throw new Error("Expected created bookId");
+    }
     const p1 = await testApp.request(`/api/v1/books/${bookId}/progress`, {
       method: "PUT",
       headers: alice.headers({ "Content-Type": "application/json" }),

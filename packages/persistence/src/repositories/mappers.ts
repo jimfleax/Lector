@@ -23,6 +23,7 @@ function mapPreferences(doc: UserPreferencesDoc | undefined): UserPreferences {
     language?: string;
     defaultReaderSettings?: Readonly<Record<string, unknown>>;
     privacy?: Readonly<Record<string, boolean>>;
+    offlineRetentionDays?: UserPreferences["offlineRetentionDays"];
   } = {};
   if (doc.theme !== undefined) {
     prefs.theme = doc.theme;
@@ -35,6 +36,14 @@ function mapPreferences(doc: UserPreferencesDoc | undefined): UserPreferences {
   }
   if (doc.privacy !== undefined) {
     prefs.privacy = { ...doc.privacy };
+  }
+  if (
+    doc.offlineRetentionDays === 3 ||
+    doc.offlineRetentionDays === 7 ||
+    doc.offlineRetentionDays === 14 ||
+    doc.offlineRetentionDays === 30
+  ) {
+    prefs.offlineRetentionDays = doc.offlineRetentionDays;
   }
   return prefs;
 }

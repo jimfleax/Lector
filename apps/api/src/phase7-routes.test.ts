@@ -537,6 +537,18 @@ describe("Phase 7 API routes", () => {
   it("handles deletion confirmation, drive_revoke failure, token-only resume, and managed Drive flag", async () => {
     const { app, executedSteps } = createHarness({ failDriveRevokeOnce: true });
 
+    // Before any deletion is initiated, status returns 200 with job: null (never 404).
+    const initialStatusRes = await app.request("/api/v1/users/me/deletion", {
+      method: "GET",
+      headers: { Cookie: "lector_session=sess-1" },
+    });
+    expect(initialStatusRes.status).toBe(200);
+    const initialStatusJson = (await initialStatusRes.json()) as {
+      data: { job: unknown; backupRetentionDisclosure: string; localCleanupInstructions: string[] };
+    };
+    expect(initialStatusJson.data.job).toBeNull();
+    expect(initialStatusJson.data.backupRetentionDisclosure.length).toBeGreaterThan(0);
+
     const badConfirm = await app.request("/api/v1/users/me", {
       method: "DELETE",
       headers: authHeaders("sess-1"),

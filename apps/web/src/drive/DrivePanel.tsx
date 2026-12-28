@@ -16,6 +16,7 @@ export interface DrivePanelProps {
   readonly onOpenBook?: (book: BookRecord) => void;
   readonly onBookImported?: (book: BookRecord) => void;
   readonly onBookDownloaded?: (book: BookRecord) => void;
+  readonly onBackUpLocalBooks?: () => void;
   readonly onConnect?: () => void;
   readonly initialPendingDeleteFileId?: string | null;
 }
@@ -53,6 +54,7 @@ export function DrivePanel(props: DrivePanelProps) {
     onOpenBook,
     onBookImported,
     onBookDownloaded,
+    onBackUpLocalBooks,
     onConnect,
     initialPendingDeleteFileId = null,
   } = props;
@@ -63,11 +65,19 @@ export function DrivePanel(props: DrivePanelProps) {
   const [confirmDeleteChecked, setConfirmDeleteChecked] = useState(false);
 
   const statusValue = drive.status?.status ?? "disconnected";
-  const isConnected = statusValue === "connected" && Boolean(drive.status?.hasRequiredScope);
+  const isConfigured = drive.isConfigured !== false;
+  const isConnected =
+    isConfigured && statusValue === "connected" && Boolean(drive.status?.hasRequiredScope);
   const isRevocationPending =
     statusValue === "revocation_pending" || Boolean(drive.status?.revocationPending);
   const actionsDisabled = !isConnected || drive.isBusy || drive.isLoading;
+  const connectDisabled = !isConfigured || drive.isBusy || drive.isLoading;
   const pickerDisabled = actionsDisabled || !drive.pickerConfigured;
+  const disabledActionHint = !isConfigured
+    ? "Google Drive is currently unavailable"
+    : !isConnected
+      ? "Connect Google Drive to use this action"
+      : undefined;
 
   const progress = drive.downloadProgress;
   const progressFraction =
@@ -129,7 +139,7 @@ export function DrivePanel(props: DrivePanelProps) {
   return (
     <section
       aria-label="Google Drive"
-      className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 font-sans text-[var(--foreground)] sm:gap-8"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 font-sans text-[var(--foreground)] sm:gap-8"
     >
       <Reveal className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -184,7 +194,17 @@ export function DrivePanel(props: DrivePanelProps) {
           </div>
         )}
 
-        {drive.error && (
+        {!isConfigured && (
+          <p
+            role="status"
+            className="m-0 rounded-[14px] bg-[var(--background)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
+          >
+            {drive.error ??
+              "Google Drive is currently unavailable. Local reading and library actions continue normally."}
+          </p>
+        )}
+
+        {isConfigured && drive.error && (
           <p
             role="alert"
             className="m-0 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] text-[var(--destructive)]"
@@ -209,7 +229,8 @@ export function DrivePanel(props: DrivePanelProps) {
               type="button"
               variant="default"
               size="sm"
-              disabled={drive.isBusy || drive.isLoading}
+              disabled={connectDisabled}
+              title={!isConfigured ? "Google Drive is currently unavailable" : undefined}
               onClick={handleConnect}
             >
               Connect Google Drive
@@ -233,6 +254,7 @@ export function DrivePanel(props: DrivePanelProps) {
             variant="secondary"
             size="sm"
             disabled={actionsDisabled}
+            title={disabledActionHint}
             onClick={() => void drive.ensureFolder()}
           >
             Ensure Lector folder
@@ -243,11 +265,22 @@ export function DrivePanel(props: DrivePanelProps) {
             variant="secondary"
             size="sm"
             disabled={pickerDisabled}
+            title={
+              disabledActionHint ??
+              (!drive.pickerConfigured ? "Google Picker is not configured" : undefined)
+            }
             onClick={handlePickFile}
           >
             Open Google Picker
           </Button>
         </div>
+
+        {!isConnected && isConfigured && (
+          <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
+            Connect Google Drive to enable cloud folder setup, picker import, downloads, uploads,
+            and Drive file deletion. Local books still open normally.
+          </p>
+        )}
 
         {!drive.pickerConfigured && (
           <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
@@ -289,14 +322,28 @@ export function DrivePanel(props: DrivePanelProps) {
         delay={0.08}
         className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
       >
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="m-0 font-sans text-[0.875rem] font-medium text-[var(--muted-foreground)]">
-            Drive books
-          </h3>
-          {books.length > 0 && (
-            <span className="text-[0.8125rem] text-[var(--muted-foreground)] tabular-nums">
-              {books.length}
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <h3 className="m-0 font-sans text-[0.875rem] font-medium text-[var(--muted-foreground)]">
+              Drive books
+            </h3>
+            {books.length > 0 && (
+              <span className="text-[0.8125rem] text-[var(--muted-foreground)] tabular-nums">
+                {books.length}
+              </span>
+            )}
+          </div>
+          {onBackUpLocalBooks && books.some((b) => !findDriveSource(b)) && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={actionsDisabled}
+              title={disabledActionHint}
+              onClick={onBackUpLocalBooks}
+            >
+              Back up local books to Drive
+            </Button>
           )}
         </div>
 
@@ -355,6 +402,7 @@ export function DrivePanel(props: DrivePanelProps) {
                               variant="secondary"
                               size="sm"
                               disabled={actionsDisabled}
+                              title={disabledActionHint}
                               onClick={() => handleDownloadBook(book)}
                             >
                               Download to offline
@@ -362,6 +410,8 @@ export function DrivePanel(props: DrivePanelProps) {
                           )}
 
                           <label
+                            title={disabledActionHint}
+                            aria-disabled={actionsDisabled || undefined}
                             className={`inline-flex h-8 shrink-0 items-center justify-center rounded-[12px] bg-[var(--background)] px-3 font-sans text-[0.8125rem] font-medium whitespace-nowrap text-[var(--foreground)] transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ns-accent)] ${
                               actionsDisabled
                                 ? "cursor-default opacity-50"
@@ -390,6 +440,7 @@ export function DrivePanel(props: DrivePanelProps) {
                               variant="ghost"
                               size="sm"
                               disabled={actionsDisabled}
+                              title={disabledActionHint}
                               className="text-[var(--destructive)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
                               onClick={() => {
                                 setPendingDeleteFileId(driveFileId);

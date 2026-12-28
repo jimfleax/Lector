@@ -24,6 +24,8 @@ export {
 } from "./health.js";
 
 export {
+  type OfflineRetentionDays,
+  OfflineRetentionDaysSchema,
   type PrivacyPreferences,
   PrivacyPreferencesSchema,
   type ReaderSettings,
@@ -455,6 +457,14 @@ export {
   InterestsDataSchema,
   type InterestsEnvelope,
   InterestsEnvelopeSchema,
+  type ReadingQuote,
+  type ReadingQuoteEnvelope,
+  ReadingQuoteEnvelopeSchema,
+  type ReadingQuoteQuery,
+  ReadingQuoteQuerySchema,
+  ReadingQuoteSchema,
+  type ReadingQuoteSource,
+  ReadingQuoteSourceSchema,
   type UpdateInterestsRequest,
   UpdateInterestsRequestSchema,
 } from "./discovery.js";

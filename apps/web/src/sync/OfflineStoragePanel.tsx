@@ -1,4 +1,4 @@
-import type { OfflineBinaryStatus, StorageQuotaInfo } from "@lector/platform-web";
+import type { EvictionReason, OfflineBinaryStatus, StorageQuotaInfo } from "@lector/platform-web";
 import { Badge, type BadgeProps } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Separator } from "../components/ui/separator.js";
@@ -10,6 +10,9 @@ export interface OfflineStorageEntry {
   readonly status: OfflineBinaryStatus;
   readonly sizeBytes?: number | undefined;
   readonly updatedAt: string;
+  readonly lastOpenedAt?: string | undefined;
+  readonly evictionReason?: EvictionReason | undefined;
+  readonly pinned?: boolean | undefined;
 }
 
 export interface OfflineStoragePanelProps {
@@ -17,6 +20,8 @@ export interface OfflineStoragePanelProps {
   readonly persisted: boolean | "unsupported" | null;
   readonly entries: readonly OfflineStorageEntry[];
   readonly busy?: boolean;
+  readonly retentionDays?: 3 | 7 | 14 | 30;
+  readonly onRunCleanup?: () => void;
   readonly onRequestPersist: () => void;
   readonly onClearCachedFile: (publicId: string) => void;
   readonly onReselectFile: (publicId: string, file: File) => void;
@@ -61,12 +66,29 @@ function statusBadgeVariant(status: OfflineBinaryStatus): BadgeProps["variant"] 
   }
 }
 
+function evictionReasonLabel(reason: EvictionReason | undefined): string | null {
+  switch (reason) {
+    case "age":
+      return "Inactive";
+    case "quota":
+      return "Storage full";
+    case "browser":
+      return "Cleared by browser";
+    case "manual":
+      return "Cleared manually";
+    default:
+      return null;
+  }
+}
+
 export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
   const {
     quota,
     persisted,
     entries,
     busy = false,
+    retentionDays,
+    onRunCleanup,
     onRequestPersist,
     onClearCachedFile,
     onReselectFile,
@@ -90,7 +112,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
   return (
     <section
       aria-label="Offline storage"
-      className="my-6 rounded-[20px] bg-[var(--surface-soft)] p-5 font-sans text-[var(--foreground)] sm:p-6"
+      className="rounded-[20px] bg-[var(--surface-soft)] p-5 font-sans text-[var(--foreground)] sm:p-6"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="m-0 font-display text-[1.5rem] leading-tight font-medium text-[var(--foreground)]">
@@ -148,9 +170,24 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
         >
           Request persistent storage
         </Button>
+        {onRunCleanup && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={onRunCleanup}
+            className="bg-[var(--background)] hover:bg-[var(--surface-hover)]"
+          >
+            Clean up now
+          </Button>
+        )}
       </div>
 
       <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
+        {retentionDays !== undefined
+          ? `Currently reading books stay pinned on this device. Other backed-up books are cleaned up when storage runs low or after ${retentionDays} days unopened. `
+          : ""}
         Clearing a cached file removes only the local book binary; your notes, vocabulary, and
         reading progress stay safe.
       </p>
@@ -166,6 +203,10 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
           {entries.map((entry) => {
             const needsReselect =
               entry.status === "evicted" || entry.status === "missing" || entry.status === "failed";
+            const reasonLabel =
+              entry.status === "evicted" || entry.status === "missing"
+                ? evictionReasonLabel(entry.evictionReason)
+                : null;
             return (
               <li
                 key={entry.publicId}
@@ -178,6 +219,10 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                   <Badge variant={statusBadgeVariant(entry.status)}>
                     {statusBadgeLabel(entry.status)}
                   </Badge>
+                  {entry.pinned && entry.status === "downloaded" && (
+                    <Badge variant="accent">Pinned (reading)</Badge>
+                  )}
+                  {reasonLabel && <Badge variant="neutral">{reasonLabel}</Badge>}
                   {entry.sizeBytes !== undefined && (
                     <span className="text-[0.8125rem] text-[var(--muted-foreground)] tabular-nums">
                       · {formatBytes(entry.sizeBytes)}

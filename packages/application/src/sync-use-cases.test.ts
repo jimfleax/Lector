@@ -864,6 +864,9 @@ describe("sync-use-cases", () => {
     expect(conflictPush.results[0]?.status).toBe("conflict");
     const conflictId = conflictPush.results[0]?.conflictId;
     expect(conflictId).toBeDefined();
+    if (!conflictId) {
+      throw new Error("Expected conflictId");
+    }
 
     // Server note was NOT overwritten
     const current = await annotations.findByPublicId("user-a", "ann-1");
@@ -871,16 +874,16 @@ describe("sync-use-cases", () => {
     expect(current?.revision).toBe(2);
 
     // Conflict preserves both snapshots
-    const storedConflict = await conflicts.findByConflictId("user-a", conflictId!);
-    expect(storedConflict?.serverSnapshot["note"]).toBe("Device 1 edit");
-    expect(storedConflict?.clientPayload["note"]).toBe("Device 2 conflicting edit");
+    const storedConflict = await conflicts.findByConflictId("user-a", conflictId);
+    expect(storedConflict?.serverSnapshot.note).toBe("Device 1 edit");
+    expect(storedConflict?.clientPayload.note).toBe("Device 2 conflicting edit");
     expect(storedConflict?.status).toBe("open");
 
     // Resolve with stale expectedServerRevision -> ConflictError
     await expect(
       resolveSyncConflict(deps, {
         actor,
-        conflictId: conflictId!,
+        conflictId,
         choice: "manual_merge",
         expectedServerRevision: 1,
         mergedPayload: { note: "Merged" },
@@ -890,7 +893,7 @@ describe("sync-use-cases", () => {
     // Resolve with manual_merge and current expectedServerRevision -> applies revision 3
     const resolved = await resolveSyncConflict(deps, {
       actor,
-      conflictId: conflictId!,
+      conflictId,
       choice: "manual_merge",
       expectedServerRevision: 2,
       mergedPayload: { note: "Merged note" },
@@ -1067,12 +1070,16 @@ describe("sync-use-cases", () => {
     expect(page1.items.map((i) => i.entityPublicId)).toEqual(["book-1", "ann-2"]);
     expect(page1.hasMore).toBe(true);
     expect(page1.nextCursor).toBeTruthy();
+    const nextCursor = page1.nextCursor;
+    if (!nextCursor) {
+      throw new Error("Expected nextCursor");
+    }
 
-    const decoded = decodeSyncCursor(page1.nextCursor!);
+    const decoded = decodeSyncCursor(nextCursor);
     expect(decoded.v).toBe(1);
-    expect(encodeSyncCursor(decoded)).toBe(page1.nextCursor);
+    expect(encodeSyncCursor(decoded)).toBe(nextCursor);
 
-    const page2 = await pullSyncChanges(deps, { actor, cursor: page1.nextCursor!, limit: 2 });
+    const page2 = await pullSyncChanges(deps, { actor, cursor: nextCursor, limit: 2 });
     expect(page2.items).toHaveLength(1);
     expect(page2.items[0]?.entityPublicId).toBe("ann-1");
     expect(page2.items[0]?.operationType).toBe("delete");

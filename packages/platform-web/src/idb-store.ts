@@ -29,6 +29,8 @@ export type OutboxOperationType = "create" | "update" | "delete" | "checkpoint";
 export type OfflineBinaryStatus =
   "downloaded" | "downloading" | "partial" | "evicted" | "missing" | "failed";
 
+export type EvictionReason = "age" | "quota" | "manual" | "browser";
+
 export interface StoredEntityRecord<TPayload = unknown> {
   readonly entityType: string;
   readonly entityPublicId: string;
@@ -85,7 +87,10 @@ export interface BinaryMetaRecord {
   readonly sizeBytes?: number | undefined;
   readonly expectedBytes?: number | undefined;
   readonly contentType?: string | undefined;
+  readonly fileName?: string | undefined;
   readonly verifiedAt?: string | undefined;
+  readonly lastOpenedAt?: string | undefined;
+  readonly evictionReason?: EvictionReason | undefined;
   readonly updatedAt: string;
   readonly errorCode?: string | undefined;
 }

@@ -29,7 +29,7 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
     <article
       data-catalog-id={book.catalogId}
       className={cn(
-        "group flex flex-col gap-4 rounded-[14px] bg-[var(--surface-soft)] px-4 py-4",
+        "group flex h-full flex-col gap-4 rounded-[14px] bg-[var(--surface-soft)] px-4 py-4",
         "transition-colors duration-150 hover:bg-[var(--surface-hover)]",
         "sm:flex-row sm:items-start sm:justify-between sm:gap-5",
       )}

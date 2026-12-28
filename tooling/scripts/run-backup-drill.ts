@@ -77,8 +77,10 @@ export async function runBackupDrill(args: string[] = []): Promise<DrillSummary>
   const workDir = mkdtempSync(join(tmpdir(), "lector-backup-drill-"));
 
   try {
+    // biome-ignore lint/suspicious/noUndeclaredEnvVars: standalone CLI drill reads env directly
     const key = process.env.BACKUP_ENCRYPTION_KEY
-      ? parseBackupKey(process.env.BACKUP_ENCRYPTION_KEY)
+      ? // biome-ignore lint/suspicious/noUndeclaredEnvVars: standalone CLI drill reads env directly
+        parseBackupKey(process.env.BACKUP_ENCRYPTION_KEY)
       : randomBytes(32);
 
     let plaintext: Buffer;
@@ -86,6 +88,7 @@ export async function runBackupDrill(args: string[] = []): Promise<DrillSummary>
     let collectionCounts: Record<string, number> | undefined;
 
     if (mode === "mongodump") {
+      // biome-ignore lint/suspicious/noUndeclaredEnvVars: standalone CLI drill reads env directly
       const mongoUri = process.env.BACKUP_MONGODB_URI?.trim();
       if (!mongoUri) {
         throw new Error("--mode=mongodump requires BACKUP_MONGODB_URI environment variable");

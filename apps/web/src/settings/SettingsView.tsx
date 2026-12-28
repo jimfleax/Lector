@@ -1,6 +1,7 @@
 import type {
   DeletionStatusData,
   ExportJob,
+  OfflineRetentionDays,
   PrivacySettings,
   StartDeletionRequest,
   UpdatePrivacySettingsRequest,
@@ -11,6 +12,7 @@ import { Reveal } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
 import { DeleteAccountPanel } from "./DeleteAccountPanel.js";
 import { ExportPanel } from "./ExportPanel.js";
+import { OfflineRetentionPanel } from "./OfflineRetentionPanel.js";
 import { PrivacyPanel } from "./PrivacyPanel.js";
 import type { SettingsApiClient } from "./settings-api.js";
 
@@ -30,6 +32,10 @@ export interface SettingsViewProps {
   readonly loadError?: string | null;
   readonly onRetryLoad?: () => void;
   readonly onClearLocalData?: () => void;
+  readonly offlineRetentionDays?: OfflineRetentionDays;
+  readonly offlineRetentionSaving?: boolean;
+  readonly offlineRetentionError?: string | null;
+  readonly onSaveOfflineRetentionDays?: (days: OfflineRetentionDays) => void;
 }
 
 export function SettingsView(props: SettingsViewProps) {
@@ -42,6 +48,10 @@ export function SettingsView(props: SettingsViewProps) {
     loadError = null,
     onRetryLoad,
     onClearLocalData,
+    offlineRetentionDays = 3,
+    offlineRetentionSaving = false,
+    offlineRetentionError = null,
+    onSaveOfflineRetentionDays,
   } = props;
 
   const [privacy, setPrivacy] = useState<PrivacySettings>(
@@ -162,7 +172,7 @@ export function SettingsView(props: SettingsViewProps) {
   return (
     <section
       aria-labelledby="settings-heading"
-      className="mx-auto flex w-full max-w-[1000px] flex-col gap-10 px-6 py-8 sm:px-10 sm:py-10 lg:px-16 lg:py-12"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
     >
       <Reveal className="flex flex-col gap-2">
         <h2
@@ -172,7 +182,7 @@ export function SettingsView(props: SettingsViewProps) {
           Settings
         </h2>
         <p className="m-0 font-sans text-[0.9375rem] text-[var(--muted-foreground)]">
-          Manage your privacy preferences, data portability, and account lifecycle.
+          Choose how Lector handles your privacy, offline books, backups, and account.
         </p>
       </Reveal>
 
@@ -190,40 +200,59 @@ export function SettingsView(props: SettingsViewProps) {
         </div>
       )}
 
-      <Reveal delay={0.04}>
-        <PrivacyPanel
-          settings={privacy}
-          saving={privacySaving}
-          error={privacyError}
-          onSave={handleSavePrivacy}
-        />
-      </Reveal>
+      <div
+        className={
+          onSaveOfflineRetentionDays
+            ? "grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] 2xl:items-stretch"
+            : "flex flex-col"
+        }
+      >
+        <Reveal delay={0.04} className="h-full">
+          <PrivacyPanel
+            settings={privacy}
+            saving={privacySaving}
+            error={privacyError}
+            onSave={handleSavePrivacy}
+          />
+        </Reveal>
+
+        {onSaveOfflineRetentionDays && (
+          <Reveal delay={0.06} className="h-full">
+            <OfflineRetentionPanel
+              retentionDays={offlineRetentionDays}
+              saving={offlineRetentionSaving}
+              error={offlineRetentionError}
+              onSave={onSaveOfflineRetentionDays}
+            />
+          </Reveal>
+        )}
+      </div>
 
       <Separator />
 
-      <Reveal delay={0.08}>
-        <ExportPanel
-          jobs={exportJobs}
-          downloading={downloading}
-          error={exportError}
-          lastJobId={lastJobId}
-          onDownload={handleDownloadExport}
-        />
-      </Reveal>
+      <div className="grid grid-cols-1 gap-8 2xl:grid-cols-2 2xl:items-stretch">
+        <Reveal delay={0.08} className="h-full">
+          <ExportPanel
+            jobs={exportJobs}
+            downloading={downloading}
+            error={exportError}
+            lastJobId={lastJobId}
+            onDownload={handleDownloadExport}
+          />
+        </Reveal>
 
-      <Separator />
-
-      <Reveal delay={0.12}>
-        <DeleteAccountPanel
-          status={deletionStatus}
-          deletionResumeToken={resumeToken}
-          busy={deletionBusy}
-          error={deletionError}
-          onStartDeletion={handleStartDeletion}
-          onResumeDeletion={handleResumeDeletion}
-          {...(onClearLocalData ? { onClearLocalData } : {})}
-        />
-      </Reveal>
+        <Reveal delay={0.12} className="h-full">
+          <DeleteAccountPanel
+            status={deletionStatus}
+            deletionResumeToken={resumeToken}
+            busy={deletionBusy}
+            error={deletionError}
+            onStartDeletion={handleStartDeletion}
+            onResumeDeletion={handleResumeDeletion}
+            {...(onClearLocalData ? { onClearLocalData } : {})}
+          />
+        </Reveal>
+      </div>
     </section>
   );
 }

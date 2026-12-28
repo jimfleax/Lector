@@ -92,3 +92,34 @@ export const DiscoverySuggestionsEnvelopeSchema = createDataEnvelopeSchema(
   DiscoverySuggestionsDataSchema,
 );
 export type DiscoverySuggestionsEnvelope = z.infer<typeof DiscoverySuggestionsEnvelopeSchema>;
+
+export const ReadingQuoteSourceSchema = z.enum(["api_ninjas", "fallback"]);
+export type ReadingQuoteSource = z.infer<typeof ReadingQuoteSourceSchema>;
+
+export const ReadingQuoteSchema = z
+  .object({
+    quote: z.string().trim().min(1).max(600),
+    author: z.string().trim().min(1).max(160),
+    work: z.string().trim().min(1).max(240).optional(),
+    categories: z.array(z.string().trim().min(1).max(64)).max(12),
+    source: ReadingQuoteSourceSchema,
+    dateKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    cachedAt: z.string().datetime(),
+  })
+  .strict();
+
+export type ReadingQuote = z.infer<typeof ReadingQuoteSchema>;
+
+export const ReadingQuoteQuerySchema = z
+  .object({
+    refresh: z
+      .enum(["1", "true", "0", "false"])
+      .optional()
+      .transform((val) => val === "1" || val === "true"),
+  })
+  .strict();
+
+export type ReadingQuoteQuery = z.infer<typeof ReadingQuoteQuerySchema>;
+
+export const ReadingQuoteEnvelopeSchema = createDataEnvelopeSchema(ReadingQuoteSchema);
+export type ReadingQuoteEnvelope = z.infer<typeof ReadingQuoteEnvelopeSchema>;

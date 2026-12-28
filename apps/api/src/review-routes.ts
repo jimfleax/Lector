@@ -124,7 +124,7 @@ export function registerReviewRoutes(
 ): void {
   const { runtime, resolveRequestId } = helpers;
 
-  const reviewGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+  const reviewGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
     const sessionCheck = await helpers.requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;

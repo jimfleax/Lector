@@ -200,10 +200,10 @@ export function decodeSyncCursor(raw: string): SyncCursorWatermarkMap {
     if (err instanceof ValidationError) throw err;
     throw new ValidationError("Invalid sync cursor JSON");
   }
-  if (!isPlainObject(parsed) || parsed["v"] !== 1 || !isPlainObject(parsed["watermarks"])) {
+  if (!isPlainObject(parsed) || parsed.v !== 1 || !isPlainObject(parsed.watermarks)) {
     throw new ValidationError("Invalid sync cursor structure");
   }
-  const rawWatermarks = parsed["watermarks"];
+  const rawWatermarks = parsed.watermarks;
   const watermarks: Partial<Record<SyncEntityType, SyncEntityWatermark>> = {};
   for (const [key, value] of Object.entries(rawWatermarks)) {
     if (!isSyncEntityType(key)) {
@@ -212,8 +212,8 @@ export function decodeSyncCursor(raw: string): SyncCursorWatermarkMap {
     if (!isPlainObject(value)) {
       throw new ValidationError(`Invalid sync cursor watermark for ${key}`);
     }
-    const ts = value["ts"];
-    const id = value["id"];
+    const ts = value.ts;
+    const id = value.id;
     if (!parseIsoDate(ts) || !isNonEmptyString(id)) {
       throw new ValidationError(`Invalid sync cursor watermark fields for ${key}`);
     }
@@ -404,47 +404,47 @@ function buildAnnotationPatchFromPayload(
   now: Date,
 ): AnnotationUpdatePatch | string {
   let selectedText: string | undefined;
-  if (typeof payload["selectedText"] === "string") {
-    const res = validateAnnotationSelectedText(payload["selectedText"]);
+  if (typeof payload.selectedText === "string") {
+    const res = validateAnnotationSelectedText(payload.selectedText);
     if (!res.ok) return "INVALID_SELECTED_TEXT";
     selectedText = res.value;
   }
 
   let note: string | undefined;
-  if (typeof payload["note"] === "string") {
-    const res = validateAnnotationNote(payload["note"]);
+  if (typeof payload.note === "string") {
+    const res = validateAnnotationNote(payload.note);
     if (!res.ok) return "INVALID_NOTE";
     note = res.value;
   }
 
   let location: Readonly<Record<string, unknown>> | undefined;
-  if (payload["location"] !== undefined) {
-    if (!isPlainObject(payload["location"])) return "INVALID_LOCATION";
-    location = payload["location"];
+  if (payload.location !== undefined) {
+    if (!isPlainObject(payload.location)) return "INVALID_LOCATION";
+    location = payload.location;
   }
 
   let color: HighlightColor | undefined;
-  if (typeof payload["color"] === "string") {
-    if (!isHighlightColor(payload["color"])) return "INVALID_COLOR";
-    color = payload["color"];
+  if (typeof payload.color === "string") {
+    if (!isHighlightColor(payload.color)) return "INVALID_COLOR";
+    color = payload.color;
   }
 
   let anchorState: AnchorState | undefined;
-  if (typeof payload["anchorState"] === "string") {
-    if (!isAnchorState(payload["anchorState"])) return "INVALID_ANCHOR_STATE";
-    anchorState = payload["anchorState"];
+  if (typeof payload.anchorState === "string") {
+    if (!isAnchorState(payload.anchorState)) return "INVALID_ANCHOR_STATE";
+    anchorState = payload.anchorState;
   }
 
   let anchorConfidence: number | undefined;
-  if (typeof payload["anchorConfidence"] === "number") {
+  if (typeof payload.anchorConfidence === "number") {
     if (
-      !Number.isFinite(payload["anchorConfidence"]) ||
-      payload["anchorConfidence"] < 0 ||
-      payload["anchorConfidence"] > 1
+      !Number.isFinite(payload.anchorConfidence) ||
+      payload.anchorConfidence < 0 ||
+      payload.anchorConfidence > 1
     ) {
       return "INVALID_ANCHOR_CONFIDENCE";
     }
-    anchorConfidence = payload["anchorConfidence"];
+    anchorConfidence = payload.anchorConfidence;
   }
 
   return {
@@ -466,37 +466,37 @@ function buildVocabularyPatchFromPayload(
 ): VocabularyEntryUpdatePatch | string {
   let term: string | undefined;
   let normalizedTerm: string | undefined;
-  if (typeof payload["term"] === "string") {
-    const res = validateVocabTerm(payload["term"]);
+  if (typeof payload.term === "string") {
+    const res = validateVocabTerm(payload.term);
     if (!res.ok) return "INVALID_TERM";
     term = res.value;
     normalizedTerm = normalizeTerm(res.value);
   }
 
   let context: string | undefined;
-  if (typeof payload["context"] === "string") {
-    const res = validateVocabContext(payload["context"]);
+  if (typeof payload.context === "string") {
+    const res = validateVocabContext(payload.context);
     if (!res.ok) return "INVALID_CONTEXT";
     context = res.value;
   }
 
   let note: string | undefined;
-  if (typeof payload["note"] === "string") {
-    const res = validateVocabNote(payload["note"]);
+  if (typeof payload.note === "string") {
+    const res = validateVocabNote(payload.note);
     if (!res.ok) return "INVALID_NOTE";
     note = res.value;
   }
 
   let reviewStatus: VocabReviewStatus | undefined;
-  if (typeof payload["reviewStatus"] === "string") {
-    if (!isVocabReviewStatus(payload["reviewStatus"])) return "INVALID_REVIEW_STATUS";
-    reviewStatus = payload["reviewStatus"];
+  if (typeof payload.reviewStatus === "string") {
+    if (!isVocabReviewStatus(payload.reviewStatus)) return "INVALID_REVIEW_STATUS";
+    reviewStatus = payload.reviewStatus;
   }
 
-  const language = typeof payload["language"] === "string" ? payload["language"] : undefined;
-  const bookId = isNonEmptyString(payload["bookId"]) ? payload["bookId"] : undefined;
-  const sourceAnnotationId = isNonEmptyString(payload["sourceAnnotationId"])
-    ? payload["sourceAnnotationId"]
+  const language = typeof payload.language === "string" ? payload.language : undefined;
+  const bookId = isNonEmptyString(payload.bookId) ? payload.bookId : undefined;
+  const sourceAnnotationId = isNonEmptyString(payload.sourceAnnotationId)
+    ? payload.sourceAnnotationId
     : undefined;
 
   return {
@@ -567,56 +567,56 @@ async function applyAnnotationOp(
       );
     }
 
-    const bookId = op.payload["bookId"];
+    const bookId = op.payload.bookId;
     if (!isNonEmptyString(bookId)) return { status: "rejected", reason: "MISSING_BOOK_ID" };
     const book = await deps.books.findByPublicId(ownerId, bookId);
     if (book === null) return { status: "rejected", reason: "BOOK_NOT_FOUND" };
 
-    const rawType = op.payload["type"];
+    const rawType = op.payload.type;
     if (typeof rawType !== "string" || !isAnnotationType(rawType)) {
       return { status: "rejected", reason: "INVALID_ANNOTATION_TYPE" };
     }
     const type: AnnotationType = rawType;
 
-    const location = op.payload["location"];
+    const location = op.payload.location;
     if (!isPlainObject(location)) return { status: "rejected", reason: "INVALID_LOCATION" };
 
     let selectedText: string | undefined;
-    if (typeof op.payload["selectedText"] === "string") {
-      const res = validateAnnotationSelectedText(op.payload["selectedText"]);
+    if (typeof op.payload.selectedText === "string") {
+      const res = validateAnnotationSelectedText(op.payload.selectedText);
       if (!res.ok) return { status: "rejected", reason: "INVALID_SELECTED_TEXT" };
       selectedText = res.value;
     }
 
     let note: string | undefined;
-    if (typeof op.payload["note"] === "string") {
-      const res = validateAnnotationNote(op.payload["note"]);
+    if (typeof op.payload.note === "string") {
+      const res = validateAnnotationNote(op.payload.note);
       if (!res.ok) return { status: "rejected", reason: "INVALID_NOTE" };
       note = res.value;
     }
 
     let color: HighlightColor = defaultColorForAnnotationType(type);
-    if (typeof op.payload["color"] === "string") {
-      if (!isHighlightColor(op.payload["color"])) {
+    if (typeof op.payload.color === "string") {
+      if (!isHighlightColor(op.payload.color)) {
         return { status: "rejected", reason: "INVALID_COLOR" };
       }
-      color = op.payload["color"];
+      color = op.payload.color;
     }
 
     let anchorState: AnchorState = "resolved";
-    if (typeof op.payload["anchorState"] === "string") {
-      if (!isAnchorState(op.payload["anchorState"])) {
+    if (typeof op.payload.anchorState === "string") {
+      if (!isAnchorState(op.payload.anchorState)) {
         return { status: "rejected", reason: "INVALID_ANCHOR_STATE" };
       }
-      anchorState = op.payload["anchorState"];
+      anchorState = op.payload.anchorState;
     }
 
     const anchorConfidence =
-      typeof op.payload["anchorConfidence"] === "number" &&
-      Number.isFinite(op.payload["anchorConfidence"]) &&
-      op.payload["anchorConfidence"] >= 0 &&
-      op.payload["anchorConfidence"] <= 1
-        ? op.payload["anchorConfidence"]
+      typeof op.payload.anchorConfidence === "number" &&
+      Number.isFinite(op.payload.anchorConfidence) &&
+      op.payload.anchorConfidence >= 0 &&
+      op.payload.anchorConfidence <= 1
+        ? op.payload.anchorConfidence
         : undefined;
 
     const created = await deps.annotations.create({
@@ -709,44 +709,43 @@ async function applyVocabularyOp(
       );
     }
 
-    const rawTerm = op.payload["term"];
+    const rawTerm = op.payload.term;
     if (typeof rawTerm !== "string") return { status: "rejected", reason: "MISSING_TERM" };
     const termRes = validateVocabTerm(rawTerm);
     if (!termRes.ok) return { status: "rejected", reason: "INVALID_TERM" };
 
     let bookId: PublicId | undefined;
-    if (isNonEmptyString(op.payload["bookId"])) {
-      const book = await deps.books.findByPublicId(ownerId, op.payload["bookId"]);
+    if (isNonEmptyString(op.payload.bookId)) {
+      const book = await deps.books.findByPublicId(ownerId, op.payload.bookId);
       if (book === null) return { status: "rejected", reason: "BOOK_NOT_FOUND" };
-      bookId = op.payload["bookId"];
+      bookId = op.payload.bookId;
     }
 
     let context: string | undefined;
-    if (typeof op.payload["context"] === "string") {
-      const res = validateVocabContext(op.payload["context"]);
+    if (typeof op.payload.context === "string") {
+      const res = validateVocabContext(op.payload.context);
       if (!res.ok) return { status: "rejected", reason: "INVALID_CONTEXT" };
       context = res.value;
     }
 
     let note: string | undefined;
-    if (typeof op.payload["note"] === "string") {
-      const res = validateVocabNote(op.payload["note"]);
+    if (typeof op.payload.note === "string") {
+      const res = validateVocabNote(op.payload.note);
       if (!res.ok) return { status: "rejected", reason: "INVALID_NOTE" };
       note = res.value;
     }
 
     let reviewStatus: VocabReviewStatus = "new";
-    if (typeof op.payload["reviewStatus"] === "string") {
-      if (!isVocabReviewStatus(op.payload["reviewStatus"])) {
+    if (typeof op.payload.reviewStatus === "string") {
+      if (!isVocabReviewStatus(op.payload.reviewStatus)) {
         return { status: "rejected", reason: "INVALID_REVIEW_STATUS" };
       }
-      reviewStatus = op.payload["reviewStatus"];
+      reviewStatus = op.payload.reviewStatus;
     }
 
-    const language =
-      typeof op.payload["language"] === "string" ? op.payload["language"] : undefined;
-    const sourceAnnotationId = isNonEmptyString(op.payload["sourceAnnotationId"])
-      ? op.payload["sourceAnnotationId"]
+    const language = typeof op.payload.language === "string" ? op.payload.language : undefined;
+    const sourceAnnotationId = isNonEmptyString(op.payload.sourceAnnotationId)
+      ? op.payload.sourceAnnotationId
       : undefined;
 
     const created = await deps.vocabulary.create({
@@ -831,7 +830,7 @@ async function applyReadingProgressOp(
   const book = await deps.books.findByPublicId(ownerId, bookId);
   if (book === null) return { status: "rejected", reason: "BOOK_NOT_FOUND" };
 
-  const progressVal = op.payload["progress"];
+  const progressVal = op.payload.progress;
   if (
     typeof progressVal !== "number" ||
     !Number.isFinite(progressVal) ||
@@ -841,7 +840,7 @@ async function applyReadingProgressOp(
     return { status: "rejected", reason: "INVALID_PROGRESS" };
   }
 
-  const rawFormat = op.payload["format"];
+  const rawFormat = op.payload.format;
   const format: BookFormat =
     typeof rawFormat === "string" && isAlphaFormat(rawFormat) ? rawFormat : book.format;
 
@@ -877,7 +876,7 @@ async function applyReadingProgressOp(
       ? Math.max(nextRevision(existing.revision), op.sequence)
       : nextRevision(existing.revision)
     : Math.max(1, op.sequence);
-  const location = isPlainObject(op.payload["location"]) ? op.payload["location"] : undefined;
+  const location = isPlainObject(op.payload.location) ? op.payload.location : undefined;
   const record: ReadingProgressRecord = {
     ownerId,
     bookId,
@@ -911,7 +910,7 @@ async function applyReadingGoalOp(
   const weeklyTargetMinutes = numOrUndef("weeklyTargetMinutes");
   const dailyTargetPages = numOrUndef("dailyTargetPages");
   const weeklyTargetPages = numOrUndef("weeklyTargetPages");
-  const timezone = typeof op.payload["timezone"] === "string" ? op.payload["timezone"] : undefined;
+  const timezone = typeof op.payload.timezone === "string" ? op.payload.timezone : undefined;
 
   const goal: ReadingGoalRecord = {
     ownerId,
@@ -935,13 +934,12 @@ async function applyReadingSessionOp(
   now: Date,
 ): Promise<ApplyOutcome> {
   const durationMs =
-    typeof op.payload["durationMs"] === "number" && Number.isFinite(op.payload["durationMs"])
-      ? op.payload["durationMs"]
+    typeof op.payload.durationMs === "number" && Number.isFinite(op.payload.durationMs)
+      ? op.payload.durationMs
       : NaN;
   const activeEventCount =
-    typeof op.payload["activeEventCount"] === "number" &&
-    Number.isFinite(op.payload["activeEventCount"])
-      ? op.payload["activeEventCount"]
+    typeof op.payload.activeEventCount === "number" && Number.isFinite(op.payload.activeEventCount)
+      ? op.payload.activeEventCount
       : NaN;
   if (
     !Number.isFinite(durationMs) ||
@@ -952,24 +950,22 @@ async function applyReadingSessionOp(
     return { status: "rejected", reason: "INVALID_SESSION_METRICS" };
   }
 
-  const endedAt =
-    op.payload["endedAt"] !== undefined ? parseIsoDate(op.payload["endedAt"]) : undefined;
+  const endedAt = op.payload.endedAt !== undefined ? parseIsoDate(op.payload.endedAt) : undefined;
   const idleCapSeconds =
-    typeof op.payload["idleCapSeconds"] === "number" &&
-    Number.isFinite(op.payload["idleCapSeconds"])
-      ? op.payload["idleCapSeconds"]
+    typeof op.payload.idleCapSeconds === "number" && Number.isFinite(op.payload.idleCapSeconds)
+      ? op.payload.idleCapSeconds
       : undefined;
   const startProgress =
-    typeof op.payload["startProgress"] === "number" && Number.isFinite(op.payload["startProgress"])
-      ? op.payload["startProgress"]
+    typeof op.payload.startProgress === "number" && Number.isFinite(op.payload.startProgress)
+      ? op.payload.startProgress
       : undefined;
   const endProgress =
-    typeof op.payload["endProgress"] === "number" && Number.isFinite(op.payload["endProgress"])
-      ? op.payload["endProgress"]
+    typeof op.payload.endProgress === "number" && Number.isFinite(op.payload.endProgress)
+      ? op.payload.endProgress
       : undefined;
   const pagesRead =
-    typeof op.payload["pagesRead"] === "number" && Number.isFinite(op.payload["pagesRead"])
-      ? op.payload["pagesRead"]
+    typeof op.payload.pagesRead === "number" && Number.isFinite(op.payload.pagesRead)
+      ? op.payload.pagesRead
       : undefined;
 
   const existing = await deps.sessions.findByPublicId(ownerId, op.entityPublicId);
@@ -988,10 +984,10 @@ async function applyReadingSessionOp(
     return { status: "applied", serverRevision: 1 };
   }
 
-  const bookId = op.payload["bookId"];
+  const bookId = op.payload.bookId;
   if (!isNonEmptyString(bookId)) return { status: "rejected", reason: "MISSING_BOOK_ID" };
-  const startedAt = parseIsoDate(op.payload["startedAt"]) ?? now;
-  const source = op.payload["source"] === "desktop" ? "desktop" : "web";
+  const startedAt = parseIsoDate(op.payload.startedAt) ?? now;
+  const source = op.payload.source === "desktop" ? "desktop" : "web";
 
   const created: ReadingSessionRecord = {
     publicId: op.entityPublicId,
@@ -1030,20 +1026,20 @@ async function applyBookOp(
   const existing = await deps.books.findByPublicId(ownerId, op.entityPublicId);
   if (existing === null) {
     if (op.operationType !== "create") return { status: "rejected", reason: "NOT_FOUND" };
-    const rawTitle = op.payload["title"];
+    const rawTitle = op.payload.title;
     if (typeof rawTitle !== "string") return { status: "rejected", reason: "MISSING_TITLE" };
     const titleRes = validateBookTitle(rawTitle);
     if (!titleRes.ok) return { status: "rejected", reason: "INVALID_TITLE" };
 
-    const rawFormat = op.payload["format"];
+    const rawFormat = op.payload.format;
     if (typeof rawFormat !== "string" || !isAlphaFormat(rawFormat)) {
       return { status: "rejected", reason: "INVALID_FORMAT" };
     }
-    const authors = Array.isArray(op.payload["authors"])
-      ? op.payload["authors"].filter((a): a is string => typeof a === "string")
+    const authors = Array.isArray(op.payload.authors)
+      ? op.payload.authors.filter((a): a is string => typeof a === "string")
       : [];
     const status = (
-      typeof op.payload["status"] === "string" ? op.payload["status"] : "want_to_read"
+      typeof op.payload.status === "string" ? op.payload.status : "want_to_read"
     ) as ReadingStatus;
 
     const created: BookRecord = {
@@ -1064,19 +1060,19 @@ async function applyBookOp(
   }
 
   let title: string | undefined;
-  if (typeof op.payload["title"] === "string") {
-    const res = validateBookTitle(op.payload["title"]);
+  if (typeof op.payload.title === "string") {
+    const res = validateBookTitle(op.payload.title);
     if (!res.ok) return { status: "rejected", reason: "INVALID_TITLE" };
     title = res.value;
   }
-  const authors = Array.isArray(op.payload["authors"])
-    ? op.payload["authors"].filter((a): a is string => typeof a === "string")
+  const authors = Array.isArray(op.payload.authors)
+    ? op.payload.authors.filter((a): a is string => typeof a === "string")
     : undefined;
   const description =
-    typeof op.payload["description"] === "string" ? op.payload["description"] : undefined;
-  const language = typeof op.payload["language"] === "string" ? op.payload["language"] : undefined;
+    typeof op.payload.description === "string" ? op.payload.description : undefined;
+  const language = typeof op.payload.language === "string" ? op.payload.language : undefined;
   const status =
-    typeof op.payload["status"] === "string" ? (op.payload["status"] as ReadingStatus) : undefined;
+    typeof op.payload.status === "string" ? (op.payload.status as ReadingStatus) : undefined;
 
   const patch: BookUpdatePatch = {
     ...(title !== undefined ? { title } : {}),
@@ -1100,33 +1096,27 @@ async function applyBookPreferencesOp(
     await deps.bookPreferences.deleteByBook(ownerId, op.entityPublicId);
     return { status: "applied", serverRevision: 0 };
   }
-  const rawFormat = op.payload["format"];
+  const rawFormat = op.payload.format;
   if (typeof rawFormat !== "string" || !isAlphaFormat(rawFormat)) {
     return { status: "rejected", reason: "INVALID_FORMAT" };
   }
   const patch: BookPreferencesUpdatePatch = {
     format: rawFormat,
-    ...(op.payload["epubLayout"] === "paginated" || op.payload["epubLayout"] === "scroll"
-      ? { epubLayout: op.payload["epubLayout"] }
+    ...(op.payload.epubLayout === "paginated" || op.payload.epubLayout === "scroll"
+      ? { epubLayout: op.payload.epubLayout }
       : {}),
-    ...(typeof op.payload["fontFamily"] === "string"
-      ? { fontFamily: op.payload["fontFamily"] }
+    ...(typeof op.payload.fontFamily === "string" ? { fontFamily: op.payload.fontFamily } : {}),
+    ...(typeof op.payload.fontSize === "number" ? { fontSize: op.payload.fontSize } : {}),
+    ...(typeof op.payload.lineHeight === "number" ? { lineHeight: op.payload.lineHeight } : {}),
+    ...(typeof op.payload.margins === "number" ? { margins: op.payload.margins } : {}),
+    ...(op.payload.theme === "light" || op.payload.theme === "dark" || op.payload.theme === "system"
+      ? { theme: op.payload.theme }
       : {}),
-    ...(typeof op.payload["fontSize"] === "number" ? { fontSize: op.payload["fontSize"] } : {}),
-    ...(typeof op.payload["lineHeight"] === "number"
-      ? { lineHeight: op.payload["lineHeight"] }
-      : {}),
-    ...(typeof op.payload["margins"] === "number" ? { margins: op.payload["margins"] } : {}),
-    ...(op.payload["theme"] === "light" ||
-    op.payload["theme"] === "dark" ||
-    op.payload["theme"] === "system"
-      ? { theme: op.payload["theme"] }
-      : {}),
-    ...(typeof op.payload["pdfZoom"] === "number" ? { pdfZoom: op.payload["pdfZoom"] } : {}),
-    ...(op.payload["pdfPageFit"] === "width" ||
-    op.payload["pdfPageFit"] === "page" ||
-    op.payload["pdfPageFit"] === "custom"
-      ? { pdfPageFit: op.payload["pdfPageFit"] }
+    ...(typeof op.payload.pdfZoom === "number" ? { pdfZoom: op.payload.pdfZoom } : {}),
+    ...(op.payload.pdfPageFit === "width" ||
+    op.payload.pdfPageFit === "page" ||
+    op.payload.pdfPageFit === "custom"
+      ? { pdfPageFit: op.payload.pdfPageFit }
       : {}),
     updatedAt: now,
   };
@@ -1147,15 +1137,15 @@ async function applyCollectionOp(
   const existing = await deps.collections.findByPublicId(ownerId, op.entityPublicId);
   if (existing === null) {
     if (op.operationType !== "create") return { status: "rejected", reason: "NOT_FOUND" };
-    if (!isNonEmptyString(op.payload["name"])) {
+    if (!isNonEmptyString(op.payload.name)) {
       return { status: "rejected", reason: "MISSING_NAME" };
     }
     const created: CollectionRecord = {
       publicId: op.entityPublicId,
       ownerId,
-      name: op.payload["name"].trim(),
-      ...(typeof op.payload["description"] === "string"
-        ? { description: op.payload["description"] }
+      name: op.payload.name.trim(),
+      ...(typeof op.payload.description === "string"
+        ? { description: op.payload.description }
         : {}),
       createdAt: now,
       updatedAt: now,
@@ -1167,10 +1157,8 @@ async function applyCollectionOp(
   }
 
   const patch: CollectionUpdatePatch = {
-    ...(isNonEmptyString(op.payload["name"]) ? { name: op.payload["name"].trim() } : {}),
-    ...(typeof op.payload["description"] === "string"
-      ? { description: op.payload["description"] }
-      : {}),
+    ...(isNonEmptyString(op.payload.name) ? { name: op.payload.name.trim() } : {}),
+    ...(typeof op.payload.description === "string" ? { description: op.payload.description } : {}),
     updatedAt: now,
   };
   await deps.collections.update(ownerId, op.entityPublicId, patch);
@@ -1183,10 +1171,10 @@ async function applyCollectionMembershipOp(
   op: SyncOperationInput,
   now: Date,
 ): Promise<ApplyOutcome> {
-  let collectionId = isNonEmptyString(op.payload["collectionId"])
-    ? op.payload["collectionId"]
+  let collectionId = isNonEmptyString(op.payload.collectionId)
+    ? op.payload.collectionId
     : undefined;
-  let bookId = isNonEmptyString(op.payload["bookId"]) ? op.payload["bookId"] : undefined;
+  let bookId = isNonEmptyString(op.payload.bookId) ? op.payload.bookId : undefined;
 
   if ((!collectionId || !bookId) && op.entityPublicId.includes(":")) {
     const [cid, bid] = op.entityPublicId.split(":");
@@ -1202,7 +1190,7 @@ async function applyCollectionMembershipOp(
     return { status: "applied", serverRevision: 0 };
   }
 
-  const order = typeof op.payload["order"] === "number" ? op.payload["order"] : undefined;
+  const order = typeof op.payload.order === "number" ? op.payload.order : undefined;
   await deps.memberships.add({
     ownerId,
     collectionId,
@@ -1476,7 +1464,10 @@ export async function resolveSyncConflict(
       resolvedRevision = current.revision;
     } else {
       const sourcePayload =
-        input.choice === "keep_device" ? conflict.clientPayload : input.mergedPayload!;
+        input.choice === "keep_device" ? conflict.clientPayload : input.mergedPayload;
+      if (sourcePayload === undefined) {
+        throw new ValidationError("mergedPayload is required for manual_merge resolution");
+      }
       const rev = nextRevision(current.revision);
       const patchOrErr = buildAnnotationPatchFromPayload(sourcePayload, rev, now);
       if (typeof patchOrErr === "string") {
@@ -1504,7 +1495,10 @@ export async function resolveSyncConflict(
       resolvedRevision = current.revision;
     } else {
       const sourcePayload =
-        input.choice === "keep_device" ? conflict.clientPayload : input.mergedPayload!;
+        input.choice === "keep_device" ? conflict.clientPayload : input.mergedPayload;
+      if (sourcePayload === undefined) {
+        throw new ValidationError("mergedPayload is required for manual_merge resolution");
+      }
       const rev = nextRevision(current.revision);
       const patchOrErr = buildVocabularyPatchFromPayload(sourcePayload, rev, now);
       if (typeof patchOrErr === "string") {

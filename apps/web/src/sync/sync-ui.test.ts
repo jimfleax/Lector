@@ -107,7 +107,11 @@ describe("SyncApiClient", () => {
     });
 
     expect(result.results[0]?.status).toBe("applied");
-    const [url, init] = fetchFn.mock.calls[0]!;
+    const firstCall = fetchFn.mock.calls[0];
+    if (!firstCall) {
+      throw new Error("Expected fetch call");
+    }
+    const [url, init] = firstCall;
     expect(url).toBe("https://api.example.com/sync/push");
     expect(init?.credentials).toBe("include");
     const headers = init?.headers as Headers;
@@ -147,7 +151,11 @@ describe("SyncApiClient", () => {
       ],
     });
 
-    const [, init] = fetchFn.mock.calls[0]!;
+    const firstCall = fetchFn.mock.calls[0];
+    if (!firstCall) {
+      throw new Error("Expected fetch call");
+    }
+    const [, init] = firstCall;
     expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("secure-sync-csrf");
   });
 

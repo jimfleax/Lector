@@ -43,8 +43,11 @@ import {
 import { Input } from "../components/ui/input.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../components/ui/sheet.js";
 import { Textarea } from "../components/ui/textarea.js";
+import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
 import type { LibraryApiClient } from "../library/api.js";
+import type { PersistentFileStore } from "../library/persistent-file-store.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
+import { hasGoogleDriveSource } from "../library/useBookTransfers.js";
 import { BookReviewCard } from "../reviews/BookReviewCard.js";
 import { SaveVocabForm } from "../vocabulary/SaveVocabForm.js";
 import type { VocabularyApiClient } from "../vocabulary/api.js";
@@ -136,9 +139,18 @@ function hasFontFaceHook(
 export interface ReaderShellProps {
   readonly book: BookRecord;
   readonly api: Pick<LibraryApiClient, "getProgress" | "upsertProgress">;
-  readonly fileStore: SessionFileStore;
+  readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly onBack: () => void;
   readonly pdfWorkerSrc?: string;
+  readonly driveConnected?: boolean;
+  readonly onDownloadFromDrive?: (
+    book: BookRecord,
+    signal: AbortSignal,
+    onProgress: (progress: DriveDownloadProgress) => void,
+  ) => Promise<File | null>;
+  readonly onBookOpened?: (book: BookRecord) => void;
+  readonly onFileAttached?: (book: BookRecord, file: File) => void;
+  readonly onConnectDrive?: () => void;
   /** Optional externally-managed controller result for tests or custom shells. */
   readonly controller?: UseReaderControllerResult;
   readonly annotationsApi?: AnnotationsApiClient;
@@ -175,6 +187,11 @@ export function ReaderShell(props: ReaderShellProps) {
     fileStore,
     onBack,
     pdfWorkerSrc,
+    driveConnected = false,
+    onDownloadFromDrive,
+    onBookOpened,
+    onFileAttached,
+    onConnectDrive,
     controller: externalController,
     annotationsApi,
     vocabularyApi,
@@ -282,6 +299,10 @@ export function ReaderShell(props: ReaderShellProps) {
     api,
     fileStore,
     onActivityEvent: handleActivityEvent,
+    driveConnected,
+    ...(onDownloadFromDrive !== undefined ? { onDownloadFromDrive } : {}),
+    ...(onBookOpened !== undefined ? { onBookOpened } : {}),
+    ...(onFileAttached !== undefined ? { onFileAttached } : {}),
     ...(pdfWorkerSrc !== undefined ? { pdfWorkerSrc } : {}),
   });
   const controller = externalController ?? internalController;
@@ -767,16 +788,87 @@ export function ReaderShell(props: ReaderShellProps) {
       )}
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {controller.missingFile ? (
+        {controller.status === "downloading" ? (
+          <section
+            aria-label="Downloading book from Google Drive"
+            className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-[var(--reader-ink)] sm:p-8"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--reader-ink)]">
+                Downloading book from Google Drive…
+              </p>
+              {controller.downloadProgress?.fraction !== null &&
+                controller.downloadProgress?.fraction !== undefined && (
+                  <span className="font-sans text-[0.8125rem] tabular-nums text-[var(--reader-muted)]">
+                    {Math.round(controller.downloadProgress.fraction * 100)}%
+                  </span>
+                )}
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Cloud download progress"
+              aria-valuenow={
+                controller.downloadProgress?.fraction !== null &&
+                controller.downloadProgress?.fraction !== undefined
+                  ? Math.round(controller.downloadProgress.fraction * 100)
+                  : 0
+              }
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-2 w-full overflow-hidden rounded-full bg-[var(--reader-border)]"
+            >
+              <div
+                className="h-full rounded-full bg-[var(--reader-accent)] transition-[width] duration-150"
+                style={{
+                  width: `${
+                    controller.downloadProgress?.fraction !== null &&
+                    controller.downloadProgress?.fraction !== undefined
+                      ? Math.round(controller.downloadProgress.fraction * 100)
+                      : 15
+                  }%`,
+                }}
+              />
+            </div>
+            <div>
+              <Button variant="secondary" size="sm" onClick={() => controller.cancelDownload()}>
+                Cancel download
+              </Button>
+            </div>
+          </section>
+        ) : controller.missingFile ? (
           <section
             aria-label="Re-select local book file"
             className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-[var(--reader-ink)] sm:p-8"
           >
             <p className="m-0 font-sans text-[0.9375rem] leading-relaxed text-[var(--reader-ink)]">
-              This book file is not stored on this device. Re-select the local{" "}
-              <strong className="font-semibold">{book.format.toUpperCase()}</strong> file to
-              continue reading.
+              {controller.status === "download_error"
+                ? "We couldn't download this book from Google Drive right now. You can retry the download or re-select the local file."
+                : hasGoogleDriveSource(book) && !driveConnected
+                  ? "This book is backed up in Google Drive. Connect Google Drive to download it automatically, or re-select the local file."
+                  : "This book file is not stored on this device. Re-select the local "}
+              {controller.status !== "download_error" &&
+                !(hasGoogleDriveSource(book) && !driveConnected) && (
+                  <>
+                    <strong className="font-semibold">{book.format.toUpperCase()}</strong> file to
+                    continue reading.
+                  </>
+                )}
             </p>
+            {(controller.status === "download_error" ||
+              (hasGoogleDriveSource(book) && !driveConnected && onConnectDrive)) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {controller.status === "download_error" && (
+                  <Button variant="default" size="sm" onClick={() => void controller.open()}>
+                    Retry download
+                  </Button>
+                )}
+                {hasGoogleDriveSource(book) && !driveConnected && onConnectDrive && (
+                  <Button variant="secondary" size="sm" onClick={onConnectDrive}>
+                    Connect Google Drive
+                  </Button>
+                )}
+              </div>
+            )}
             <div className="flex flex-col gap-2">
               <label
                 htmlFor="lector-reselect-file"

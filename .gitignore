@@ -31,9 +31,7 @@ playwright-report/
 test-results/
 
 # Local scratch artifacts (keep folder structure via README/.gitkeep if needed)
-scratch/*
-!scratch/plannings/
-!scratch/README.md
+scratch/
 
 # Electron / packaging
 release/

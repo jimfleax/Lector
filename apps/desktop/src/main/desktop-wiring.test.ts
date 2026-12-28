@@ -341,8 +341,11 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
     const callArg = onOAuthCallback.mock.calls[0]?.[0];
     expect(callArg?.code).toBe("mock-auth-code-123");
     expect(callArg?.state).toBe(parsedAuth.searchParams.get("state"));
+    if (!callArg) {
+      throw new Error("Expected OAuth callback arg");
+    }
     const expectedChallenge = createHash("sha256")
-      .update(callArg!.codeVerifier, "ascii")
+      .update(callArg.codeVerifier, "ascii")
       .digest("base64url");
     expect(parsedAuth.searchParams.get("code_challenge")).toBe(expectedChallenge);
     expect(parsedAuth.searchParams.get("code_challenge_method")).toBe("S256");
@@ -414,7 +417,11 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
     expect(encStore.getToken("csrf")).toBe("csrf-tok-1");
     expect(existsSync(encCredFile)).toBe(true);
     expect(fetchOk).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchOk.mock.calls[0]!;
+    const firstCall = fetchOk.mock.calls[0];
+    if (!firstCall) {
+      throw new Error("Expected fetchOk call");
+    }
+    const [url, init] = firstCall;
     expect(url).toBe("https://api.lector.example/api/v1/auth/google/desktop-exchange");
     expect(init?.redirect).toBe("error");
 

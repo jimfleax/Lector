@@ -49,6 +49,9 @@ export function toUserProfile(user: UserRecord): UserProfile {
   if (user.preferences.privacy !== undefined) {
     preferences.privacy = { ...user.preferences.privacy };
   }
+  if (user.preferences.offlineRetentionDays !== undefined) {
+    preferences.offlineRetentionDays = user.preferences.offlineRetentionDays;
+  }
 
   const eligibility: UserProfile["eligibility"] = {};
   if (user.eligibility.adultAttestedAt !== undefined) {

@@ -253,9 +253,9 @@ describe("PdfReaderEngine (injected mock)", () => {
     await engine.open(dummySource);
     expect(fake.getDocumentCalls).toHaveLength(1);
     const params = fake.getDocumentCalls[0];
-    expect(params?.["isEvalSupported"]).toBe(false);
-    expect(params?.["disableAutoFetch"]).toBe(true);
-    expect(params?.["enableXfa"]).toBe(false);
+    expect(params?.isEvalSupported).toBe(false);
+    expect(params?.disableAutoFetch).toBe(true);
+    expect(params?.enableXfa).toBe(false);
     expect(fake.pdfjs.GlobalWorkerOptions?.workerSrc).toBe("/assets/pdf.worker.min.mjs");
     await engine.close();
     expect(fake.destroyed.doc).toBe(true);

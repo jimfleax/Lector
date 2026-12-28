@@ -13,6 +13,20 @@ export interface DeleteAccountPanelProps {
   readonly onClearLocalData?: () => void;
 }
 
+const DELETION_STEP_LABELS: Readonly<Record<string, string>> = {
+  sessions: "Sign out of all devices",
+  ai_private_cache: "Remove saved AI history",
+  sync_state: "Clear synced changes",
+  user_data: "Remove library, notes, and reading progress",
+  drive_revoke: "Disconnect Google Drive",
+  drive_managed_files: "Remove Lector copies from Google Drive",
+  identity_and_user: "Delete account profile",
+};
+
+function getDeletionStepLabel(stepName: string): string {
+  return DELETION_STEP_LABELS[stepName] ?? "Cleanup step";
+}
+
 export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
   const {
     status = null,
@@ -43,7 +57,7 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
   return (
     <section
       aria-labelledby="delete-account-heading"
-      className="flex flex-col gap-6 rounded-[20px] bg-[var(--destructive-soft)] p-6 sm:p-8"
+      className="flex h-full flex-col gap-6 rounded-[20px] bg-[var(--destructive-soft)] p-6 sm:p-8"
     >
       <div className="flex flex-col gap-1">
         <h3
@@ -61,7 +75,7 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
       {status?.backupRetentionDisclosure && (
         <div className="flex flex-col gap-1 rounded-[14px] bg-[var(--background)]/70 p-4">
           <h4 className="m-0 font-sans text-[0.8125rem] font-medium text-[var(--foreground)]">
-            Backup retention disclosure
+            About backups
           </h4>
           <p className="m-0 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
             {status.backupRetentionDisclosure}
@@ -72,7 +86,7 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
       {status && status.localCleanupInstructions.length > 0 && (
         <div className="flex flex-col gap-2 rounded-[14px] bg-[var(--background)]/70 p-4">
           <h4 className="m-0 font-sans text-[0.8125rem] font-medium text-[var(--foreground)]">
-            Local device cleanup
+            Cleaning up this device
           </h4>
           <ul className="m-0 flex list-disc flex-col gap-1 pl-5 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
             {status.localCleanupInstructions.map((instruction) => (
@@ -89,19 +103,19 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
         >
           <div className="flex flex-col gap-1">
             <h4 className="m-0 font-sans text-[0.875rem] font-medium text-[var(--destructive)]">
-              Deletion interrupted
+              Account deletion paused
             </h4>
             <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-              The following step(s) failed and can be resumed safely:
+              We couldn&apos;t finish every step. You can safely try again below:
             </p>
           </div>
-          <ul className="m-0 flex list-none flex-col gap-2 p-0 font-sans text-[0.875rem] tabular-nums">
+          <ul className="m-0 flex list-none flex-col gap-2 p-0 font-sans text-[0.875rem]">
             {failedSteps.map((step) => (
               <li key={step.name} className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-[var(--foreground)]">{step.name}</span>
-                {step.lastErrorCode ? (
-                  <Badge variant="destructive">({step.lastErrorCode})</Badge>
-                ) : null}
+                <span className="font-medium text-[var(--foreground)]">
+                  {getDeletionStepLabel(step.name)}
+                </span>
+                <Badge variant="destructive">Needs retry</Badge>
               </li>
             ))}
           </ul>
@@ -113,16 +127,16 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
                 disabled={busy}
                 onClick={() => onResumeDeletion(deletionResumeToken)}
               >
-                Resume deletion
+                Try again
               </Button>
             </div>
           )}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5">
         <fieldset disabled={busy} className="m-0 flex flex-col gap-3 border-0 p-0">
-          <legend className="sr-only">Step 1 &amp; 2 confirmation</legend>
+          <legend className="sr-only">Confirm account deletion</legend>
           <label className="flex cursor-pointer items-start gap-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
             <input
               type="checkbox"
@@ -142,8 +156,8 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
               className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--destructive)]"
             />
             <span>
-              Also delete Lector-managed book copies from Google Drive (files you created outside
-              Lector are never touched)
+              Also remove book copies that Lector saved to my Google Drive (other files in my Drive
+              are never touched)
             </span>
           </label>
         </fieldset>
@@ -157,13 +171,13 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="mt-auto flex flex-wrap items-center gap-3">
           <Button type="submit" variant="destructive" disabled={busy || !confirmAccountDeletion}>
-            {busy ? "Deleting..." : "Delete account"}
+            {busy ? "Deleting…" : "Delete my account"}
           </Button>
           {onClearLocalData && (
             <Button variant="secondary" disabled={busy} onClick={onClearLocalData}>
-              Clear local device cache
+              Remove saved books from this device
             </Button>
           )}
         </div>

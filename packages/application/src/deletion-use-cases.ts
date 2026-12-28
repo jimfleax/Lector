@@ -65,6 +65,12 @@ export interface AccountDeletionStatusResult {
   readonly localCleanupInstructions: readonly string[];
 }
 
+export interface NullableAccountDeletionStatusResult {
+  readonly job: PublicDeletionJob | null;
+  readonly backupRetentionDisclosure: string;
+  readonly localCleanupInstructions: readonly string[];
+}
+
 export interface StartAccountDeletionResult extends AccountDeletionStatusResult {
   readonly deletionResumeToken: string;
 }
@@ -265,7 +271,26 @@ export async function resumeAccountDeletion(
 export async function getAccountDeletionStatus(
   deps: GetAccountDeletionStatusDeps,
   auth: DeletionAuthContext,
-): Promise<AccountDeletionStatusResult> {
+): Promise<NullableAccountDeletionStatusResult> {
+  const ownerId = auth.ownerId !== undefined && auth.ownerId.length > 0 ? auth.ownerId : undefined;
+  const resumeToken =
+    auth.resumeToken !== undefined && auth.resumeToken.trim().length > 0
+      ? auth.resumeToken.trim()
+      : undefined;
+
+  if (ownerId === undefined && resumeToken === undefined) {
+    throw new UnauthorizedError("Authentication or deletion resume token is required");
+  }
+
+  if (resumeToken === undefined) {
+    const ownerJob = await deps.jobs.findLatestByAccount(ownerId as PublicId);
+    return {
+      job: ownerJob === null ? null : sanitizeDeletionJob(ownerJob),
+      backupRetentionDisclosure: BACKUP_RETENTION_DISCLOSURE,
+      localCleanupInstructions: LOCAL_CLEANUP_INSTRUCTIONS,
+    };
+  }
+
   const job = await resolveAuthorizedJob(deps, auth);
   return {
     job: sanitizeDeletionJob(job),

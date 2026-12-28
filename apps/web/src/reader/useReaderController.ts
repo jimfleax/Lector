@@ -15,7 +15,10 @@ import type {
 } from "@lector/reader-core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LibraryApiClient } from "../library/api.js";
+import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
+import type { PersistentFileStore } from "../library/persistent-file-store.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
+import { hasGoogleDriveSource, isPersistentFileStore } from "../library/useBookTransfers.js";
 import { toSafeImportErrorMessage } from "../library/useLibrary.js";
 import { fromContractAnchor, toContractAnchor } from "./anchor-adapters.js";
 import {
@@ -237,7 +240,7 @@ function isZoomableEngine(engine: ReaderEngine): engine is ZoomableReaderEngine 
 export interface UseReaderControllerOptions {
   readonly book: BookRecord;
   readonly api: Pick<LibraryApiClient, "getProgress" | "upsertProgress">;
-  readonly fileStore: SessionFileStore;
+  readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly debounceMs?: number;
   readonly engineFactory?: (
     format: BookRecord["format"],
@@ -245,11 +248,27 @@ export interface UseReaderControllerOptions {
   ) => ReaderEngine;
   readonly pdfWorkerSrc?: string;
   readonly onActivityEvent?: (event: ReaderActivityEvent) => void;
+  readonly driveConnected?: boolean;
+  readonly onDownloadFromDrive?: (
+    book: BookRecord,
+    signal: AbortSignal,
+    onProgress: (progress: DriveDownloadProgress) => void,
+  ) => Promise<File | null>;
+  readonly onBookOpened?: (book: BookRecord) => void;
+  readonly onFileAttached?: (book: BookRecord, file: File) => void;
 }
 
 export interface UseReaderControllerResult {
-  readonly status: "idle" | "loading" | "ready" | "missing_file" | "error";
+  readonly status:
+    | "idle"
+    | "loading"
+    | "downloading"
+    | "download_error"
+    | "ready"
+    | "missing_file"
+    | "error";
   readonly missingFile: boolean;
+  readonly downloadProgress: DriveDownloadProgress | null;
   readonly capabilities: ReaderCapabilities;
   readonly controls: ReaderControlVisibility;
   readonly locator: ReaderLocator | null;
@@ -262,6 +281,7 @@ export interface UseReaderControllerResult {
   readonly mountRef: (element: HTMLElement | null) => void;
   open(): Promise<void>;
   close(): Promise<void>;
+  cancelDownload(): void;
   reselectFile(file: File): Promise<void>;
   goTo(anchor: ReaderAnchor): Promise<void>;
   applyPresentation(settings: ReaderPresentationSettings): Promise<void>;
@@ -282,18 +302,39 @@ export function useReaderController(
     engineFactory = createEngineForFormat,
     pdfWorkerSrc,
     onActivityEvent,
+    driveConnected = false,
+    onDownloadFromDrive,
+    onBookOpened,
+    onFileAttached,
   } = options;
 
   const engineRef = useRef<ReaderEngine | null>(null);
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const mountElRef = useRef<HTMLElement | null>(null);
   const schedulerRef = useRef<ProgressSyncScheduler | null>(null);
+  const downloadAbortRef = useRef<AbortController | null>(null);
   const onActivityEventRef = useRef(onActivityEvent);
   onActivityEventRef.current = onActivityEvent;
+  const onDownloadFromDriveRef = useRef(onDownloadFromDrive);
+  onDownloadFromDriveRef.current = onDownloadFromDrive;
+  const onBookOpenedRef = useRef(onBookOpened);
+  onBookOpenedRef.current = onBookOpened;
+  const onFileAttachedRef = useRef(onFileAttached);
+  onFileAttachedRef.current = onFileAttached;
 
-  const [status, setStatus] = useState<UseReaderControllerResult["status"]>(() =>
-    resolveSessionBookFile(book.publicId, fileStore).missingFile ? "missing_file" : "idle",
-  );
+  const [status, setStatus] = useState<UseReaderControllerResult["status"]>(() => {
+    if (!resolveSessionBookFile(book.publicId, fileStore).missingFile) {
+      return "idle";
+    }
+    if (isPersistentFileStore(fileStore) && fileStore.backend === "opfs") {
+      return "loading";
+    }
+    if (driveConnected && hasGoogleDriveSource(book) && onDownloadFromDrive) {
+      return "loading";
+    }
+    return "missing_file";
+  });
+  const [downloadProgress, setDownloadProgress] = useState<DriveDownloadProgress | null>(null);
   const [capabilities, setCapabilities] = useState<ReaderCapabilities>(EMPTY_CAPABILITIES);
   const [locator, setLocator] = useState<ReaderLocator | null>(null);
   const [progress, setProgress] = useState(0);
@@ -315,7 +356,13 @@ export function useReaderController(
     mountElRef.current = element;
   }, []);
 
+  const cancelDownload = useCallback(() => {
+    downloadAbortRef.current?.abort();
+  }, []);
+
   const close = useCallback(async () => {
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = null;
     await schedulerRef.current?.flush();
     unsubscribeRef.current?.();
     unsubscribeRef.current = null;
@@ -327,16 +374,71 @@ export function useReaderController(
   }, []);
 
   const open = useCallback(async () => {
-    const resolved = resolveSessionBookFile(book.publicId, fileStore);
-    if (resolved.missingFile || !resolved.file) {
+    await close();
+    setErrorMessage(null);
+    setDownloadProgress(null);
+
+    // 1. Check in-memory session cache first.
+    let resolvedFile: File | null = fileStore.get(book.publicId) ?? null;
+
+    // 2. Check OPFS persistent storage next (survives reloads).
+    if (!resolvedFile && isPersistentFileStore(fileStore)) {
+      setStatus("loading");
+      resolvedFile = (await fileStore.getFileAsync(book.publicId).catch(() => undefined)) ?? null;
+    }
+
+    // 3. Auto-download from Google Drive when missing locally.
+    if (
+      !resolvedFile &&
+      driveConnected &&
+      hasGoogleDriveSource(book) &&
+      onDownloadFromDriveRef.current
+    ) {
+      const controller = new AbortController();
+      downloadAbortRef.current = controller;
+      setStatus("downloading");
+      setDownloadProgress({ loadedBytes: 0, totalBytes: book.fileSizeBytes ?? null, fraction: 0 });
+      try {
+        resolvedFile = await onDownloadFromDriveRef.current(book, controller.signal, (progress) => {
+          if (!controller.signal.aborted) {
+            setDownloadProgress(progress);
+          }
+        });
+      } catch (err) {
+        if (controller.signal.aborted) {
+          setDownloadProgress(null);
+          setStatus("missing_file");
+          setCapabilities(EMPTY_CAPABILITIES);
+          return;
+        }
+        setDownloadProgress(null);
+        setStatus("download_error");
+        setErrorMessage(
+          err instanceof Error && err.message
+            ? err.message
+            : "Unable to download this book from Google Drive.",
+        );
+        return;
+      } finally {
+        if (downloadAbortRef.current === controller) {
+          downloadAbortRef.current = null;
+        }
+        setDownloadProgress(null);
+      }
+      if (controller.signal.aborted) {
+        setStatus("missing_file");
+        setCapabilities(EMPTY_CAPABILITIES);
+        return;
+      }
+    }
+
+    if (!resolvedFile) {
       setStatus("missing_file");
       setCapabilities(EMPTY_CAPABILITIES);
       return;
     }
 
-    await close();
     setStatus("loading");
-    setErrorMessage(null);
 
     const scheduler = createProgressSyncScheduler(api, debounceMs);
     schedulerRef.current = scheduler;
@@ -371,7 +473,7 @@ export function useReaderController(
     });
 
     try {
-      const source = createReadableBinarySourceFromFile(resolved.file, book.contentFingerprint);
+      const source = createReadableBinarySourceFromFile(resolvedFile, book.contentFingerprint);
       await engine.open(source);
       setCapabilities(engine.capabilities);
 
@@ -392,15 +494,21 @@ export function useReaderController(
       setLocator(current);
       setProgress(current?.progression ?? saved?.progress ?? 0);
       setStatus("ready");
+      if (isPersistentFileStore(fileStore)) {
+        void fileStore.touchLastOpened(book.publicId).catch(() => {});
+      }
+      onBookOpenedRef.current?.(book);
     } catch (error) {
       setStatus("error");
       setErrorMessage(toSafeImportErrorMessage(error));
     }
-  }, [api, book, close, debounceMs, engineFactory, fileStore, pdfWorkerSrc]);
+  }, [api, book, close, debounceMs, driveConnected, engineFactory, fileStore, pdfWorkerSrc]);
 
   useEffect(() => {
     void open();
     return () => {
+      downloadAbortRef.current?.abort();
+      downloadAbortRef.current = null;
       schedulerRef.current?.cancel();
       unsubscribeRef.current?.();
       unsubscribeRef.current = null;
@@ -414,10 +522,15 @@ export function useReaderController(
 
   const reselectFile = useCallback(
     async (file: File) => {
-      fileStore.set(book.publicId, file);
+      if (isPersistentFileStore(fileStore)) {
+        await fileStore.saveFile(book.publicId, file);
+      } else {
+        fileStore.set(book.publicId, file);
+      }
+      onFileAttachedRef.current?.(book, file);
       await open();
     },
-    [book.publicId, fileStore, open],
+    [book, fileStore, open],
   );
 
   const goTo = useCallback(async (anchor: ReaderAnchor) => {
@@ -493,7 +606,8 @@ export function useReaderController(
 
   return {
     status,
-    missingFile: status === "missing_file",
+    missingFile: status === "missing_file" || status === "download_error",
+    downloadProgress,
     capabilities,
     controls: deriveControlVisibility(capabilities),
     locator,
@@ -506,6 +620,7 @@ export function useReaderController(
     mountRef,
     open,
     close,
+    cancelDownload,
     reselectFile,
     goTo,
     applyPresentation,

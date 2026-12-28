@@ -362,7 +362,7 @@ describe("VocabularyView", () => {
     expect(html).toContain('id="vocab-search"');
     expect(html).toContain('id="vocab-filter-status"');
     expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain("max-w-[1000px]");
+    expect(html).toContain("max-w-[1200px]");
     expect(html).toContain("font-serif");
     expect(html).toContain("tabular-nums");
     expect(html).toContain("var(--surface-soft)");

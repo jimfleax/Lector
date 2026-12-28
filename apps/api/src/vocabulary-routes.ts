@@ -194,7 +194,7 @@ export function registerVocabularyRoutes(
 ): void {
   const { runtime, resolveRequestId } = helpers;
 
-  const vocabGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+  const vocabGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
     const sessionCheck = await helpers.requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;

@@ -10,6 +10,8 @@ import {
   DiscoverySuggestionsQuerySchema,
   ErrorEnvelopeSchema,
   InterestsEnvelopeSchema,
+  ReadingQuoteEnvelopeSchema,
+  ReadingQuoteQuerySchema,
   UpdateInterestsRequestSchema,
 } from "@lector/contracts";
 import type { Context, Next } from "hono";
@@ -70,6 +72,22 @@ const putInterestsRoute = createRoute({
     403: { description: "CSRF rejected", content: errorContent },
     404: { description: "User not found", content: errorContent },
     503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+const getDiscoverQuoteRoute = createRoute({
+  method: "get",
+  path: "/api/v1/discover/quote",
+  tags: ["Discovery"],
+  summary: "Get a daily cached reading quote (proxied from API Ninjas with curated fallback)",
+  request: {
+    query: ReadingQuoteQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Reading quote",
+      content: { "application/json": { schema: ReadingQuoteEnvelopeSchema } },
+    },
   },
 });
 
@@ -139,7 +157,7 @@ export function registerDiscoveryRoutes(
 ): void {
   const { runtime, resolveRequestId } = helpers;
 
-  const discoveryGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+  const discoveryGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
     const sessionCheck = await helpers.requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;
@@ -161,6 +179,19 @@ export function registerDiscoveryRoutes(
 
   instance.use("/api/v1/interests", discoveryGuard);
   instance.use("/api/v1/discover/suggestions", discoveryGuard);
+
+  instance.openapi(getDiscoverQuoteRoute, async (c) => {
+    const query = c.req.valid("query");
+    const quote = await runtime.getReadingQuoteService().getQuote({ refresh: query.refresh });
+    const requestId = resolveRequestId(c);
+    c.header(
+      "Cache-Control",
+      query.refresh
+        ? "private, no-store"
+        : "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400",
+    );
+    return c.json({ data: quote, meta: { requestId } }, 200);
+  });
 
   instance.openapi(getInterestsRoute, async (c) => {
     const ctx = await requirePhase7Context(c, helpers);

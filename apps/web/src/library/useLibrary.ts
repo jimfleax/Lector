@@ -6,7 +6,9 @@ import {
 } from "@lector/reader-core";
 import { useCallback, useEffect, useState } from "react";
 import { type LibraryApiClient, LibraryApiError } from "./api.js";
+import type { PersistentFileStore } from "./persistent-file-store.js";
 import type { SessionFileStore } from "./session-file-store.js";
+import { isPersistentFileStore } from "./useBookTransfers.js";
 
 export function toSafeImportErrorMessage(error: unknown): string {
   if (error instanceof ImportValidationError) {
@@ -64,9 +66,20 @@ export function deriveTitleFromFileName(fileName: string): string {
 }
 
 export function buildCreateBookPayload(validated: ValidatedImportResult): CreateBookRequest {
+  const extractedTitle = validated.metadata?.title?.trim();
+  const title =
+    extractedTitle && extractedTitle.length > 0
+      ? extractedTitle.slice(0, 500)
+      : deriveTitleFromFileName(validated.fileName);
+  const authors = validated.metadata?.authors ? [...validated.metadata.authors] : [];
+  const language = validated.metadata?.language?.trim();
+  const description = validated.metadata?.description?.trim();
+
   return {
-    title: deriveTitleFromFileName(validated.fileName),
-    authors: [],
+    title,
+    authors,
+    ...(language && language.length >= 2 ? { language: language.slice(0, 35) } : {}),
+    ...(description && description.length > 0 ? { description: description.slice(0, 10000) } : {}),
     format: validated.format,
     originalFileName: validated.fileName.slice(0, 255),
     fileSizeBytes: validated.byteLength,
@@ -100,20 +113,28 @@ export async function validateBrowserFile(file: File): Promise<ValidatedImportRe
 export async function runBookImportPipeline(
   file: File,
   api: LibraryApiClient,
-  fileStore: SessionFileStore,
+  fileStore: SessionFileStore | PersistentFileStore,
   validateFn: (input: File) => Promise<ValidatedImportResult> = validateBrowserFile,
 ): Promise<ImportBookPipelineResult> {
   const validated = await validateFn(file);
   const payload = buildCreateBookPayload(validated);
   const book = await api.createBook(payload);
-  fileStore.set(book.publicId, file);
+  if (isPersistentFileStore(fileStore)) {
+    await fileStore.saveFile(book.publicId, file);
+  } else {
+    fileStore.set(book.publicId, file);
+  }
   return { book, validated };
 }
 
 export interface UseLibraryOptions {
   readonly api: LibraryApiClient;
-  readonly fileStore: SessionFileStore;
+  readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly autoLoad?: boolean;
+  /** Called right after a verified book record is created and stored locally (e.g. auto-Drive upload). */
+  readonly onBookImported?: (book: BookRecord, file: File) => void;
+  /** Called after any local OPFS metadata change (save, delete, attach). */
+  readonly onLocalStorageChanged?: () => void;
 }
 
 export interface UseLibraryResult {
@@ -127,6 +148,7 @@ export interface UseLibraryResult {
   readonly errorMessage: string | null;
   setActiveCollectionId(collectionId: string | null): void;
   setActiveBook(book: BookRecord | null): void;
+  upsertBook(book: BookRecord): void;
   clearError(): void;
   refresh(collectionId?: string | null): Promise<void>;
   importFile(file: File): Promise<BookRecord | null>;
@@ -137,7 +159,7 @@ export interface UseLibraryResult {
 }
 
 export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
-  const { api, fileStore, autoLoad = true } = options;
+  const { api, fileStore, autoLoad = true, onBookImported, onLocalStorageChanged } = options;
 
   const [books, setBooks] = useState<readonly BookRecord[]>([]);
   const [hasMoreBooks, setHasMoreBooks] = useState(false);
@@ -184,6 +206,17 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
     void refresh();
   }, [autoLoad, refresh]);
 
+  const upsertBook = useCallback((book: BookRecord) => {
+    setBooks((prev) => {
+      const exists = prev.some((item) => item.publicId === book.publicId);
+      if (!exists) {
+        return [book, ...prev];
+      }
+      return prev.map((item) => (item.publicId === book.publicId ? book : item));
+    });
+    setActiveBook((prev) => (prev?.publicId === book.publicId ? book : prev));
+  }, []);
+
   const importFile = useCallback(
     async (file: File): Promise<BookRecord | null> => {
       setBusy(true);
@@ -191,6 +224,8 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       try {
         const { book } = await runBookImportPipeline(file, api, fileStore);
         setBooks((prev) => [book, ...prev.filter((item) => item.publicId !== book.publicId)]);
+        onLocalStorageChanged?.();
+        onBookImported?.(book, file);
         return book;
       } catch (error) {
         setErrorMessage(toSafeImportErrorMessage(error));
@@ -199,7 +234,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         setBusy(false);
       }
     },
-    [api, fileStore],
+    [api, fileStore, onBookImported, onLocalStorageChanged],
   );
 
   const deleteBook = useCallback(
@@ -208,7 +243,12 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       setErrorMessage(null);
       try {
         await api.deleteBook(bookId);
-        fileStore.delete(bookId);
+        if (isPersistentFileStore(fileStore)) {
+          await fileStore.clearCachedFile(bookId);
+        } else {
+          fileStore.delete(bookId);
+        }
+        onLocalStorageChanged?.();
         setBooks((prev) => prev.filter((item) => item.publicId !== bookId));
         setActiveBook((prev) => (prev?.publicId === bookId ? null : prev));
       } catch (error) {
@@ -217,7 +257,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         setBusy(false);
       }
     },
-    [api, fileStore],
+    [api, fileStore, onLocalStorageChanged],
   );
 
   const createCollection = useCallback(
@@ -256,7 +296,15 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           );
           return false;
         }
-        fileStore.set(bookId, file);
+        if (isPersistentFileStore(fileStore)) {
+          await fileStore.saveFile(bookId, file);
+        } else {
+          fileStore.set(bookId, file);
+        }
+        onLocalStorageChanged?.();
+        if (target) {
+          onBookImported?.(target, file);
+        }
         return true;
       } catch (error) {
         setErrorMessage(toSafeImportErrorMessage(error));
@@ -265,7 +313,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         setBusy(false);
       }
     },
-    [books, fileStore],
+    [books, fileStore, onBookImported, onLocalStorageChanged],
   );
 
   const hasSessionFile = useCallback((bookId: string) => fileStore.has(bookId), [fileStore]);
@@ -281,6 +329,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
     errorMessage,
     setActiveCollectionId,
     setActiveBook,
+    upsertBook,
     clearError,
     refresh,
     importFile,

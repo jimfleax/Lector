@@ -114,7 +114,7 @@ export function registerExportRoutes(
 ): void {
   const { runtime, resolveRequestId } = helpers;
 
-  const exportGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+  const exportGuard = async (c: AppContext, next: Next): Promise<Response | undefined> => {
     const sessionCheck = await helpers.requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;

@@ -80,8 +80,8 @@ describe("cookies", () => {
     );
 
     expect(parsed["__Host-lector_session"]).toBe("abc==");
-    expect(parsed["lector_csrf"]).toBe("xyz");
-    expect(parsed["encoded"]).toBe("hello world");
+    expect(parsed.lector_csrf).toBe("xyz");
+    expect(parsed.encoded).toBe("hello world");
     expect(Object.hasOwn(parsed, "__proto__")).toBe(false);
     expect(Object.hasOwn(parsed, "malformed")).toBe(false);
   });

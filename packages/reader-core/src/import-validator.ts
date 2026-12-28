@@ -66,11 +66,19 @@ export interface ByteInput {
 
 export type ImportFileInput = ByteInput | FileLike;
 
+export interface ExtractedImportMetadata {
+  readonly title?: string | undefined;
+  readonly authors?: readonly string[] | undefined;
+  readonly language?: string | undefined;
+  readonly description?: string | undefined;
+}
+
 export interface ValidatedImportResult {
   readonly format: BookFormat;
   readonly fileName: string;
   readonly byteLength: number;
   readonly contentFingerprint: string;
+  readonly metadata?: ExtractedImportMetadata | undefined;
 }
 
 interface WebCryptoSubtleLike {
@@ -243,7 +251,82 @@ function validateText(bytes: Uint8Array): void {
   }
 }
 
-function validateHtml(bytes: Uint8Array): void {
+function decodeBasicEntities(value: string): string {
+  return value
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_m, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+      const n = Number.parseInt(hex, 16);
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function stripMarkup(value: string): string {
+  return decodeBasicEntities(value.replace(/<[^>]+>/g, " "));
+}
+
+function parseHtmlMetadata(sample: string): ExtractedImportMetadata | undefined {
+  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(sample);
+  const rawTitle = titleMatch?.[1] ? stripMarkup(titleMatch[1]).slice(0, 500) : "";
+  if (!rawTitle) {
+    return undefined;
+  }
+  return { title: rawTitle };
+}
+
+function parseOpfMetadata(opfXml: string): ExtractedImportMetadata | undefined {
+  const titleMatch =
+    /<(?:[a-zA-Z0-9_-]+:)?title\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?title>/i.exec(opfXml);
+  const rawTitle = titleMatch?.[1] ? stripMarkup(titleMatch[1]).slice(0, 500) : "";
+
+  const authors: string[] = [];
+  const seenAuthors = new Set<string>();
+  const creatorRe =
+    /<(?:[a-zA-Z0-9_-]+:)?creator\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?creator>/gi;
+  let creatorMatch: RegExpExecArray | null = creatorRe.exec(opfXml);
+  while (creatorMatch !== null && authors.length < 50) {
+    const cleaned = creatorMatch[1] ? stripMarkup(creatorMatch[1]).slice(0, 200) : "";
+    if (cleaned.length > 0 && !seenAuthors.has(cleaned.toLowerCase())) {
+      seenAuthors.add(cleaned.toLowerCase());
+      authors.push(cleaned);
+    }
+    creatorMatch = creatorRe.exec(opfXml);
+  }
+
+  const langMatch =
+    /<(?:[a-zA-Z0-9_-]+:)?language\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?language>/i.exec(opfXml);
+  const rawLang = langMatch?.[1] ? stripMarkup(langMatch[1]).slice(0, 35) : "";
+  const language = rawLang.length >= 2 ? rawLang : undefined;
+
+  const descMatch =
+    /<(?:[a-zA-Z0-9_-]+:)?description\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?description>/i.exec(
+      opfXml,
+    );
+  const rawDesc = descMatch?.[1] ? stripMarkup(descMatch[1]).slice(0, 10000) : "";
+  const description = rawDesc.length > 0 ? rawDesc : undefined;
+
+  if (!rawTitle && authors.length === 0 && !language && !description) {
+    return undefined;
+  }
+
+  return {
+    ...(rawTitle ? { title: rawTitle } : {}),
+    ...(authors.length > 0 ? { authors } : {}),
+    ...(language !== undefined ? { language } : {}),
+    ...(description !== undefined ? { description } : {}),
+  };
+}
+
+function validateHtml(bytes: Uint8Array): ExtractedImportMetadata | undefined {
   if (isKnownBinaryExecutable(bytes)) {
     throw new ImportValidationError(
       "INVALID_MAGIC_BYTES",
@@ -259,6 +342,7 @@ function validateHtml(bytes: Uint8Array): void {
   if (!HTML_SNIFF_RE.test(sample)) {
     throw new ImportValidationError("INVALID_MAGIC_BYTES", "File does not look like HTML content");
   }
+  return parseHtmlMetadata(sample);
 }
 
 function validatePdf(bytes: Uint8Array): void {
@@ -457,7 +541,7 @@ function concatChunks(chunks: readonly Uint8Array[], totalLength: number): Uint8
   return out;
 }
 
-function validateEpub(bytes: Uint8Array): void {
+function validateEpub(bytes: Uint8Array): ExtractedImportMetadata | undefined {
   if (!hasPrefix(bytes, ZIP_LOCAL_HEADER)) {
     throw new ImportValidationError("INVALID_MAGIC_BYTES", "EPUB missing ZIP PK header signature");
   }
@@ -505,6 +589,7 @@ function validateEpub(bytes: Uint8Array): void {
   let mimetypeText: string | null = null;
   let encryptionXmlText: string | null = null;
   let containerXmlText: string | null = null;
+  let opfXmlText: string | null = null;
 
   const unzip = new Unzip((file) => {
     if (caughtError) return;
@@ -574,6 +659,9 @@ function validateEpub(bytes: Uint8Array): void {
             caughtError = xmlErr as ImportValidationError;
           }
         } else {
+          if (lowerName.endsWith(".opf") && opfXmlText === null) {
+            opfXmlText = text;
+          }
           try {
             assertSafeXml(text, file.name);
           } catch (xmlErr) {
@@ -613,6 +701,7 @@ function validateEpub(bytes: Uint8Array): void {
   if (encryptionXmlText !== null) {
     assertNoContentDrm(encryptionXmlText);
   }
+  return opfXmlText !== null ? parseOpfMetadata(opfXmlText) : undefined;
 }
 
 export async function validateImportFile(input: ImportFileInput): Promise<ValidatedImportResult> {
@@ -642,9 +731,10 @@ export async function validateImportFile(input: ImportFileInput): Promise<Valida
     );
   }
 
+  let metadata: ExtractedImportMetadata | undefined;
   switch (format) {
     case "epub":
-      validateEpub(bytes);
+      metadata = validateEpub(bytes);
       break;
     case "pdf":
       validatePdf(bytes);
@@ -653,7 +743,7 @@ export async function validateImportFile(input: ImportFileInput): Promise<Valida
       validateText(bytes);
       break;
     case "html":
-      validateHtml(bytes);
+      metadata = validateHtml(bytes);
       break;
   }
 
@@ -664,5 +754,6 @@ export async function validateImportFile(input: ImportFileInput): Promise<Valida
     fileName,
     byteLength: bytes.byteLength,
     contentFingerprint,
+    ...(metadata !== undefined ? { metadata } : {}),
   };
 }

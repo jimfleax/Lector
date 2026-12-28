@@ -108,7 +108,11 @@ describe("WaterfallAiClient", () => {
     expect(result.latencyMs).toBeGreaterThanOrEqual(0);
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0]!;
+    const firstCall = fetchImpl.mock.calls[0];
+    if (!firstCall) {
+      throw new Error("Expected fetch call");
+    }
+    const [url, init] = firstCall;
     expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
     expect(init?.method).toBe("POST");
     expect(init?.redirect).toBe("error");
@@ -146,7 +150,7 @@ describe("WaterfallAiClient", () => {
     expect(result.reportedModelId).toBe("gemma-4-26b-a4b-it");
     expect(result.reportedProviderSlug).toBe("google-ai-studio");
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(String(fetchImpl.mock.calls[1]![1]?.body)).model).toBe("gemma-4-26b-a4b-it");
+    expect(JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body)).model).toBe("gemma-4-26b-a4b-it");
   });
 
   it("falls back across Google 503s to mistral-small-latest and then Cloudflare when configured", async () => {
@@ -171,8 +175,8 @@ describe("WaterfallAiClient", () => {
     expect(result.reportedModelId).toBe("@cf/mistralai/mistral-small-3.1-24b-instruct");
     expect(result.reportedProviderSlug).toBe("cloudflare-workers-ai");
     expect(fetchImpl).toHaveBeenCalledTimes(5);
-    expect(fetchImpl.mock.calls[3]![0]).toBe("https://api.mistral.ai/v1/chat/completions");
-    expect(fetchImpl.mock.calls[4]![0]).toBe(
+    expect(fetchImpl.mock.calls[3]?.[0]).toBe("https://api.mistral.ai/v1/chat/completions");
+    expect(fetchImpl.mock.calls[4]?.[0]).toBe(
       "https://api.cloudflare.com/client/v4/accounts/abcdef0123456789abcdef0123456789/ai/v1/chat/completions",
     );
   });
@@ -214,10 +218,10 @@ describe("WaterfallAiClient", () => {
       makeRequest({ task: "summarize", userContent: longPassage }),
     );
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body)).model).toBe(
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)).model).toBe(
       "gemini-3.5-flash-lite",
     );
-    expect(JSON.parse(String(fetchImpl.mock.calls[1]![1]?.body)).model).toBe("gemma-4-31b-it");
+    expect(JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body)).model).toBe("gemma-4-31b-it");
     expect(result.reportedModelId).toBe("gemma-4-31b-it");
   });
 

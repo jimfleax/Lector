@@ -41,8 +41,8 @@ interface WindowWithDesktopBridge {
   lectorDesktop?: unknown;
 }
 
-export function getDesktopBridge(win?: unknown): LectorDesktopBridge | null {
-  const candidate = arguments.length > 0 ? win : typeof window !== "undefined" ? window : undefined;
+export function getDesktopBridge(...args: [win?: unknown]): LectorDesktopBridge | null {
+  const candidate = args.length > 0 ? args[0] : typeof window !== "undefined" ? window : undefined;
   if (typeof candidate !== "object" || candidate === null) {
     return null;
   }

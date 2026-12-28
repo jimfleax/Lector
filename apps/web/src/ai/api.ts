@@ -106,7 +106,7 @@ export function parseRetryAfterSeconds(headerValue: string | null): number | und
   const dateMs = Date.parse(trimmed);
   if (Number.isFinite(dateMs)) {
     const diffSeconds = Math.ceil((dateMs - Date.now()) / 1000);
-    return diffSeconds > 0 ? diffSeconds : 0;
+    return Math.max(0, diffSeconds);
   }
   return undefined;
 }

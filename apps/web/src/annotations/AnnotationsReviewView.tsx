@@ -80,7 +80,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
     <Reveal className="w-full">
       <section
         aria-label="Annotations review"
-        className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 font-sans sm:gap-8"
+        className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 font-sans sm:gap-8"
       >
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
@@ -110,7 +110,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
           onSubmit={handleSearchSubmit}
           className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-5 sm:p-6"
         >
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1.5fr]">
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="review-filter-book"
@@ -237,7 +237,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
           </div>
         ) : (
           <StaggerList>
-            <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
+            <ul className="m-0 grid list-none grid-cols-1 gap-3.5 p-0 2xl:grid-cols-2">
               {annotations.items.map((annotation) => {
                 const isEditing = editingId === annotation.publicId;
                 const isUnresolved = annotation.anchorState === "unresolved";
@@ -250,8 +250,8 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                     : undefined;
 
                 return (
-                  <li key={annotation.publicId}>
-                    <StaggerItem className="flex flex-col gap-3 rounded-[20px] bg-[var(--surface-soft)] p-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:p-6">
+                  <li key={annotation.publicId} className="h-full">
+                    <StaggerItem className="flex h-full flex-col gap-3 rounded-[20px] bg-[var(--surface-soft)] p-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:p-6">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         <strong className="font-[family-name:var(--font-serif)] text-[1.1875rem] font-medium leading-snug text-[var(--foreground)]">
                           {bookLabel}
@@ -348,7 +348,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                       {(onJumpToAnchor !== undefined ||
                         (!isEditing && !isDeleted) ||
                         !isDeleted) && (
-                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        <div className="mt-auto flex flex-wrap items-center gap-1 pt-0.5">
                           {onJumpToAnchor !== undefined && (
                             <Button
                               type="button"

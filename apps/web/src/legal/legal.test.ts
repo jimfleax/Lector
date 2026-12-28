@@ -60,7 +60,7 @@ describe("legal views", () => {
   it("uses Neo-Swiss typography, readable max width, and hairline separator slots", () => {
     const html = renderToStaticMarkup(createElement(PrivacyPolicyView));
 
-    expect(html).toContain("max-w-[680px]");
+    expect(html).toContain("max-w-[840px]");
     expect(html).toContain('data-slot="reveal"');
     expect(html).toContain('data-slot="separator"');
     expect(html).toContain('data-slot="button"');

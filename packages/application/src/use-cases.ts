@@ -372,6 +372,16 @@ export async function updateMyProfile(
     throw new ValidationError("Adult attestation is required to accept alpha policy");
   }
 
+  if (
+    input.preferences?.offlineRetentionDays !== undefined &&
+    input.preferences.offlineRetentionDays !== 3 &&
+    input.preferences.offlineRetentionDays !== 7 &&
+    input.preferences.offlineRetentionDays !== 14 &&
+    input.preferences.offlineRetentionDays !== 30
+  ) {
+    throw new ValidationError("offlineRetentionDays must be one of 3, 7, 14, or 30");
+  }
+
   const mergedPreferences: UserPreferences | undefined =
     input.preferences !== undefined
       ? {
@@ -391,6 +401,10 @@ export async function updateMyProfile(
             input.preferences.privacy !== undefined
               ? input.preferences.privacy
               : existing.preferences.privacy,
+          offlineRetentionDays:
+            input.preferences.offlineRetentionDays !== undefined
+              ? input.preferences.offlineRetentionDays
+              : existing.preferences.offlineRetentionDays,
         }
       : undefined;
 

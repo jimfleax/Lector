@@ -57,6 +57,12 @@ export interface DriveDownloadStreamResult {
   readBytes(): Promise<Uint8Array>;
 }
 
+export interface DriveUploadProgress {
+  readonly loadedBytes: number;
+  readonly totalBytes: number | null;
+  readonly fraction: number | null;
+}
+
 export interface DriveApiClient {
   beginConnect(
     input?: Omit<DriveConnectBeginRequest, "mode">,
@@ -75,7 +81,11 @@ export interface DriveApiClient {
   uploadBook(
     bookId: string,
     file: File | Blob,
-    options?: { readonly fileName?: string; readonly signal?: AbortSignal },
+    options?: {
+      readonly fileName?: string;
+      readonly signal?: AbortSignal;
+      readonly onProgress?: (progress: DriveUploadProgress) => void;
+    },
   ): Promise<DriveUploadResponseData>;
   disconnect(): Promise<DriveDisconnectResponseData>;
   retryRevoke(): Promise<DriveDisconnectResponseData>;
@@ -359,31 +369,122 @@ export function createDriveApiClient(options: CreateDriveApiClientOptions): Driv
     async uploadBook(
       bookId: string,
       file: File | Blob,
-      opts: { readonly fileName?: string; readonly signal?: AbortSignal } = {},
+      opts: {
+        readonly fileName?: string;
+        readonly signal?: AbortSignal;
+        readonly onProgress?: (progress: DriveUploadProgress) => void;
+      } = {},
     ): Promise<DriveUploadResponseData> {
       const encodedBookId = encodePublicId(bookId);
       const formData = new FormData();
       const resolvedName =
         opts.fileName ?? (typeof File !== "undefined" && file instanceof File ? file.name : "book");
       formData.append("file", file, resolvedName);
+      const url = `${baseUrl}/integrations/google-drive/books/${encodedBookId}/upload`;
+      const csrfToken = resolveCsrfTokenFromCookies(readCookie, options.getCsrfToken);
+
+      // Use XMLHttpRequest in real browsers when progress reporting is requested,
+      // because fetch does not expose request-body upload progress events.
+      if (
+        opts.onProgress &&
+        options.fetchFn === undefined &&
+        typeof globalThis.XMLHttpRequest === "function"
+      ) {
+        const onProgress = opts.onProgress;
+        const signal = opts.signal;
+        const totalHint = file.size > 0 ? file.size : null;
+
+        const body = await new Promise<{ ok: boolean; status: number; raw: unknown }>(
+          (resolve, reject) => {
+            if (signal?.aborted) {
+              reject(signal.reason ?? new DOMException("Upload aborted", "AbortError"));
+              return;
+            }
+            const xhr = new globalThis.XMLHttpRequest();
+            const handleAbort = () => {
+              xhr.abort();
+            };
+            const cleanup = () => {
+              signal?.removeEventListener("abort", handleAbort);
+            };
+            signal?.addEventListener("abort", handleAbort, { once: true });
+
+            xhr.open("POST", url, true);
+            xhr.withCredentials = true;
+            xhr.setRequestHeader("Accept", "application/json");
+            if (csrfToken !== undefined) {
+              xhr.setRequestHeader(CSRF_HEADER_NAME, csrfToken);
+            }
+
+            xhr.upload.onprogress = (event) => {
+              const total = event.lengthComputable && event.total > 0 ? event.total : totalHint;
+              onProgress({
+                loadedBytes: event.loaded,
+                totalBytes: total,
+                fraction: total !== null && total > 0 ? Math.min(1, event.loaded / total) : null,
+              });
+            };
+
+            xhr.onload = () => {
+              cleanup();
+              let parsed: unknown = null;
+              if (xhr.responseText && xhr.responseText.trim() !== "") {
+                try {
+                  parsed = JSON.parse(xhr.responseText) as unknown;
+                } catch {
+                  parsed = null;
+                }
+              }
+              resolve({
+                ok: xhr.status >= 200 && xhr.status < 300,
+                status: xhr.status,
+                raw: parsed,
+              });
+            };
+
+            xhr.onerror = () => {
+              cleanup();
+              reject(new TypeError("Network error while uploading book to Google Drive"));
+            };
+
+            xhr.onabort = () => {
+              cleanup();
+              reject(signal?.reason ?? new DOMException("Upload aborted", "AbortError"));
+            };
+
+            xhr.send(formData);
+          },
+        );
+
+        if (!body.ok) {
+          throw toSafeDriveApiError(body.status, body.raw);
+        }
+        return DriveUploadEnvelopeSchema.parse(body.raw).data;
+      }
 
       const headers = new Headers();
       headers.set("Accept", "application/json");
-      applyCsrfHeader(headers);
+      if (csrfToken !== undefined) {
+        headers.set(CSRF_HEADER_NAME, csrfToken);
+      }
 
-      const response = await fetchImpl(
-        `${baseUrl}/integrations/google-drive/books/${encodedBookId}/upload`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers,
-          body: formData,
-          ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
-        },
-      );
+      const response = await fetchImpl(url, {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: formData,
+        ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+      });
       const body = await parseJsonSafe(response);
       if (!response.ok) {
         throw toSafeDriveApiError(response.status, body);
+      }
+      if (opts.onProgress && file.size > 0) {
+        opts.onProgress({
+          loadedBytes: file.size,
+          totalBytes: file.size,
+          fraction: 1,
+        });
       }
       return DriveUploadEnvelopeSchema.parse(body).data;
     },

@@ -19,6 +19,7 @@ export * from "./drive.js";
 export * from "./export.js";
 export * from "./library.js";
 export * from "./privacy.js";
+export * from "./reading-quotes.js";
 export * from "./review.js";
 export * from "./sync.js";
 export * from "./vocabulary.js";
@@ -45,11 +46,26 @@ export const ALPHA_POLICY_VERSION = "2026-12-alpha-1" as const;
 
 export type UserStatus = "active" | "deleting" | "deleted" | "suspended";
 
+export const OFFLINE_RETENTION_DAYS_OPTIONS = [3, 7, 14, 30] as const;
+
+export type OfflineRetentionDays = (typeof OFFLINE_RETENTION_DAYS_OPTIONS)[number];
+
+export const DEFAULT_OFFLINE_RETENTION_DAYS: OfflineRetentionDays = 3;
+
+export function isOfflineRetentionDays(value: unknown): value is OfflineRetentionDays {
+  return value === 3 || value === 7 || value === 14 || value === 30;
+}
+
+export function resolveOfflineRetentionDays(raw: unknown): OfflineRetentionDays {
+  return isOfflineRetentionDays(raw) ? raw : DEFAULT_OFFLINE_RETENTION_DAYS;
+}
+
 export interface UserPreferences {
   readonly theme?: ThemePreference | undefined;
   readonly language?: string | undefined;
   readonly defaultReaderSettings?: Readonly<Record<string, unknown>> | undefined;
   readonly privacy?: Readonly<Record<string, boolean>> | undefined;
+  readonly offlineRetentionDays?: OfflineRetentionDays | undefined;
 }
 
 /**

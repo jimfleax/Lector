@@ -1,6 +1,7 @@
 import {
   type BinaryMetaRecord,
   type BinaryMetaStorePort,
+  type EvictionReason,
   type OpfsBackend,
   OpfsBinaryStore,
   type StorageQuotaInfo,
@@ -16,6 +17,9 @@ export interface PersistentFileStore extends SessionFileStore {
   readonly backend: "opfs" | "memory";
   saveFile(publicId: string, file: File): Promise<BinaryMetaRecord>;
   getFileAsync(publicId: string): Promise<File | undefined>;
+  touchLastOpened(publicId: string): Promise<BinaryMetaRecord | null>;
+  evictFile(publicId: string, reason: EvictionReason): Promise<void>;
+  setQuotaEvictor(fn: ((requiredBytes: number) => Promise<void>) | undefined): void;
   clearCachedFile(publicId: string): Promise<void>;
   reconcileEvictions(): Promise<string[]>;
   getStorageQuota(): Promise<StorageQuotaInfo>;
@@ -122,7 +126,9 @@ export function createPersistentFileStore(
           publicId,
           status: "downloaded",
           sizeBytes: bytes.byteLength,
+          fileName: file.name,
           verifiedAt: timestamp,
+          lastOpenedAt: timestamp,
           updatedAt: timestamp,
           ...(file.type ? { contentType: file.type } : {}),
         };
@@ -130,10 +136,13 @@ export function createPersistentFileStore(
         return record;
       }
 
+      const timestamp = now();
       const record = await opfsStore.saveBinary({
         publicId,
         data: bytes,
         expectedBytes: bytes.byteLength,
+        fileName: file.name,
+        lastOpenedAt: timestamp,
         ...(file.type ? { contentType: file.type } : {}),
         validateFn: async (candidate) => {
           await validateFileBytes(file.name, candidate, file.type || undefined);
@@ -158,11 +167,50 @@ export function createPersistentFileStore(
       const meta = await metaStore.getBinaryMeta(publicId);
       const copy = new Uint8Array(bytes.byteLength);
       copy.set(bytes);
-      const file = new File([copy.buffer], `${publicId}.bin`, {
+      const file = new File([copy.buffer], meta?.fileName ?? `${publicId}.bin`, {
         type: meta?.contentType ?? "application/octet-stream",
       });
       memory.set(publicId, file);
       return file;
+    },
+
+    async touchLastOpened(publicId: string): Promise<BinaryMetaRecord | null> {
+      if (opfsStore) {
+        return opfsStore.touchLastOpened(publicId);
+      }
+      const existing = await metaStore.getBinaryMeta(publicId);
+      if (!existing) {
+        return null;
+      }
+      const timestamp = now();
+      const updated: BinaryMetaRecord = {
+        ...existing,
+        lastOpenedAt: timestamp,
+        updatedAt: timestamp,
+      };
+      await metaStore.putBinaryMeta(updated);
+      return updated;
+    },
+
+    async evictFile(publicId: string, reason: EvictionReason): Promise<void> {
+      memory.delete(publicId);
+      if (opfsStore) {
+        await opfsStore.evictBinary(publicId, reason);
+        return;
+      }
+      const existing = await metaStore.getBinaryMeta(publicId);
+      if (existing) {
+        await metaStore.putBinaryMeta({
+          ...existing,
+          status: "evicted",
+          evictionReason: reason,
+          updatedAt: now(),
+        });
+      }
+    },
+
+    setQuotaEvictor(fn: ((requiredBytes: number) => Promise<void>) | undefined): void {
+      opfsStore?.setQuotaEvictor(fn);
     },
 
     async clearCachedFile(publicId: string): Promise<void> {
@@ -176,6 +224,7 @@ export function createPersistentFileStore(
         await metaStore.putBinaryMeta({
           ...existing,
           status: "missing",
+          evictionReason: "manual",
           updatedAt: now(),
         });
       }

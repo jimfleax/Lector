@@ -13,6 +13,15 @@ export const ThemePreferenceSchema = z.enum(["light", "dark", "system"]);
 
 export type ThemePreference = z.infer<typeof ThemePreferenceSchema>;
 
+export const OfflineRetentionDaysSchema = z.union([
+  z.literal(3),
+  z.literal(7),
+  z.literal(14),
+  z.literal(30),
+]);
+
+export type OfflineRetentionDays = z.infer<typeof OfflineRetentionDaysSchema>;
+
 export const ReaderSettingsSchema = z
   .record(z.string().min(1).max(64), z.unknown())
   .refine((value) => Object.keys(value).length <= MAX_READER_SETTINGS_KEYS, {
@@ -53,6 +62,7 @@ export const UserPreferencesSchema = z
     language: z.string().min(2).max(35).optional(),
     defaultReaderSettings: ReaderSettingsSchema.optional(),
     privacy: PrivacyPreferencesSchema.optional(),
+    offlineRetentionDays: OfflineRetentionDaysSchema.optional(),
   })
   .strict();
 

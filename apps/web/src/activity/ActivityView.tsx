@@ -172,7 +172,7 @@ function DailyBucketsChart({ buckets }: DailyBucketsChartProps) {
       </div>
 
       {isClient ? (
-        <div className="h-[220px] w-full">
+        <div className="h-[220px] w-full sm:h-[260px] lg:h-[280px]">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--dot-inactive)" strokeDasharray="3 4" />
@@ -198,7 +198,10 @@ function DailyBucketsChart({ buckets }: DailyBucketsChartProps) {
           </ResponsiveContainer>
         </div>
       ) : (
-        <div aria-hidden="true" className="flex h-[220px] w-full items-end gap-2 px-2 pb-6 pt-4">
+        <div
+          aria-hidden="true"
+          className="flex h-[220px] w-full items-end gap-2 px-2 pb-6 pt-4 sm:h-[260px] lg:h-[280px]"
+        >
           {data.map((datum) => {
             const val = metric === "minutes" ? datum.minutes : datum.pages;
             const heightPct = Math.max(4, Math.round((val / maxVal) * 100));
@@ -295,11 +298,15 @@ export function ActivityView(props: ActivityViewProps) {
 
   const hasSessions = summary !== null && summary.totalSessions > 0;
   const goalEntries = hasSessions ? getGoalProgressEntries(summary.goalProgress) : [];
+  const hasFormatBreakdown =
+    hasSessions && summary.formatBreakdown !== undefined && summary.formatBreakdown.length > 0;
+  const hasBookBreakdown =
+    hasSessions && summary.bookBreakdown !== undefined && summary.bookBreakdown.length > 0;
 
   return (
     <section
       aria-label="Reading Activity"
-      className="mx-auto flex w-full max-w-[1000px] flex-col gap-8 py-4 sm:gap-10 sm:py-6"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
     >
       <Reveal duration={0.32} yOffset={6}>
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -374,7 +381,7 @@ export function ActivityView(props: ActivityViewProps) {
       ) : (
         <StaggerList className="flex flex-col gap-8 sm:gap-10" staggerDelay={0.04}>
           <StaggerItem>
-            <dl className="m-0 grid grid-cols-2 gap-x-8 gap-y-7 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:grid-cols-3 sm:p-8 lg:grid-cols-4">
+            <dl className="m-0 grid grid-cols-2 gap-x-8 gap-y-7 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:grid-cols-3 sm:p-8 lg:grid-cols-4 xl:grid-cols-6">
               <div className="flex flex-col gap-1">
                 <dt className="font-sans text-[0.75rem] font-medium text-[var(--muted-foreground)]">
                   Total active reading time
@@ -495,125 +502,135 @@ export function ActivityView(props: ActivityViewProps) {
             </StaggerItem>
           )}
 
-          {summary.formatBreakdown !== undefined && summary.formatBreakdown.length > 0 && (
-            <StaggerItem>
-              <section
-                aria-label="Reading by format"
-                className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
-              >
-                <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
-                  By Format
-                </h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse font-sans text-[0.875rem]">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] text-left text-[0.75rem] font-medium text-[var(--muted-foreground)]">
-                        <th scope="col" className="pb-2.5 pr-4 font-medium">
-                          Format
-                        </th>
-                        <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                          Active Time
-                        </th>
-                        <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                          Sessions
-                        </th>
-                        <th scope="col" className="pb-2.5 pl-4 text-right font-medium">
-                          Pages
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {summary.formatBreakdown.map((item) => (
-                        <tr
-                          key={item.format}
-                          className="border-b border-[var(--border)] last:border-b-0 transition-colors hover:bg-[var(--surface-hover)]"
-                        >
-                          <td className="py-3 pr-4">
-                            <Badge variant="neutral" className="uppercase tracking-wide">
-                              {item.format}
-                            </Badge>
-                          </td>
-                          <td className="py-3 px-4 text-right text-[var(--foreground)] tabular-nums">
-                            {formatDurationMs(item.durationMs)}
-                          </td>
-                          <td className="py-3 px-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                            {item.sessionCount}
-                          </td>
-                          <td className="py-3 pl-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                            {item.pagesRead}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </StaggerItem>
-          )}
+          {(hasFormatBreakdown || hasBookBreakdown) && (
+            <div
+              className={
+                hasFormatBreakdown && hasBookBreakdown
+                  ? "grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] xl:items-start"
+                  : "flex flex-col"
+              }
+            >
+              {hasFormatBreakdown && (
+                <StaggerItem className="h-full">
+                  <section
+                    aria-label="Reading by format"
+                    className="flex h-full flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+                  >
+                    <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
+                      By Format
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse font-sans text-[0.875rem]">
+                        <thead>
+                          <tr className="border-b border-[var(--border)] text-left text-[0.75rem] font-medium text-[var(--muted-foreground)]">
+                            <th scope="col" className="pb-2.5 pr-4 font-medium">
+                              Format
+                            </th>
+                            <th scope="col" className="pb-2.5 px-4 text-right font-medium">
+                              Active Time
+                            </th>
+                            <th scope="col" className="pb-2.5 px-4 text-right font-medium">
+                              Sessions
+                            </th>
+                            <th scope="col" className="pb-2.5 pl-4 text-right font-medium">
+                              Pages
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {summary.formatBreakdown?.map((item) => (
+                            <tr
+                              key={item.format}
+                              className="border-b border-[var(--border)] last:border-b-0 transition-colors hover:bg-[var(--surface-hover)]"
+                            >
+                              <td className="py-3 pr-4">
+                                <Badge variant="neutral" className="uppercase tracking-wide">
+                                  {item.format}
+                                </Badge>
+                              </td>
+                              <td className="py-3 px-4 text-right text-[var(--foreground)] tabular-nums">
+                                {formatDurationMs(item.durationMs)}
+                              </td>
+                              <td className="py-3 px-4 text-right text-[var(--muted-foreground)] tabular-nums">
+                                {item.sessionCount}
+                              </td>
+                              <td className="py-3 pl-4 text-right text-[var(--muted-foreground)] tabular-nums">
+                                {item.pagesRead}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </StaggerItem>
+              )}
 
-          {summary.bookBreakdown !== undefined && summary.bookBreakdown.length > 0 && (
-            <StaggerItem>
-              <section
-                aria-label="Reading by book"
-                className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
-              >
-                <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
-                  By Book
-                </h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse font-sans text-[0.875rem]">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] text-left text-[0.75rem] font-medium text-[var(--muted-foreground)]">
-                        <th scope="col" className="pb-2.5 pr-4 font-medium">
-                          Book
-                        </th>
-                        <th scope="col" className="pb-2.5 px-4 font-medium">
-                          Format
-                        </th>
-                        <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                          Active Time
-                        </th>
-                        <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                          Sessions
-                        </th>
-                        <th scope="col" className="pb-2.5 pl-4 text-right font-medium">
-                          Pages
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {summary.bookBreakdown.map((item) => (
-                        <tr
-                          key={item.bookId}
-                          className="border-b border-[var(--border)] last:border-b-0 transition-colors hover:bg-[var(--surface-hover)]"
-                        >
-                          <td
-                            className="py-3 pr-4 text-[1rem] text-[var(--foreground)]"
-                            style={{ fontFamily: "var(--font-display)" }}
-                          >
-                            {item.title}
-                          </td>
-                          <td className="py-3 px-4">
-                            <Badge variant="neutral" className="uppercase tracking-wide">
-                              {item.format}
-                            </Badge>
-                          </td>
-                          <td className="py-3 px-4 text-right text-[var(--foreground)] tabular-nums">
-                            {formatDurationMs(item.durationMs)}
-                          </td>
-                          <td className="py-3 px-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                            {item.sessionCount}
-                          </td>
-                          <td className="py-3 pl-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                            {item.pagesRead}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </StaggerItem>
+              {hasBookBreakdown && (
+                <StaggerItem className="h-full">
+                  <section
+                    aria-label="Reading by book"
+                    className="flex h-full flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+                  >
+                    <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
+                      By Book
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse font-sans text-[0.875rem]">
+                        <thead>
+                          <tr className="border-b border-[var(--border)] text-left text-[0.75rem] font-medium text-[var(--muted-foreground)]">
+                            <th scope="col" className="pb-2.5 pr-4 font-medium">
+                              Book
+                            </th>
+                            <th scope="col" className="pb-2.5 px-4 font-medium">
+                              Format
+                            </th>
+                            <th scope="col" className="pb-2.5 px-4 text-right font-medium">
+                              Active Time
+                            </th>
+                            <th scope="col" className="pb-2.5 px-4 text-right font-medium">
+                              Sessions
+                            </th>
+                            <th scope="col" className="pb-2.5 pl-4 text-right font-medium">
+                              Pages
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {summary.bookBreakdown?.map((item) => (
+                            <tr
+                              key={item.bookId}
+                              className="border-b border-[var(--border)] last:border-b-0 transition-colors hover:bg-[var(--surface-hover)]"
+                            >
+                              <td
+                                className="py-3 pr-4 text-[1rem] text-[var(--foreground)]"
+                                style={{ fontFamily: "var(--font-display)" }}
+                              >
+                                {item.title}
+                              </td>
+                              <td className="py-3 px-4">
+                                <Badge variant="neutral" className="uppercase tracking-wide">
+                                  {item.format}
+                                </Badge>
+                              </td>
+                              <td className="py-3 px-4 text-right text-[var(--foreground)] tabular-nums">
+                                {formatDurationMs(item.durationMs)}
+                              </td>
+                              <td className="py-3 px-4 text-right text-[var(--muted-foreground)] tabular-nums">
+                                {item.sessionCount}
+                              </td>
+                              <td className="py-3 pl-4 text-right text-[var(--muted-foreground)] tabular-nums">
+                                {item.pagesRead}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </StaggerItem>
+              )}
+            </div>
           )}
 
           {summary.dailyBuckets.length > 0 && (
