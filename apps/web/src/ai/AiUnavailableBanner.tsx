@@ -1,3 +1,4 @@
+import { Button } from "../components/ui/button.js";
 import type { AiStructuredError } from "./api.js";
 
 export interface AiUnavailableBannerProps {
@@ -13,24 +14,41 @@ export function AiUnavailableBanner(props: AiUnavailableBannerProps) {
     message ??
     error?.message ??
     "AI assistance is currently unavailable. You can continue reading.";
+  const isRateLimitedOrTransient =
+    error === null ||
+    error === undefined ||
+    error.status === 429 ||
+    error.status === 503 ||
+    error.code === "RATE_LIMITED";
 
   return (
-    <div role="status">
-      <p>{displayMessage}</p>
-      {error?.retryAfterSeconds !== undefined && error.retryAfterSeconds > 0 && (
-        <p>Try again in {error.retryAfterSeconds} seconds.</p>
-      )}
+    <div
+      role="status"
+      className={
+        isRateLimitedOrTransient
+          ? "flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--warning-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--warning)]"
+          : "flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+      }
+    >
+      <div className="flex flex-col gap-0.5">
+        <p className="m-0 font-medium text-[var(--foreground)]">{displayMessage}</p>
+        {error?.retryAfterSeconds !== undefined && error.retryAfterSeconds > 0 && (
+          <p className="m-0 text-[0.8125rem] tabular-nums opacity-90">
+            Try again in {error.retryAfterSeconds} seconds.
+          </p>
+        )}
+      </div>
       {(onRetry || onDismiss) && (
-        <div>
+        <div className="flex items-center gap-1.5">
           {onRetry && (
-            <button type="button" onClick={onRetry}>
+            <Button variant="secondary" size="sm" onClick={onRetry}>
               Retry
-            </button>
+            </Button>
           )}
           {onDismiss && (
-            <button type="button" onClick={onDismiss}>
+            <Button variant="ghost" size="sm" onClick={onDismiss}>
               Dismiss
-            </button>
+            </Button>
           )}
         </div>
       )}

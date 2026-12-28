@@ -15,6 +15,9 @@ export interface ReaderSettingsPanelProps {
   readonly onChangeZoom: (zoom: PdfZoomMode) => void;
 }
 
+const CONTROL_FIELD_CLASS =
+  "h-8 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 font-sans text-[0.8125rem] tabular-nums text-[var(--foreground)] outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-[var(--ns-accent)]/50 focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/20";
+
 export function ReaderSettingsPanel({
   capabilities,
   presentation,
@@ -36,24 +39,18 @@ export function ReaderSettingsPanel({
   return (
     <fieldset
       aria-label="Reader settings"
-      style={{
-        display: "flex",
-        flexWrap: "wrap",
-        gap: "0.75rem",
-        alignItems: "center",
-        border: "1px solid #d4d4d8",
-        borderRadius: 6,
-        padding: "0.5rem 0.75rem",
-        margin: "0.5rem 0",
-      }}
+      className="m-0 flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-[14px] border-0 bg-[var(--surface-soft)] px-3.5 py-2.5"
     >
-      <legend style={{ fontSize: "0.85rem", fontWeight: 600 }}>Settings</legend>
+      <legend className="float-left mr-1 font-sans text-[0.75rem] font-medium uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
+        Settings
+      </legend>
 
       {controls.showLayoutToggle && (
-        <label style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+        <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
           <span>Layout</span>
           <select
             aria-label="Layout"
+            className={CONTROL_FIELD_CLASS}
             value={presentation.layout ?? "paginated"}
             onChange={(event) =>
               onChangePresentation({ layout: event.target.value as ReaderLayoutMode })
@@ -66,10 +63,11 @@ export function ReaderSettingsPanel({
       )}
 
       {controls.showThemeControl && (
-        <label style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+        <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
           <span>Theme</span>
           <select
             aria-label="Theme"
+            className={CONTROL_FIELD_CLASS}
             value={presentation.theme ?? "light"}
             onChange={(event) => onChangePresentation({ theme: event.target.value as ReaderTheme })}
           >
@@ -83,7 +81,7 @@ export function ReaderSettingsPanel({
 
       {controls.showFontControls && (
         <>
-          <label style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+          <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
             <span>Font size</span>
             <input
               aria-label="Font size"
@@ -91,6 +89,7 @@ export function ReaderSettingsPanel({
               min={10}
               max={40}
               step={1}
+              className={`${CONTROL_FIELD_CLASS} w-16`}
               value={presentation.fontSize ?? 16}
               onChange={(event) => {
                 const value = Number(event.target.value);
@@ -98,11 +97,10 @@ export function ReaderSettingsPanel({
                   onChangePresentation({ fontSize: value });
                 }
               }}
-              style={{ width: "4rem" }}
             />
           </label>
 
-          <label style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+          <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
             <span>Line height</span>
             <input
               aria-label="Line height"
@@ -110,6 +108,7 @@ export function ReaderSettingsPanel({
               min={1}
               max={3}
               step={0.1}
+              className={`${CONTROL_FIELD_CLASS} w-16`}
               value={presentation.lineHeight ?? 1.5}
               onChange={(event) => {
                 const value = Number(event.target.value);
@@ -117,11 +116,10 @@ export function ReaderSettingsPanel({
                   onChangePresentation({ lineHeight: value });
                 }
               }}
-              style={{ width: "4rem" }}
             />
           </label>
 
-          <label style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+          <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
             <span>Margins</span>
             <input
               aria-label="Margins"
@@ -129,6 +127,7 @@ export function ReaderSettingsPanel({
               min={0}
               max={96}
               step={4}
+              className={`${CONTROL_FIELD_CLASS} w-16`}
               value={presentation.margins ?? 16}
               onChange={(event) => {
                 const value = Number(event.target.value);
@@ -136,17 +135,17 @@ export function ReaderSettingsPanel({
                   onChangePresentation({ margins: value });
                 }
               }}
-              style={{ width: "4rem" }}
             />
           </label>
         </>
       )}
 
       {controls.showZoomControls && (
-        <label style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+        <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
           <span>Zoom</span>
           <select
             aria-label="Zoom"
+            className={CONTROL_FIELD_CLASS}
             value={zoom.mode === "custom" ? String(zoom.scale) : zoom.mode}
             onChange={(event) => {
               const value = event.target.value;

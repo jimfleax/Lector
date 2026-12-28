@@ -1,9 +1,12 @@
+import { Star } from "lucide-react";
 import {
   type BookReview,
   REVIEW_MAX_NOTE_LENGTH,
   type UpsertBookReviewRequest,
 } from "@lector/contracts";
 import { type FormEvent, useEffect, useState } from "react";
+import { Button } from "../components/ui/button.js";
+import { Textarea } from "../components/ui/textarea.js";
 
 export interface BookReviewCardProps {
   readonly bookId: string;
@@ -36,31 +39,79 @@ export function BookReviewCard(props: BookReviewCardProps) {
   }
 
   return (
-    <section aria-labelledby={`review-heading-${bookId}`}>
-      <h3 id={`review-heading-${bookId}`}>Your review</h3>
-      <p>Private — only visible to you</p>
+    <section
+      aria-labelledby={`review-heading-${bookId}`}
+      className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-5 sm:p-6"
+    >
+      <div className="flex flex-col gap-0.5">
+        <h3
+          id={`review-heading-${bookId}`}
+          className="m-0 font-[var(--font-display)] text-[1.35rem] font-medium leading-tight text-[var(--foreground)]"
+        >
+          Your review
+        </h3>
+        <p className="m-0 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+          Private — only visible to you
+        </p>
+      </div>
 
-      <form onSubmit={handleSubmit}>
-        <div>
-          <label htmlFor={`review-rating-${bookId}`}>Rating</label>{" "}
-          <select
-            id={`review-rating-${bookId}`}
-            name="rating"
-            value={rating}
-            disabled={saving}
-            onChange={(event) => setRating(Number(event.target.value))}
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1" aria-hidden="true">
+            {RATING_OPTIONS.map((value) => {
+              const active = value <= rating;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  tabIndex={-1}
+                  disabled={saving}
+                  onClick={() => setRating(value)}
+                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[8px] border-0 bg-transparent p-0 transition-colors hover:bg-[var(--surface-hover)] disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <Star
+                    className={
+                      active
+                        ? "size-4.5 fill-[var(--ns-accent)] text-[var(--ns-accent)]"
+                        : "size-4.5 text-[var(--dot-inactive)]"
+                    }
+                    strokeWidth={1.75}
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          <label
+            htmlFor={`review-rating-${bookId}`}
+            className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
           >
-            {RATING_OPTIONS.map((value) => (
-              <option key={value} value={value}>
-                {value} / 5
-              </option>
-            ))}
-          </select>
+            <span>Rating</span>
+            <select
+              id={`review-rating-${bookId}`}
+              name="rating"
+              value={rating}
+              disabled={saving}
+              onChange={(event) => setRating(Number(event.target.value))}
+              className="h-8 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 font-sans text-[0.8125rem] tabular-nums text-[var(--foreground)] outline-none focus-visible:border-[var(--ns-accent)]/50 focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/20"
+            >
+              {RATING_OPTIONS.map((value) => (
+                <option key={value} value={value}>
+                  {value} / 5
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
-        <div>
-          <label htmlFor={`review-note-${bookId}`}>Notes (optional)</label>
-          <textarea
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor={`review-note-${bookId}`}
+            className="font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]"
+          >
+            Notes (optional)
+          </label>
+          <Textarea
             id={`review-note-${bookId}`}
             name="note"
             rows={4}
@@ -68,14 +119,24 @@ export function BookReviewCard(props: BookReviewCardProps) {
             value={note}
             disabled={saving}
             onChange={(event) => setNote(event.target.value)}
+            className="bg-[var(--background)]"
           />
         </div>
 
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p
+            role="alert"
+            className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-3.5 py-2.5 font-sans text-[0.8125rem] text-[var(--destructive)]"
+          >
+            {error}
+          </p>
+        )}
 
-        <button type="submit" disabled={saving}>
-          {saving ? "Saving..." : "Save review"}
-        </button>
+        <div>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving..." : "Save review"}
+          </Button>
+        </div>
       </form>
     </section>
   );

@@ -1,3 +1,11 @@
+import {
+  ArrowLeft,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  MessageSquareText,
+  Sparkles,
+} from "lucide-react";
 import type {
   AnnotationRecord,
   BookRecord,
@@ -16,6 +24,9 @@ import {
 } from "../annotations/SelectionPopover.js";
 import type { AnnotationsApiClient } from "../annotations/api.js";
 import { type UseAnnotationsResult, useAnnotations } from "../annotations/useAnnotations.js";
+import { Button } from "../components/ui/button.js";
+import { Input } from "../components/ui/input.js";
+import { Textarea } from "../components/ui/textarea.js";
 import type { LibraryApiClient } from "../library/api.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
 import { BookReviewCard } from "../reviews/BookReviewCard.js";
@@ -372,50 +383,55 @@ export function ReaderShell(props: ReaderShellProps) {
   };
 
   return (
-    <section aria-label={`Reader: ${book.title}`} style={{ marginTop: "1.5rem", width: "100%" }}>
-      <header
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.75rem",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: "0.5rem",
-        }}
-      >
-        <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
-          <button type="button" onClick={handleBack}>
-            Back to library
-          </button>
-          <h2 style={{ margin: 0, fontSize: "1.15rem" }}>{book.title}</h2>
+    <section aria-label={`Reader: ${book.title}`} className="mt-4 flex w-full flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-[var(--surface-soft)]/85 px-3 py-2 backdrop-blur-md sm:px-4 sm:py-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+          <Button variant="ghost" size="sm" onClick={handleBack}>
+            <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>Back to library</span>
+          </Button>
+          <h2 className="m-0 truncate font-[var(--font-display)] text-[1.25rem] font-medium leading-tight tracking-[0.005em] text-[var(--foreground)] sm:text-[1.4rem]">
+            {book.title}
+          </h2>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {annotationsEnabled && (
             <>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 disabled={controller.locator === null || annotations.busy}
                 onClick={handleBookmark}
               >
-                Bookmark
-              </button>
-              <button
-                type="button"
+                <Bookmark className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <span>Bookmark</span>
+              </Button>
+              <Button
+                variant={showAnnotations ? "secondary" : "ghost"}
+                size="sm"
                 aria-pressed={showAnnotations}
                 onClick={handleToggleAnnotations}
               >
-                {showAnnotations ? "Hide annotations" : "Annotations"}
-              </button>
+                <MessageSquareText className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <span>{showAnnotations ? "Hide annotations" : "Annotations"}</span>
+              </Button>
             </>
           )}
-          <span aria-live="polite" style={{ fontSize: "0.9rem", color: "#52525b" }}>
+          <span
+            aria-live="polite"
+            className="min-w-[3ch] px-2 text-right font-sans text-[0.8125rem] font-medium tabular-nums text-[var(--muted-foreground)]"
+          >
             {progressPercent}%
           </span>
         </div>
       </header>
 
       {controller.errorMessage !== null && (
-        <div role="alert" style={{ marginBottom: "0.5rem", color: "#991b1b" }}>
+        <div
+          role="alert"
+          className="rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+        >
           {controller.errorMessage}
         </div>
       )}
@@ -423,29 +439,28 @@ export function ReaderShell(props: ReaderShellProps) {
       {controller.missingFile ? (
         <section
           aria-label="Re-select local book file"
-          style={{
-            border: "1px solid #d4d4d8",
-            borderRadius: 6,
-            padding: "1rem",
-            marginTop: "0.75rem",
-          }}
+          className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
         >
-          <p style={{ marginTop: 0 }}>
+          <p className="m-0 font-sans text-[0.9375rem] leading-relaxed text-[var(--foreground)]">
             This book file is not stored in this browser session. Re-select the local{" "}
-            <strong>{book.format.toUpperCase()}</strong> file to continue reading.
+            <strong className="font-semibold">{book.format.toUpperCase()}</strong> file to continue
+            reading.
           </p>
-          <label
-            htmlFor="lector-reselect-file"
-            style={{ display: "block", marginBottom: "0.35rem" }}
-          >
-            Choose local file
-          </label>
-          <input
-            id="lector-reselect-file"
-            type="file"
-            accept={book.format === "html" ? ".html,.htm" : `.${book.format}`}
-            onChange={handleReselect}
-          />
+          <div className="flex flex-col gap-2">
+            <label
+              htmlFor="lector-reselect-file"
+              className="font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]"
+            >
+              Choose local file
+            </label>
+            <Input
+              id="lector-reselect-file"
+              type="file"
+              accept={book.format === "html" ? ".html,.htm" : `.${book.format}`}
+              onChange={handleReselect}
+              className="h-auto bg-[var(--background)] py-2.5 file:mr-3 file:rounded-[8px] file:bg-[var(--surface-soft)] file:px-3 file:py-1 file:text-[var(--foreground)] hover:file:bg-[var(--surface-hover)]"
+            />
+          </div>
         </section>
       ) : (
         <>
@@ -460,24 +475,38 @@ export function ReaderShell(props: ReaderShellProps) {
           {controller.controls.showPagination && (
             <nav
               aria-label="Pagination"
-              style={{ display: "flex", gap: "0.5rem", margin: "0.5rem 0" }}
+              className="flex items-center justify-between gap-2 rounded-[14px] bg-[var(--surface-soft)] px-2.5 py-1.5"
             >
-              <button type="button" onClick={() => void controller.stepPage(-1)}>
-                Previous
-              </button>
-              <button type="button" onClick={() => void controller.stepPage(1)}>
-                Next
-              </button>
+              <Button variant="ghost" size="sm" onClick={() => void controller.stepPage(-1)}>
+                <ChevronLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>Previous</span>
+              </Button>
+              <span className="font-sans text-[0.8125rem] tabular-nums text-[var(--muted-foreground)]">
+                {progressPercent}%
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => void controller.stepPage(1)}>
+                <span>Next</span>
+                <ChevronRight className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              </Button>
             </nav>
           )}
 
           {controller.controls.showToc && controller.toc.length > 0 && (
-            <nav aria-label="Table of contents" style={{ margin: "0.5rem 0" }}>
-              <strong>Contents</strong>
-              <ul style={{ margin: "0.25rem 0", paddingLeft: "1.25rem" }}>
+            <nav
+              aria-label="Table of contents"
+              className="rounded-[16px] bg-[var(--surface-soft)] p-4 sm:p-5"
+            >
+              <strong className="font-sans text-[0.75rem] font-medium uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
+                Contents
+              </strong>
+              <ul className="m-0 mt-2.5 flex list-none flex-col gap-0.5 p-0">
                 {controller.toc.map((item) => (
                   <li key={item.id}>
-                    <button type="button" onClick={() => void controller.goTo(item.anchor)}>
+                    <button
+                      type="button"
+                      onClick={() => void controller.goTo(item.anchor)}
+                      className="w-full cursor-pointer rounded-[10px] border-0 bg-transparent px-2.5 py-1.5 text-left font-sans text-[0.875rem] text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
+                    >
                       {item.label}
                     </button>
                   </li>
@@ -487,7 +516,7 @@ export function ReaderShell(props: ReaderShellProps) {
           )}
 
           {showSelectionPopover && (
-            <div style={{ margin: "0.5rem 0" }}>
+            <div>
               <SelectionPopover
                 selectedText={controller.selection?.text}
                 disabled={annotations.busy || vocabulary.busy}
@@ -500,52 +529,102 @@ export function ReaderShell(props: ReaderShellProps) {
           )}
 
           {showAiActions && (
-            <fieldset aria-label="AI actions" style={{ margin: "0.5rem 0" }}>
-              <button type="button" disabled={aiBusy} onClick={() => handleAiAction("define")}>
+            <fieldset
+              aria-label="AI actions"
+              className="m-0 flex flex-wrap items-center gap-2 rounded-[14px] border-0 bg-[var(--surface-soft)] px-3 py-2"
+            >
+              <Sparkles
+                className="mr-0.5 size-3.5 text-[var(--ns-accent)]"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={aiBusy}
+                onClick={() => handleAiAction("define")}
+              >
                 Define
-              </button>
-              <button type="button" disabled={aiBusy} onClick={() => handleAiAction("explain")}>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={aiBusy}
+                onClick={() => handleAiAction("explain")}
+              >
                 Explain
-              </button>
-              <label htmlFor="lector-ai-target-lang">
-                Target language{" "}
-                <input
+              </Button>
+              <label
+                htmlFor="lector-ai-target-lang"
+                className="inline-flex items-center gap-1.5 font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
+              >
+                <span>Target language</span>
+                <Input
                   id="lector-ai-target-lang"
                   type="text"
                   value={translateTarget}
                   disabled={aiBusy}
                   onChange={(event) => setTranslateTarget(event.target.value)}
+                  className="h-8 w-16 rounded-[9px] bg-[var(--background)] px-2.5 text-[0.8125rem]"
                 />
               </label>
-              <button type="button" disabled={aiBusy} onClick={() => handleAiAction("translate")}>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={aiBusy}
+                onClick={() => handleAiAction("translate")}
+              >
                 Translate
-              </button>
-              <button type="button" disabled={aiBusy} onClick={() => handleAiAction("summarize")}>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={aiBusy}
+                onClick={() => handleAiAction("summarize")}
+              >
                 Summarize
-              </button>
+              </Button>
             </fieldset>
           )}
 
           {noteDraft !== null && (
-            <form aria-label="Add note" onSubmit={handleSaveNote} style={{ margin: "0.5rem 0" }}>
+            <form
+              aria-label="Add note"
+              onSubmit={handleSaveNote}
+              className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:p-5"
+            >
               {noteDraft.selectedText !== undefined && (
-                <blockquote style={{ margin: "0.25rem 0" }}>{noteDraft.selectedText}</blockquote>
+                <blockquote className="m-0 border-l-2 border-[var(--ns-accent)]/40 pl-3 font-[var(--font-serif)] text-[0.95rem] italic leading-relaxed text-[var(--muted-foreground)]">
+                  {noteDraft.selectedText}
+                </blockquote>
               )}
-              <label htmlFor="lector-new-note">Note</label>
-              <textarea
-                id="lector-new-note"
-                rows={3}
-                value={noteText}
-                disabled={annotations.busy}
-                onChange={(event) => setNoteText(event.target.value)}
-                style={{ display: "block", width: "100%", margin: "0.25rem 0" }}
-              />
-              <div style={{ display: "flex", gap: "0.5rem" }}>
-                <button type="submit" disabled={annotations.busy || noteText.trim() === ""}>
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="lector-new-note"
+                  className="font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]"
+                >
+                  Note
+                </label>
+                <Textarea
+                  id="lector-new-note"
+                  rows={3}
+                  value={noteText}
+                  disabled={annotations.busy}
+                  onChange={(event) => setNoteText(event.target.value)}
+                  className="bg-[var(--background)]"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={annotations.busy || noteText.trim() === ""}
+                >
                   Save note
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
                   disabled={annotations.busy}
                   onClick={() => {
                     setNoteDraft(null);
@@ -553,13 +632,13 @@ export function ReaderShell(props: ReaderShellProps) {
                   }}
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </form>
           )}
 
           {vocabDraft !== null && vocabularyEnabled && (
-            <div style={{ margin: "0.5rem 0" }}>
+            <div>
               <SaveVocabForm
                 initialTerm={vocabDraft.term}
                 initialContext={vocabDraft.context}
@@ -573,26 +652,32 @@ export function ReaderShell(props: ReaderShellProps) {
             </div>
           )}
 
-          {controller.status === "loading" && <p>Opening book…</p>}
+          {controller.status === "loading" && (
+            <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+              Opening book…
+            </p>
+          )}
         </>
       )}
 
+      {/* Keep embedded EPUB/PDF surface isolated from Tailwind resets */}
       <div
         ref={controller.mountRef}
         data-testid="reader-surface"
         hidden={controller.missingFile}
         style={{
-          border: "1px solid #d4d4d8",
-          borderRadius: 6,
           minHeight: 320,
           width: "100%",
           boxSizing: "border-box",
           overflowWrap: "break-word",
+          border: "1px solid var(--border)",
+          borderRadius: 16,
+          backgroundColor: "var(--background)",
         }}
       />
 
       {showAnnotations && annotationsEnabled && (
-        <div style={{ marginTop: "1rem" }}>
+        <div className="mt-2">
           <AnnotationPanel
             items={annotations.items}
             loading={annotations.loading}
@@ -615,11 +700,13 @@ export function ReaderShell(props: ReaderShellProps) {
         </div>
       )}
       {onSaveReview !== undefined && (
-        <div style={{ marginTop: "1rem" }}>
+        <div className="mt-2 flex flex-col gap-3">
           {onLoadReview !== undefined && (
-            <button type="button" onClick={() => onLoadReview(book.publicId)}>
-              Load review
-            </button>
+            <div>
+              <Button variant="ghost" size="sm" onClick={() => onLoadReview(book.publicId)}>
+                Load review
+              </Button>
+            </div>
           )}
           <BookReviewCard
             bookId={book.publicId}
