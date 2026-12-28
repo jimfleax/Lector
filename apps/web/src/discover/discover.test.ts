@@ -1,0 +1,191 @@
+import type { DiscoverySuggestion, InterestsData } from "@lector/contracts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { DiscoverView } from "./DiscoverView.js";
+import { InterestPicker } from "./InterestPicker.js";
+import { DiscoverApiError, createDiscoverApiClient, isSafeHttpsUrl } from "./discover-api.js";
+
+const REQ_ID = "00000000-0000-4000-8000-000000000001";
+
+const TAXONOMY: InterestsData["taxonomy"] = [
+  { id: "classic-fiction", label: "Classic Fiction", category: "fiction" },
+  { id: "philosophy", label: "Philosophy", category: "nonfiction" },
+  { id: "poetry", label: "Poetry", category: "literary" },
+];
+
+const SUGGESTIONS: DiscoverySuggestion[] = [
+  {
+    id: "pride-and-prejudice",
+    title: "Pride and Prejudice",
+    authors: ["Jane Austen"],
+    summary: "A witty comedy of manners in Regency England.",
+    language: "en",
+    format: "epub",
+    interestIds: ["classic-fiction"],
+    publicDomain: true,
+    sourceUrl: "https://www.gutenberg.org/ebooks/1342",
+  },
+];
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("discover-api", () => {
+  it("fetches interests and parses envelope", async () => {
+    const fetchFn = vi.fn(async () =>
+      jsonResponse({
+        data: {
+          selectedInterestIds: ["classic-fiction"],
+          taxonomy: TAXONOMY,
+        },
+        meta: { requestId: REQ_ID },
+      }),
+    );
+
+    const client = createDiscoverApiClient({
+      baseUrl: "/api/v1",
+      fetchFn,
+    });
+
+    const result = await client.getInterests();
+    expect(result.selectedInterestIds).toEqual(["classic-fiction"]);
+    expect(result.taxonomy).toHaveLength(3);
+    expect(fetchFn).toHaveBeenCalledWith(
+      "/api/v1/interests",
+      expect.objectContaining({
+        method: "GET",
+        credentials: "include",
+      }),
+    );
+  });
+
+  it("sends X-CSRF-Token on PUT /interests via resolveCsrfTokenFromCookies", async () => {
+    const fetchFn = vi.fn(async () =>
+      jsonResponse({
+        data: {
+          selectedInterestIds: ["philosophy"],
+          taxonomy: TAXONOMY,
+        },
+        meta: { requestId: REQ_ID },
+      }),
+    );
+
+    const client = createDiscoverApiClient({
+      baseUrl: "/api/v1",
+      fetchFn,
+      getCookie: (name) => (name === "__Host-lector_csrf" ? "csrf-secure-123" : undefined),
+    });
+
+    const result = await client.updateInterests(["philosophy"]);
+    expect(result.selectedInterestIds).toEqual(["philosophy"]);
+
+    const call = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("/api/v1/interests");
+    expect(call[1].method).toBe("PUT");
+    const headers = call[1].headers as Headers;
+    expect(headers.get("X-CSRF-Token")).toBe("csrf-secure-123");
+    expect(JSON.parse(String(call[1].body))).toEqual({ interests: ["philosophy"] });
+  });
+
+  it("fetches suggestions with optional limit query param", async () => {
+    const fetchFn = vi.fn(async () =>
+      jsonResponse({
+        data: {
+          catalogVersion: "1.0.0",
+          selectedInterestIds: ["classic-fiction"],
+          suggestions: SUGGESTIONS,
+        },
+        meta: { requestId: REQ_ID },
+      }),
+    );
+
+    const client = createDiscoverApiClient({ fetchFn });
+    const result = await client.getSuggestions(10);
+
+    expect(result.catalogVersion).toBe("1.0.0");
+    expect(result.suggestions).toHaveLength(1);
+    const call = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("/api/v1/discover/suggestions?limit=10");
+  });
+
+  it("throws DiscoverApiError on error envelope", async () => {
+    const fetchFn = vi.fn(async () =>
+      jsonResponse(
+        {
+          error: {
+            code: "VALIDATION_ERROR",
+            message: "Invalid interest id",
+            requestId: REQ_ID,
+          },
+        },
+        400,
+      ),
+    );
+
+    const client = createDiscoverApiClient({ fetchFn });
+    await expect(client.getSuggestions()).rejects.toBeInstanceOf(DiscoverApiError);
+  });
+
+  it("validates safe https URLs only", () => {
+    expect(isSafeHttpsUrl("https://www.gutenberg.org/ebooks/1342")).toBe(true);
+    expect(isSafeHttpsUrl("http://example.com")).toBe(false);
+    expect(isSafeHttpsUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeHttpsUrl(undefined)).toBe(false);
+  });
+});
+
+describe("InterestPicker & DiscoverView", () => {
+  it("renders taxonomy checkboxes and Save interests button", () => {
+    const html = renderToStaticMarkup(
+      createElement(InterestPicker, {
+        taxonomy: TAXONOMY,
+        selectedInterestIds: ["classic-fiction"],
+        onSave: () => undefined,
+      }),
+    );
+
+    expect(html).toContain("Classic Fiction");
+    expect(html).toContain("Philosophy");
+    expect(html).toContain("Poetry");
+    expect(html).toContain('checked=""');
+    expect(html).toContain("Save interests");
+  });
+
+  it("renders curated public-domain suggestions with safe links and zero <img> tags", () => {
+    const html = renderToStaticMarkup(
+      createElement(DiscoverView, {
+        taxonomy: TAXONOMY,
+        selectedInterestIds: ["classic-fiction"],
+        suggestions: [
+          ...SUGGESTIONS,
+          {
+            id: "unsafe-test",
+            title: "<script>alert(1)</script> Book",
+            authors: ["<b>Author</b>"],
+            summary: "Summary <img src=x onerror=alert(1)>",
+            language: "en",
+            format: "txt",
+            interestIds: ["poetry"],
+            publicDomain: true,
+          },
+        ],
+        onSaveInterests: () => undefined,
+      }),
+    );
+
+    expect(html).toContain("Pride and Prejudice");
+    expect(html).toContain("Jane Austen");
+    expect(html).toContain("epub");
+    expect(html).toContain("en");
+    expect(html).toContain('href="https://www.gutenberg.org/ebooks/1342"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).not.toMatch(/<img\b/i);
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+});
