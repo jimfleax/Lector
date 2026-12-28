@@ -323,6 +323,14 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     limit: 100,
   });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [readerModeActive, setReaderModeActive] = useState(false);
+  const isReaderModeFullBleed = activeBook !== null && readerModeActive;
+
+  useEffect(() => {
+    if (activeBook === null && readerModeActive) {
+      setReaderModeActive(false);
+    }
+  }, [activeBook, readerModeActive]);
 
   const homeBooks = library.books.length > 0 ? library.books : (initialBooks ?? []);
   const homeSortedBookIds = useMemo(
@@ -698,45 +706,57 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   return (
     <TooltipProvider>
       <div className="flex min-h-svh w-full flex-col bg-[var(--background)] text-[var(--foreground)]">
-        <WorkspaceTopNav
-          user={user}
-          theme={theme}
-          accountBusy={accountBusy}
-          libraryApi={libraryApi}
-          vocabularyApi={vocabularyApi}
-          annotationsApi={annotationsApi}
-          onOpenMobileNav={() => setMobileNavOpen(true)}
-          onSelectTab={onSelectTab}
-          onOpenBook={onOpenBook}
-          onThemeChange={onThemeChange}
-          onSignOut={onSignOut}
-        />
+        {!isReaderModeFullBleed && (
+          <WorkspaceTopNav
+            user={user}
+            theme={theme}
+            accountBusy={accountBusy}
+            libraryApi={libraryApi}
+            vocabularyApi={vocabularyApi}
+            annotationsApi={annotationsApi}
+            onOpenMobileNav={() => setMobileNavOpen(true)}
+            onSelectTab={onSelectTab}
+            onOpenBook={onOpenBook}
+            onThemeChange={onThemeChange}
+            onSignOut={onSignOut}
+          />
+        )}
 
-        <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-          <SheetContent side="left">
-            <SheetHeader>
-              <SheetTitle>Lector</SheetTitle>
-            </SheetHeader>
-            <div className="flex-1 overflow-y-auto">
-              <SidebarNavContent
-                activeTab={activeTab}
-                hasActiveBook={activeBook !== null}
-                onSelectTab={onSelectTab}
-                onNavigateComplete={() => setMobileNavOpen(false)}
-                sync={syncChipProps}
-              />
-            </div>
-          </SheetContent>
-        </Sheet>
+        {!isReaderModeFullBleed && (
+          <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+            <SheetContent side="left">
+              <SheetHeader>
+                <SheetTitle>Lector</SheetTitle>
+              </SheetHeader>
+              <div className="flex-1 overflow-y-auto">
+                <SidebarNavContent
+                  activeTab={activeTab}
+                  hasActiveBook={activeBook !== null}
+                  onSelectTab={onSelectTab}
+                  onNavigateComplete={() => setMobileNavOpen(false)}
+                  sync={syncChipProps}
+                />
+              </div>
+            </SheetContent>
+          </Sheet>
+        )}
 
         <div className="flex flex-1 min-w-0">
-          <WorkspaceSidebar
-            activeTab={activeTab}
-            hasActiveBook={activeBook !== null}
-            onSelectTab={onSelectTab}
-            sync={syncChipProps}
-          />
-          <main className="min-w-0 flex-1 box-border px-6 py-8 sm:px-10 sm:py-10 lg:px-16 lg:py-12">
+          {!isReaderModeFullBleed && (
+            <WorkspaceSidebar
+              activeTab={activeTab}
+              hasActiveBook={activeBook !== null}
+              onSelectTab={onSelectTab}
+              sync={syncChipProps}
+            />
+          )}
+          <main
+            className={
+              isReaderModeFullBleed
+                ? "min-w-0 flex-1 box-border p-0"
+                : "min-w-0 flex-1 box-border px-6 py-8 sm:px-10 sm:py-10 lg:px-16 lg:py-12"
+            }
+          >
             <ConflictResolutionPanel
               conflicts={sync.conflicts}
               busy={sync.busy}
@@ -764,7 +784,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       book={activeBook}
                       api={libraryApi}
                       fileStore={fileStore}
-                      onBack={onCloseBook}
+                      onBack={() => {
+                        setReaderModeActive(false);
+                        onCloseBook();
+                      }}
+                      onReaderModeChange={setReaderModeActive}
                       annotationsApi={annotationsApi}
                       vocabularyApi={vocabularyApi}
                       {...(trackReadingActivity ? { activityApi } : {})}

@@ -429,9 +429,11 @@ test.describe("Phase 2 library, reader formats, reload re-select, and adversaria
     await txtItem.getByRole("button", { name: "Open" }).click();
 
     await expect(page.getByTestId("reader-surface")).toContainText(/\S+/);
+    await page.getByRole("button", { name: "Display settings" }).click();
     await expect(page.getByLabel("Font size")).toBeVisible();
     await expect(page.getByLabel("Theme", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Zoom")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expect(page.getByRole("navigation", { name: "Table of contents" })).toHaveCount(0);
     await page.getByRole("button", { name: "Back to library" }).click();
 
