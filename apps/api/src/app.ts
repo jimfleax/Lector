@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
 import {
   AiServiceError,
+  CatalogServiceError,
   getMyProfile,
   getSession,
   logout,
@@ -24,6 +25,7 @@ import type { Context } from "hono";
 import { registerActivityRoutes } from "./activity-routes.js";
 import { registerAiRoutes } from "./ai-routes.js";
 import { registerAnnotationRoutes } from "./annotation-routes.js";
+import { registerCatalogRoutes } from "./catalog-routes.js";
 import { registerDeletionRoutes } from "./deletion-routes.js";
 import { registerDesktopAuthRoutes } from "./desktop-auth-routes.js";
 import { registerDiscoveryRoutes } from "./discovery-routes.js";
@@ -427,6 +429,35 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
             code: err.code,
             message: err.message,
             requestId,
+          },
+        },
+        status,
+      );
+    }
+    if (err instanceof CatalogServiceError) {
+      if (err.retryAfterSec !== undefined) {
+        c.header("Retry-After", String(err.retryAfterSec));
+      }
+      const status =
+        err.statusCode === 400 ||
+        err.statusCode === 403 ||
+        err.statusCode === 404 ||
+        err.statusCode === 409 ||
+        err.statusCode === 413 ||
+        err.statusCode === 415 ||
+        err.statusCode === 429 ||
+        err.statusCode === 502 ||
+        err.statusCode === 503 ||
+        err.statusCode === 504
+          ? err.statusCode
+          : 502;
+      return c.json(
+        {
+          error: {
+            code: err.code,
+            message: err.message,
+            requestId,
+            ...(err.hint !== undefined ? { details: [{ hint: err.hint }] } : {}),
           },
         },
         status,
@@ -948,6 +979,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   registerSyncRoutes(instance, routeHelpers);
   registerDriveRoutes(instance, routeHelpers);
   registerAiRoutes(instance, routeHelpers);
+  registerCatalogRoutes(instance, routeHelpers);
   registerDiscoveryRoutes(instance, routeHelpers);
   registerReviewRoutes(instance, routeHelpers);
   registerExportRoutes(instance, routeHelpers);

@@ -1,6 +1,7 @@
 import { type OpenAPIHono, createRoute } from "@hono/zod-openapi";
 import {
   getDiscoverySuggestions,
+  getSuggestedCatalogBooks,
   getUserInterests,
   updateUserInterests,
 } from "@lector/application";
@@ -12,6 +13,7 @@ import {
   UpdateInterestsRequestSchema,
 } from "@lector/contracts";
 import type { Context, Next } from "hono";
+import { toDiscoverySuggestionsFromCatalog } from "./catalog-mappers.js";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toDiscoverySuggestionsDataDto, toInterestsDataDto } from "./phase7-mappers.js";
 import type { ResolvedPhase7Deps } from "./runtime.js";
@@ -205,6 +207,47 @@ export function registerDiscoveryRoutes(
     }
 
     const query = c.req.valid("query");
+    const requestId = resolveRequestId(c);
+
+    const catalogDeps = await runtime.resolveCatalogDeps();
+    if (catalogDeps !== null) {
+      const catalogResult = await getSuggestedCatalogBooks(
+        {
+          entries: catalogDeps.entryRepo,
+          bookLookup: catalogDeps.bookLookupPort,
+          clock: runtime.clock,
+          logger: catalogDeps.logger,
+        },
+        ctx.session.active.actor.userId,
+        {
+          topics: query.interests
+            ? query.interests
+                .split(",")
+                .map((item) => item.trim())
+                .filter((item) => item.length > 0)
+            : undefined,
+          limit: query.limit,
+        },
+        {
+          userInterests: ctx.session.active.user.interests,
+        },
+      );
+
+      if (catalogResult.items.length > 0) {
+        return c.json(
+          {
+            data: toDiscoverySuggestionsFromCatalog(
+              "open-catalog-v1",
+              ctx.session.active.user.interests,
+              catalogResult.items,
+            ),
+            meta: { requestId },
+          },
+          200,
+        );
+      }
+    }
+
     const result = await getDiscoverySuggestions(
       { users: ctx.deps.users, catalog: ctx.deps.catalogPort },
       ctx.session.active.actor.userId,
@@ -212,7 +255,6 @@ export function registerDiscoveryRoutes(
     );
 
     const selectedInterestIds = result.personalized ? ctx.session.active.user.interests : [];
-    const requestId = resolveRequestId(c);
     return c.json(
       {
         data: toDiscoverySuggestionsDataDto(
