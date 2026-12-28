@@ -14,6 +14,11 @@ import {
   createAiApiClient,
   toAiStructuredError,
 } from "./api.js";
+import {
+  clearAcceptedAiConsentVersion,
+  readAcceptedAiConsentVersion,
+  writeAcceptedAiConsentVersion,
+} from "./auto-lookup.js";
 
 export const DEFAULT_PROMPT_VERSION = "v1";
 export const DEFAULT_POLICY_VERSION = "v1";
@@ -48,21 +53,35 @@ export interface AiState {
   readonly capabilities: AiCapabilitiesData | null;
   readonly usage: AiUsageData | null;
   readonly result: AiResponseData | null;
+  readonly streamingText: string;
   readonly error: AiStructuredError | null;
   readonly loading: boolean;
   readonly pendingConsent: PendingAiConsent | null;
+  readonly activeDraft: AiDraftRequest | null;
+  readonly acceptedConsentVersion: string | null;
 }
 
 export interface UseAiOptions {
   readonly apiClient?: AiApiClient;
   readonly localCache?: LocalAiCache;
   readonly autoLoadCapabilities?: boolean;
+  readonly storage?: Storage | null;
+}
+
+export interface RequestAiOptions {
+  /** When true, skip consent prompt if `acceptedConsentVersion` matches current consentVersion. */
+  readonly allowRememberedConsent?: boolean;
 }
 
 export interface UseAiResult extends AiState {
-  requestWithConsent(draft: AiDraftRequest): Promise<AiResponseData | null>;
+  requestWithConsent(
+    draft: AiDraftRequest,
+    options?: RequestAiOptions,
+  ): Promise<AiResponseData | null>;
   confirmConsentAndSend(): Promise<AiResponseData | null>;
   cancelConsent(): void;
+  revokeConsent(): void;
+  cancelActiveRequest(): void;
   loadCapabilities(): Promise<AiCapabilitiesData | null>;
   loadUsage(): Promise<AiUsageData | null>;
   clearResult(): void;
@@ -116,15 +135,25 @@ export function toLocalAiCacheKeyInput(
   };
 }
 
-function buildInitialState(): AiState {
+function buildInitialState(storage?: Storage | null): AiState {
   return {
     capabilities: null,
     usage: null,
     result: null,
+    streamingText: "",
     error: null,
     loading: false,
     pendingConsent: null,
+    activeDraft: null,
+    acceptedConsentVersion: readAcceptedAiConsentVersion(storage),
   };
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
 }
 
 function buildPendingConsent(
@@ -190,7 +219,22 @@ export function createAiController(
 ): AiController {
   const apiClient = options.apiClient ?? createAiApiClient();
   const localCache = options.localCache;
-  let state: AiState = buildInitialState();
+  const storage = options.storage;
+  let state: AiState = buildInitialState(storage);
+  let activeGeneration = 0;
+  let activeAbortController: AbortController | null = null;
+
+  function abortInFlight(): void {
+    activeGeneration += 1;
+    if (activeAbortController !== null) {
+      try {
+        activeAbortController.abort();
+      } catch {
+        // Ignore abort errors.
+      }
+      activeAbortController = null;
+    }
+  }
 
   function update(patch: Partial<AiState>): void {
     state = { ...state, ...patch };
@@ -236,39 +280,36 @@ export function createAiController(
     }
   }
 
-  async function requestWithConsent(draft: AiDraftRequest): Promise<AiResponseData | null> {
-    const requestId = draft.requestId ?? createRequestId();
-    update({ error: null });
+  async function executeNetworkRequest(pending: PendingAiConsent): Promise<AiResponseData | null> {
+    abortInFlight();
+    const generation = activeGeneration;
+    const abortController = typeof AbortController === "function" ? new AbortController() : null;
+    activeAbortController = abortController;
 
-    // Step 0: check local cache first — instant hit, 0 API calls, skips consent modal.
-    try {
-      const cached = await tryReadLocalCache(draft, requestId);
-      if (cached !== null) {
-        update({ result: cached, pendingConsent: null, error: null, loading: false });
-        return cached;
-      }
-    } catch {
-      // Cache read failures are non-fatal; fall through to consent prompt.
-    }
-
-    const pendingConsent = buildPendingConsent({ ...draft, requestId }, state.capabilities);
-    update({ pendingConsent, loading: false });
-    return null;
-  }
-
-  async function confirmConsentAndSend(): Promise<AiResponseData | null> {
-    const pending = state.pendingConsent;
-    if (!pending) {
-      return null;
-    }
-
-    update({ loading: true, error: null });
+    update({
+      loading: true,
+      error: null,
+      result: null,
+      streamingText: "",
+      pendingConsent: null,
+      activeDraft: pending.draft,
+    });
 
     // Re-check local cache before network call.
     try {
       const cached = await tryReadLocalCache(pending.draft, pending.requestId);
+      if (generation !== activeGeneration) {
+        return null;
+      }
       if (cached !== null) {
-        update({ result: cached, pendingConsent: null, error: null, loading: false });
+        activeAbortController = null;
+        update({
+          result: cached,
+          streamingText: "",
+          pendingConsent: null,
+          error: null,
+          loading: false,
+        });
         return cached;
       }
     } catch {
@@ -276,7 +317,28 @@ export function createAiController(
     }
 
     try {
-      const response = await apiClient.requestAi(toAiRequestBody(pending));
+      const reqBody = toAiRequestBody(pending);
+      let streamedSoFar = "";
+      const response =
+        typeof apiClient.requestAiStream === "function"
+          ? await apiClient.requestAiStream(reqBody, {
+              ...(abortController ? { signal: abortController.signal } : {}),
+              onChunk: (delta) => {
+                if (generation !== activeGeneration) {
+                  return;
+                }
+                streamedSoFar += delta;
+                update({ streamingText: streamedSoFar });
+              },
+            })
+          : await apiClient.requestAi(
+              reqBody,
+              abortController ? { signal: abortController.signal } : undefined,
+            );
+      if (generation !== activeGeneration) {
+        return null;
+      }
+      activeAbortController = null;
       if (localCache) {
         const keyInput = toLocalAiCacheKeyInput(pending.draft, state.capabilities);
         await localCache
@@ -290,21 +352,117 @@ export function createAiController(
             // Non-fatal cache write failure.
           });
       }
-      update({ result: response, pendingConsent: null, error: null, loading: false });
+      if (generation !== activeGeneration) {
+        return null;
+      }
+      update({
+        result: response,
+        streamingText: "",
+        pendingConsent: null,
+        error: null,
+        loading: false,
+      });
       return response;
     } catch (err) {
+      if (generation !== activeGeneration || isAbortError(err)) {
+        return null;
+      }
+      activeAbortController = null;
       // Non-blocking error: preserve pendingConsent so user can retry or cancel.
-      update({ error: toAiStructuredError(err), loading: false });
+      update({
+        error: toAiStructuredError(err),
+        streamingText: "",
+        pendingConsent: pending,
+        loading: false,
+      });
       return null;
     }
   }
 
+  async function requestWithConsent(
+    draft: AiDraftRequest,
+    reqOptions?: RequestAiOptions,
+  ): Promise<AiResponseData | null> {
+    abortInFlight();
+    const generation = activeGeneration;
+    const requestId = draft.requestId ?? createRequestId();
+    update({ error: null, activeDraft: draft });
+
+    // Step 0: check local cache first — instant hit, 0 API calls, skips consent modal.
+    try {
+      const cached = await tryReadLocalCache(draft, requestId);
+      if (generation !== activeGeneration) {
+        return null;
+      }
+      if (cached !== null) {
+        update({ result: cached, pendingConsent: null, error: null, loading: false });
+        return cached;
+      }
+    } catch {
+      // Cache read failures are non-fatal; fall through to consent prompt.
+    }
+
+    if (generation !== activeGeneration) {
+      return null;
+    }
+
+    const pendingConsent = buildPendingConsent({ ...draft, requestId }, state.capabilities);
+    if (
+      reqOptions?.allowRememberedConsent &&
+      state.acceptedConsentVersion !== null &&
+      state.acceptedConsentVersion === pendingConsent.consentVersion
+    ) {
+      return executeNetworkRequest(pendingConsent);
+    }
+
+    update({ pendingConsent, result: null, loading: false });
+    return null;
+  }
+
+  async function confirmConsentAndSend(): Promise<AiResponseData | null> {
+    const pending = state.pendingConsent;
+    if (!pending) {
+      if (state.activeDraft) {
+        const fallbackPending = buildPendingConsent(
+          { ...state.activeDraft, requestId: createRequestId() },
+          state.capabilities,
+        );
+        if (state.acceptedConsentVersion === fallbackPending.consentVersion) {
+          return executeNetworkRequest(fallbackPending);
+        }
+      }
+      return null;
+    }
+    writeAcceptedAiConsentVersion(pending.consentVersion, storage);
+    update({ acceptedConsentVersion: pending.consentVersion });
+    return executeNetworkRequest(pending);
+  }
+
   function cancelConsent(): void {
+    abortInFlight();
     update({ pendingConsent: null, error: null, loading: false });
   }
 
+  function revokeConsent(): void {
+    clearAcceptedAiConsentVersion(storage);
+    update({ acceptedConsentVersion: null });
+  }
+
+  function cancelActiveRequest(): void {
+    abortInFlight();
+    update({ loading: false, streamingText: "" });
+  }
+
   function clearResult(): void {
-    update({ result: null, error: null });
+    abortInFlight();
+    update({
+      result: null,
+      streamingText: "",
+      error: null,
+      pendingConsent: null,
+      activeDraft: null,
+      loading: false,
+    });
   }
 
   return {
@@ -317,6 +475,9 @@ export function createAiController(
     get result() {
       return state.result;
     },
+    get streamingText() {
+      return state.streamingText;
+    },
     get error() {
       return state.error;
     },
@@ -326,10 +487,18 @@ export function createAiController(
     get pendingConsent() {
       return state.pendingConsent;
     },
+    get activeDraft() {
+      return state.activeDraft;
+    },
+    get acceptedConsentVersion() {
+      return state.acceptedConsentVersion;
+    },
     getState: () => state,
     requestWithConsent,
     confirmConsentAndSend,
     cancelConsent,
+    revokeConsent,
+    cancelActiveRequest,
     loadCapabilities,
     loadUsage,
     clearResult,
@@ -337,19 +506,20 @@ export function createAiController(
 }
 
 /**
- * Headless React hook for Phase 6 AI lookup with Step 0 local cache and explicit consent.
+ * Headless React hook for Phase 6 AI lookup with Step 0 local cache and remembered consent.
  * `autoLoadCapabilities` defaults to `false` (0 fetches on init).
  */
 export function useAi(options: UseAiOptions = {}): UseAiResult {
-  const { apiClient, localCache, autoLoadCapabilities = false } = options;
+  const { apiClient, localCache, autoLoadCapabilities = false, storage } = options;
   const controllerRef = useRef<AiController | null>(null);
-  const [state, setState] = useState<AiState>(buildInitialState);
+  const [state, setState] = useState<AiState>(() => buildInitialState(storage));
 
   if (controllerRef.current === null) {
     controllerRef.current = createAiController(
       {
         ...(apiClient !== undefined ? { apiClient } : {}),
         ...(localCache !== undefined ? { localCache } : {}),
+        ...(storage !== undefined ? { storage } : {}),
       },
       setState,
     );
@@ -363,8 +533,8 @@ export function useAi(options: UseAiOptions = {}): UseAiResult {
   }, [autoLoadCapabilities]);
 
   const requestWithConsent = useCallback(
-    (draft: AiDraftRequest) =>
-      controllerRef.current?.requestWithConsent(draft) ?? Promise.resolve(null),
+    (draft: AiDraftRequest, reqOptions?: RequestAiOptions) =>
+      controllerRef.current?.requestWithConsent(draft, reqOptions) ?? Promise.resolve(null),
     [],
   );
   const confirmConsentAndSend = useCallback(
@@ -373,6 +543,12 @@ export function useAi(options: UseAiOptions = {}): UseAiResult {
   );
   const cancelConsent = useCallback(() => {
     controllerRef.current?.cancelConsent();
+  }, []);
+  const revokeConsent = useCallback(() => {
+    controllerRef.current?.revokeConsent();
+  }, []);
+  const cancelActiveRequest = useCallback(() => {
+    controllerRef.current?.cancelActiveRequest();
   }, []);
   const loadCapabilities = useCallback(
     () => controllerRef.current?.loadCapabilities() ?? Promise.resolve(null),
@@ -391,6 +567,8 @@ export function useAi(options: UseAiOptions = {}): UseAiResult {
     requestWithConsent,
     confirmConsentAndSend,
     cancelConsent,
+    revokeConsent,
+    cancelActiveRequest,
     loadCapabilities,
     loadUsage,
     clearResult,

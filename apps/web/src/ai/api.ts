@@ -34,8 +34,17 @@ export class AiApiError extends ApiError implements AiStructuredError {
   }
 }
 
+export interface AiRequestOptions {
+  readonly signal?: AbortSignal | undefined;
+}
+
+export interface AiStreamRequestOptions extends AiRequestOptions {
+  readonly onChunk: (delta: string) => void;
+}
+
 export interface AiApiClient {
-  requestAi(body: AiRequest): Promise<AiResponseData>;
+  requestAi(body: AiRequest, options?: AiRequestOptions): Promise<AiResponseData>;
+  requestAiStream?(body: AiRequest, options: AiStreamRequestOptions): Promise<AiResponseData>;
   getCapabilities(): Promise<AiCapabilitiesData>;
   getUsage(): Promise<AiUsageData>;
 }
@@ -127,13 +136,134 @@ export function createAiApiClient(options: CreateAiApiClientOptions = {}): AiApi
   });
 
   return {
-    async requestAi(body: AiRequest): Promise<AiResponseData> {
+    async requestAi(body: AiRequest, reqOptions?: AiRequestOptions): Promise<AiResponseData> {
       const validated = AiRequestSchema.parse(body);
       const responseBody = await transport.requestJson("/ai/requests", {
         method: "POST",
         body: validated,
+        ...(reqOptions?.signal !== undefined ? { signal: reqOptions.signal } : {}),
       });
       return AiResponseEnvelopeSchema.parse(responseBody).data;
+    },
+
+    async requestAiStream(
+      body: AiRequest,
+      reqOptions: AiStreamRequestOptions,
+    ): Promise<AiResponseData> {
+      const validated = AiRequestSchema.parse(body);
+      const response = await transport.requestRaw("/ai/requests/stream", {
+        method: "POST",
+        body: validated,
+        accept: "text/event-stream",
+        ...(reqOptions.signal !== undefined ? { signal: reqOptions.signal } : {}),
+      });
+
+      const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+      if (!contentType.includes("text/event-stream") || !response.body) {
+        const fallbackBody: unknown = await response.json();
+        const data = AiResponseEnvelopeSchema.parse(fallbackBody).data;
+        reqOptions.onChunk(data.outputText);
+        return data;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let currentEvent = "message";
+      let doneData: AiResponseData | null = null;
+      let streamError: AiApiError | null = null;
+
+      const handleBlock = (rawBlock: string) => {
+        const lines = rawBlock.split(/\r?\n/);
+        let eventName = currentEvent;
+        const dataLines: string[] = [];
+        for (const rawLine of lines) {
+          if (rawLine.startsWith(":")) {
+            continue;
+          }
+          if (rawLine.startsWith("event:")) {
+            eventName = rawLine.slice(6).trim();
+          } else if (rawLine.startsWith("data:")) {
+            dataLines.push(rawLine.slice(5).trimStart());
+          }
+        }
+        currentEvent = "message";
+        if (dataLines.length === 0) {
+          return;
+        }
+        const rawData = dataLines.join("\n");
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(rawData);
+        } catch {
+          return;
+        }
+        if (eventName === "chunk") {
+          const delta = (parsed as { delta?: unknown })?.delta;
+          if (typeof delta === "string" && delta.length > 0) {
+            reqOptions.onChunk(delta);
+          }
+          return;
+        }
+        if (eventName === "done") {
+          const wrapped = AiResponseEnvelopeSchema.safeParse({ data: parsed });
+          if (wrapped.success) {
+            doneData = wrapped.data.data;
+          }
+          return;
+        }
+        if (eventName === "error") {
+          const errObj = parsed as {
+            code?: unknown;
+            message?: unknown;
+            status?: unknown;
+            requestId?: unknown;
+            retryAfterSeconds?: unknown;
+          };
+          streamError = new AiApiError(
+            typeof errObj.status === "number" ? errObj.status : 502,
+            typeof errObj.code === "string" ? errObj.code : "AI_PROVIDER_ERROR",
+            typeof errObj.message === "string" ? errObj.message : "AI stream failed.",
+            {
+              ...(typeof errObj.requestId === "string" ? { requestId: errObj.requestId } : {}),
+              ...(typeof errObj.retryAfterSeconds === "number"
+                ? { retryAfterSeconds: errObj.retryAfterSeconds }
+                : {}),
+            },
+          );
+        }
+      };
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) {
+            break;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split(/\r?\n\r?\n/);
+          buffer = blocks.pop() ?? "";
+          for (const block of blocks) {
+            if (block.trim() !== "") {
+              handleBlock(block);
+            }
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim() !== "") {
+          handleBlock(buffer);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      if (streamError !== null) {
+        throw streamError;
+      }
+      if (doneData === null) {
+        throw new AiApiError(502, "AI_PROVIDER_ERROR", "AI stream ended without a final response.");
+      }
+      return doneData;
     },
 
     async getCapabilities(): Promise<AiCapabilitiesData> {

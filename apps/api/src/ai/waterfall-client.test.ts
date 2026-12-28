@@ -6,26 +6,30 @@ import {
 } from "@lector/application";
 import { describe, expect, it, vi } from "vitest";
 import { defaultAllowlistPath, loadAiAllowlistFromFile } from "./allowlist-loader.js";
-import { WaterfallAiClient } from "./waterfall-client.js";
+import {
+  COOLDOWN_BASE_429_MS,
+  COOLDOWN_BASE_5XX_MS,
+  COOLDOWN_MAX_429_MS,
+  COOLDOWN_MAX_5XX_MS,
+  FLASH_LITE_TIMEOUT_MS,
+  GEMMA4_TIMEOUT_MS,
+  ModelCooldownTracker,
+  WaterfallAiClient,
+  computeModelCooldownMs,
+  parseRetryAfterMs,
+  resolveAttemptTimeoutMs,
+} from "./waterfall-client.js";
 
-const VALID_NOW = new Date("2026-12-28T12:00:00.000Z");
+const VALID_NOW = new Date("2026-12-29T12:00:00.000Z");
 const ALLOWLIST = loadAiAllowlistFromFile(defaultAllowlistPath(), VALID_NOW);
 
-const ALL_ENV = {
+const GEMINI_ENV = {
   GEMINI_API_KEY: "secret-gemini-key",
-  MISTRAL_API_KEY: "secret-mistral-key",
-  CLOUDFLARE_AI_API_TOKEN: "secret-cf-token",
-  CLOUDFLARE_ACCOUNT_ID: "abcdef0123456789abcdef0123456789",
-};
-
-const NO_CF_ENV = {
-  GEMINI_API_KEY: "secret-gemini-key",
-  MISTRAL_API_KEY: "secret-mistral-key",
 };
 
 function makeRequest(overrides: Partial<AiProviderRequest> = {}): AiProviderRequest {
   return {
-    modelId: "gemma-4-31b-it",
+    modelId: "gemini-3.5-flash-lite",
     providerSlug: "google-ai-studio",
     task: "define",
     systemInstruction: "Define the word concisely.",
@@ -54,7 +58,7 @@ function completionBody(content: string, model: string): unknown {
 }
 
 describe("WaterfallAiClient", () => {
-  it("reports configured capabilities and skips unconfigured Cloudflare cleanly", async () => {
+  it("reports configured capabilities when GEMINI_API_KEY is set", async () => {
     const emptyClient = new WaterfallAiClient({
       allowlist: ALLOWLIST,
       env: {},
@@ -67,7 +71,7 @@ describe("WaterfallAiClient", () => {
 
     const configuredClient = new WaterfallAiClient({
       allowlist: ALLOWLIST,
-      env: NO_CF_ENV,
+      env: GEMINI_ENV,
       now: () => VALID_NOW,
     });
     expect(await configuredClient.getCapabilities()).toEqual({
@@ -85,13 +89,13 @@ describe("WaterfallAiClient", () => {
     await expect(client.generate(makeRequest())).rejects.toBeInstanceOf(AiUnavailableError);
   });
 
-  it("succeeds on primary gemma-4-31b-it with redirect:error, tools:[], and Bearer auth", async () => {
+  it("succeeds on primary gemini-3.5-flash-lite with redirect:error, tools:[], and Bearer auth", async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse(completionBody("Short-lived.", "gemma-4-31b-it")));
+      .mockResolvedValueOnce(jsonResponse(completionBody("Short-lived.", "gemini-3.5-flash-lite")));
     const client = new WaterfallAiClient({
       allowlist: ALLOWLIST,
-      env: ALL_ENV,
+      env: GEMINI_ENV,
       fetchImpl,
       now: () => VALID_NOW,
     });
@@ -99,7 +103,7 @@ describe("WaterfallAiClient", () => {
     const result = await client.generate(makeRequest());
     expect(result).toMatchObject({
       text: "Short-lived.",
-      reportedModelId: "gemma-4-31b-it",
+      reportedModelId: "gemini-3.5-flash-lite",
       reportedProviderSlug: "google-ai-studio",
       inputTokens: 12,
       outputTokens: 8,
@@ -122,26 +126,30 @@ describe("WaterfallAiClient", () => {
     });
     const parsedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
     expect(parsedBody).toMatchObject({
-      model: "gemma-4-31b-it",
+      model: "gemini-3.5-flash-lite",
       max_tokens: 256,
       temperature: 0.2,
       tools: [],
     });
+    expect(parsedBody.extra_body).toBeUndefined();
+    expect(parsedBody.thinking_level).toBeUndefined();
+    expect(parsedBody.thinking_budget).toBeUndefined();
     expect(parsedBody.messages).toEqual([
       { role: "system", content: "Define the word concisely." },
       { role: "user", content: "SUPER_SECRET_USER_PROMPT ephemeral" },
     ]);
   });
 
-  it("falls back 429 -> gemma-4-26b-a4b-it", async () => {
+  it("falls back gemini-3.5-flash-lite -> gemini-3.1-flash-lite -> gemma-4-26b-a4b-it with thinking_level minimal", async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ error: "rate limited" }, 429))
+      .mockResolvedValueOnce(jsonResponse({ error: "overloaded" }, 503))
       .mockResolvedValueOnce(jsonResponse(completionBody("Fallback ok.", "gemma-4-26b-a4b-it")));
 
     const client = new WaterfallAiClient({
       allowlist: ALLOWLIST,
-      env: ALL_ENV,
+      env: GEMINI_ENV,
       fetchImpl,
       now: () => VALID_NOW,
     });
@@ -149,67 +157,36 @@ describe("WaterfallAiClient", () => {
     const result = await client.generate(makeRequest());
     expect(result.reportedModelId).toBe("gemma-4-26b-a4b-it");
     expect(result.reportedProviderSlug).toBe("google-ai-studio");
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body)).model).toBe("gemma-4-26b-a4b-it");
-  });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
 
-  it("falls back across Google 503s to mistral-small-latest and then Cloudflare when configured", async () => {
-    const fetchImpl = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({}, 503))
-      .mockResolvedValueOnce(jsonResponse({}, 503))
-      .mockResolvedValueOnce(jsonResponse({}, 503))
-      .mockResolvedValueOnce(jsonResponse({}, 503))
-      .mockResolvedValueOnce(
-        jsonResponse(completionBody("CF ok.", "@cf/mistralai/mistral-small-3.1-24b-instruct")),
-      );
+    const body1 = JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
+    const body2 = JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body)) as Record<string, unknown>;
+    const body3 = JSON.parse(String(fetchImpl.mock.calls[2]?.[1]?.body)) as Record<string, unknown>;
 
-    const client = new WaterfallAiClient({
-      allowlist: ALLOWLIST,
-      env: ALL_ENV,
-      fetchImpl,
-      now: () => VALID_NOW,
+    expect(body1.model).toBe("gemini-3.5-flash-lite");
+    expect(body2.model).toBe("gemini-3.1-flash-lite");
+    expect(body3.model).toBe("gemma-4-26b-a4b-it");
+    expect(body3.extra_body).toEqual({
+      google: {
+        thinking_config: {
+          thinking_level: "minimal",
+        },
+      },
     });
-
-    const result = await client.generate(makeRequest());
-    expect(result.reportedModelId).toBe("@cf/mistralai/mistral-small-3.1-24b-instruct");
-    expect(result.reportedProviderSlug).toBe("cloudflare-workers-ai");
-    expect(fetchImpl).toHaveBeenCalledTimes(5);
-    expect(fetchImpl.mock.calls[3]?.[0]).toBe("https://api.mistral.ai/v1/chat/completions");
-    expect(fetchImpl.mock.calls[4]?.[0]).toBe(
-      "https://api.cloudflare.com/client/v4/accounts/abcdef0123456789abcdef0123456789/ai/v1/chat/completions",
-    );
+    expect(body3.thinking_level).toBeUndefined();
+    expect(body3.thinking_budget).toBeUndefined();
   });
 
-  it("skips Cloudflare cleanly when unset and stops after Mistral", async () => {
-    const fetchImpl = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({}, 503))
-      .mockResolvedValueOnce(jsonResponse({}, 503))
-      .mockResolvedValueOnce(jsonResponse({}, 503))
-      .mockResolvedValueOnce(jsonResponse({}, 503));
-
-    const client = new WaterfallAiClient({
-      allowlist: ALLOWLIST,
-      env: NO_CF_ENV,
-      fetchImpl,
-      now: () => VALID_NOW,
-    });
-
-    await expect(client.generate(makeRequest())).rejects.toBeInstanceOf(AiUnavailableError);
-    expect(fetchImpl).toHaveBeenCalledTimes(4);
-  });
-
-  it("routes long summarize (>= 1200 chars) to gemini-3.5-flash-lite first, then falls back on 429", async () => {
+  it("routes long summarize (>= 1200 chars) to gemini-3.5-flash-lite first, then gemini-3.1-flash-lite", async () => {
     const longPassage = "a".repeat(1200);
     const fetchImpl = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({}, 429))
-      .mockResolvedValueOnce(jsonResponse(completionBody("Summary.", "gemma-4-31b-it")));
+      .mockResolvedValueOnce(jsonResponse(completionBody("Summary.", "gemini-3.1-flash-lite")));
 
     const client = new WaterfallAiClient({
       allowlist: ALLOWLIST,
-      env: ALL_ENV,
+      env: GEMINI_ENV,
       fetchImpl,
       now: () => VALID_NOW,
     });
@@ -221,8 +198,10 @@ describe("WaterfallAiClient", () => {
     expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)).model).toBe(
       "gemini-3.5-flash-lite",
     );
-    expect(JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body)).model).toBe("gemma-4-31b-it");
-    expect(result.reportedModelId).toBe("gemma-4-31b-it");
+    expect(JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body)).model).toBe(
+      "gemini-3.1-flash-lite",
+    );
+    expect(result.reportedModelId).toBe("gemini-3.1-flash-lite");
   });
 
   it.each([400, 403])(
@@ -238,7 +217,7 @@ describe("WaterfallAiClient", () => {
         );
       const client = new WaterfallAiClient({
         allowlist: ALLOWLIST,
-        env: ALL_ENV,
+        env: GEMINI_ENV,
         fetchImpl,
         now: () => VALID_NOW,
       });
@@ -264,24 +243,74 @@ describe("WaterfallAiClient", () => {
       .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: null } }] }));
     const client = new WaterfallAiClient({
       allowlist: ALLOWLIST,
-      env: ALL_ENV,
+      env: GEMINI_ENV,
       fetchImpl,
       now: () => VALID_NOW,
     });
     await expect(client.generate(makeRequest())).rejects.toBeInstanceOf(AiProviderRejectedError);
   });
 
-  it("throws AiTimeoutError when all configured attempts time out", async () => {
+  it("strips <thought> blocks and falls back when thought consumes max_tokens", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({}, 503))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          model: "gemini-3.1-flash-lite",
+          choices: [
+            {
+              message: { content: "<thought>Reasoning that filled the budget...</thought>" },
+              finish_reason: "length",
+            },
+          ],
+          usage: { prompt_tokens: 92, completion_tokens: 0, total_tokens: 345 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(completionBody("Lasting for a very short time.", "gemma-4-26b-a4b-it")),
+      );
+    const client = new WaterfallAiClient({
+      allowlist: ALLOWLIST,
+      env: GEMINI_ENV,
+      fetchImpl,
+      now: () => VALID_NOW,
+    });
+
+    const result = await client.generate(makeRequest());
+    expect(result.reportedModelId).toBe("gemma-4-26b-a4b-it");
+    expect(result.text).toBe("Lasting for a very short time.");
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    const strippedClient = new WaterfallAiClient({
+      allowlist: ALLOWLIST,
+      env: GEMINI_ENV,
+      fetchImpl: vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse(
+            completionBody(
+              "<thought>Drafting meaning...</thought>Brief and fleeting.",
+              "gemini-3.5-flash-lite",
+            ),
+          ),
+        ),
+      now: () => VALID_NOW,
+    });
+    const strippedResult = await strippedClient.generate(makeRequest());
+    expect(strippedResult.text).toBe("Brief and fleeting.");
+  });
+
+  it("throws AiTimeoutError when all 3 configured attempts time out", async () => {
     const abortError = new DOMException("The operation was aborted.", "AbortError");
     const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(abortError);
     const client = new WaterfallAiClient({
       allowlist: ALLOWLIST,
-      env: NO_CF_ENV,
+      env: GEMINI_ENV,
       fetchImpl,
       now: () => VALID_NOW,
     });
     await expect(client.generate(makeRequest())).rejects.toBeInstanceOf(AiTimeoutError);
-    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
   it("throws AiUnavailableError on mixed network TypeError and 429/503 failures", async () => {
@@ -289,16 +318,160 @@ describe("WaterfallAiClient", () => {
       .fn<typeof fetch>()
       .mockRejectedValueOnce(new TypeError("fetch failed"))
       .mockResolvedValueOnce(jsonResponse({}, 429))
-      .mockResolvedValueOnce(jsonResponse({}, 502))
-      .mockResolvedValueOnce(jsonResponse({}, 504));
+      .mockResolvedValueOnce(jsonResponse({}, 503));
 
     const client = new WaterfallAiClient({
       allowlist: ALLOWLIST,
-      env: NO_CF_ENV,
+      env: GEMINI_ENV,
       fetchImpl,
       now: () => VALID_NOW,
     });
     await expect(client.generate(makeRequest())).rejects.toBeInstanceOf(AiUnavailableError);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it("streams visible SSE chunks while stripping split <thought> tags and falling back on thought-only output", async () => {
+    const encoder = new TextEncoder();
+    const sseResponse = (chunks: string[]) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const c of chunks) {
+              controller.enqueue(encoder.encode(c));
+            }
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" } },
+      );
+
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        sseResponse([
+          'data: {"model":"gemini-3.5-flash-lite","choices":[{"delta":{"content":"<thou"}}]}\n\n',
+          'data: {"model":"gemini-3.5-flash-lite","choices":[{"delta":{"content":"ght>Thinking..."},"finish_reason":"length"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      )
+      .mockResolvedValueOnce(
+        sseResponse([
+          'data: {"model":"gemini-3.1-flash-lite","choices":[{"delta":{"content":"<thought>Plan</tho"}}]}\n\n',
+          'data: {"model":"gemini-3.1-flash-lite","choices":[{"delta":{"content":"ught>Short-"}}]}\n\n',
+          'data: {"model":"gemini-3.1-flash-lite","choices":[{"delta":{"content":"lived."},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":3}}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      );
+
+    const client = new WaterfallAiClient({
+      allowlist: ALLOWLIST,
+      env: GEMINI_ENV,
+      fetchImpl,
+      now: () => VALID_NOW,
+    });
+
+    const received: string[] = [];
+    const result = await client.generateStream(makeRequest(), (delta) => received.push(delta));
+    expect(received.join("")).toBe("Short-lived.");
+    expect(received.join("")).not.toContain("thought");
+    expect(result).toMatchObject({
+      text: "Short-lived.",
+      reportedModelId: "gemini-3.1-flash-lite",
+      reportedProviderSlug: "google-ai-studio",
+      inputTokens: 10,
+      outputTokens: 3,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("enforces per-tier timeouts and skips cooling models via ModelCooldownTracker", async () => {
+    expect(
+      resolveAttemptTimeoutMs(
+        { modelId: "gemini-3.5-flash-lite", providerSlug: "google-ai-studio" },
+        15_000,
+      ),
+    ).toBe(FLASH_LITE_TIMEOUT_MS);
+    expect(
+      resolveAttemptTimeoutMs(
+        { modelId: "gemini-3.1-flash-lite", providerSlug: "google-ai-studio" },
+        15_000,
+      ),
+    ).toBe(FLASH_LITE_TIMEOUT_MS);
+    expect(
+      resolveAttemptTimeoutMs(
+        { modelId: "gemma-4-26b-a4b-it", providerSlug: "google-ai-studio" },
+        15_000,
+      ),
+    ).toBe(GEMMA4_TIMEOUT_MS);
+    expect(
+      resolveAttemptTimeoutMs(
+        {
+          modelId: "@cf/mistralai/mistral-small-3.1-24b-instruct",
+          providerSlug: "cloudflare-workers-ai",
+        },
+        15_000,
+      ),
+    ).toBe(4_000);
+
+    const nowMs = VALID_NOW.getTime();
+    expect(parseRetryAfterMs("45", nowMs)).toBe(45_000);
+    expect(parseRetryAfterMs("9999", nowMs)).toBe(COOLDOWN_MAX_429_MS);
+    expect(parseRetryAfterMs(new Date(nowMs + 12_000).toUTCString(), nowMs)).toBe(12_000);
+    expect(computeModelCooldownMs("rate_limit", 1, null, nowMs)).toBe(COOLDOWN_BASE_429_MS);
+    expect(computeModelCooldownMs("rate_limit", 2, null, nowMs)).toBe(COOLDOWN_BASE_429_MS * 2);
+    expect(computeModelCooldownMs("server_error", 1, null, nowMs)).toBe(COOLDOWN_BASE_5XX_MS);
+    expect(computeModelCooldownMs("timeout", 3, null, nowMs)).toBe(COOLDOWN_MAX_5XX_MS);
+
+    let clockMs = nowMs;
+    const tracker = new ModelCooldownTracker();
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      // Call 1: tier 1 returns 503 -> cools 180s; tier 2 succeeds
+      .mockResolvedValueOnce(jsonResponse({}, 503))
+      .mockResolvedValueOnce(jsonResponse(completionBody("From tier 2.", "gemini-3.1-flash-lite")))
+      // Call 2 (10s later): tier 1 skipped immediately (0ms)!
+      .mockResolvedValueOnce(
+        jsonResponse(completionBody("Direct tier 2.", "gemini-3.1-flash-lite")),
+      )
+      // Call 3 (after 181s): tier 1 cooldown expired -> retried and resets
+      .mockResolvedValueOnce(jsonResponse(completionBody("Tier 1 back.", "gemini-3.5-flash-lite")));
+
+    const client = new WaterfallAiClient({
+      allowlist: ALLOWLIST,
+      env: GEMINI_ENV,
+      fetchImpl,
+      now: () => new Date(clockMs),
+      cooldownTracker: tracker,
+    });
+
+    const r1 = await client.generate(makeRequest());
+    expect(r1.reportedModelId).toBe("gemini-3.1-flash-lite");
+
+    clockMs += 10_000;
+    const r2 = await client.generate(makeRequest());
+    expect(r2.reportedModelId).toBe("gemini-3.1-flash-lite");
+    expect(JSON.parse(String(fetchImpl.mock.calls[2]?.[1]?.body)).model).toBe(
+      "gemini-3.1-flash-lite",
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    clockMs += 171_000;
+    const r3 = await client.generate(makeRequest());
+    expect(r3.reportedModelId).toBe("gemini-3.5-flash-lite");
     expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it("probes only the single soonest-to-expire candidate when all models are cooling", () => {
+    const nowMs = VALID_NOW.getTime();
+    const tracker = new ModelCooldownTracker();
+    const m1 = { entry: { providerSlug: "google-ai-studio", modelId: "gemini-3.5-flash-lite" } };
+    const m2 = { entry: { providerSlug: "google-ai-studio", modelId: "gemini-3.1-flash-lite" } };
+    const m3 = { entry: { providerSlug: "google-ai-studio", modelId: "gemma-4-26b-a4b-it" } };
+
+    tracker.recordFailure(m1.entry, "server_error", nowMs); // +180s
+    tracker.recordFailure(m2.entry, "rate_limit", nowMs, "30"); // +30s (soonest!)
+    tracker.recordFailure(m3.entry, "timeout", nowMs); // +180s
+
+    expect(tracker.selectCandidates([m1, m2, m3], nowMs)).toEqual([m2]);
   });
 });

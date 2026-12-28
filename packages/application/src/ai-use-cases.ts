@@ -357,15 +357,23 @@ function validateAndNormalizeInput(input: ExecuteAiRequestInput): {
   };
 }
 
+export interface AiStreamCallbacks {
+  readonly onChunk: (delta: string) => void;
+  readonly signal?: AbortSignal | undefined;
+}
+
 /**
  * Executes an allowlist-gated AI reading tool request with strict consent validation,
  * two-scope cache isolation, atomic quota reservation, prompt-injection delimiting,
  * route verification, circuit breaking, and metadata-only logging.
+ * When `stream` is provided, emits visible text chunks as they arrive (and a single
+ * chunk on cache hit).
  */
 export async function executeAiRequest(
   deps: AiUseCaseDeps,
   actor: Actor | null | undefined,
   input: ExecuteAiRequestInput,
+  stream?: AiStreamCallbacks | undefined,
 ): Promise<ExecuteAiRequestResult> {
   const ownerId = assertActiveActor(actor);
   const validated = validateAndNormalizeInput(input);
@@ -463,6 +471,10 @@ export async function executeAiRequest(
         providerSlug: cached.providerSlug,
       });
 
+      if (stream !== undefined) {
+        stream.onChunk(cached.responseText);
+      }
+
       return {
         requestId: input.requestId,
         task: validated.task,
@@ -524,6 +536,13 @@ export async function executeAiRequest(
 
   const candidateEntries = sizedEntries.slice(0, maxAttempts);
   let lastError: AiUnavailableError | AiTimeoutError | AiProviderError | null = null;
+  let matchedResult: {
+    readonly matchedEntry: AiAllowlistEntry;
+    readonly outputText: string;
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly latencyMs: number;
+  } | null = null;
 
   for (let i = 0; i < candidateEntries.length; i += 1) {
     const entry = candidateEntries[i];
@@ -531,7 +550,7 @@ export async function executeAiRequest(
     const maxOutputTokens = Math.min(TASK_MAX_OUTPUT_TOKENS[validated.task], entry.maxOutputTokens);
 
     try {
-      const response = await deps.aiProvider.generate({
+      const providerRequest = {
         modelId: entry.modelId,
         providerSlug: entry.providerSlug,
         task: validated.task,
@@ -540,13 +559,29 @@ export async function executeAiRequest(
         maxOutputTokens,
         requestId: input.requestId,
         timeoutMs,
-      });
+        ...(stream?.signal !== undefined ? { signal: stream.signal } : {}),
+      };
+      let emittedChunk = false;
+      const response =
+        stream !== undefined && typeof deps.aiProvider.generateStream === "function"
+          ? await deps.aiProvider.generateStream(providerRequest, (delta) => {
+              emittedChunk = true;
+              stream.onChunk(delta);
+            })
+          : await deps.aiProvider.generate(providerRequest);
+      if (stream !== undefined && !emittedChunk && response.text.length > 0) {
+        stream.onChunk(response.text.slice(0, MAX_OUTPUT_TEXT_CHARS));
+      }
 
-      // Strict response route verification: reject mismatched or unverifiable routes.
-      if (
-        response.reportedModelId !== entry.modelId ||
-        response.reportedProviderSlug !== entry.providerSlug
-      ) {
+      // Strict response route verification: accept any approved, verified, eligible route
+      // from `sizedEntries` (supports internal waterfall fallback inside the AI provider
+      // while still rejecting unauthorized/unverified models).
+      const matchedEntry = sizedEntries.find(
+        (candidate) =>
+          candidate.modelId === response.reportedModelId &&
+          candidate.providerSlug === response.reportedProviderSlug,
+      );
+      if (matchedEntry === undefined) {
         deps.circuitBreaker.recordFailure(now);
         deps.logger.error("ai.request.route_rejected", {
           requestId: input.requestId,
@@ -560,76 +595,15 @@ export async function executeAiRequest(
         );
       }
 
-      const outputText = response.text.slice(0, MAX_OUTPUT_TEXT_CHARS);
-      deps.circuitBreaker.recordSuccess();
-
-      await deps.usageRepo.recordUsage({
-        ownerId,
-        requestId: input.requestId,
-        task: validated.task,
-        cacheHit: false,
+      matchedResult = {
+        matchedEntry,
+        outputText: response.text.slice(0, MAX_OUTPUT_TEXT_CHARS),
         inputTokens: response.inputTokens ?? 0,
         outputTokens: response.outputTokens ?? 0,
-        now,
-      });
-
-      const cacheKey = buildCacheKey({
-        hashService: deps.hashService,
-        scope: cacheScope,
-        ownerId,
-        task: validated.task,
-        normalizedSelected,
-        normalizedBefore,
-        normalizedAfter,
-        sourceLanguage: validated.sourceLanguage ?? "",
-        targetLanguage: validated.targetLanguage ?? "",
-        modelId: entry.modelId,
-        providerSlug: entry.providerSlug,
-        policyVersion,
-      });
-      const ttlMs =
-        cacheScope === "shared_public" ? AI_CACHE_TTL_MS.sharedPublic : AI_CACHE_TTL_MS.userPrivate;
-
-      await deps.cacheRepo.upsert({
-        cacheKey,
-        scope: cacheScope,
-        ownerId: cacheOwnerId,
-        task: validated.task,
-        sourceLanguage: validated.sourceLanguage,
-        targetLanguage: validated.targetLanguage,
-        modelId: entry.modelId,
-        providerSlug: entry.providerSlug,
-        retentionClass: entry.retentionClass,
-        promptVersion: AI_PROMPT_VERSION,
-        policyVersion,
-        normalizedInputHash,
-        responseText: outputText,
-        createdAt: now,
-        expiresAt: new Date(nowMs + ttlMs),
-      });
-
-      deps.logger.info("ai.request.completed", {
-        requestId: input.requestId,
-        task: validated.task,
-        cacheScope,
-        cacheHit: false,
-        modelId: entry.modelId,
-        providerSlug: entry.providerSlug,
         latencyMs: response.latencyMs,
-      });
-
-      return {
-        requestId: input.requestId,
-        task: validated.task,
-        outputText,
-        cacheScope,
-        cacheHit: false,
-        modelId: entry.modelId,
-        providerSlug: entry.providerSlug,
-        retentionClass: entry.retentionClass,
-        latencyMs: response.latencyMs,
-        remainingDailyForTask: reservation.remainingDailyForTask,
       };
+      deps.circuitBreaker.recordSuccess();
+      break;
     } catch (err) {
       if (
         err instanceof AiProviderRejectedError ||
@@ -657,12 +631,114 @@ export async function executeAiRequest(
         modelId: entry.modelId,
         providerSlug: entry.providerSlug,
         errorCode: mappedError.code,
+        errorName: err instanceof Error ? err.name : typeof err,
         attempt: i + 1,
       });
     }
   }
 
-  throw lastError ?? new AiProviderError("AI provider request failed");
+  if (matchedResult === null) {
+    throw lastError ?? new AiProviderError("AI provider request failed");
+  }
+
+  const { matchedEntry, outputText, inputTokens, outputTokens, latencyMs } = matchedResult;
+
+  try {
+    await deps.usageRepo.recordUsage({
+      ownerId,
+      requestId: input.requestId,
+      task: validated.task,
+      cacheHit: false,
+      inputTokens,
+      outputTokens,
+      now,
+    });
+  } catch (err) {
+    deps.logger.warn("ai.usage.record_failed", {
+      requestId: input.requestId,
+      task: validated.task,
+      errorName: err instanceof Error ? err.name : typeof err,
+    });
+  }
+
+  const cacheKey = buildCacheKey({
+    hashService: deps.hashService,
+    scope: cacheScope,
+    ownerId,
+    task: validated.task,
+    normalizedSelected,
+    normalizedBefore,
+    normalizedAfter,
+    sourceLanguage: validated.sourceLanguage ?? "",
+    targetLanguage: validated.targetLanguage ?? "",
+    modelId: matchedEntry.modelId,
+    providerSlug: matchedEntry.providerSlug,
+    policyVersion,
+  });
+  const ttlMs =
+    cacheScope === "shared_public" ? AI_CACHE_TTL_MS.sharedPublic : AI_CACHE_TTL_MS.userPrivate;
+
+  try {
+    await deps.cacheRepo.upsert({
+      cacheKey,
+      scope: cacheScope,
+      ownerId: cacheOwnerId,
+      task: validated.task,
+      sourceLanguage: validated.sourceLanguage,
+      targetLanguage: validated.targetLanguage,
+      modelId: matchedEntry.modelId,
+      providerSlug: matchedEntry.providerSlug,
+      retentionClass: matchedEntry.retentionClass,
+      promptVersion: AI_PROMPT_VERSION,
+      policyVersion,
+      normalizedInputHash,
+      responseText: outputText,
+      createdAt: now,
+      expiresAt: new Date(nowMs + ttlMs),
+    });
+  } catch (err) {
+    deps.logger.warn("ai.cache.write_failed", {
+      requestId: input.requestId,
+      task: validated.task,
+      cacheScope,
+      errorName: err instanceof Error ? err.name : typeof err,
+    });
+  }
+
+  deps.logger.info("ai.request.completed", {
+    requestId: input.requestId,
+    task: validated.task,
+    cacheScope,
+    cacheHit: false,
+    modelId: matchedEntry.modelId,
+    providerSlug: matchedEntry.providerSlug,
+    latencyMs,
+  });
+
+  return {
+    requestId: input.requestId,
+    task: validated.task,
+    outputText,
+    cacheScope,
+    cacheHit: false,
+    modelId: matchedEntry.modelId,
+    providerSlug: matchedEntry.providerSlug,
+    retentionClass: matchedEntry.retentionClass,
+    latencyMs,
+    remainingDailyForTask: reservation.remainingDailyForTask,
+  };
+}
+
+/**
+ * Convenience wrapper for streaming AI requests via `executeAiRequest`.
+ */
+export async function executeAiRequestStream(
+  deps: AiUseCaseDeps,
+  actor: Actor | null | undefined,
+  input: ExecuteAiRequestInput,
+  stream: AiStreamCallbacks,
+): Promise<ExecuteAiRequestResult> {
+  return executeAiRequest(deps, actor, input, stream);
 }
 
 /**

@@ -388,12 +388,17 @@ function makeStubAi(overrides: Partial<UseAiResult> = {}): UseAiResult {
     capabilities: null,
     usage: null,
     result: null,
+    streamingText: "",
     error: null,
     loading: false,
     pendingConsent: null,
+    activeDraft: null,
+    acceptedConsentVersion: null,
     requestWithConsent: vi.fn(async () => null),
     confirmConsentAndSend: vi.fn(async () => null),
     cancelConsent: vi.fn(),
+    revokeConsent: vi.fn(),
+    cancelActiveRequest: vi.fn(),
     loadCapabilities: vi.fn(async () => null),
     loadUsage: vi.fn(async () => null),
     clearResult: vi.fn(),
@@ -748,7 +753,7 @@ describe("Phase 6 AI wiring", () => {
     expect(localAiCache.get).not.toHaveBeenCalled();
   });
 
-  it("renders minimal AI actions in ReaderShell only when onRequestAi is provided", () => {
+  it("renders floating selection strip AI actions in ReaderShell only when onRequestAi or ai is provided", () => {
     const selection = {
       text: "ephemeral",
       locator: {
@@ -773,7 +778,7 @@ describe("Phase 6 AI wiring", () => {
         controller: makeController({ selection }),
       }),
     );
-    expect(withoutAi).not.toContain('aria-label="AI actions"');
+    expect(withoutAi).not.toContain(">Define<");
 
     const withAi = renderToStaticMarkup(
       createElement(ReaderShell, {
@@ -785,16 +790,14 @@ describe("Phase 6 AI wiring", () => {
         onRequestAi: () => {},
       }),
     );
-    expect(withAi).toContain('aria-label="AI actions"');
+    expect(withAi).toContain('role="toolbar"');
     expect(withAi).toContain("Define");
     expect(withAi).toContain("Explain");
-    expect(withAi).toContain("Translate");
-    expect(withAi).toContain("Summarize");
-    expect(withAi).toContain('id="lector-ai-target-lang"');
+    expect(withAi).toContain('aria-label="More selection actions"');
   });
 
-  it("mounts AiConsentDialog, AiResultPanel, and AiUnavailableBanner inside active book view", () => {
-    const ai = makeStubAi({
+  it("mounts unified right Lookup sidebar with consent disclosure, result prose, and error inside active book view", () => {
+    const aiWithConsentAndError = makeStubAi({
       pendingConsent: {
         draft: { task: "define", selectedText: "ephemeral" },
         requestId: BOOK_ID,
@@ -804,17 +807,6 @@ describe("Phase 6 AI wiring", () => {
         retentionDisclosure: "Only the selected snippet is sent.",
         disclosureWarnings: ["External provider processing applies."],
       },
-      result: {
-        requestId: BOOK_ID,
-        task: "define",
-        outputText: "Lasting for a very short time.",
-        cacheScope: "shared_public",
-        cacheTier: "client_idb",
-        cacheHit: true,
-        modelId: "test-model",
-        providerSlug: "test-provider",
-        retentionClass: "safety_only_disclosed",
-      },
       error: {
         code: "AI_QUOTA_EXCEEDED",
         message: "Daily quota reached.",
@@ -823,7 +815,7 @@ describe("Phase 6 AI wiring", () => {
       },
     });
 
-    const html = renderToStaticMarkup(
+    const consentHtml = renderToStaticMarkup(
       createElement(AppWorkspace, {
         activeTab: "library",
         onSelectTab: () => {},
@@ -837,17 +829,54 @@ describe("Phase 6 AI wiring", () => {
         syncApi: makeStubSyncApi(),
         sync: makeStubSync(),
         drive: makeStubDrive(),
-        ai,
+        ai: aiWithConsentAndError,
         accountId: "account-a",
         fileStore: createSessionFileStore(),
       }),
     );
 
-    expect(html).toContain("Confirm AI request (define)");
-    expect(html).toContain("External provider processing applies.");
-    expect(html).toContain("local cache");
-    expect(html).toContain("Lasting for a very short time.");
-    expect(html).toContain("Daily quota reached.");
+    expect(consentHtml).toContain('aria-label="Lookup sidebar"');
+    expect(consentHtml).toContain("Enable contextual lookup");
+    expect(consentHtml).toContain("External provider processing applies.");
+    expect(consentHtml).toContain("Daily lookup limit reached. Try again in 60s.");
+
+    const aiWithResult = makeStubAi({
+      result: {
+        requestId: BOOK_ID,
+        task: "define",
+        outputText: "Lasting for a very short time.",
+        cacheScope: "shared_public",
+        cacheTier: "client_idb",
+        cacheHit: true,
+        modelId: "test-model",
+        providerSlug: "test-provider",
+        retentionClass: "safety_only_disclosed",
+      },
+    });
+
+    const resultHtml = renderToStaticMarkup(
+      createElement(AppWorkspace, {
+        activeTab: "library",
+        onSelectTab: () => {},
+        activeBook: makeBook(),
+        onOpenBook: () => {},
+        onCloseBook: () => {},
+        libraryApi: makeStubLibraryApi(),
+        annotationsApi: makeStubAnnotationsApi(),
+        vocabularyApi: makeStubVocabularyApi(),
+        activityApi: makeStubActivityApi(),
+        syncApi: makeStubSyncApi(),
+        sync: makeStubSync(),
+        drive: makeStubDrive(),
+        ai: aiWithResult,
+        accountId: "account-a",
+        fileStore: createSessionFileStore(),
+      }),
+    );
+
+    expect(resultHtml).toContain("local cache");
+    expect(resultHtml).toContain("Lasting for a very short time.");
+    expect(resultHtml).not.toContain("<pre");
   });
 });
 

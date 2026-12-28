@@ -96,6 +96,7 @@ export interface AiProviderRequest {
   readonly temperature?: number | undefined;
   readonly requestId: string;
   readonly timeoutMs: number;
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface AiProviderResponse {
@@ -115,6 +116,10 @@ export interface AiProviderCapabilities {
 
 export interface AiProvider {
   generate(request: AiProviderRequest): Promise<AiProviderResponse>;
+  generateStream?(
+    request: AiProviderRequest,
+    onChunk: (delta: string) => void,
+  ): Promise<AiProviderResponse>;
   getCapabilities(): Promise<AiProviderCapabilities>;
 }
 

@@ -673,6 +673,60 @@ describe("executeAiRequest", () => {
     expect(result.providerSlug).toBe("prov-2");
     expect(calls).toEqual(["org/primary:free@prov-1", "org/secondary:free@prov-2"]);
 
+    // Internal waterfall fallback returning another approved entry must succeed and record it.
+    const { deps: internalFallbackDeps } = makeDeps({
+      entries: [primary, secondary],
+      provider: {
+        async generate() {
+          return {
+            text: "internal-fallback-ok",
+            reportedModelId: secondary.modelId,
+            reportedProviderSlug: secondary.providerSlug,
+            inputTokens: 10,
+            outputTokens: 10,
+            latencyMs: 80,
+          };
+        },
+        getCapabilities: async () => ({ configured: true, availableTasks: ["define"] }),
+      },
+    });
+    const internalResult = await executeAiRequest(internalFallbackDeps, ACTOR_A, {
+      requestId: "req-internal-fb",
+      task: "define",
+      selectedText: "ephemeral",
+      consentVersion: AI_CONSENT_VERSION,
+    });
+    expect(internalResult.modelId).toBe(secondary.modelId);
+    expect(internalResult.providerSlug).toBe(secondary.providerSlug);
+
+    // Cache/usage persistence failure after provider success must NOT fail or mask as AI_PROVIDER_ERROR.
+    const generateSpy = vi.fn(async (req: { modelId: string; providerSlug: string }) => ({
+      text: "persisted-fallback-ok",
+      reportedModelId: req.modelId,
+      reportedProviderSlug: req.providerSlug,
+      inputTokens: 10,
+      outputTokens: 10,
+      latencyMs: 50,
+    }));
+    const { deps: failingCacheDeps } = makeDeps({
+      entries: [primary, secondary],
+      provider: {
+        generate: generateSpy,
+        getCapabilities: async () => ({ configured: true, availableTasks: ["define"] }),
+      },
+    });
+    failingCacheDeps.cacheRepo.upsert = async () => {
+      throw new Error("ValidationError: simulated cache failure");
+    };
+    const cacheFailResult = await executeAiRequest(failingCacheDeps, ACTOR_A, {
+      requestId: "req-cache-fail",
+      task: "define",
+      selectedText: "lucid",
+      consentVersion: AI_CONSENT_VERSION,
+    });
+    expect(cacheFailResult.outputText).toBe("persisted-fallback-ok");
+    expect(generateSpy).toHaveBeenCalledTimes(1);
+
     // Mismatched reported model/provider must fail closed with AiProviderRejectedError and NOT cache.
     const { deps: mismatchDeps, cacheRepo } = makeDeps({
       entries: [primary],

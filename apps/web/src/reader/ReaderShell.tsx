@@ -1,4 +1,5 @@
 import type {
+  AiTask,
   AnnotationRecord,
   BookRecord,
   BookReview,
@@ -6,14 +7,14 @@ import type {
   UpsertBookReviewRequest,
 } from "@lector/contracts";
 import {
-  ChevronLeft,
-  ChevronRight,
-  Keyboard,
-  Minimize2,
-  MoreHorizontal,
-  Sparkles,
-  Star,
-} from "lucide-react";
+  DEFAULT_SELECTION_CONTEXT_CHARS,
+  type ReaderDecoration,
+  type SelectionViewportRect,
+  extractSelectionContextFromDomText,
+  normalizeViewportRect,
+} from "@lector/reader-core";
+import { ChevronLeft, ChevronRight, Keyboard, Minimize2, MoreHorizontal, Star } from "lucide-react";
+import { motion } from "motion/react";
 import {
   type ChangeEvent,
   type FormEvent,
@@ -25,11 +26,19 @@ import {
 } from "react";
 import { ActivityTracker } from "../activity/ActivityTracker.js";
 import type { ActivityApiClient } from "../activity/api.js";
-import type { AiDraftRequest } from "../ai/useAi.js";
+import {
+  AUTO_LOOKUP_DEBOUNCE_MS,
+  clampLookupContext,
+  classifySelectionTask,
+  readStoredTranslateLanguage,
+  writeStoredTranslateLanguage,
+} from "../ai/auto-lookup.js";
+import type { AiDraftRequest, RequestAiOptions, UseAiResult } from "../ai/useAi.js";
 import { AnnotationPanel } from "../annotations/AnnotationPanel.js";
 import {
   type SelectableHighlightColor,
   SelectionPopover,
+  computeFloatingStripPosition,
 } from "../annotations/SelectionPopover.js";
 import type { AnnotationsApiClient } from "../annotations/api.js";
 import { type UseAnnotationsResult, useAnnotations } from "../annotations/useAnnotations.js";
@@ -56,6 +65,7 @@ import { type UseVocabularyResult, useVocabulary } from "../vocabulary/useVocabu
 import { FontPickerPopover } from "./FontPickerPopover.js";
 import { ReaderBottomBar } from "./ReaderBottomBar.js";
 import { ReaderDisplayPopover } from "./ReaderDisplayPopover.js";
+import { ReaderLookupSidebar, type ReaderSidebarTab } from "./ReaderLookupSidebar.js";
 import { ReaderShortcutsDialog } from "./ReaderShortcutsDialog.js";
 import { ReaderTopBar } from "./ReaderTopBar.js";
 import {
@@ -114,6 +124,7 @@ interface NoteDraft {
 interface VocabDraft {
   readonly term: string;
   readonly context: string;
+  readonly aiDefinition?: string;
 }
 
 interface FontCapableController {
@@ -137,14 +148,23 @@ function hasFontFaceHook(
   );
 }
 
-function findBundledFontFaceRules(
-  family: string,
-): ReadonlyArray<{ readonly url: string; readonly weight: string; readonly style: string }> {
+function findBundledFontFaceRules(family: string): ReadonlyArray<{
+  readonly url: string;
+  readonly weight: string;
+  readonly style: string;
+  readonly unicodeRange?: string;
+}> {
   if (typeof document === "undefined") {
     return [];
   }
   const normalizedTarget = family.replace(/["']/g, "").trim().toLowerCase();
-  const matches: Array<{ url: string; weight: string; style: string }> = [];
+  const baseHref = typeof window !== "undefined" ? window.location.href : undefined;
+  const matches: Array<{
+    url: string;
+    weight: string;
+    style: string;
+    unicodeRange?: string;
+  }> = [];
   for (let i = 0; i < document.styleSheets.length; i += 1) {
     const sheet = document.styleSheets[i];
     if (!sheet) continue;
@@ -168,9 +188,24 @@ function findBundledFontFaceRules(
       if (!urlMatch?.[1]) {
         continue;
       }
+      let resolvedUrl = urlMatch[1];
+      const resolveBase = sheet.href ?? baseHref;
+      if (resolveBase) {
+        try {
+          resolvedUrl = new URL(urlMatch[1], resolveBase).toString();
+        } catch {
+          // Keep original URL if parsing fails.
+        }
+      }
       const weight = rule.style.fontWeight || "400";
       const style = rule.style.fontStyle || "normal";
-      matches.push({ url: urlMatch[1], weight, style });
+      const unicodeRange = rule.style.getPropertyValue("unicode-range").trim();
+      matches.push({
+        url: resolvedUrl,
+        weight,
+        style,
+        ...(unicodeRange ? { unicodeRange } : {}),
+      });
     }
   }
   return matches;
@@ -206,7 +241,9 @@ export interface ReaderShellProps {
   /** Optional initial visibility for the annotations drawer. */
   readonly defaultShowAnnotations?: boolean;
   /** Optional AI lookup trigger for selected text. */
-  readonly onRequestAi?: (draft: AiDraftRequest) => void;
+  readonly onRequestAi?: (draft: AiDraftRequest, options?: RequestAiOptions) => void;
+  /** Optional full AI controller result powering the unified right Lookup sidebar. */
+  readonly ai?: UseAiResult;
   /** Whether an AI lookup is currently in flight. */
   readonly aiBusy?: boolean;
   /** Optional AI definition to pre-fill SaveVocabForm. */
@@ -243,6 +280,7 @@ export function ReaderShell(props: ReaderShellProps) {
     autoLoadAnnotations = false,
     defaultShowAnnotations = false,
     onRequestAi,
+    ai,
     aiBusy = false,
     defaultAiDefinition,
     review = null,
@@ -382,6 +420,8 @@ export function ReaderShell(props: ReaderShellProps) {
   const fonts = useReaderFonts({ onApplyFont: handleApplyFont });
 
   const lastSyncedFontKeyRef = useRef<string | null>(null);
+  const [fontReadyBookId, setFontReadyBookId] = useState<string | null>(null);
+
   useEffect(() => {
     const selected = fonts.selectedFont;
     if (controller.status !== "ready") {
@@ -392,84 +432,374 @@ export function ReaderShell(props: ReaderShellProps) {
       return;
     }
     lastSyncedFontKeyRef.current = fontSyncKey;
-    void controller.applyPresentation({ fontFamily: selected.family });
 
-    if (!hasFontFaceHook(controller)) {
-      return;
-    }
-
-    if (selected.id === BUNDLED_DEFAULT_FONT.id) {
-      const faceRules = findBundledFontFaceRules(selected.family);
-      for (const rule of faceRules) {
-        void fetch(rule.url)
-          .then((res) => (res.ok ? res.arrayBuffer() : null))
-          .then(async (buffer) => {
-            if (!buffer) {
-              return;
-            }
-            await controller.registerFontFace(selected.family, buffer, {
-              weight: rule.weight,
-              style: rule.style,
-            });
-          })
-          .catch(() => {
-            // Ignore font registration errors in engines without iframe support.
-          });
+    let cancelled = false;
+    const isInitialBookLoad = fontReadyBookId !== book.publicId;
+    const markReadyAfterPaint = () => {
+      if (cancelled) {
+        return;
       }
-      return;
-    }
-
-    const subset = selected.subset ?? "latin";
-    const weight = selected.weight ?? 400;
-    const style = selected.style === "italic" ? "italic" : "normal";
-    const key = buildFontBinaryKey(selected.id, weight, style, subset);
-
-    void getCachedFontBlob(key)
-      .then(async (blob) => {
-        if (!blob) {
-          return;
-        }
-        const buffer = await blob.arrayBuffer();
-        await controller.registerFontFace(selected.family, buffer, {
-          weight: String(weight),
-          style,
+      if (!isInitialBookLoad) {
+        return;
+      }
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          if (!cancelled) {
+            setFontReadyBookId(book.publicId);
+          }
         });
-      })
-      .catch(() => {
-        // Ignore font registration errors in engines without iframe support.
-      });
-  }, [book.publicId, controller, fonts.selectedFont]);
+      } else {
+        setFontReadyBookId(book.publicId);
+      }
+    };
 
+    // Safety cap so an offline or failing font fetch never traps the reader on the loader.
+    const fallbackTimer = isInitialBookLoad ? setTimeout(markReadyAfterPaint, 4_000) : null;
+
+    const loadAndApply = async () => {
+      try {
+        await controller.applyPresentation({ fontFamily: selected.family });
+      } catch {
+        // Ignore presentation errors on closed/switching books.
+      }
+
+      if (hasFontFaceHook(controller)) {
+        const registerTasks: Promise<unknown>[] = [];
+        if (selected.id === BUNDLED_DEFAULT_FONT.id) {
+          const faceRules = findBundledFontFaceRules(selected.family);
+          for (const rule of faceRules) {
+            registerTasks.push(
+              fetch(rule.url)
+                .then((res) => (res.ok ? res.arrayBuffer() : null))
+                .then(async (buffer) => {
+                  if (!buffer || cancelled) {
+                    return;
+                  }
+                  await controller.registerFontFace(selected.family, buffer, {
+                    weight: rule.weight,
+                    style: rule.style,
+                    ...(rule.unicodeRange ? { unicodeRange: rule.unicodeRange } : {}),
+                  });
+                })
+                .catch(() => {
+                  // Ignore font registration errors in engines without iframe support.
+                }),
+            );
+          }
+        } else {
+          const subset = selected.subset ?? "latin";
+          const weight = selected.weight ?? 400;
+          const style = selected.style === "italic" ? "italic" : "normal";
+          const key = buildFontBinaryKey(selected.id, weight, style, subset);
+
+          registerTasks.push(
+            getCachedFontBlob(key)
+              .then(async (blob) => {
+                if (!blob || cancelled) {
+                  return;
+                }
+                const buffer = await blob.arrayBuffer();
+                await controller.registerFontFace(selected.family, buffer, {
+                  weight: String(weight),
+                  style,
+                });
+              })
+              .catch(() => {
+                // Ignore font registration errors in engines without iframe support.
+              }),
+          );
+        }
+        await Promise.allSettled(registerTasks);
+      }
+
+      if (typeof document !== "undefined" && document.fonts?.ready) {
+        await document.fonts.ready.catch(() => {});
+      }
+      markReadyAfterPaint();
+    };
+
+    void loadAndApply();
+
+    return () => {
+      cancelled = true;
+      if (fallbackTimer !== null) {
+        clearTimeout(fallbackTimer);
+      }
+    };
+  }, [book.publicId, controller, fontReadyBookId, fonts.selectedFont]);
+
+  const hasActiveAiPanelState =
+    ai !== undefined && (ai.pendingConsent !== null || ai.result !== null || ai.error !== null);
   const [tocOpen, setTocOpen] = useState(false);
-  const [showAnnotations, setShowAnnotations] = useState(defaultShowAnnotations);
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
+  const [fontPopoverOpen, setFontPopoverOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(defaultShowAnnotations || hasActiveAiPanelState);
+  const [sidebarTab, setSidebarTab] = useState<ReaderSidebarTab>(
+    defaultShowAnnotations ? "annotations" : "lookup",
+  );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [noteText, setNoteText] = useState("");
   const [vocabDraft, setVocabDraft] = useState<VocabDraft | null>(null);
-  const [translateTarget, setTranslateTarget] = useState("es");
-  const [domSelection, setDomSelection] = useState<string | null>(null);
-  const [bookmarked, setBookmarked] = useState(false);
-
-  const selectedTextForAi = controller.selection?.text ?? domSelection;
-
-  const handleSurfaceMouseUp = useCallback(() => {
-    if (!onRequestAi || typeof window === "undefined") {
-      return;
+  const selectionStripRef = useRef<HTMLDivElement | null>(null);
+  const noteDraftRef = useRef<HTMLFormElement | null>(null);
+  const vocabDraftRef = useRef<HTMLDivElement | null>(null);
+  const [translateTarget, setTranslateTarget] = useState<string>(() =>
+    readStoredTranslateLanguage(),
+  );
+  const [domSelection, setDomSelection] = useState<{
+    readonly text: string;
+    readonly prefix?: string | undefined;
+    readonly suffix?: string | undefined;
+    readonly rect?: SelectionViewportRect | undefined;
+  } | null>(null);
+  const [lookupSelection, setLookupSelection] = useState<{
+    readonly text: string;
+    readonly prefix?: string | undefined;
+    readonly suffix?: string | undefined;
+  } | null>(null);
+  const [activeLookupTask, setActiveLookupTask] = useState<AiTask>("define");
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return true;
     }
-    const text = window.getSelection()?.toString().trim() ?? "";
-    setDomSelection(text === "" ? null : text);
-  }, [onRequestAi]);
+    return window.matchMedia("(min-width: 1024px)").matches;
+  });
+  const [bookmarked, setBookmarked] = useState(false);
+  const autoLookupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAutoLookupKeyRef = useRef<string | null>(null);
+  const lookupSuppressedKeyRef = useRef<string | null>(null);
+
+  const hasAiIntegration = ai !== undefined || onRequestAi !== undefined;
+  const effectiveAiBusy = ai?.loading ?? aiBusy;
+  const showAnnotations = sidebarOpen && sidebarTab === "annotations";
+
+  const activeSelectionText = controller.selection?.text ?? domSelection?.text ?? null;
+  const activeSelectionPrefix = controller.selection?.prefix ?? domSelection?.prefix;
+  const activeSelectionSuffix = controller.selection?.suffix ?? domSelection?.suffix;
+  const activeSelectionRect = controller.selection?.rect ?? domSelection?.rect;
+
+  const cancelPendingAutoLookup = useCallback(() => {
+    if (autoLookupTimerRef.current !== null) {
+      clearTimeout(autoLookupTimerRef.current);
+      autoLookupTimerRef.current = null;
+    }
+    if (activeSelectionText !== null) {
+      lookupSuppressedKeyRef.current = activeSelectionText.trim();
+    }
+    ai?.cancelActiveRequest();
+  }, [activeSelectionText, ai]);
+
+  const dispatchAiRequest = useCallback(
+    (task: AiTask, text: string, prefix?: string, suffix?: string, options?: RequestAiOptions) => {
+      const trimmed = text.trim();
+      if (trimmed === "") {
+        return;
+      }
+      const context = clampLookupContext(prefix, suffix);
+      const draft: AiDraftRequest = {
+        task,
+        selectedText: trimmed,
+        ...context,
+        ...(task === "translate" ? { targetLanguage: translateTarget.trim() || "es" } : {}),
+      };
+      setLookupSelection({
+        text: trimmed,
+        prefix: context.contextBefore,
+        suffix: context.contextAfter,
+      });
+      setActiveLookupTask(task);
+      if (ai !== undefined) {
+        setSidebarTab("lookup");
+        setSidebarOpen(true);
+        void ai.requestWithConsent(draft, options);
+        return;
+      }
+      onRequestAi?.(draft, options);
+    },
+    [ai, onRequestAi, translateTarget],
+  );
 
   useEffect(() => {
-    if (!onRequestAi || typeof document === "undefined") {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
       return;
     }
-    document.addEventListener("mouseup", handleSurfaceMouseUp);
-    return () => {
-      document.removeEventListener("mouseup", handleSurfaceMouseUp);
+    const media = window.matchMedia("(min-width: 1024px)");
+    setIsDesktopViewport(media.matches);
+    const onChange = (event: MediaQueryListEvent) => setIsDesktopViewport(event.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
+  const readHostDomSelection = useCallback(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return;
+    }
+    const host = document.getElementById("lector-book-content");
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      setDomSelection(null);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (!host?.contains(range.commonAncestorContainer)) {
+      return;
+    }
+    const text = sel.toString().trim();
+    if (text === "") {
+      setDomSelection(null);
+      return;
+    }
+    const rect = normalizeViewportRect(range.getBoundingClientRect());
+    let context: { prefix?: string | undefined; suffix?: string | undefined } = {};
+    try {
+      const container = range.commonAncestorContainer;
+      const scope =
+        container.nodeType === 1 ? (container as Element) : (container.parentElement ?? host);
+      const beforeRange = document.createRange();
+      beforeRange.selectNodeContents(scope);
+      beforeRange.setEnd(range.startContainer, range.startOffset);
+      const afterRange = document.createRange();
+      afterRange.selectNodeContents(scope);
+      afterRange.setStart(range.endContainer, range.endOffset);
+      context = extractSelectionContextFromDomText(
+        beforeRange.toString(),
+        afterRange.toString(),
+        DEFAULT_SELECTION_CONTEXT_CHARS,
+      );
+    } catch {
+      context = {};
+    }
+    setDomSelection({
+      text,
+      ...(context.prefix !== undefined ? { prefix: context.prefix } : {}),
+      ...(context.suffix !== undefined ? { suffix: context.suffix } : {}),
+      ...(rect !== undefined ? { rect } : {}),
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!hasAiIntegration || typeof document === "undefined") {
+      return;
+    }
+    const onSettle = () => {
+      setTimeout(readHostDomSelection, 0);
     };
-  }, [handleSurfaceMouseUp, onRequestAi]);
+    document.addEventListener("mouseup", onSettle);
+    document.addEventListener("touchend", onSettle);
+    document.addEventListener("keyup", onSettle);
+    return () => {
+      document.removeEventListener("mouseup", onSettle);
+      document.removeEventListener("touchend", onSettle);
+      document.removeEventListener("keyup", onSettle);
+    };
+  }, [hasAiIntegration, readHostDomSelection]);
+
+  // Dismiss open popovers, menus, dialogs, and draft cards on outside clicks
+  // (including clicks inside the same-origin EPUB chapter iframe).
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") {
+      return;
+    }
+    const isInsideOverlayPortal = (target: Node): boolean => {
+      if (!(target instanceof Element)) {
+        return false;
+      }
+      return (
+        target.closest(
+          '[data-radix-popper-content-wrapper], [role="menu"], [role="dialog"], [role="listbox"]',
+        ) !== null
+      );
+    };
+    const handleHostPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) {
+        return;
+      }
+      if (isInsideOverlayPortal(target)) {
+        return;
+      }
+      if (noteDraftRef.current && !noteDraftRef.current.contains(target)) {
+        setNoteDraft(null);
+        setNoteText("");
+      }
+      if (vocabDraftRef.current && !vocabDraftRef.current.contains(target)) {
+        setVocabDraft(null);
+      }
+      if (
+        selectionStripRef.current &&
+        !selectionStripRef.current.contains(target) &&
+        !document.getElementById("lector-book-content")?.contains(target)
+      ) {
+        setDomSelection(null);
+      }
+    };
+    const handleIframePointerDown = () => {
+      setDisplayPopoverOpen(false);
+      setFontPopoverOpen(false);
+      setMoreMenuOpen(false);
+      setShortcutsOpen(false);
+      setNoteDraft(null);
+      setNoteText("");
+      setVocabDraft(null);
+    };
+    document.addEventListener("pointerdown", handleHostPointerDown);
+    window.addEventListener("lector-reader-iframe-pointerdown", handleIframePointerDown);
+    return () => {
+      document.removeEventListener("pointerdown", handleHostPointerDown);
+      window.removeEventListener("lector-reader-iframe-pointerdown", handleIframePointerDown);
+    };
+  }, []);
+
+  // Debounced context-aware auto-lookup when text selection settles
+  useEffect(() => {
+    if (autoLookupTimerRef.current !== null) {
+      clearTimeout(autoLookupTimerRef.current);
+      autoLookupTimerRef.current = null;
+    }
+    if (!hasAiIntegration || !prefs.autoLookup || activeSelectionText === null) {
+      if (activeSelectionText === null) {
+        lastAutoLookupKeyRef.current = null;
+        lookupSuppressedKeyRef.current = null;
+      }
+      return;
+    }
+    const trimmed = activeSelectionText.trim();
+    if (trimmed === "") {
+      return;
+    }
+    if (lookupSuppressedKeyRef.current === trimmed || lastAutoLookupKeyRef.current === trimmed) {
+      return;
+    }
+    const inferredTask = classifySelectionTask(trimmed);
+    const contextPrefix = activeSelectionPrefix;
+    const contextSuffix = activeSelectionSuffix;
+    autoLookupTimerRef.current = setTimeout(() => {
+      autoLookupTimerRef.current = null;
+      if (lookupSuppressedKeyRef.current === trimmed) {
+        return;
+      }
+      lastAutoLookupKeyRef.current = trimmed;
+      dispatchAiRequest(inferredTask, trimmed, contextPrefix, contextSuffix, {
+        allowRememberedConsent: true,
+      });
+    }, AUTO_LOOKUP_DEBOUNCE_MS);
+
+    return () => {
+      if (autoLookupTimerRef.current !== null) {
+        clearTimeout(autoLookupTimerRef.current);
+        autoLookupTimerRef.current = null;
+      }
+    };
+  }, [
+    activeSelectionPrefix,
+    activeSelectionSuffix,
+    activeSelectionText,
+    dispatchAiRequest,
+    hasAiIntegration,
+    prefs.autoLookup,
+  ]);
 
   const handleBack = useCallback(() => {
     const tracker = trackerRef.current;
@@ -511,6 +841,56 @@ export function ReaderShell(props: ReaderShellProps) {
     [controller],
   );
 
+  // Sync persisted + newly created highlight annotations directly onto the book text background.
+  const highlightDecorations = useMemo<readonly ReaderDecoration[]>(() => {
+    if (!annotationsEnabled) {
+      return [];
+    }
+    const list: ReaderDecoration[] = [];
+    for (const item of annotations.items) {
+      if (item.type !== "highlight" || item.color === "none") {
+        continue;
+      }
+      if (item.location.kind === "normalized") {
+        continue;
+      }
+      if (item.bookId !== book.publicId) {
+        continue;
+      }
+      const anchor = fromContractAnchor(item.location);
+      const quote =
+        anchor.payload.textQuote ??
+        (item.selectedText !== undefined && item.selectedText.trim() !== ""
+          ? { exact: item.selectedText }
+          : undefined);
+      const enrichedAnchor =
+        quote !== undefined
+          ? {
+              ...anchor,
+              payload: {
+                ...anchor.payload,
+                textQuote: quote,
+              },
+            }
+          : anchor;
+      list.push({
+        id: item.publicId,
+        anchor: enrichedAnchor,
+        kind: "highlight",
+        color: item.color,
+        ...(item.anchorState !== undefined ? { anchorState: item.anchorState } : {}),
+      });
+    }
+    return list;
+  }, [annotations.items, annotationsEnabled, book.publicId]);
+
+  useEffect(() => {
+    if (controller.status !== "ready") {
+      return;
+    }
+    void controller.applyDecorations(highlightDecorations);
+  }, [controller.applyDecorations, controller.status, highlightDecorations]);
+
   const handleBookmark = useCallback(() => {
     if (!annotationsEnabled || !controller.locator) {
       return;
@@ -535,6 +915,7 @@ export function ReaderShell(props: ReaderShellProps) {
     if (!annotationsEnabled || !controller.selection) {
       return;
     }
+    cancelPendingAutoLookup();
     const selection = controller.selection;
     void annotations
       .createAnnotation({
@@ -547,6 +928,7 @@ export function ReaderShell(props: ReaderShellProps) {
       .then((created) => {
         if (created !== null) {
           controller.clearSelection();
+          setDomSelection(null);
         }
       });
   };
@@ -555,12 +937,14 @@ export function ReaderShell(props: ReaderShellProps) {
     if (!annotationsEnabled || !controller.selection) {
       return;
     }
+    cancelPendingAutoLookup();
     setNoteDraft({
       location: toContractAnchor(controller.selection.locator.native),
       ...(controller.selection.text !== "" ? { selectedText: controller.selection.text } : {}),
     });
     setNoteText("");
     controller.clearSelection();
+    setDomSelection(null);
   };
 
   const handleSaveNote = (event: FormEvent<HTMLFormElement>) => {
@@ -593,12 +977,48 @@ export function ReaderShell(props: ReaderShellProps) {
     if (!vocabularyEnabled || !controller.selection) {
       return;
     }
+    cancelPendingAutoLookup();
+    const ctxParts = [
+      controller.selection.prefix,
+      controller.selection.text,
+      controller.selection.suffix,
+    ]
+      .filter((part): part is string => part !== undefined && part.trim() !== "")
+      .join(" ");
     setVocabDraft({
       term: controller.selection.text,
-      context: controller.selection.text,
+      context: ctxParts || controller.selection.text,
     });
     controller.clearSelection();
+    setDomSelection(null);
   };
+
+  const handleSaveWordFromLookup = useCallback(
+    (term: string, aiDef?: string) => {
+      if (!vocabularyEnabled) {
+        return;
+      }
+      const ctxParts = [lookupSelection?.prefix, term, lookupSelection?.suffix]
+        .filter((part): part is string => part !== undefined && part.trim() !== "")
+        .join(" ");
+      setVocabDraft({
+        term,
+        context: ctxParts || term,
+        ...(aiDef !== undefined ? { aiDefinition: aiDef } : {}),
+      });
+    },
+    [lookupSelection, vocabularyEnabled],
+  );
+
+  const handleCopySelection = useCallback(() => {
+    cancelPendingAutoLookup();
+    if (!activeSelectionText) {
+      return;
+    }
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(activeSelectionText).catch(() => {});
+    }
+  }, [activeSelectionText, cancelPendingAutoLookup]);
 
   const handleSaveVocab = async (input: CreateVocabularyRequest) => {
     const created = await vocabulary.createEntry(input);
@@ -608,15 +1028,38 @@ export function ReaderShell(props: ReaderShellProps) {
     return created;
   };
 
-  const handleToggleAnnotations = useCallback(() => {
-    setShowAnnotations((prev) => {
-      const next = !prev;
-      if (next && annotationsEnabled && externalAnnotations === undefined) {
-        void annotations.load();
+  const handleChangeTranslateLanguage = useCallback(
+    (nextLang: string) => {
+      setTranslateTarget(nextLang);
+      writeStoredTranslateLanguage(nextLang);
+      if (ai !== undefined && lookupSelection && activeLookupTask === "translate") {
+        const context = clampLookupContext(lookupSelection.prefix, lookupSelection.suffix);
+        void ai.requestWithConsent(
+          {
+            task: "translate",
+            selectedText: lookupSelection.text,
+            ...context,
+            targetLanguage: nextLang,
+          },
+          { allowRememberedConsent: true },
+        );
       }
-      return next;
+    },
+    [activeLookupTask, ai, lookupSelection],
+  );
+
+  const handleToggleAnnotations = useCallback(() => {
+    setSidebarOpen((prevOpen) => {
+      const opening = !(prevOpen && sidebarTab === "annotations");
+      if (opening) {
+        setSidebarTab("annotations");
+        if (annotationsEnabled && externalAnnotations === undefined) {
+          void annotations.load();
+        }
+      }
+      return opening;
     });
-  }, [annotations, annotationsEnabled, externalAnnotations]);
+  }, [annotations, annotationsEnabled, externalAnnotations, sidebarTab]);
 
   const handleToggleToc = useCallback(() => {
     if (controller.controls.showToc && controller.toc.length > 0) {
@@ -625,25 +1068,14 @@ export function ReaderShell(props: ReaderShellProps) {
   }, [controller.controls.showToc, controller.toc.length]);
 
   const handleOpenReview = useCallback(() => {
-    setReviewOpen(true);
+    setSidebarTab("review");
+    setSidebarOpen(true);
     onLoadReview?.(book.publicId);
   }, [book.publicId, onLoadReview]);
 
   const handleEscape = useCallback(() => {
     if (shortcutsOpen) {
       setShortcutsOpen(false);
-      return;
-    }
-    if (reviewOpen) {
-      setReviewOpen(false);
-      return;
-    }
-    if (showAnnotations) {
-      setShowAnnotations(false);
-      return;
-    }
-    if (tocOpen) {
-      setTocOpen(false);
       return;
     }
     if (noteDraft !== null) {
@@ -655,10 +1087,18 @@ export function ReaderShell(props: ReaderShellProps) {
       setVocabDraft(null);
       return;
     }
+    if (sidebarOpen) {
+      setSidebarOpen(false);
+      return;
+    }
+    if (tocOpen) {
+      setTocOpen(false);
+      return;
+    }
     if (prefs.readerMode) {
       prefs.setReaderMode(false);
     }
-  }, [noteDraft, prefs, reviewOpen, shortcutsOpen, showAnnotations, tocOpen, vocabDraft]);
+  }, [noteDraft, prefs, shortcutsOpen, sidebarOpen, tocOpen, vocabDraft]);
 
   const hasToc = controller.controls.showToc && controller.toc.length > 0;
   const firstTocItem = hasToc ? controller.toc[0] : undefined;
@@ -720,34 +1160,171 @@ export function ReaderShell(props: ReaderShellProps) {
     !controller.missingFile;
 
   const showSelectionPopover =
-    (annotationsEnabled || vocabularyEnabled) && controller.selection !== null;
+    (annotationsEnabled || vocabularyEnabled || hasAiIntegration) &&
+    activeSelectionText !== null &&
+    activeSelectionText.trim() !== "";
   const showAiActions =
-    onRequestAi !== undefined && selectedTextForAi !== null && selectedTextForAi.trim() !== "";
+    hasAiIntegration && activeSelectionText !== null && activeSelectionText.trim() !== "";
 
   const handleAiAction = (task: AiDraftRequest["task"]) => {
-    if (!onRequestAi || selectedTextForAi === null) {
+    if (!activeSelectionText) {
       return;
     }
-    const text = selectedTextForAi.trim();
-    if (text === "") {
-      return;
-    }
-    if (task === "translate") {
-      const targetLanguage = translateTarget.trim() || "es";
-      onRequestAi({ task, selectedText: text, targetLanguage });
-      return;
-    }
-    onRequestAi({ task, selectedText: text });
+    lastAutoLookupKeyRef.current = activeSelectionText.trim();
+    dispatchAiRequest(task, activeSelectionText, activeSelectionPrefix, activeSelectionSuffix, {
+      allowRememberedConsent: true,
+    });
   };
+
+  const floatingStripStyle = useMemo(() => {
+    if (
+      !activeSelectionRect ||
+      typeof window === "undefined" ||
+      window.innerWidth <= 0 ||
+      window.innerHeight <= 0
+    ) {
+      return undefined;
+    }
+    const pos = computeFloatingStripPosition(
+      activeSelectionRect,
+      window.innerWidth,
+      window.innerHeight,
+    );
+    return {
+      position: "fixed" as const,
+      top: `${pos.top}px`,
+      left: `${pos.left}px`,
+      zIndex: 40,
+    };
+  }, [activeSelectionRect]);
+
+  const showSidebarPanel =
+    (hasAiIntegration || annotationsEnabled || onSaveReview !== undefined) && sidebarOpen;
+
+  const lookupSidebarState = useMemo(() => {
+    if (ai === undefined) {
+      return undefined;
+    }
+    return {
+      selectedText: lookupSelection?.text ?? activeSelectionText,
+      activeTask: activeLookupTask,
+      translateLanguage: translateTarget,
+      result: ai.result,
+      streamingText: ai.streamingText,
+      error: ai.error,
+      loading: ai.loading,
+      pendingConsent: ai.pendingConsent,
+      acceptedConsentVersion: ai.acceptedConsentVersion,
+      autoLookup: prefs.autoLookup,
+      onChangeAutoLookup: prefs.setAutoLookup,
+      onSelectTask: (task: AiTask) => {
+        const text = lookupSelection?.text ?? activeSelectionText;
+        if (text) {
+          dispatchAiRequest(
+            task,
+            text,
+            lookupSelection?.prefix ?? activeSelectionPrefix,
+            lookupSelection?.suffix ?? activeSelectionSuffix,
+            { allowRememberedConsent: true },
+          );
+        } else {
+          setActiveLookupTask(task);
+        }
+      },
+      onChangeTranslateLanguage: handleChangeTranslateLanguage,
+      onConfirmConsent: () => void ai.confirmConsentAndSend(),
+      onCancelConsent: () => ai.cancelConsent(),
+      onRevokeConsent: () => ai.revokeConsent(),
+      onRetry: () => {
+        const text = lookupSelection?.text ?? activeSelectionText;
+        if (text) {
+          dispatchAiRequest(
+            activeLookupTask,
+            text,
+            lookupSelection?.prefix ?? activeSelectionPrefix,
+            lookupSelection?.suffix ?? activeSelectionSuffix,
+            { allowRememberedConsent: true },
+          );
+        } else {
+          void ai.confirmConsentAndSend();
+        }
+      },
+      onCancelLoading: () => ai.cancelActiveRequest(),
+      onSaveWord: vocabularyEnabled ? handleSaveWordFromLookup : undefined,
+    };
+  }, [
+    activeLookupTask,
+    activeSelectionPrefix,
+    activeSelectionSuffix,
+    activeSelectionText,
+    ai,
+    dispatchAiRequest,
+    handleChangeTranslateLanguage,
+    handleSaveWordFromLookup,
+    lookupSelection,
+    prefs.autoLookup,
+    prefs.setAutoLookup,
+    translateTarget,
+    vocabularyEnabled,
+  ]);
+
+  const annotationsPanelNode = annotationsEnabled ? (
+    <AnnotationPanel
+      items={annotations.items}
+      loading={annotations.loading}
+      busy={annotations.busy}
+      errorMessage={annotations.errorMessage}
+      nextCursor={annotations.nextCursor}
+      loadingMore={annotations.loadingMore}
+      onRefresh={() => annotations.load()}
+      onLoadMore={() => annotations.loadMore()}
+      onJumpToAnchor={(annotation) => {
+        if (annotation.location.kind !== "normalized") {
+          void controller.goTo(fromContractAnchor(annotation.location));
+          if (!isDesktopViewport) {
+            setSidebarOpen(false);
+          }
+        }
+      }}
+      onUpdateNote={(annotationId, note, baseRevision) =>
+        annotations.updateAnnotation(annotationId, { note, baseRevision })
+      }
+      onDelete={(annotationId) => annotations.deleteAnnotation(annotationId)}
+    />
+  ) : null;
+
+  const reviewPanelNode =
+    onSaveReview !== undefined ? (
+      <div className="flex flex-col gap-3">
+        {onLoadReview !== undefined && (
+          <div>
+            <Button variant="ghost" size="sm" onClick={() => onLoadReview(book.publicId)}>
+              Load review
+            </Button>
+          </div>
+        )}
+        <BookReviewCard
+          bookId={book.publicId}
+          initialReview={review}
+          saving={reviewSaving}
+          error={reviewError}
+          onSave={onSaveReview}
+        />
+      </div>
+    ) : null;
 
   const displayPopover = (
     <ReaderDisplayPopover
+      open={displayPopoverOpen}
+      onOpenChange={setDisplayPopoverOpen}
       capabilities={controller.capabilities}
       presentation={controller.presentation}
       zoom={controller.zoom}
       theme={prefs.theme}
       prefersDark={prefs.prefersDark}
       pinPrefs={prefs.pinPrefs}
+      autoLookup={hasAiIntegration ? prefs.autoLookup : undefined}
+      onChangeAutoLookup={hasAiIntegration ? prefs.setAutoLookup : undefined}
       onChangePresentation={(settings) => {
         if (settings.columnCount === 1 || settings.columnCount === 2) {
           prefs.setColumnCount(settings.columnCount);
@@ -763,6 +1340,8 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const fontPopover = (
     <FontPickerPopover
+      open={fontPopoverOpen}
+      onOpenChange={setFontPopoverOpen}
       fontsState={fonts}
       currentFontFamily={controller.presentation.fontFamily ?? fonts.selectedFont.family}
       onApplyFont={handleApplyFont}
@@ -771,7 +1350,7 @@ export function ReaderShell(props: ReaderShellProps) {
   );
 
   const moreMenu = (
-    <DropdownMenu>
+    <DropdownMenu open={moreMenuOpen} onOpenChange={setMoreMenuOpen}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -838,6 +1417,20 @@ export function ReaderShell(props: ReaderShellProps) {
             onToggleToc={handleToggleToc}
             displayPopover={displayPopover}
             fontPopover={fontPopover}
+            lookupOpen={sidebarOpen && sidebarTab === "lookup"}
+            onToggleLookup={
+              ai !== undefined
+                ? () => {
+                    setSidebarOpen((prevOpen) => {
+                      const opening = !(prevOpen && sidebarTab === "lookup");
+                      if (opening) {
+                        setSidebarTab("lookup");
+                      }
+                      return opening;
+                    });
+                  }
+                : undefined
+            }
             annotationsOpen={showAnnotations}
             onToggleAnnotations={annotationsEnabled ? handleToggleAnnotations : undefined}
             bookmarked={bookmarked}
@@ -871,302 +1464,310 @@ export function ReaderShell(props: ReaderShellProps) {
         </div>
       )}
 
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {controller.status === "downloading" ? (
-          <section
-            aria-label="Downloading book from Google Drive"
-            className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-[var(--reader-ink)] sm:p-8"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--reader-ink)]">
-                Downloading book from Google Drive…
-              </p>
-              {controller.downloadProgress?.fraction !== null &&
-                controller.downloadProgress?.fraction !== undefined && (
-                  <span className="font-sans text-[0.8125rem] tabular-nums text-[var(--reader-muted)]">
-                    {Math.round(controller.downloadProgress.fraction * 100)}%
-                  </span>
-                )}
-            </div>
-            <div
-              role="progressbar"
-              aria-label="Cloud download progress"
-              aria-valuenow={
-                controller.downloadProgress?.fraction !== null &&
-                controller.downloadProgress?.fraction !== undefined
-                  ? Math.round(controller.downloadProgress.fraction * 100)
-                  : 0
-              }
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="h-2 w-full overflow-hidden rounded-full bg-[var(--reader-border)]"
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {controller.status === "downloading" ? (
+            <section
+              aria-label="Downloading book from Google Drive"
+              className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-[var(--reader-ink)] sm:p-8"
             >
-              <div
-                className="h-full rounded-full bg-[var(--reader-accent)] transition-[width] duration-150"
-                style={{
-                  width: `${
-                    controller.downloadProgress?.fraction !== null &&
-                    controller.downloadProgress?.fraction !== undefined
-                      ? Math.round(controller.downloadProgress.fraction * 100)
-                      : 15
-                  }%`,
-                }}
-              />
-            </div>
-            <div>
-              <Button variant="secondary" size="sm" onClick={() => controller.cancelDownload()}>
-                Cancel download
-              </Button>
-            </div>
-          </section>
-        ) : controller.missingFile ? (
-          <section
-            aria-label="Re-select local book file"
-            className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-[var(--reader-ink)] sm:p-8"
-          >
-            <p className="m-0 font-sans text-[0.9375rem] leading-relaxed text-[var(--reader-ink)]">
-              {controller.status === "download_error"
-                ? "We couldn't download this book from Google Drive right now. You can retry the download or re-select the local file."
-                : hasGoogleDriveSource(book) && !driveConnected
-                  ? "This book is backed up in Google Drive. Connect Google Drive to download it automatically, or re-select the local file."
-                  : "This book file is not stored on this device. Re-select the local "}
-              {controller.status !== "download_error" &&
-                !(hasGoogleDriveSource(book) && !driveConnected) && (
-                  <>
-                    <strong className="font-semibold">{book.format.toUpperCase()}</strong> file to
-                    continue reading.
-                  </>
-                )}
-            </p>
-            {(controller.status === "download_error" ||
-              (hasGoogleDriveSource(book) && !driveConnected && onConnectDrive)) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {controller.status === "download_error" && (
-                  <Button variant="default" size="sm" onClick={() => void controller.open()}>
-                    Retry download
-                  </Button>
-                )}
-                {hasGoogleDriveSource(book) && !driveConnected && onConnectDrive && (
-                  <Button variant="secondary" size="sm" onClick={onConnectDrive}>
-                    Connect Google Drive
-                  </Button>
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--reader-ink)]">
+                  Downloading book from Google Drive…
+                </p>
+                {controller.downloadProgress?.fraction !== null &&
+                  controller.downloadProgress?.fraction !== undefined && (
+                    <span className="font-sans text-[0.8125rem] tabular-nums text-[var(--reader-muted)]">
+                      {Math.round(controller.downloadProgress.fraction * 100)}%
+                    </span>
+                  )}
               </div>
-            )}
-            <div className="flex flex-col gap-2">
-              <label
-                htmlFor="lector-reselect-file"
-                className="font-sans text-[0.8125rem] font-medium text-[var(--reader-muted)]"
+              <div
+                role="progressbar"
+                aria-label="Cloud download progress"
+                aria-valuenow={
+                  controller.downloadProgress?.fraction !== null &&
+                  controller.downloadProgress?.fraction !== undefined
+                    ? Math.round(controller.downloadProgress.fraction * 100)
+                    : 0
+                }
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="h-2 w-full overflow-hidden rounded-full bg-[var(--reader-border)]"
               >
-                Choose local file
-              </label>
-              <Input
-                id="lector-reselect-file"
-                type="file"
-                accept={book.format === "html" ? ".html,.htm" : `.${book.format}`}
-                onChange={handleReselect}
-                className="h-auto border-[var(--reader-border)] bg-[var(--reader-canvas)] py-2.5 text-[var(--reader-ink)] file:mr-3 file:rounded-[8px] file:bg-[var(--reader-surface)] file:px-3 file:py-1 file:text-[var(--reader-ink)]"
+                <div
+                  className="h-full rounded-full bg-[var(--reader-accent)] transition-[width] duration-150"
+                  style={{
+                    width: `${
+                      controller.downloadProgress?.fraction !== null &&
+                      controller.downloadProgress?.fraction !== undefined
+                        ? Math.round(controller.downloadProgress.fraction * 100)
+                        : 15
+                    }%`,
+                  }}
+                />
+              </div>
+              <div>
+                <Button variant="secondary" size="sm" onClick={() => controller.cancelDownload()}>
+                  Cancel download
+                </Button>
+              </div>
+            </section>
+          ) : controller.missingFile ? (
+            <section
+              aria-label="Re-select local book file"
+              className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-[var(--reader-ink)] sm:p-8"
+            >
+              <p className="m-0 font-sans text-[0.9375rem] leading-relaxed text-[var(--reader-ink)]">
+                {controller.status === "download_error"
+                  ? "We couldn't download this book from Google Drive right now. You can retry the download or re-select the local file."
+                  : hasGoogleDriveSource(book) && !driveConnected
+                    ? "This book is backed up in Google Drive. Connect Google Drive to download it automatically, or re-select the local file."
+                    : "This book file is not stored on this device. Re-select the local "}
+                {controller.status !== "download_error" &&
+                  !(hasGoogleDriveSource(book) && !driveConnected) && (
+                    <>
+                      <strong className="font-semibold">{book.format.toUpperCase()}</strong> file to
+                      continue reading.
+                    </>
+                  )}
+              </p>
+              {(controller.status === "download_error" ||
+                (hasGoogleDriveSource(book) && !driveConnected && onConnectDrive)) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {controller.status === "download_error" && (
+                    <Button variant="default" size="sm" onClick={() => void controller.open()}>
+                      Retry download
+                    </Button>
+                  )}
+                  {hasGoogleDriveSource(book) && !driveConnected && onConnectDrive && (
+                    <Button variant="secondary" size="sm" onClick={onConnectDrive}>
+                      Connect Google Drive
+                    </Button>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-col gap-2">
+                <label
+                  htmlFor="lector-reselect-file"
+                  className="font-sans text-[0.8125rem] font-medium text-[var(--reader-muted)]"
+                >
+                  Choose local file
+                </label>
+                <Input
+                  id="lector-reselect-file"
+                  type="file"
+                  accept={book.format === "html" ? ".html,.htm" : `.${book.format}`}
+                  onChange={handleReselect}
+                  className="h-auto border-[var(--reader-border)] bg-[var(--reader-canvas)] py-2.5 text-[var(--reader-ink)] file:mr-3 file:rounded-[8px] file:bg-[var(--reader-surface)] file:px-3 file:py-1 file:text-[var(--reader-ink)]"
+                />
+              </div>
+            </section>
+          ) : null}
+
+          {(controller.status === "idle" ||
+            controller.status === "loading" ||
+            (controller.status === "ready" &&
+              hasFontFaceHook(controller) &&
+              fontReadyBookId !== book.publicId)) && (
+            <div
+              role="status"
+              className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+            >
+              <SplashLoadingBar
+                label="Loading book…"
+                color="var(--reader-accent)"
+                trackColor="var(--reader-border)"
+                labelColor="var(--reader-muted)"
               />
             </div>
-          </section>
-        ) : null}
+          )}
 
-        {(controller.status === "idle" || controller.status === "loading") && (
+          {showEdgeNav && (
+            <>
+              <button
+                type="button"
+                aria-label="Previous page"
+                onClick={() => void controller.stepPage(-1)}
+                className="group absolute inset-y-0 left-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
+              >
+                <ChevronLeft className="size-5" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next page"
+                onClick={() => void controller.stepPage(1)}
+                className="group absolute inset-y-0 right-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
+              >
+                <ChevronRight className="size-5" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </>
+          )}
+
+          {/* Keep embedded EPUB/PDF surface isolated from Tailwind resets */}
           <div
-            role="status"
-            className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-          >
-            <SplashLoadingBar
-              label="Loading book…"
-              color="var(--reader-accent)"
-              trackColor="var(--reader-border)"
-              labelColor="var(--reader-muted)"
-            />
-          </div>
-        )}
+            ref={controller.mountRef}
+            id="lector-book-content"
+            data-testid="reader-surface"
+            hidden={controller.missingFile}
+            style={{
+              flex: 1,
+              minHeight: 0,
+              height: "100%",
+              width: "100%",
+              boxSizing: "border-box",
+              overflow: controller.presentation.layout === "scroll" ? "auto" : "hidden",
+              overflowWrap: "break-word",
+              backgroundColor: "var(--reader-canvas)",
+              color: "var(--reader-ink)",
+            }}
+          />
 
-        {showEdgeNav && (
-          <>
-            <button
-              type="button"
-              aria-label="Previous page"
-              onClick={() => void controller.stepPage(-1)}
-              className="group absolute inset-y-0 left-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
+          {showSelectionPopover && (
+            <div
+              ref={selectionStripRef}
+              style={floatingStripStyle}
+              className={
+                floatingStripStyle
+                  ? "pointer-events-auto"
+                  : "pointer-events-none fixed inset-x-0 bottom-14 z-30 flex justify-center px-4"
+              }
             >
-              <ChevronLeft className="size-5" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next page"
-              onClick={() => void controller.stepPage(1)}
-              className="group absolute inset-y-0 right-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
-            >
-              <ChevronRight className="size-5" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          </>
-        )}
-
-        {/* Keep embedded EPUB/PDF surface isolated from Tailwind resets */}
-        <div
-          ref={controller.mountRef}
-          id="lector-book-content"
-          data-testid="reader-surface"
-          hidden={controller.missingFile}
-          style={{
-            flex: 1,
-            minHeight: 0,
-            height: "100%",
-            width: "100%",
-            boxSizing: "border-box",
-            overflow: controller.presentation.layout === "scroll" ? "auto" : "hidden",
-            overflowWrap: "break-word",
-            backgroundColor: "var(--reader-canvas)",
-            color: "var(--reader-ink)",
-          }}
-        />
-
-        {(showSelectionPopover || showAiActions) && (
-          <div className="pointer-events-none fixed inset-x-0 bottom-14 z-30 flex justify-center px-4">
-            <div className="pointer-events-auto flex max-w-3xl flex-col gap-2 rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-2.5 text-[var(--reader-ink)] shadow-lg backdrop-blur-md">
-              {showSelectionPopover && (
+              <motion.div
+                initial={{ opacity: 0, y: 4, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-auto"
+              >
                 <SelectionPopover
-                  selectedText={controller.selection?.text}
+                  selectedText={activeSelectionText ?? undefined}
                   disabled={annotations.busy || vocabulary.busy}
+                  aiBusy={effectiveAiBusy}
+                  showAnnotations={annotationsEnabled && controller.selection !== null}
+                  showVocabulary={vocabularyEnabled && controller.selection !== null}
                   onHighlight={handleHighlight}
                   onAddNote={handleStartNote}
                   onSaveWord={handleStartSaveWord}
-                  onDismiss={() => controller.clearSelection()}
-                />
-              )}
-
-              {showAiActions && (
-                <fieldset
-                  aria-label="AI actions"
-                  className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0"
-                >
-                  <Sparkles
-                    className="mr-0.5 size-3.5 text-[var(--reader-accent)]"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={aiBusy}
-                    onClick={() => handleAiAction("define")}
-                  >
-                    Define
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={aiBusy}
-                    onClick={() => handleAiAction("explain")}
-                  >
-                    Explain
-                  </Button>
-                  <label
-                    htmlFor="lector-ai-target-lang"
-                    className="inline-flex items-center gap-1.5 font-sans text-[0.75rem] text-[var(--reader-muted)]"
-                  >
-                    <span>Target language</span>
-                    <Input
-                      id="lector-ai-target-lang"
-                      type="text"
-                      value={translateTarget}
-                      disabled={aiBusy}
-                      onChange={(event) => setTranslateTarget(event.target.value)}
-                      className="h-7 w-14 rounded-[8px] border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2 text-[0.75rem] text-[var(--reader-ink)]"
-                    />
-                  </label>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={aiBusy}
-                    onClick={() => handleAiAction("translate")}
-                  >
-                    Translate
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={aiBusy}
-                    onClick={() => handleAiAction("summarize")}
-                  >
-                    Summarize
-                  </Button>
-                </fieldset>
-              )}
-            </div>
-          </div>
-        )}
-
-        {noteDraft !== null && (
-          <div className="fixed inset-x-0 bottom-14 z-30 flex justify-center px-4">
-            <form
-              aria-label="Add note"
-              onSubmit={handleSaveNote}
-              className="flex w-full max-w-xl flex-col gap-3 rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-4 text-[var(--reader-ink)] shadow-lg sm:p-5"
-            >
-              {noteDraft.selectedText !== undefined && (
-                <blockquote className="m-0 border-l-2 border-[var(--reader-accent)]/50 pl-3 font-[var(--font-serif)] text-[0.95rem] italic leading-relaxed text-[var(--reader-muted)]">
-                  {noteDraft.selectedText}
-                </blockquote>
-              )}
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="lector-new-note"
-                  className="font-sans text-[0.8125rem] font-medium text-[var(--reader-muted)]"
-                >
-                  Note
-                </label>
-                <Textarea
-                  id="lector-new-note"
-                  rows={3}
-                  value={noteText}
-                  disabled={annotations.busy}
-                  onChange={(event) => setNoteText(event.target.value)}
-                  className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={annotations.busy || noteText.trim() === ""}
-                >
-                  Save note
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={annotations.busy}
-                  onClick={() => {
-                    setNoteDraft(null);
-                    setNoteText("");
+                  onDefine={showAiActions ? () => handleAiAction("define") : undefined}
+                  onExplain={showAiActions ? () => handleAiAction("explain") : undefined}
+                  onTranslate={showAiActions ? () => handleAiAction("translate") : undefined}
+                  onSummarize={showAiActions ? () => handleAiAction("summarize") : undefined}
+                  onCopy={handleCopySelection}
+                  onDismiss={() => {
+                    cancelPendingAutoLookup();
+                    controller.clearSelection();
+                    setDomSelection(null);
                   }}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {vocabDraft !== null && vocabularyEnabled && (
-          <div className="fixed inset-x-0 bottom-14 z-30 flex justify-center px-4">
-            <div className="w-full max-w-xl rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-4 text-[var(--reader-ink)] shadow-lg">
-              <SaveVocabForm
-                initialTerm={vocabDraft.term}
-                initialContext={vocabDraft.context}
-                {...(defaultAiDefinition !== undefined ? { defaultAiDefinition } : {})}
-                bookId={book.publicId}
-                busy={vocabulary.busy}
-                errorMessage={vocabulary.errorMessage}
-                onSave={handleSaveVocab}
-                onCancel={() => setVocabDraft(null)}
-              />
+                />
+              </motion.div>
             </div>
+          )}
+
+          {noteDraft !== null && (
+            <div className="fixed inset-x-0 bottom-14 z-30 flex justify-center px-4">
+              <form
+                ref={noteDraftRef}
+                aria-label="Add note"
+                onSubmit={handleSaveNote}
+                className="flex w-full max-w-xl flex-col gap-3 rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-4 text-[var(--reader-ink)] shadow-lg sm:p-5"
+              >
+                {noteDraft.selectedText !== undefined && (
+                  <blockquote className="m-0 border-l-2 border-[var(--reader-accent)]/50 pl-3 font-[var(--font-serif)] text-[0.95rem] italic leading-relaxed text-[var(--reader-muted)]">
+                    {noteDraft.selectedText}
+                  </blockquote>
+                )}
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="lector-new-note"
+                    className="font-sans text-[0.8125rem] font-medium text-[var(--reader-muted)]"
+                  >
+                    Note
+                  </label>
+                  <Textarea
+                    id="lector-new-note"
+                    rows={3}
+                    value={noteText}
+                    disabled={annotations.busy}
+                    onChange={(event) => setNoteText(event.target.value)}
+                    className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={annotations.busy || noteText.trim() === ""}
+                  >
+                    Save note
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={annotations.busy}
+                    onClick={() => {
+                      setNoteDraft(null);
+                      setNoteText("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {vocabDraft !== null && vocabularyEnabled && (
+            <div className="fixed inset-x-0 bottom-14 z-30 flex justify-center px-4">
+              <div
+                ref={vocabDraftRef}
+                className="w-full max-w-xl rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-4 text-[var(--reader-ink)] shadow-lg"
+              >
+                <SaveVocabForm
+                  initialTerm={vocabDraft.term}
+                  initialContext={vocabDraft.context}
+                  {...(vocabDraft.aiDefinition !== undefined
+                    ? { defaultAiDefinition: vocabDraft.aiDefinition }
+                    : defaultAiDefinition !== undefined
+                      ? { defaultAiDefinition }
+                      : {})}
+                  bookId={book.publicId}
+                  busy={vocabulary.busy}
+                  errorMessage={vocabulary.errorMessage}
+                  onSave={handleSaveVocab}
+                  onCancel={() => setVocabDraft(null)}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop docked unified right sidebar (Lookup / Notes / Review) */}
+        {showSidebarPanel && isDesktopViewport && (
+          <div className="hidden h-full w-[360px] shrink-0 border-l border-[var(--reader-border)] lg:block">
+            <ReaderLookupSidebar
+              open={sidebarOpen}
+              activeTab={sidebarTab}
+              onChangeTab={(nextTab) => {
+                setSidebarTab(nextTab);
+                if (
+                  nextTab === "annotations" &&
+                  annotationsEnabled &&
+                  externalAnnotations === undefined
+                ) {
+                  void annotations.load();
+                }
+                if (nextTab === "review") {
+                  onLoadReview?.(book.publicId);
+                }
+              }}
+              onClose={() => setSidebarOpen(false)}
+              showLookupTab={ai !== undefined}
+              showAnnotationsTab={annotationsEnabled}
+              showReviewTab={onSaveReview !== undefined}
+              lookup={lookupSidebarState}
+              annotationsContent={annotationsPanelNode}
+              reviewContent={reviewPanelNode}
+            />
           </div>
         )}
       </div>
@@ -1220,73 +1821,42 @@ export function ReaderShell(props: ReaderShellProps) {
         </SheetContent>
       </Sheet>
 
-      {/* Overlay Sheet: Annotations */}
-      {annotationsEnabled && (
-        <Sheet open={showAnnotations} onOpenChange={setShowAnnotations}>
-          <SheetContent
-            side="right"
-            style={themeVars}
-            className="w-[min(420px,94vw)] overflow-y-auto border-l border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-          >
-            <SheetHeader>
-              <SheetTitle className="font-display text-[var(--reader-ink)]">Annotations</SheetTitle>
-            </SheetHeader>
-            <div className="mt-4">
-              <AnnotationPanel
-                items={annotations.items}
-                loading={annotations.loading}
-                busy={annotations.busy}
-                errorMessage={annotations.errorMessage}
-                nextCursor={annotations.nextCursor}
-                loadingMore={annotations.loadingMore}
-                onRefresh={() => annotations.load()}
-                onLoadMore={() => annotations.loadMore()}
-                onJumpToAnchor={(annotation) => {
-                  if (annotation.location.kind !== "normalized") {
-                    void controller.goTo(fromContractAnchor(annotation.location));
-                    setShowAnnotations(false);
+      {/* Mobile / tablet overlay Sheet: Unified right sidebar */}
+      {(ai !== undefined || annotationsEnabled || onSaveReview !== undefined) &&
+        !isDesktopViewport && (
+          <Sheet open={showSidebarPanel} onOpenChange={setSidebarOpen}>
+            <SheetContent
+              side="right"
+              style={themeVars}
+              className="w-[min(390px,94vw)] border-l border-[var(--reader-border)] bg-[var(--reader-canvas)] p-0 text-[var(--reader-ink)]"
+            >
+              <ReaderLookupSidebar
+                open={sidebarOpen}
+                activeTab={sidebarTab}
+                onChangeTab={(nextTab) => {
+                  setSidebarTab(nextTab);
+                  if (
+                    nextTab === "annotations" &&
+                    annotationsEnabled &&
+                    externalAnnotations === undefined
+                  ) {
+                    void annotations.load();
+                  }
+                  if (nextTab === "review") {
+                    onLoadReview?.(book.publicId);
                   }
                 }}
-                onUpdateNote={(annotationId, note, baseRevision) =>
-                  annotations.updateAnnotation(annotationId, { note, baseRevision })
-                }
-                onDelete={(annotationId) => annotations.deleteAnnotation(annotationId)}
+                onClose={() => setSidebarOpen(false)}
+                showLookupTab={ai !== undefined}
+                showAnnotationsTab={annotationsEnabled}
+                showReviewTab={onSaveReview !== undefined}
+                lookup={lookupSidebarState}
+                annotationsContent={annotationsPanelNode}
+                reviewContent={reviewPanelNode}
               />
-            </div>
-          </SheetContent>
-        </Sheet>
-      )}
-
-      {/* Overlay Sheet: Book review */}
-      {onSaveReview !== undefined && (
-        <Sheet open={reviewOpen} onOpenChange={setReviewOpen}>
-          <SheetContent
-            side="right"
-            style={themeVars}
-            className="w-[min(420px,94vw)] overflow-y-auto border-l border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-          >
-            <SheetHeader>
-              <SheetTitle className="font-display text-[var(--reader-ink)]">Book review</SheetTitle>
-            </SheetHeader>
-            <div className="mt-4 flex flex-col gap-3">
-              {onLoadReview !== undefined && (
-                <div>
-                  <Button variant="ghost" size="sm" onClick={() => onLoadReview(book.publicId)}>
-                    Load review
-                  </Button>
-                </div>
-              )}
-              <BookReviewCard
-                bookId={book.publicId}
-                initialReview={review}
-                saving={reviewSaving}
-                error={reviewError}
-                onSave={onSaveReview}
-              />
-            </div>
-          </SheetContent>
-        </Sheet>
-      )}
+            </SheetContent>
+          </Sheet>
+        )}
 
       <ReaderShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </section>

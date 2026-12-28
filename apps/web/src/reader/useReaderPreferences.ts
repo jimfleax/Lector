@@ -1,5 +1,6 @@
 import type { ReaderColumnCount } from "@lector/reader-core";
 import { useCallback, useEffect, useState } from "react";
+import { readStoredAutoLookup, writeStoredAutoLookup } from "@/ai/auto-lookup.js";
 import { READER_THEMES, type ReaderThemeId } from "./reader-themes.js";
 
 export const READER_MODE_PREFS_STORAGE_KEY = "lector:reader-mode-prefs:v1";
@@ -156,6 +157,8 @@ export interface UseReaderPreferencesResult {
   readonly setTheme: (theme: ReaderThemeId) => void;
   readonly columnCount: ReaderColumnCount;
   readonly setColumnCount: (columnCount: ReaderColumnCount) => void;
+  readonly autoLookup: boolean;
+  readonly setAutoLookup: (enabled: boolean) => void;
   readonly prefersDark: boolean;
 }
 
@@ -167,6 +170,7 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
   const [columnCount, setColumnCountState] = useState<ReaderColumnCount>(() =>
     readStoredColumnCount(),
   );
+  const [autoLookup, setAutoLookupState] = useState<boolean>(() => readStoredAutoLookup());
 
   useEffect(() => {
     try {
@@ -217,6 +221,11 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     writeStoredColumnCount(nextColumnCount);
   }, []);
 
+  const setAutoLookup = useCallback((enabled: boolean) => {
+    setAutoLookupState(enabled);
+    writeStoredAutoLookup(enabled);
+  }, []);
+
   return {
     readerMode,
     toggleReaderMode,
@@ -227,6 +236,8 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     setTheme,
     columnCount,
     setColumnCount,
+    autoLookup,
+    setAutoLookup,
     prefersDark,
   };
 }

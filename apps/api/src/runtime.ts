@@ -131,7 +131,7 @@ import {
   defaultAllowlistPath,
   loadAiAllowlistFromFile,
 } from "./ai/allowlist-loader.js";
-import { WaterfallAiClient } from "./ai/waterfall-client.js";
+import { ModelCooldownTracker, WaterfallAiClient } from "./ai/waterfall-client.js";
 import {
   type CatalogProviderAdapter,
   createDoabOapenAdapter,
@@ -1765,6 +1765,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   let cachedMongoDeletionJobRepo: DeletionJobRepository | undefined;
   let cachedMongoDeletionExecutor: AccountDeletionExecutorPort | undefined;
   const aiCircuitBreaker = deps.aiCircuitBreaker ?? new AiCircuitBreaker();
+  const aiModelCooldownTracker = new ModelCooldownTracker();
   let cachedTokenService: { secret: string; service: SessionTokenService } | undefined;
   let cachedVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
   let cachedDesktopVerifier: { clientId: string; verifier: GoogleIdTokenVerifier } | undefined;
@@ -2286,6 +2287,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
           CLOUDFLARE_AI_API_TOKEN: config.cloudflareAiApiToken,
         },
         now: () => clock.now(),
+        cooldownTracker: aiModelCooldownTracker,
       });
 
     let cacheRepo = deps.aiCacheRepo;

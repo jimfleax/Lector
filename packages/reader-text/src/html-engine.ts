@@ -16,6 +16,9 @@ import {
   type ReaderPresentationSettings,
   type ReaderSelection,
   type SelectableReaderEngine,
+  type SelectionViewportRect,
+  DEFAULT_SELECTION_CONTEXT_CHARS,
+  extractSurroundingContext,
   resolveReaderTheme,
   sanitizeFontFamily,
 } from "@lector/reader-core";
@@ -214,6 +217,51 @@ export class HtmlReaderEngine implements SelectableReaderEngine {
 
   async getSelection(): Promise<ReaderSelection | null> {
     return this.currentSelection;
+  }
+
+  /**
+   * Records a selection in the sanitized HTML document (host DOM cannot inspect
+   * the empty-sandbox `sandbox=""` iframe per ADR 0010).
+   */
+  setSelection(
+    startOffset: number,
+    endOffset: number,
+    rect?: SelectionViewportRect,
+  ): ReaderSelection | null {
+    if (this.plainText === null) {
+      this.currentSelection = null;
+      return null;
+    }
+    const start = clampOffset(startOffset, this.plainText.length);
+    const end = Math.max(start, clampOffset(endOffset, this.plainText.length));
+    if (start === end) {
+      this.currentSelection = null;
+      this.emit({ type: "selectionchange", selection: null });
+      return null;
+    }
+    const quote = buildTextQuoteAnchor(this.plainText, start, end);
+    const context = extractSurroundingContext(
+      this.plainText,
+      start,
+      end,
+      DEFAULT_SELECTION_CONTEXT_CHARS,
+    );
+    const locator = this.buildLocator(start, end, this.currentSelector);
+    if (!locator) {
+      return null;
+    }
+    const prefix = context.prefix ?? quote.prefix;
+    const suffix = context.suffix ?? quote.suffix;
+    const selection: ReaderSelection = {
+      locator,
+      text: quote.exact,
+      ...(prefix !== undefined ? { prefix } : {}),
+      ...(suffix !== undefined ? { suffix } : {}),
+      ...(rect !== undefined ? { rect } : {}),
+    };
+    this.currentSelection = selection;
+    this.emit({ type: "selectionchange", selection });
+    return selection;
   }
 
   async applyPresentation(settings: ReaderPresentationSettings): Promise<void> {

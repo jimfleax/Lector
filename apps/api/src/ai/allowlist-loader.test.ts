@@ -62,16 +62,14 @@ afterEach(() => {
 });
 
 describe("allowlist-loader", () => {
-  it("loads and validates the real config/ai-allowlist.json with all 5 waterfall entries", () => {
+  it("loads and validates the real config/ai-allowlist.json with the 3 Google AI Studio waterfall entries", () => {
     const allowlist = loadAiAllowlistFromFile(defaultAllowlistPath(), VALID_NOW);
     expect(allowlist.schemaVersion).toBe(1);
-    expect(allowlist.policyVersion).toBe("2026-12-28.v2");
+    expect(allowlist.policyVersion).toBe("2026-12-29.v3");
     expect(allowlist.entries.map((entry) => entry.modelId)).toEqual([
-      "gemma-4-31b-it",
-      "gemma-4-26b-a4b-it",
       "gemini-3.5-flash-lite",
-      "mistral-small-latest",
-      "@cf/mistralai/mistral-small-3.1-24b-instruct",
+      "gemini-3.1-flash-lite",
+      "gemma-4-26b-a4b-it",
     ]);
   });
 
@@ -105,8 +103,8 @@ describe("allowlist-loader", () => {
   it("creates a static AiAllowlistProvider exposing policyVersion and eligible entries", () => {
     const allowlist = loadAiAllowlistFromFile(defaultAllowlistPath(), VALID_NOW);
     const provider = createStaticAiAllowlistProvider(allowlist);
-    expect(provider.policyVersion).toBe("2026-12-28.v2");
-    expect(provider.getEligibleEntries("define", VALID_NOW)).toHaveLength(5);
+    expect(provider.policyVersion).toBe("2026-12-29.v3");
+    expect(provider.getEligibleEntries("define", VALID_NOW)).toHaveLength(3);
     expect(provider.getEligibleEntries("define", new Date("2027-02-01T00:00:00.000Z"))).toEqual([]);
   });
 

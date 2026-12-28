@@ -1,0 +1,601 @@
+import type { AiResponseData, AiTask } from "@lector/contracts";
+import {
+  BookOpenText,
+  BookmarkPlus,
+  Check,
+  Copy,
+  Highlighter,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  X,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
+import type { AiStructuredError } from "@/ai/api.js";
+import {
+  TRANSLATE_LANGUAGE_OPTIONS,
+  formatAiOutputBlocks,
+  truncateSelectionQuote,
+} from "@/ai/auto-lookup.js";
+import type { PendingAiConsent } from "@/ai/useAi.js";
+import { Badge } from "@/components/ui/badge.js";
+import { Button } from "@/components/ui/button.js";
+import { Separator } from "@/components/ui/separator.js";
+import { Switch } from "@/components/ui/switch.js";
+import { cn } from "@/lib/utils.js";
+
+export type ReaderSidebarTab = "lookup" | "annotations" | "review";
+
+export interface ReaderLookupState {
+  readonly selectedText: string | null;
+  readonly activeTask: AiTask;
+  readonly translateLanguage: string;
+  readonly result: AiResponseData | null;
+  readonly streamingText?: string | undefined;
+  readonly error: AiStructuredError | null;
+  readonly loading: boolean;
+  readonly pendingConsent: PendingAiConsent | null;
+  readonly acceptedConsentVersion: string | null;
+  readonly autoLookup: boolean;
+  readonly onChangeAutoLookup: (enabled: boolean) => void;
+  readonly onSelectTask: (task: AiTask) => void;
+  readonly onChangeTranslateLanguage: (language: string) => void;
+  readonly onConfirmConsent: () => void;
+  readonly onCancelConsent: () => void;
+  readonly onRevokeConsent?: (() => void) | undefined;
+  readonly onRetry?: (() => void) | undefined;
+  readonly onCancelLoading?: (() => void) | undefined;
+  readonly onSaveWord?: ((term: string, aiDefinition?: string) => void) | undefined;
+  readonly onCopyOutput?: ((text: string) => void) | undefined;
+}
+
+export interface ReaderLookupSidebarProps {
+  readonly open: boolean;
+  readonly activeTab: ReaderSidebarTab;
+  readonly onChangeTab: (tab: ReaderSidebarTab) => void;
+  readonly onClose: () => void;
+  readonly showLookupTab: boolean;
+  readonly showAnnotationsTab: boolean;
+  readonly showReviewTab: boolean;
+  readonly lookup?: ReaderLookupState | undefined;
+  readonly annotationsContent?: ReactNode;
+  readonly reviewContent?: ReactNode;
+  readonly className?: string | undefined;
+}
+
+const LOOKUP_TASKS: ReadonlyArray<{ readonly id: AiTask; readonly label: string }> = [
+  { id: "define", label: "Define" },
+  { id: "explain", label: "Explain" },
+  { id: "translate", label: "Translate" },
+  { id: "summarize", label: "Summarize" },
+];
+
+function getCacheBadge(result: AiResponseData): {
+  readonly label: string;
+  readonly variant: "accent" | "neutral" | "success";
+} {
+  if (result.cacheTier === "client_idb") {
+    return { label: "local cache", variant: "accent" };
+  }
+  if (result.cacheTier === "server_shared") {
+    return { label: "shared cache", variant: "neutral" };
+  }
+  if (result.cacheTier === "server_private") {
+    return { label: "private cache", variant: "neutral" };
+  }
+  if (result.cacheHit) {
+    return {
+      label: result.cacheScope === "shared_public" ? "shared cache" : "private cache",
+      variant: "neutral",
+    };
+  }
+  return { label: "live", variant: "success" };
+}
+
+function getFriendlyErrorMessage(error: AiStructuredError): string {
+  if (error.status === 429) {
+    return error.retryAfterSeconds !== undefined
+      ? `Daily lookup limit reached. Try again in ${error.retryAfterSeconds}s.`
+      : "Daily lookup limit reached. You can keep reading and highlighting normally.";
+  }
+  if (error.status === 503) {
+    return "Lookup service is temporarily unavailable. Highlighting and notes still work.";
+  }
+  if (error.status === 0) {
+    return "You appear to be offline. Cached definitions still open instantly.";
+  }
+  return error.message;
+}
+
+function AiProseContent({ text }: { readonly text: string }) {
+  const blocks = formatAiOutputBlocks(text);
+  if (blocks.length === 0) {
+    return null;
+  }
+  const seenKeys = new Map<string, number>();
+  const nextKey = (base: string): string => {
+    const count = (seenKeys.get(base) ?? 0) + 1;
+    seenKeys.set(base, count);
+    return `${base}#${count}`;
+  };
+  return (
+    <div className="flex flex-col gap-3 text-[0.9375rem] leading-[1.65] text-[var(--reader-ink)]">
+      {blocks.map((block) => {
+        if (block.kind === "heading") {
+          return (
+            <h4
+              key={nextKey(`h:${block.text}`)}
+              className="m-0 pt-1 font-sans text-[0.75rem] font-semibold uppercase tracking-[0.06em] text-[var(--reader-muted)]"
+            >
+              {block.text}
+            </h4>
+          );
+        }
+        if (block.kind === "bullet") {
+          const listKey = nextKey(`ul:${block.items.join("|")}`);
+          return (
+            <ul key={listKey} className="m-0 flex list-disc flex-col gap-1.5 pl-5">
+              {block.items.map((item) => (
+                <li
+                  key={nextKey(`li:${listKey}:${item}`)}
+                  className="font-sans text-[0.875rem] leading-relaxed"
+                >
+                  {item}
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <p
+            key={nextKey(`p:${block.text}`)}
+            className="m-0 font-display text-[1rem] leading-[1.65]"
+          >
+            {block.text}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ReaderLookupPanelBody({ lookup }: { readonly lookup: ReaderLookupState }) {
+  const [copied, setCopied] = useState(false);
+
+  const hasSelection = lookup.selectedText !== null && lookup.selectedText.trim() !== "";
+  const activeResultMatchesTask =
+    lookup.result !== null && lookup.result.task === lookup.activeTask;
+  const cacheBadge = lookup.result !== null ? getCacheBadge(lookup.result) : null;
+
+  const handleCopy = () => {
+    if (!lookup.result) {
+      return;
+    }
+    const text = lookup.result.outputText;
+    if (lookup.onCopyOutput) {
+      lookup.onCopyOutput(text);
+    } else if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
+  return (
+    <div className="flex h-full flex-col gap-4 font-sans text-[var(--reader-ink)]">
+      {/* Auto-lookup preference toggle */}
+      <div className="flex items-center justify-between gap-3 rounded-[12px] bg-[var(--reader-surface)] px-3 py-2.5">
+        <div className="flex flex-col gap-0.5">
+          <label
+            htmlFor="sidebar-auto-lookup"
+            className="cursor-pointer text-[0.8125rem] font-medium text-[var(--reader-ink)]"
+          >
+            Auto-lookup on select
+          </label>
+          <span className="text-[0.6875rem] text-[var(--reader-muted)]">
+            Defines words or explains passages automatically
+          </span>
+        </div>
+        <Switch
+          id="sidebar-auto-lookup"
+          checked={lookup.autoLookup}
+          onCheckedChange={lookup.onChangeAutoLookup}
+        />
+      </div>
+
+      {/* Selected excerpt + task controls */}
+      {hasSelection && lookup.selectedText !== null ? (
+        <div className="flex flex-col gap-3">
+          <blockquote className="m-0 border-l-2 border-[var(--reader-accent)]/60 pl-3 font-display text-[1.0625rem] italic leading-snug text-[var(--reader-ink)]">
+            {truncateSelectionQuote(lookup.selectedText, 240)}
+          </blockquote>
+
+          <div
+            role="tablist"
+            aria-label="Lookup mode"
+            className="flex gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+          >
+            {LOOKUP_TASKS.map((task) => {
+              const selected = lookup.activeTask === task.id;
+              return (
+                <button
+                  key={task.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  disabled={lookup.loading}
+                  onClick={() => lookup.onSelectTask(task.id)}
+                  className={cn(
+                    "flex-1 cursor-pointer rounded-[8px] border-0 px-2 py-1.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)] disabled:opacity-50",
+                    selected
+                      ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
+                      : "bg-transparent text-[var(--reader-muted)] hover:text-[var(--reader-ink)]",
+                  )}
+                >
+                  {task.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {lookup.activeTask === "translate" && (
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="sidebar-translate-lang"
+                className="text-[0.75rem] font-medium text-[var(--reader-muted)]"
+              >
+                Translate to
+              </label>
+              <select
+                id="sidebar-translate-lang"
+                value={lookup.translateLanguage}
+                disabled={lookup.loading}
+                onChange={(event) => lookup.onChangeTranslateLanguage(event.target.value)}
+                className="h-8 rounded-[9px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2.5 text-[0.8125rem] text-[var(--reader-ink)] outline-none focus-visible:border-[var(--reader-accent)]"
+              >
+                {TRANSLATE_LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-col items-start gap-2 rounded-[14px] border border-dashed border-[var(--reader-border)] bg-[var(--reader-surface)]/50 p-4">
+          <BookOpenText
+            className="size-4 text-[var(--reader-accent)]"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <p className="m-0 text-[0.875rem] leading-relaxed text-[var(--reader-muted)]">
+            Select a word or sentence in the book to see its contextual definition or explanation
+            here.
+          </p>
+        </div>
+      )}
+
+      {/* One-time remembered inline consent prompt */}
+      {lookup.pendingConsent !== null && !lookup.loading && (
+        <section
+          aria-label="AI lookup disclosure"
+          className="flex flex-col gap-3 rounded-[14px] border border-[var(--reader-accent-ring)] bg-[var(--reader-accent-soft)]/50 p-3.5"
+        >
+          <div className="flex items-center gap-2">
+            <ShieldCheck
+              className="size-4 shrink-0 text-[var(--reader-accent)]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span className="text-[0.8125rem] font-semibold text-[var(--reader-ink)]">
+              Enable contextual lookup
+            </span>
+          </div>
+          <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--reader-muted)]">
+            {lookup.pendingConsent.retentionDisclosure}
+          </p>
+          {lookup.pendingConsent.disclosureWarnings.length > 0 && (
+            <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[0.75rem] text-[var(--reader-muted)]">
+              {lookup.pendingConsent.disclosureWarnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={lookup.onConfirmConsent}
+              className="rounded-[9px]"
+            >
+              Allow &amp; look up
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={lookup.onCancelConsent}
+              className="rounded-[9px]"
+            >
+              Not now
+            </Button>
+          </div>
+          <span className="text-[0.6875rem] text-[var(--reader-muted)]">
+            Remembered for this policy version — you can revoke anytime below.
+          </span>
+        </section>
+      )}
+
+      {/* Loading / live streaming state */}
+      {lookup.loading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-col gap-3 rounded-[14px] bg-[var(--reader-surface)] p-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-[var(--reader-muted)]">
+              <Sparkles
+                className="size-3.5 animate-pulse text-[var(--reader-accent)]"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              {lookup.streamingText && lookup.streamingText.length > 0
+                ? lookup.activeTask === "define"
+                  ? "Defining…"
+                  : lookup.activeTask === "translate"
+                    ? "Translating…"
+                    : lookup.activeTask === "summarize"
+                      ? "Summarizing…"
+                      : "Explaining…"
+                : lookup.activeTask === "define"
+                  ? "Finding definition…"
+                  : lookup.activeTask === "translate"
+                    ? "Translating excerpt…"
+                    : lookup.activeTask === "summarize"
+                      ? "Summarizing passage…"
+                      : "Explaining in context…"}
+            </span>
+            {lookup.onCancelLoading && (
+              <button
+                type="button"
+                onClick={lookup.onCancelLoading}
+                className="cursor-pointer border-0 bg-transparent p-0 text-[0.75rem] text-[var(--reader-muted)] underline-offset-2 hover:text-[var(--reader-ink)] hover:underline"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+          {lookup.streamingText && lookup.streamingText.length > 0 ? (
+            <div className="relative">
+              <AiProseContent text={lookup.streamingText} />
+              <span
+                aria-hidden="true"
+                className="mt-1 inline-block h-3.5 w-1.5 animate-pulse rounded-[2px] bg-[var(--reader-accent)] align-middle"
+              />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <div className="h-3.5 w-11/12 animate-pulse rounded-full bg-[var(--reader-border)]/70" />
+              <div className="h-3.5 w-4/5 animate-pulse rounded-full bg-[var(--reader-border)]/50" />
+              <div className="h-3.5 w-2/3 animate-pulse rounded-full bg-[var(--reader-border)]/40" />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Non-blocking error / offline / quota state */}
+      {lookup.error !== null && !lookup.loading && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--destructive)]/25 bg-[var(--destructive-soft)]/70 p-3.5 text-[var(--reader-ink)]"
+        >
+          <p className="m-0 text-[0.8125rem] leading-relaxed">
+            {getFriendlyErrorMessage(lookup.error)}
+          </p>
+          {lookup.onRetry && (
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={lookup.onRetry}
+                className="h-7 gap-1.5 rounded-[8px] px-2.5 text-[0.75rem]"
+              >
+                <RotateCcw className="size-3" strokeWidth={1.75} aria-hidden="true" />
+                Retry
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Result prose */}
+      {lookup.result !== null && !lookup.loading && lookup.pendingConsent === null && (
+        <section
+          aria-label="AI lookup result"
+          className={cn(
+            "flex flex-col gap-3 rounded-[14px] bg-[var(--reader-surface)] p-4",
+            !activeResultMatchesTask && "opacity-75",
+          )}
+        >
+          <header className="flex items-center justify-between gap-2">
+            <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-[var(--reader-muted)]">
+              {lookup.result.task}
+            </span>
+            {cacheBadge && <Badge variant={cacheBadge.variant}>{cacheBadge.label}</Badge>}
+          </header>
+
+          <AiProseContent text={lookup.result.outputText} />
+
+          <Separator className="bg-[var(--reader-border)]" />
+
+          <footer className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[0.6875rem] tabular-nums text-[var(--reader-muted)]">
+              {lookup.result.remainingDailyForTask !== undefined
+                ? `${lookup.result.remainingDailyForTask} left today`
+                : "Context-aware"}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleCopy}
+                className="h-7 gap-1 rounded-[8px] px-2 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)]"
+              >
+                {copied ? (
+                  <Check className="size-3" strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <Copy className="size-3" strokeWidth={1.75} aria-hidden="true" />
+                )}
+                <span>{copied ? "Copied" : "Copy"}</span>
+              </Button>
+              {lookup.onSaveWord && hasSelection && lookup.selectedText !== null && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    lookup.onSaveWord?.(
+                      lookup.selectedText ?? "",
+                      lookup.result?.task === "define" ? lookup.result.outputText : undefined,
+                    )
+                  }
+                  className="h-7 gap-1 rounded-[8px] px-2.5 text-[0.75rem]"
+                >
+                  <BookmarkPlus className="size-3" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Save word</span>
+                </Button>
+              )}
+            </div>
+          </footer>
+        </section>
+      )}
+
+      {/* Remembered consent status footer */}
+      {lookup.acceptedConsentVersion !== null && lookup.onRevokeConsent && (
+        <div className="mt-auto flex items-center justify-between border-t border-[var(--reader-border)] pt-3 text-[0.6875rem] text-[var(--reader-muted)]">
+          <span>Contextual lookup enabled</span>
+          <button
+            type="button"
+            onClick={lookup.onRevokeConsent}
+            className="cursor-pointer border-0 bg-transparent p-0 text-[0.6875rem] text-[var(--reader-muted)] underline-offset-2 hover:text-[var(--reader-ink)] hover:underline"
+          >
+            Revoke
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ReaderLookupSidebar({
+  open,
+  activeTab,
+  onChangeTab,
+  onClose,
+  showLookupTab,
+  showAnnotationsTab,
+  showReviewTab,
+  lookup,
+  annotationsContent,
+  reviewContent,
+  className,
+}: ReaderLookupSidebarProps) {
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <aside
+      aria-label={
+        activeTab === "lookup"
+          ? "Lookup sidebar"
+          : activeTab === "annotations"
+            ? "Annotations sidebar"
+            : "Book review sidebar"
+      }
+      className={cn(
+        "flex h-full min-h-0 flex-col bg-[var(--reader-canvas)] text-[var(--reader-ink)]",
+        className,
+      )}
+    >
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--reader-border)] px-3 py-2.5">
+        <nav aria-label="Sidebar panels" className="flex min-w-0 items-center gap-1">
+          {showLookupTab && (
+            <button
+              type="button"
+              aria-pressed={activeTab === "lookup"}
+              onClick={() => onChangeTab("lookup")}
+              className={cn(
+                "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border-0 px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
+                activeTab === "lookup"
+                  ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
+                  : "bg-transparent text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]",
+              )}
+            >
+              <Sparkles className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Lookup</span>
+            </button>
+          )}
+          {showAnnotationsTab && (
+            <button
+              type="button"
+              aria-pressed={activeTab === "annotations"}
+              onClick={() => onChangeTab("annotations")}
+              className={cn(
+                "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border-0 px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
+                activeTab === "annotations"
+                  ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
+                  : "bg-transparent text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]",
+              )}
+            >
+              <Highlighter className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Notes</span>
+            </button>
+          )}
+          {showReviewTab && (
+            <button
+              type="button"
+              aria-pressed={activeTab === "review"}
+              onClick={() => onChangeTab("review")}
+              className={cn(
+                "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border-0 px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
+                activeTab === "review"
+                  ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
+                  : "bg-transparent text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]",
+              )}
+            >
+              <Star className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Review</span>
+            </button>
+          )}
+        </nav>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Close sidebar"
+          onClick={onClose}
+          className="size-8 shrink-0 rounded-[9px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]"
+        >
+          <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {activeTab === "lookup" && lookup ? (
+          <ReaderLookupPanelBody lookup={lookup} />
+        ) : activeTab === "annotations" ? (
+          annotationsContent
+        ) : activeTab === "review" ? (
+          reviewContent
+        ) : null}
+      </div>
+    </aside>
+  );
+}

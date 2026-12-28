@@ -20,8 +20,13 @@ import {
   type SelectableReaderEngine,
   type TocItem,
   adaptPresentationForColumnChange,
+  applyHighlightMarksToRoot,
+  DEFAULT_SELECTION_CONTEXT_CHARS,
+  extractSelectionContextFromDomText,
+  extractSurroundingContext,
   getColumnLayoutScale,
   getEffectiveColumnCount,
+  normalizeViewportRect,
   resolveReaderTheme,
   sanitizeFontFamily,
 } from "@lector/reader-core";
@@ -96,7 +101,55 @@ interface KeyEventLike {
   preventDefault(): void;
 }
 
+interface DomRectLike {
+  readonly top: number;
+  readonly left: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface DomNodeLike {
+  readonly nodeType?: number | undefined;
+  readonly tagName?: string | undefined;
+  readonly textContent?: string | null | undefined;
+  readonly parentElement?: DomNodeLike | null | undefined;
+  readonly parentNode?: DomNodeLike | null | undefined;
+  readonly ownerDocument?: unknown;
+}
+
+interface DomRangeLike {
+  readonly collapsed?: boolean | undefined;
+  readonly commonAncestorContainer?: DomNodeLike | null | undefined;
+  readonly startContainer?: DomNodeLike | null | undefined;
+  readonly startOffset?: number | undefined;
+  readonly endContainer?: DomNodeLike | null | undefined;
+  readonly endOffset?: number | undefined;
+  getBoundingClientRect?(): DomRectLike;
+  selectNodeContents?(node: DomNodeLike): void;
+  setStart?(node: DomNodeLike, offset: number): void;
+  setEnd?(node: DomNodeLike, offset: number): void;
+  toString(): string;
+}
+
+interface DomSelectionLike {
+  readonly isCollapsed?: boolean | undefined;
+  readonly rangeCount?: number | undefined;
+  getRangeAt?(index: number): DomRangeLike;
+  toString(): string;
+  removeAllRanges?(): void;
+}
+
 interface IframeDocLike extends FontCapableDocumentLike {
+  readonly body?: DomNodeLike | null | undefined;
+  readonly defaultView?:
+    | {
+        readonly FontFace?: FontFaceCtorLike | undefined;
+        readonly frameElement?: { getBoundingClientRect?(): DomRectLike } | null | undefined;
+      }
+    | null
+    | undefined;
+  getSelection?(): DomSelectionLike | null;
+  createRange?(): DomRangeLike;
   addEventListener?(type: string, listener: (event: KeyEventLike) => void): void;
   removeEventListener?(type: string, listener: (event: KeyEventLike) => void): void;
 }
@@ -118,6 +171,7 @@ interface PaginatorRuntimeLike {
 }
 
 interface GlobalWindowLike {
+  readonly CustomEvent?: new (type: string) => Event;
   readonly KeyboardEvent?: new (
     type: string,
     init: {
@@ -131,7 +185,7 @@ interface GlobalWindowLike {
       cancelable?: boolean | undefined;
     },
   ) => KeyEventLike;
-  dispatchEvent?(event: KeyEventLike): boolean;
+  dispatchEvent?(event: Event | KeyEventLike): boolean;
 }
 
 export interface FoliateEpubEngineOptions {
@@ -234,9 +288,18 @@ export function resolvePaginatorLayoutAttrs(
 
 function buildPresentationCss(settings: ReaderPresentationSettings): string {
   const decls: string[] = [];
-  if (settings.theme !== undefined) {
-    const palette = resolveReaderTheme(settings.theme);
-    decls.push(`color: ${palette.ink};`, `background-color: ${palette.canvas};`);
+  const rules: string[] = [];
+  const palette = settings.theme !== undefined ? resolveReaderTheme(settings.theme) : null;
+  if (palette !== null) {
+    // foliate-js sets `doc.body.style.background = 'none'` inline on load and reads
+    // `--theme-bg-color` from `doc.documentElement` inside `#replaceBackground()`.
+    rules.push(
+      `:root, html { --theme-bg-color: ${palette.canvas}; color-scheme: ${palette.isDark ? "dark" : "light"}; background-color: ${palette.canvas} !important; color: ${palette.ink} !important; }`,
+    );
+    decls.push(
+      `color: ${palette.ink} !important;`,
+      `background-color: ${palette.canvas} !important;`,
+    );
   }
   const safeFont = sanitizeFontFamily(settings.fontFamily);
   if (safeFont) {
@@ -254,9 +317,16 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
   if (settings.textAlign === "left" || settings.textAlign === "justify") {
     decls.push(`text-align: ${settings.textAlign};`);
   }
-  const rules: string[] = [];
   if (decls.length > 0) {
     rules.push(`body { ${decls.join(" ")} }`);
+  }
+  if (palette !== null) {
+    // Override embedded EPUB stylesheets that hardcode dark text or white backgrounds,
+    // while keeping `<mark data-lector-highlight-id>` untouched.
+    rules.push(
+      `body p, body div, body span, body li, body blockquote, body section, body article, body h1, body h2, body h3, body h4, body h5, body h6, body dt, body dd, body figcaption, body td, body th { color: ${palette.ink} !important; background-color: transparent !important; }`,
+      `body a, body a:link, body a:visited { color: ${palette.accent} !important; }`,
+    );
   }
   if (safeFont) {
     // Override embedded EPUB stylesheets on common text containers while leaving
@@ -265,6 +335,9 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
       `body p, body div, body span, body li, body blockquote, body section, body article, body h1, body h2, body h3, body h4, body h5, body h6 { font-family: "${safeFont}" !important; }`,
     );
   }
+  rules.push(
+    "mark[data-lector-highlight-id] { color: inherit !important; border-radius: 2px; padding: 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }",
+  );
   return rules.join(" ");
 }
 
@@ -288,6 +361,8 @@ export class FoliateEpubEngine
   private relocateListener: ((event: Event) => void) | null = null;
   private loadListener: ((event: Event) => void) | null = null;
   private iframeKeydownCleanup: (() => void) | null = null;
+  private iframeSelectionCleanup: (() => void) | null = null;
+  private iframePointerCleanup: (() => void) | null = null;
   private reflowRafId: number | null = null;
   private readonly registeredFonts = new Map<
     string,
@@ -483,9 +558,18 @@ export class FoliateEpubEngine
           if (gen !== this.openGeneration) return;
           this.iframeKeydownCleanup?.();
           this.iframeKeydownCleanup = null;
-          const detail = (event as CustomEvent<{ doc?: IframeDocLike }>).detail;
+          this.iframeSelectionCleanup?.();
+          this.iframeSelectionCleanup = null;
+          this.iframePointerCleanup?.();
+          this.iframePointerCleanup = null;
+          const detail = (event as CustomEvent<{ doc?: IframeDocLike; index?: number }>).detail;
           const doc = detail?.doc;
           if (!doc) return;
+          const sectionIndex =
+            typeof detail?.index === "number" && Number.isFinite(detail.index)
+              ? detail.index
+              : this.resolveCurrentSpineIndex();
+          this.applyDecorationsToDoc(doc, sectionIndex);
           if (this.registeredFonts.size > 0) {
             void this.registerStoredFontsInDoc(doc).then((loadedAny) => {
               if (loadedAny && gen === this.openGeneration) {
@@ -520,6 +604,59 @@ export class FoliateEpubEngine
           doc.addEventListener("keydown", forwardKey);
           this.iframeKeydownCleanup = () => {
             doc.removeEventListener?.("keydown", forwardKey);
+          };
+
+          const forwardOutsidePointerDown = () => {
+            const win = (globalThis as { window?: GlobalWindowLike }).window;
+            if (!win || typeof win.dispatchEvent !== "function") {
+              return;
+            }
+            const evt =
+              typeof win.CustomEvent === "function"
+                ? new win.CustomEvent("lector-reader-iframe-pointerdown")
+                : new Event("lector-reader-iframe-pointerdown");
+            win.dispatchEvent(evt);
+          };
+          doc.addEventListener(
+            "pointerdown",
+            forwardOutsidePointerDown as (event: KeyEventLike) => void,
+          );
+          this.iframePointerCleanup = () => {
+            doc.removeEventListener?.(
+              "pointerdown",
+              forwardOutsidePointerDown as (event: KeyEventLike) => void,
+            );
+          };
+
+          const readSelectionFromDoc = () => {
+            if (gen !== this.openGeneration || !this.archive) return;
+            this.syncIframeSelection(doc, sectionIndex);
+          };
+          let selectionTimer: ReturnType<typeof setTimeout> | null = null;
+          const scheduleSelectionRead = () => {
+            if (selectionTimer !== null) {
+              clearTimeout(selectionTimer);
+            }
+            selectionTimer = setTimeout(() => {
+              selectionTimer = null;
+              readSelectionFromDoc();
+            }, 0);
+          };
+          const selectionEvents = ["mouseup", "pointerup", "touchend", "keyup"] as const;
+          for (const evtName of selectionEvents) {
+            doc.addEventListener(evtName, scheduleSelectionRead as (event: KeyEventLike) => void);
+          }
+          this.iframeSelectionCleanup = () => {
+            if (selectionTimer !== null) {
+              clearTimeout(selectionTimer);
+              selectionTimer = null;
+            }
+            for (const evtName of selectionEvents) {
+              doc.removeEventListener?.(
+                evtName,
+                scheduleSelectionRead as (event: KeyEventLike) => void,
+              );
+            }
           };
         };
 
@@ -606,11 +743,143 @@ export class FoliateEpubEngine
     });
   }
 
+  private resolveCurrentSpineIndex(): number {
+    if (!this.archive || !this.currentLocation || this.currentLocation.native.kind !== "epub") {
+      return 0;
+    }
+    const href = this.currentLocation.native.href;
+    if (!href) {
+      return 0;
+    }
+    const idx = this.archive.spine.findIndex((item) => item.href === href);
+    return Math.max(idx, 0);
+  }
+
+  private extractIframeContext(
+    doc: IframeDocLike,
+    range: DomRangeLike,
+    sectionIndex: number,
+    selectedText: string,
+  ): { prefix?: string | undefined; suffix?: string | undefined } {
+    const blockTags = new Set([
+      "P",
+      "DIV",
+      "LI",
+      "BLOCKQUOTE",
+      "SECTION",
+      "ARTICLE",
+      "H1",
+      "H2",
+      "H3",
+      "H4",
+      "H5",
+      "H6",
+      "BODY",
+    ]);
+    let node: DomNodeLike | null | undefined = range.commonAncestorContainer;
+    while (node && !(node.tagName && blockTags.has(node.tagName.toUpperCase()))) {
+      node = node.parentElement ?? node.parentNode ?? null;
+    }
+    const scope = node ?? doc.body ?? null;
+    if (
+      scope &&
+      typeof doc.createRange === "function" &&
+      range.startContainer &&
+      range.endContainer &&
+      typeof range.startOffset === "number" &&
+      typeof range.endOffset === "number"
+    ) {
+      try {
+        const beforeRange = doc.createRange();
+        beforeRange.selectNodeContents?.(scope);
+        beforeRange.setEnd?.(range.startContainer, range.startOffset);
+        const afterRange = doc.createRange();
+        afterRange.selectNodeContents?.(scope);
+        afterRange.setStart?.(range.endContainer, range.endOffset);
+        return extractSelectionContextFromDomText(
+          beforeRange.toString(),
+          afterRange.toString(),
+          DEFAULT_SELECTION_CONTEXT_CHARS,
+        );
+      } catch {
+        // Fall through to plainText lookup.
+      }
+    }
+    const plainText = this.archive?.spine[sectionIndex]?.plainText ?? "";
+    const pos = plainText.indexOf(selectedText);
+    if (pos >= 0) {
+      return extractSurroundingContext(
+        plainText,
+        pos,
+        pos + selectedText.length,
+        DEFAULT_SELECTION_CONTEXT_CHARS,
+      );
+    }
+    return {};
+  }
+
+  private syncIframeSelection(doc: IframeDocLike, sectionIndex: number): void {
+    const sel = doc.getSelection?.();
+    if (!sel || sel.isCollapsed || (sel.rangeCount ?? 0) === 0) {
+      if (this.currentSelection !== null) {
+        this.currentSelection = null;
+        this.emit({ type: "selectionchange", selection: null });
+      }
+      return;
+    }
+    const text = sel.toString().trim();
+    if (text === "") {
+      if (this.currentSelection !== null) {
+        this.currentSelection = null;
+        this.emit({ type: "selectionchange", selection: null });
+      }
+      return;
+    }
+    const range = sel.getRangeAt?.(0);
+    const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect?.();
+    const rect = range?.getBoundingClientRect
+      ? normalizeViewportRect(
+          range.getBoundingClientRect(),
+          frameRect?.left ?? 0,
+          frameRect?.top ?? 0,
+        )
+      : undefined;
+    const context = range ? this.extractIframeContext(doc, range, sectionIndex, text) : {};
+    const baseLocator = this.currentLocation ?? this.buildLocator(sectionIndex, 0);
+    const quote = {
+      exact: text,
+      ...(context.prefix !== undefined ? { prefix: context.prefix } : {}),
+      ...(context.suffix !== undefined ? { suffix: context.suffix } : {}),
+    };
+    const native: EpubAnchorPayload =
+      baseLocator.native.kind === "epub"
+        ? { ...baseLocator.native, textQuote: quote }
+        : { kind: "epub", progression: baseLocator.progression, textQuote: quote };
+    const locator: ReaderLocator = {
+      ...baseLocator,
+      native,
+      quote,
+    };
+    const selection: ReaderSelection = {
+      locator,
+      text,
+      ...(context.prefix !== undefined ? { prefix: context.prefix } : {}),
+      ...(context.suffix !== undefined ? { suffix: context.suffix } : {}),
+      ...(rect !== undefined ? { rect } : {}),
+    };
+    this.currentSelection = selection;
+    this.emit({ type: "selectionchange", selection });
+  }
+
   async close(): Promise<void> {
     this.openGeneration += 1;
     this.cancelReflowProgressSync();
     this.iframeKeydownCleanup?.();
     this.iframeKeydownCleanup = null;
+    this.iframeSelectionCleanup?.();
+    this.iframeSelectionCleanup = null;
+    this.iframePointerCleanup?.();
+    this.iframePointerCleanup = null;
     if (this.foliateView) {
       if (this.relocateListener && this.foliateView.removeEventListener) {
         this.foliateView.removeEventListener("relocate", this.relocateListener);
@@ -810,13 +1079,66 @@ export class FoliateEpubEngine
       if (css) this.foliateView.setStyles(css);
     }
     this.syncPaginatorAttrs();
+    if (reflowChanged || prev.theme !== this.presentation.theme) {
+      this.syncDecorationsToOpenDocs();
+    }
     if (reflowChanged) {
       this.scheduleReflowProgressSync();
     }
   }
 
+  private applyDecorationsToDoc(doc: IframeDocLike, sectionIndex?: number): void {
+    const body = doc.body as unknown as Parameters<typeof applyHighlightMarksToRoot>[0] | null;
+    if (!body) {
+      return;
+    }
+    const palette = resolveReaderTheme(this.presentation.theme);
+    const chapterHref =
+      sectionIndex !== undefined ? this.archive?.spine[sectionIndex]?.href : undefined;
+    const filtered = this.decorations.filter((dec) => {
+      if (dec.anchor.payload.kind !== "epub") {
+        return false;
+      }
+      if (!chapterHref || !dec.anchor.payload.href) {
+        return true;
+      }
+      const { path } = splitHrefAndFragment(dec.anchor.payload.href);
+      return path.toLowerCase() === chapterHref.toLowerCase();
+    });
+    applyHighlightMarksToRoot(body, filtered, palette.isDark);
+  }
+
+  private syncDecorationsToOpenDocs(): void {
+    if (!this.foliateView) {
+      return;
+    }
+    const contents = this.foliateView.getContents?.();
+    if (contents && contents.length > 0) {
+      for (const entry of contents) {
+        const doc = entry?.doc as IframeDocLike | null | undefined;
+        if (!doc) continue;
+        const idx =
+          typeof (entry as { index?: number }).index === "number"
+            ? (entry as { index?: number }).index
+            : this.resolveCurrentSpineIndex();
+        this.applyDecorationsToDoc(doc, idx);
+      }
+      return;
+    }
+    const iframes = this.foliateView.shadowRoot?.querySelectorAll("iframe");
+    if (iframes) {
+      for (let i = 0; i < iframes.length; i += 1) {
+        const doc = iframes[i]?.contentDocument as IframeDocLike | null | undefined;
+        if (doc) {
+          this.applyDecorationsToDoc(doc, this.resolveCurrentSpineIndex());
+        }
+      }
+    }
+  }
+
   async applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void> {
     this.decorations = [...decorations];
+    this.syncDecorationsToOpenDocs();
   }
 
   private async registerStoredFontsInDoc(doc: FontCapableDocumentLike): Promise<boolean> {

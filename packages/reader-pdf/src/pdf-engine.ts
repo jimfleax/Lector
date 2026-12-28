@@ -21,6 +21,7 @@ import type {
   ReaderPresentationSettings,
   ReaderSelection,
   SelectableReaderEngine,
+  SelectionViewportRect,
   TocItem,
   ZoomableReaderEngine,
 } from "@lector/reader-core";
@@ -121,6 +122,7 @@ export interface PdfSelectionInput {
   readonly rects?: readonly NormalizedRect[] | undefined;
   readonly prefix?: string | undefined;
   readonly suffix?: string | undefined;
+  readonly rect?: SelectionViewportRect | undefined;
 }
 
 export interface PdfContainerSize {
@@ -457,6 +459,7 @@ export class PdfReaderEngine
       text: input.text,
       ...(input.prefix !== undefined ? { prefix: input.prefix } : {}),
       ...(input.suffix !== undefined ? { suffix: input.suffix } : {}),
+      ...(input.rect !== undefined ? { rect: input.rect } : {}),
     };
     this.currentSelection = selection;
     this.emit({ type: "selectionchange", selection });

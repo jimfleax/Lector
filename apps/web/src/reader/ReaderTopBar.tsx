@@ -6,6 +6,7 @@ import {
   Maximize2,
   MessageSquareText,
   Minimize2,
+  Sparkles,
 } from "lucide-react";
 import type * as React from "react";
 import { Button } from "@/components/ui/button.js";
@@ -25,6 +26,8 @@ export interface ReaderTopBarProps {
   readonly onToggleToc?: (() => void) | undefined;
   readonly displayPopover?: React.ReactNode;
   readonly fontPopover?: React.ReactNode;
+  readonly lookupOpen?: boolean | undefined;
+  readonly onToggleLookup?: (() => void) | undefined;
   readonly annotationsOpen?: boolean | undefined;
   readonly onToggleAnnotations?: (() => void) | undefined;
   readonly bookmarked?: boolean | undefined;
@@ -49,6 +52,8 @@ export function ReaderTopBar({
   onToggleToc,
   displayPopover,
   fontPopover,
+  lookupOpen = false,
+  onToggleLookup,
   annotationsOpen = false,
   onToggleAnnotations,
   bookmarked = false,
@@ -113,6 +118,25 @@ export function ReaderTopBar({
 
           {displayPopover}
           {fontPopover}
+
+          {onToggleLookup ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Lookup"
+                  aria-pressed={lookupOpen}
+                  onClick={onToggleLookup}
+                  className={READER_ICON_BUTTON_CLASS}
+                >
+                  <Sparkles className="size-4" strokeWidth={1.75} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Lookup</TooltipContent>
+            </Tooltip>
+          ) : null}
 
           {onToggleAnnotations ? (
             <Tooltip>

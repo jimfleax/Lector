@@ -20,15 +20,12 @@ import { useRoute } from "./AppLink.js";
 import { SplashScreen, useLoaderSettled } from "./SplashScreen.js";
 import { ActivityView } from "./activity/ActivityView.js";
 import { GoalsEditor } from "./activity/GoalsEditor.js";
-import { type ActivityApiClient } from "./activity/api.js";
+import type { ActivityApiClient } from "./activity/api.js";
 import { useActivity } from "./activity/useActivity.js";
-import { AiConsentDialog } from "./ai/AiConsentDialog.js";
-import { AiResultPanel } from "./ai/AiResultPanel.js";
-import { AiUnavailableBanner } from "./ai/AiUnavailableBanner.js";
 import { type AiApiClient, createAiApiClient } from "./ai/api.js";
 import { type UseAiResult, useAi } from "./ai/useAi.js";
 import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
-import { type AnnotationsApiClient } from "./annotations/api.js";
+import type { AnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
 import { ReadingVideoPanel } from "./auth/ReadingVideoPanel.js";
@@ -54,8 +51,8 @@ import { HomeView } from "./home/HomeView.js";
 import { PrivacyPolicyView } from "./legal/PrivacyPolicyView.js";
 import { TermsOfServiceView } from "./legal/TermsOfServiceView.js";
 import { LibraryView } from "./library/LibraryView.js";
-import { type LibraryApiClient } from "./library/api.js";
-import { type PersistentFileStore } from "./library/persistent-file-store.js";
+import type { LibraryApiClient } from "./library/api.js";
+import type { PersistentFileStore } from "./library/persistent-file-store.js";
 import type { SessionFileStore } from "./library/session-file-store.js";
 import {
   hasGoogleDriveSource,
@@ -78,7 +75,7 @@ import { type SyncApiClient, createSyncApiClient } from "./sync/api.js";
 import { type UseSyncResult, runLogoutGate, useSync } from "./sync/useSync.js";
 import { useThemePreference } from "./theme/useThemePreference.js";
 import { VocabularyView } from "./vocabulary/VocabularyView.js";
-import { type VocabularyApiClient } from "./vocabulary/api.js";
+import type { VocabularyApiClient } from "./vocabulary/api.js";
 import { useVocabulary } from "./vocabulary/useVocabulary.js";
 import { AppServicesProvider, useAppServices } from "./workspace/AppServicesContext.js";
 import { useAccountStorage } from "./workspace/useAccountStorage.js";
@@ -506,7 +503,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   const libraryReady = useLoaderSettled(autoLoadLibrary, library.loading);
   const workspaceReadyRef = useRef(false);
   const initialReadinessSettled =
-    (activeTab === "home" || activeTab === "library") ? libraryReady : true;
+    activeTab === "home" || activeTab === "library" ? libraryReady : true;
 
   useEffect(() => {
     if (initialReadinessSettled && !workspaceReadyRef.current) {
@@ -756,27 +753,26 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               }
               onGoHome={() => onSelectTab("home")}
             >
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={
-                  activeBook
-                    ? `book:${activeBook.publicId}`
-                    : missingBookId
-                      ? `missing:${missingBookId}`
-                      : `tab:${activeTab}`
-                }
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className={
-                  isReading
-                    ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-                    : "flex flex-1 flex-col"
-                }
-              >
-                {activeBook ? (
-                  <>
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={
+                    activeBook
+                      ? `book:${activeBook.publicId}`
+                      : missingBookId
+                        ? `missing:${missingBookId}`
+                        : `tab:${activeTab}`
+                  }
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className={
+                    isReading
+                      ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                      : "flex flex-1 flex-col"
+                  }
+                >
+                  {activeBook ? (
                     <ReaderShell
                       book={activeBook}
                       accountId={accountId}
@@ -796,7 +792,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       vocabularyApi={vocabularyApi}
                       {...(trackReadingActivity ? { activityApi } : {})}
                       autoLoadAnnotations={autoLoadAnnotations}
-                      onRequestAi={(draft) => void ai.requestWithConsent(draft)}
+                      onRequestAi={(draft, options) => void ai.requestWithConsent(draft, options)}
+                      ai={ai}
                       aiBusy={ai.loading}
                       {...(ai.result?.task === "define"
                         ? { defaultAiDefinition: ai.result.outputText }
@@ -807,198 +804,179 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       onLoadReview={handleLoadReview}
                       onSaveReview={handleSaveReview}
                     />
-                    {ai.error !== null && (
-                      <AiUnavailableBanner
-                        error={ai.error}
-                        onRetry={() => void ai.confirmConsentAndSend()}
-                        onDismiss={() => ai.clearResult()}
-                      />
-                    )}
-                    {ai.pendingConsent !== null && (
-                      <AiConsentDialog
-                        pendingConsent={ai.pendingConsent}
-                        loading={ai.loading}
-                        onConfirm={() => void ai.confirmConsentAndSend()}
-                        onCancel={() => ai.cancelConsent()}
-                      />
-                    )}
-                    {ai.result !== null && (
-                      <AiResultPanel result={ai.result} onClose={() => ai.clearResult()} />
-                    )}
-                  </>
-                ) : missingBookId ? (
-                  <BookNotFoundView
-                    bookId={missingBookId}
-                    onBackToLibrary={() => {
-                      if (onDismissMissingBook) {
-                        onDismissMissingBook();
-                      } else {
-                        onSelectTab("library");
-                      }
-                    }}
-                    onDiscover={() => onSelectTab("discover")}
-                    onGoHome={() => onSelectTab("home")}
-                  />
-                ) : activeTab === "home" ? (
-                  <HomeView
-                    books={homeBooks}
-                    booksHasMore={library.hasMoreBooks}
-                    lastReadBook={lastReadBook}
-                    lastReadProgress={lastReadProgress}
-                    bookProgressById={bookProgressById}
-                    summary={activity.summary}
-                    goals={activity.goals}
-                    vocabEntries={homeVocab.entries}
-                    vocabHasMore={homeVocab.nextCursor !== null}
-                    suggestions={suggestions}
-                    catalogSuggestions={catalogSuggestions}
-                    importingCatalogId={catalog.importingId}
-                    personalizedHome={personalizedHome}
-                    userName={user?.displayName ?? null}
-                    quoteAutoLoad={autoLoadLibrary}
-                    onOpenBook={onOpenBook}
-                    onNavigate={onSelectTab}
-                    onAddCatalogBook={(book, preferredFormat) => {
-                      void catalog.addToLibrary(book, preferredFormat);
-                    }}
-                  />
-                ) : activeTab === "library" ? (
-                  <div className="mx-auto w-full max-w-[1200px]">
-                    <LibraryView
-                      api={libraryApi}
-                      fileStore={fileStore}
-                      library={library}
-                      bookProgressById={bookProgressById}
-                      binaryMetaById={binaryMetaById}
-                      transfersByBookId={transfers.transfersByBookId}
-                      driveConnected={driveConnected}
-                      onRetryUpload={(bookId) => void transfers.retryUpload(bookId)}
-                      onCancelTransfer={(bookId) => transfers.cancel(bookId)}
-                      onBackUpLocalBooks={() => void transfers.backUpLocalBooks(library.books)}
-                      onOpenBook={onOpenBook}
-                      autoLoad={autoLoadLibrary}
-                    />
-                  </div>
-                ) : activeTab === "annotations" ? (
-                  <div className="mx-auto w-full max-w-[1200px]">
-                    <AnnotationsReviewView
-                      annotations={annotations}
-                      books={homeBooks}
-                      onJumpToAnchor={(annotation) => {
-                        const target = homeBooks.find((b) => b.publicId === annotation.bookId);
-                        if (target) {
-                          onOpenBook(target);
+                  ) : missingBookId ? (
+                    <BookNotFoundView
+                      bookId={missingBookId}
+                      onBackToLibrary={() => {
+                        if (onDismissMissingBook) {
+                          onDismissMissingBook();
                         } else {
-                          navigateToRouteState({
-                            kind: "app",
-                            tab: "library",
-                            bookId: annotation.bookId,
-                          });
+                          onSelectTab("library");
                         }
                       }}
+                      onDiscover={() => onSelectTab("discover")}
+                      onGoHome={() => onSelectTab("home")}
                     />
-                  </div>
-                ) : activeTab === "vocabulary" ? (
-                  <div className="mx-auto w-full max-w-[1200px]">
-                    <VocabularyView api={vocabularyApi} autoLoad={autoLoadVocabulary} />
-                  </div>
-                ) : activeTab === "drive" ? (
-                  <div className="mx-auto w-full max-w-[1200px]">
-                    {(!drive.status || drive.status.status === "disconnected") && (
-                      <DriveConnectStep
-                        busy={drive.isBusy || drive.isLoading}
-                        error={drive.error}
-                        unavailable={drive.isConfigured === false}
-                        onConnect={() => {
-                          void drive.beginConnect().then((res) => {
-                            if (res && typeof window !== "undefined") {
-                              window.location.assign(res.authorizationUrl);
-                            }
-                          });
-                        }}
-                        onSkip={() => onSelectTab("library")}
-                      />
-                    )}
-                    <DrivePanel
-                      drive={drive}
+                  ) : activeTab === "home" ? (
+                    <HomeView
                       books={homeBooks}
-                      onOpenBook={onOpenBook}
-                      onBookImported={() => void library.refresh()}
-                      onBackUpLocalBooks={() => void transfers.backUpLocalBooks(library.books)}
-                      onBookDownloaded={(book) => {
-                        void refreshStorageState();
-                        onOpenBook(book);
-                      }}
-                    />
-                  </div>
-                ) : activeTab === "discover" ? (
-                  <div className="mx-auto w-full max-w-[1200px]">
-                    <DiscoverView
-                      taxonomy={taxonomy}
-                      selectedInterestIds={selectedInterestIds}
+                      booksHasMore={library.hasMoreBooks}
+                      lastReadBook={lastReadBook}
+                      lastReadProgress={lastReadProgress}
+                      bookProgressById={bookProgressById}
+                      summary={activity.summary}
+                      goals={activity.goals}
+                      vocabEntries={homeVocab.entries}
+                      vocabHasMore={homeVocab.nextCursor !== null}
                       suggestions={suggestions}
                       catalogSuggestions={catalogSuggestions}
-                      catalogSearchResults={catalog.searchResults}
-                      sourcesStatus={catalog.sourcesStatus}
-                      loading={discoverLoading}
-                      loadingCatalog={discoverLoading || catalog.loadingSuggestions}
-                      loadingCatalogSearch={catalog.loadingSearch}
                       importingCatalogId={catalog.importingId}
-                      catalogError={catalog.error}
-                      saving={discoverSaving}
-                      error={discoverError}
-                      onSaveInterests={handleSaveInterests}
-                      onRefreshSuggestions={() => void refreshDiscover()}
-                      onLoadCatalogSuggestions={(filter) => void catalog.loadSuggestions(filter)}
-                      onSearchCatalog={(query) => void catalog.search(query)}
+                      personalizedHome={personalizedHome}
+                      userName={user?.displayName ?? null}
+                      quoteAutoLoad={autoLoadLibrary}
+                      onOpenBook={onOpenBook}
+                      onNavigate={onSelectTab}
                       onAddCatalogBook={(book, preferredFormat) => {
                         void catalog.addToLibrary(book, preferredFormat);
                       }}
                     />
-                  </div>
-                ) : activeTab === "settings" ? (
-                  <div className="mx-auto w-full max-w-[1200px]">
-                    <SettingsView
-                      api={wrappedSettingsApi}
-                      {...(loadedPrivacy !== undefined ? { initialPrivacy: loadedPrivacy } : {})}
-                      initialExportJobs={loadedExportJobs}
-                      initialDeletionStatus={loadedDeletionStatus}
-                      loadError={settingsError}
-                      onRetryLoad={() => void refreshSettings()}
-                      {...(onClearLocalData ? { onClearLocalData } : {})}
-                      offlineRetentionDays={effectiveRetentionDays}
-                      offlineRetentionSaving={offlineRetentionSaving}
-                      offlineRetentionError={offlineRetentionError}
-                      {...(onSaveOfflineRetentionDays ? { onSaveOfflineRetentionDays } : {})}
-                    />
-                  </div>
-                ) : (
-                  <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 sm:gap-8">
-                    <ActivityView
-                      api={activityApi}
-                      activity={activity}
-                      autoLoad={autoLoadActivity}
-                    />
-                    <GoalsEditor
-                      goals={activity.goals}
-                      saving={activity.savingGoals}
-                      errorMessage={activity.errorMessage}
-                      onSave={activity.saveGoals}
-                    />
-                    <OfflineStoragePanel
-                      quota={quota}
-                      persisted={persisted}
-                      entries={storageEntries}
-                      retentionDays={effectiveRetentionDays}
-                      onRunCleanup={() => void runOfflineRetentionCleanup()}
-                      onRequestPersist={handleRequestPersist}
-                      onClearCachedFile={handleClearCachedFile}
-                      onReselectFile={handleReselectFile}
-                    />
-                  </div>
-                )}
-              </motion.div>
-            </AnimatePresence>
+                  ) : activeTab === "library" ? (
+                    <div className="mx-auto w-full max-w-[1200px]">
+                      <LibraryView
+                        api={libraryApi}
+                        fileStore={fileStore}
+                        library={library}
+                        bookProgressById={bookProgressById}
+                        binaryMetaById={binaryMetaById}
+                        transfersByBookId={transfers.transfersByBookId}
+                        driveConnected={driveConnected}
+                        onRetryUpload={(bookId) => void transfers.retryUpload(bookId)}
+                        onCancelTransfer={(bookId) => transfers.cancel(bookId)}
+                        onBackUpLocalBooks={() => void transfers.backUpLocalBooks(library.books)}
+                        onOpenBook={onOpenBook}
+                        autoLoad={autoLoadLibrary}
+                      />
+                    </div>
+                  ) : activeTab === "annotations" ? (
+                    <div className="mx-auto w-full max-w-[1200px]">
+                      <AnnotationsReviewView
+                        annotations={annotations}
+                        books={homeBooks}
+                        onJumpToAnchor={(annotation) => {
+                          const target = homeBooks.find((b) => b.publicId === annotation.bookId);
+                          if (target) {
+                            onOpenBook(target);
+                          } else {
+                            navigateToRouteState({
+                              kind: "app",
+                              tab: "library",
+                              bookId: annotation.bookId,
+                            });
+                          }
+                        }}
+                      />
+                    </div>
+                  ) : activeTab === "vocabulary" ? (
+                    <div className="mx-auto w-full max-w-[1200px]">
+                      <VocabularyView api={vocabularyApi} autoLoad={autoLoadVocabulary} />
+                    </div>
+                  ) : activeTab === "drive" ? (
+                    <div className="mx-auto w-full max-w-[1200px]">
+                      {(!drive.status || drive.status.status === "disconnected") && (
+                        <DriveConnectStep
+                          busy={drive.isBusy || drive.isLoading}
+                          error={drive.error}
+                          unavailable={drive.isConfigured === false}
+                          onConnect={() => {
+                            void drive.beginConnect().then((res) => {
+                              if (res && typeof window !== "undefined") {
+                                window.location.assign(res.authorizationUrl);
+                              }
+                            });
+                          }}
+                          onSkip={() => onSelectTab("library")}
+                        />
+                      )}
+                      <DrivePanel
+                        drive={drive}
+                        books={homeBooks}
+                        onOpenBook={onOpenBook}
+                        onBookImported={() => void library.refresh()}
+                        onBackUpLocalBooks={() => void transfers.backUpLocalBooks(library.books)}
+                        onBookDownloaded={(book) => {
+                          void refreshStorageState();
+                          onOpenBook(book);
+                        }}
+                      />
+                    </div>
+                  ) : activeTab === "discover" ? (
+                    <div className="mx-auto w-full max-w-[1200px]">
+                      <DiscoverView
+                        taxonomy={taxonomy}
+                        selectedInterestIds={selectedInterestIds}
+                        suggestions={suggestions}
+                        catalogSuggestions={catalogSuggestions}
+                        catalogSearchResults={catalog.searchResults}
+                        sourcesStatus={catalog.sourcesStatus}
+                        loading={discoverLoading}
+                        loadingCatalog={discoverLoading || catalog.loadingSuggestions}
+                        loadingCatalogSearch={catalog.loadingSearch}
+                        importingCatalogId={catalog.importingId}
+                        catalogError={catalog.error}
+                        saving={discoverSaving}
+                        error={discoverError}
+                        onSaveInterests={handleSaveInterests}
+                        onRefreshSuggestions={() => void refreshDiscover()}
+                        onLoadCatalogSuggestions={(filter) => void catalog.loadSuggestions(filter)}
+                        onSearchCatalog={(query) => void catalog.search(query)}
+                        onAddCatalogBook={(book, preferredFormat) => {
+                          void catalog.addToLibrary(book, preferredFormat);
+                        }}
+                      />
+                    </div>
+                  ) : activeTab === "settings" ? (
+                    <div className="mx-auto w-full max-w-[1200px]">
+                      <SettingsView
+                        api={wrappedSettingsApi}
+                        {...(loadedPrivacy !== undefined ? { initialPrivacy: loadedPrivacy } : {})}
+                        initialExportJobs={loadedExportJobs}
+                        initialDeletionStatus={loadedDeletionStatus}
+                        loadError={settingsError}
+                        onRetryLoad={() => void refreshSettings()}
+                        {...(onClearLocalData ? { onClearLocalData } : {})}
+                        offlineRetentionDays={effectiveRetentionDays}
+                        offlineRetentionSaving={offlineRetentionSaving}
+                        offlineRetentionError={offlineRetentionError}
+                        {...(onSaveOfflineRetentionDays ? { onSaveOfflineRetentionDays } : {})}
+                      />
+                    </div>
+                  ) : (
+                    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 sm:gap-8">
+                      <ActivityView
+                        api={activityApi}
+                        activity={activity}
+                        autoLoad={autoLoadActivity}
+                      />
+                      <GoalsEditor
+                        goals={activity.goals}
+                        saving={activity.savingGoals}
+                        errorMessage={activity.errorMessage}
+                        onSave={activity.saveGoals}
+                      />
+                      <OfflineStoragePanel
+                        quota={quota}
+                        persisted={persisted}
+                        entries={storageEntries}
+                        retentionDays={effectiveRetentionDays}
+                        onRunCleanup={() => void runOfflineRetentionCleanup()}
+                        onRequestPersist={handleRequestPersist}
+                        onClearCachedFile={handleClearCachedFile}
+                        onReselectFile={handleReselectFile}
+                      />
+                    </div>
+                  )}
+                </motion.div>
+              </AnimatePresence>
             </ErrorBoundary>
           </main>
         </div>
@@ -1110,10 +1088,11 @@ function AppInner({
       clearAccountLocalProgress(accountId);
     }
   }, [accountId]);
-  const { fileStore, localAiCache, clearLocalData: handleClearLocalData } = useAccountStorage(
-    accountId,
-    clearExtraLocalData,
-  );
+  const {
+    fileStore,
+    localAiCache,
+    clearLocalData: handleClearLocalData,
+  } = useAccountStorage(accountId, clearExtraLocalData);
 
   const sync = useSync({
     api: syncApi,
@@ -1405,174 +1384,174 @@ function AppInner({
         onGoHome={handleErrorGoHome}
       >
         <AppShell>
-        <AnimatePresence>
-          {showSplash && (
-            <SplashScreen
-              key="lector-splash"
-              isAppReady={isAppReady}
-              loadingMessage={splashLoadingMessage}
-              onComplete={handleSplashComplete}
+          <AnimatePresence>
+            {showSplash && (
+              <SplashScreen
+                key="lector-splash"
+                isAppReady={isAppReady}
+                loadingMessage={splashLoadingMessage}
+                onComplete={handleSplashComplete}
+              />
+            )}
+          </AnimatePresence>
+
+          {legalRoute === "privacy" ? (
+            <PrivacyPolicyView onBack={handleLegalBack} />
+          ) : legalRoute === "terms" ? (
+            <TermsOfServiceView onBack={handleLegalBack} />
+          ) : errorRoute !== null ? (
+            <ErrorPageView
+              code={errorRoute.code}
+              {...(errorRoute.requestedPath !== undefined
+                ? { requestedPath: errorRoute.requestedPath }
+                : {})}
+              isAuthenticated={authView === "ready"}
+              onGoHome={handleErrorGoHome}
+              onBack={handleLegalBack}
+              onNavigate={handleSelectTab}
+              onRetry={handleErrorRetry}
+              onSignIn={handleErrorGoHome}
+              onSignOut={handleSignOut}
+            />
+          ) : showAuthStage ? (
+            <div className="lector-split-shell grid min-h-svh w-full grid-cols-1 lg:grid-cols-2">
+              <motion.main
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                className="relative box-border flex min-h-svh w-full flex-col px-6 py-6 sm:px-10 sm:py-8"
+              >
+                <header className="lector-split-wordmark">
+                  <h1>Lector</h1>
+                </header>
+
+                <div className="flex flex-1 flex-col items-center justify-center py-10 lg:py-8">
+                  {/* autoLoad* and trackReadingActivity default to resolvedAutoLoadSession (true in prod, false when VITE_AUTO_LOAD_SESSION=false in CI e2e) */}
+                  <AuthPanel
+                    key="lector-auth-panel"
+                    autoLoadSession={sessionChecked ? false : resolvedAutoLoadSession}
+                    onAuthStateChange={handleAuthStateChange}
+                    onBeforeLogout={handleBeforeLogout}
+                    embedded
+                    hideWhenReady
+                    {...(googleClientId !== undefined ? { googleClientId } : {})}
+                  />
+
+                  {desktop.bridge && (
+                    <aside
+                      role="status"
+                      className="mt-6 flex w-full max-w-[380px] flex-col items-center gap-2.5 rounded-[16px] bg-[var(--surface-soft)] px-4 py-3 text-center font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
+                    >
+                      <Badge variant="neutral" className="bg-[var(--background)]/75">
+                        Desktop ({desktop.appInfo?.signingStatus ?? "unsigned_alpha"})
+                      </Badge>
+                      {desktop.storageStatus && !desktop.storageStatus.persistentAllowed && (
+                        <p className="m-0 text-[0.75rem] leading-snug text-[var(--muted-foreground)]">
+                          {desktop.storageStatus.warning ??
+                            "OS keyring unavailable; credentials are stored for this session only."}
+                        </p>
+                      )}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="bg-[var(--background)] hover:bg-[var(--surface-hover)]"
+                        onClick={desktop.startDesktopSignIn}
+                        disabled={desktop.oauthBusy}
+                      >
+                        Sign in with Google (Desktop)
+                      </Button>
+                      {desktop.oauthMessage && (
+                        <p className="m-0 text-[0.75rem] text-[var(--muted-foreground)]">
+                          {desktop.oauthMessage}
+                        </p>
+                      )}
+                    </aside>
+                  )}
+                </div>
+              </motion.main>
+              <aside
+                aria-hidden="true"
+                className="hidden box-border lg:block lg:h-svh lg:p-4 lg:pl-0"
+              >
+                <ReadingVideoPanel />
+              </aside>
+            </div>
+          ) : showDriveOnboarding ? (
+            <DriveOnboardingPage
+              user={authUser}
+              busy={drive.isBusy || drive.isLoading || accountBusy}
+              error={driveCallbackError ?? drive.error}
+              unavailable={drive.isConfigured === false}
+              onConnect={() => {
+                setDriveCallbackError(null);
+                void drive.beginConnect().then((res) => {
+                  if (res && typeof window !== "undefined") {
+                    window.location.assign(res.authorizationUrl);
+                  }
+                });
+              }}
+              onContinueWithoutDrive={handleContinueWithoutDrive}
+              onSignOut={handleSignOut}
+              onOpenPrivacy={handleOpenPrivacyFromOnboarding}
+            />
+          ) : (
+            <AppWorkspace
+              key={authUser?.id ?? "signed-out"}
+              user={authUser}
+              theme={currentTheme}
+              accountBusy={accountBusy}
+              onThemeChange={handleThemeChange}
+              offlineRetentionDays={currentOfflineRetentionDays}
+              offlineRetentionSaving={offlineRetentionSaving}
+              offlineRetentionError={offlineRetentionError}
+              onSaveOfflineRetentionDays={handleSaveOfflineRetentionDays}
+              onSignOut={handleSignOut}
+              activeTab={activeTab}
+              onSelectTab={handleSelectTab}
+              activeBook={effectiveActiveBook}
+              onOpenBook={handleOpenBook}
+              onCloseBook={handleCloseBook}
+              pendingBookId={pendingBookId}
+              missingBookId={missingBookId}
+              onResolvePendingBook={handleResolvePendingBook}
+              onDismissMissingBook={handleDismissMissingBook}
+              libraryApi={libraryApi}
+              annotationsApi={annotationsApi}
+              vocabularyApi={vocabularyApi}
+              activityApi={activityApi}
+              syncApi={syncApi}
+              sync={sync}
+              driveApi={driveApi}
+              drivePickerLoader={drivePickerLoader}
+              drive={drive}
+              aiApi={aiApi}
+              discoverApi={discoverApi}
+              catalogApi={catalogApi}
+              reviewsApi={reviewsApi}
+              settingsApi={settingsApi}
+              onClearLocalData={handleClearLocalData}
+              {...(localAiCache !== undefined ? { localAiCache } : {})}
+              accountId={authUser?.id ?? null}
+              fileStore={fileStore}
+              autoLoadSync={resolvedAutoLoadSync}
+              autoLoadDrive={resolvedAutoLoadDrive}
+              autoLoadAi={resolvedAutoLoadAi}
+              autoLoadPhase7={resolvedAutoLoadPhase7}
+              autoLoadLibrary={resolvedAutoLoadLibrary}
+              autoLoadAnnotations={resolvedAutoLoadAnnotations}
+              autoLoadVocabulary={resolvedAutoLoadVocabulary}
+              autoLoadActivity={resolvedAutoLoadActivity}
+              trackReadingActivity={resolvedTrackReadingActivity}
+              onReadinessChange={handleWorkspaceReadinessChange}
             />
           )}
-        </AnimatePresence>
 
-        {legalRoute === "privacy" ? (
-          <PrivacyPolicyView onBack={handleLegalBack} />
-        ) : legalRoute === "terms" ? (
-          <TermsOfServiceView onBack={handleLegalBack} />
-        ) : errorRoute !== null ? (
-          <ErrorPageView
-            code={errorRoute.code}
-            {...(errorRoute.requestedPath !== undefined
-              ? { requestedPath: errorRoute.requestedPath }
-              : {})}
-            isAuthenticated={authView === "ready"}
-            onGoHome={handleErrorGoHome}
-            onBack={handleLegalBack}
-            onNavigate={handleSelectTab}
-            onRetry={handleErrorRetry}
-            onSignIn={handleErrorGoHome}
-            onSignOut={handleSignOut}
+          <LogoutWarningDialog
+            open={logoutWarningOpen}
+            pendingCount={sync.pendingCount}
+            onCancel={handleCancelLogout}
+            onConfirm={handleConfirmLogout}
           />
-        ) : showAuthStage ? (
-          <div className="lector-split-shell grid min-h-svh w-full grid-cols-1 lg:grid-cols-2">
-            <motion.main
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-              className="relative box-border flex min-h-svh w-full flex-col px-6 py-6 sm:px-10 sm:py-8"
-            >
-              <header className="lector-split-wordmark">
-                <h1>Lector</h1>
-              </header>
-
-              <div className="flex flex-1 flex-col items-center justify-center py-10 lg:py-8">
-                {/* autoLoad* and trackReadingActivity default to resolvedAutoLoadSession (true in prod, false when VITE_AUTO_LOAD_SESSION=false in CI e2e) */}
-                <AuthPanel
-                  key="lector-auth-panel"
-                  autoLoadSession={sessionChecked ? false : resolvedAutoLoadSession}
-                  onAuthStateChange={handleAuthStateChange}
-                  onBeforeLogout={handleBeforeLogout}
-                  embedded
-                  hideWhenReady
-                  {...(googleClientId !== undefined ? { googleClientId } : {})}
-                />
-
-                {desktop.bridge && (
-                  <aside
-                    role="status"
-                    className="mt-6 flex w-full max-w-[380px] flex-col items-center gap-2.5 rounded-[16px] bg-[var(--surface-soft)] px-4 py-3 text-center font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
-                  >
-                    <Badge variant="neutral" className="bg-[var(--background)]/75">
-                      Desktop ({desktop.appInfo?.signingStatus ?? "unsigned_alpha"})
-                    </Badge>
-                    {desktop.storageStatus && !desktop.storageStatus.persistentAllowed && (
-                      <p className="m-0 text-[0.75rem] leading-snug text-[var(--muted-foreground)]">
-                        {desktop.storageStatus.warning ??
-                          "OS keyring unavailable; credentials are stored for this session only."}
-                      </p>
-                    )}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="bg-[var(--background)] hover:bg-[var(--surface-hover)]"
-                      onClick={desktop.startDesktopSignIn}
-                      disabled={desktop.oauthBusy}
-                    >
-                      Sign in with Google (Desktop)
-                    </Button>
-                    {desktop.oauthMessage && (
-                      <p className="m-0 text-[0.75rem] text-[var(--muted-foreground)]">
-                        {desktop.oauthMessage}
-                      </p>
-                    )}
-                  </aside>
-                )}
-              </div>
-            </motion.main>
-            <aside
-              aria-hidden="true"
-              className="hidden box-border lg:block lg:h-svh lg:p-4 lg:pl-0"
-            >
-              <ReadingVideoPanel />
-            </aside>
-          </div>
-        ) : showDriveOnboarding ? (
-          <DriveOnboardingPage
-            user={authUser}
-            busy={drive.isBusy || drive.isLoading || accountBusy}
-            error={driveCallbackError ?? drive.error}
-            unavailable={drive.isConfigured === false}
-            onConnect={() => {
-              setDriveCallbackError(null);
-              void drive.beginConnect().then((res) => {
-                if (res && typeof window !== "undefined") {
-                  window.location.assign(res.authorizationUrl);
-                }
-              });
-            }}
-            onContinueWithoutDrive={handleContinueWithoutDrive}
-            onSignOut={handleSignOut}
-            onOpenPrivacy={handleOpenPrivacyFromOnboarding}
-          />
-        ) : (
-          <AppWorkspace
-            key={authUser?.id ?? "signed-out"}
-            user={authUser}
-            theme={currentTheme}
-            accountBusy={accountBusy}
-            onThemeChange={handleThemeChange}
-            offlineRetentionDays={currentOfflineRetentionDays}
-            offlineRetentionSaving={offlineRetentionSaving}
-            offlineRetentionError={offlineRetentionError}
-            onSaveOfflineRetentionDays={handleSaveOfflineRetentionDays}
-            onSignOut={handleSignOut}
-            activeTab={activeTab}
-            onSelectTab={handleSelectTab}
-            activeBook={effectiveActiveBook}
-            onOpenBook={handleOpenBook}
-            onCloseBook={handleCloseBook}
-            pendingBookId={pendingBookId}
-            missingBookId={missingBookId}
-            onResolvePendingBook={handleResolvePendingBook}
-            onDismissMissingBook={handleDismissMissingBook}
-            libraryApi={libraryApi}
-            annotationsApi={annotationsApi}
-            vocabularyApi={vocabularyApi}
-            activityApi={activityApi}
-            syncApi={syncApi}
-            sync={sync}
-            driveApi={driveApi}
-            drivePickerLoader={drivePickerLoader}
-            drive={drive}
-            aiApi={aiApi}
-            discoverApi={discoverApi}
-            catalogApi={catalogApi}
-            reviewsApi={reviewsApi}
-            settingsApi={settingsApi}
-            onClearLocalData={handleClearLocalData}
-            {...(localAiCache !== undefined ? { localAiCache } : {})}
-            accountId={authUser?.id ?? null}
-            fileStore={fileStore}
-            autoLoadSync={resolvedAutoLoadSync}
-            autoLoadDrive={resolvedAutoLoadDrive}
-            autoLoadAi={resolvedAutoLoadAi}
-            autoLoadPhase7={resolvedAutoLoadPhase7}
-            autoLoadLibrary={resolvedAutoLoadLibrary}
-            autoLoadAnnotations={resolvedAutoLoadAnnotations}
-            autoLoadVocabulary={resolvedAutoLoadVocabulary}
-            autoLoadActivity={resolvedAutoLoadActivity}
-            trackReadingActivity={resolvedTrackReadingActivity}
-            onReadinessChange={handleWorkspaceReadinessChange}
-          />
-        )}
-
-        <LogoutWarningDialog
-          open={logoutWarningOpen}
-          pendingCount={sync.pendingCount}
-          onCancel={handleCancelLogout}
-          onConfirm={handleConfirmLogout}
-        />
         </AppShell>
       </ErrorBoundary>
     </MotionConfig>

@@ -2,6 +2,7 @@ import { type OpenAPIHono, createRoute } from "@hono/zod-openapi";
 import {
   AiServiceError,
   executeAiRequest,
+  executeAiRequestStream,
   getAiCapabilities,
   getAiUsage,
 } from "@lector/application";
@@ -233,6 +234,174 @@ export function registerAiRoutes(
       }
       throw error;
     }
+  });
+
+  // Streaming SSE endpoint (`POST /api/v1/ai/requests/stream`).
+  // Uses `text/event-stream` with proxy buffering disabled (`X-Accel-Buffering: no`)
+  // and forwards abort signals cleanly so client cancellation stops upstream generation.
+  instance.post("/api/v1/ai/requests/stream", async (c) => {
+    const sessionCheck = verifiedSessionByRequest.get(c.req.raw);
+    if (sessionCheck === undefined) {
+      return unauthResponse(c, resolveRequestId);
+    }
+
+    const requestId = resolveRequestId(c);
+    let rawJson: unknown;
+    try {
+      rawJson = await c.req.json();
+    } catch {
+      return c.json(
+        { error: { code: "VALIDATION_ERROR" as const, message: "Invalid JSON body.", requestId } },
+        400,
+      );
+    }
+    const parsed = AiRequestSchema.safeParse(rawJson);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: {
+            code: "VALIDATION_ERROR" as const,
+            message: parsed.error.issues[0]?.message ?? "Invalid AI request body.",
+            requestId,
+          },
+        },
+        400,
+      );
+    }
+
+    const aiDeps = await runtime.resolveAiDeps();
+    const body = parsed.data;
+    const encoder = new TextEncoder();
+    const formatSseEvent = (eventName: string, data: unknown): Uint8Array =>
+      encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+
+    const abortController = new AbortController();
+    const onReqAbort = () => abortController.abort();
+    c.req.raw.signal.addEventListener("abort", onReqAbort, { once: true });
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        let closed = false;
+        const safeEnqueue = (bytes: Uint8Array) => {
+          if (closed || abortController.signal.aborted) {
+            return;
+          }
+          try {
+            controller.enqueue(bytes);
+          } catch {
+            closed = true;
+          }
+        };
+        const safeClose = () => {
+          if (closed) {
+            return;
+          }
+          closed = true;
+          c.req.raw.signal.removeEventListener("abort", onReqAbort);
+          try {
+            controller.close();
+          } catch {
+            // Stream already closed/cancelled.
+          }
+        };
+
+        void executeAiRequestStream(
+          {
+            aiProvider: aiDeps.aiProvider,
+            cacheRepo: aiDeps.cacheRepo,
+            usageRepo: aiDeps.usageRepo,
+            allowlistProvider: aiDeps.allowlistProvider,
+            hashService: aiDeps.hashService,
+            clock: runtime.clock,
+            logger: runtime.logger,
+            circuitBreaker: aiDeps.circuitBreaker,
+            quotaLimits: aiDeps.quotaLimits,
+          },
+          sessionCheck.active.actor,
+          {
+            requestId: body.requestId,
+            task: body.task,
+            selectedText: body.selectedText,
+            contextBefore: body.contextBefore,
+            contextAfter: body.contextAfter,
+            sourceLanguage: body.sourceLanguage,
+            targetLanguage: body.targetLanguage,
+            consentVersion: body.consentVersion,
+          },
+          {
+            signal: abortController.signal,
+            onChunk: (delta) => {
+              safeEnqueue(formatSseEvent("chunk", { delta }));
+            },
+          },
+        )
+          .then((result) => {
+            const cacheTier = result.cacheHit
+              ? result.cacheScope === "shared_public"
+                ? ("server_shared" as const)
+                : ("server_private" as const)
+              : ("none" as const);
+            safeEnqueue(
+              formatSseEvent("done", {
+                requestId: result.requestId,
+                task: result.task,
+                outputText: result.outputText,
+                cacheScope: result.cacheScope,
+                cacheTier,
+                cacheHit: result.cacheHit,
+                modelId: result.modelId,
+                providerSlug: result.providerSlug,
+                retentionClass: result.retentionClass,
+                ...(result.latencyMs !== undefined ? { latencyMs: result.latencyMs } : {}),
+                ...(result.remainingDailyForTask !== undefined
+                  ? { remainingDailyForTask: result.remainingDailyForTask }
+                  : {}),
+              }),
+            );
+            safeClose();
+          })
+          .catch((error: unknown) => {
+            if (error instanceof AiServiceError) {
+              safeEnqueue(
+                formatSseEvent("error", {
+                  code: error.code,
+                  message: error.message,
+                  status: toAiHttpStatus(error.statusCode),
+                  requestId,
+                  ...(error.retryAfterSeconds !== undefined
+                    ? { retryAfterSeconds: error.retryAfterSeconds }
+                    : {}),
+                }),
+              );
+            } else {
+              safeEnqueue(
+                formatSseEvent("error", {
+                  code: "AI_PROVIDER_ERROR",
+                  message: "AI request failed.",
+                  status: 502,
+                  requestId,
+                }),
+              );
+            }
+            safeClose();
+          });
+      },
+      cancel() {
+        abortController.abort();
+        c.req.raw.signal.removeEventListener("abort", onReqAbort);
+      },
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+        "X-Request-Id": requestId,
+      },
+    });
   });
 
   instance.openapi(getAiCapabilitiesRoute, async (c) => {

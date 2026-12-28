@@ -78,6 +78,23 @@ describe("ai_cache, ai_usage, and vocabulary aiDefinition schemas & indexes", ()
       expiresAt,
     });
     expect(sharedMissingOwner.validateSync()).toBeUndefined();
+
+    const emptyLanguages = new AiCacheModel({
+      cacheKey: "pub-empty-lang",
+      scope: "shared_public",
+      task: "define",
+      sourceLanguage: "",
+      targetLanguage: "",
+      modelId: "gemini-3.5-flash-lite",
+      providerSlug: "google-ai-studio",
+      promptVersion: "2026-12-v1",
+      policyVersion: "2026-12-v1",
+      normalizedInputHash: "hash-empty-lang",
+      responseText: "definition",
+      createdAt: now,
+      expiresAt,
+    });
+    expect(emptyLanguages.validateSync()).toBeUndefined();
   });
 
   it("defines ai_usage collection and required indexes", () => {

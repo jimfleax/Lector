@@ -38,6 +38,8 @@ export interface ReaderDisplayPopoverProps {
   readonly theme: ReaderTheme;
   readonly prefersDark?: boolean | undefined;
   readonly pinPrefs: ReaderPinPrefs;
+  readonly autoLookup?: boolean | undefined;
+  readonly onChangeAutoLookup?: ((enabled: boolean) => void) | undefined;
   readonly onChangePresentation: (settings: ReaderPresentationSettings) => void;
   readonly onChangeZoom: (zoom: PdfZoomMode) => void;
   readonly onChangeTheme: (theme: ReaderThemeId) => void;
@@ -86,6 +88,8 @@ export function ReaderDisplayPanelBody({
   theme,
   prefersDark = false,
   pinPrefs,
+  autoLookup = true,
+  onChangeAutoLookup,
   onChangePresentation,
   onChangeZoom,
   onChangeTheme,
@@ -396,6 +400,28 @@ export function ReaderDisplayPanelBody({
           </select>
         </section>
       ) : null}
+
+      {onChangeAutoLookup && (
+        <>
+          <Separator className="bg-[var(--reader-border)]" />
+          <section aria-label="Reading tools" className="flex flex-col gap-2.5">
+            <span className={SECTION_LABEL_CLASS}>Reading tools</span>
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor="display-auto-lookup"
+                className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
+              >
+                Auto-lookup on select
+              </label>
+              <Switch
+                id="display-auto-lookup"
+                checked={autoLookup}
+                onCheckedChange={onChangeAutoLookup}
+              />
+            </div>
+          </section>
+        </>
+      )}
 
       <Separator className="bg-[var(--reader-border)]" />
 

@@ -94,11 +94,19 @@ export interface ReaderLocator {
   readonly progression: number;
 }
 
+export interface SelectionViewportRect {
+  readonly top: number;
+  readonly left: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface ReaderSelection {
   readonly locator: ReaderLocator;
   readonly text: string;
   readonly prefix?: string | undefined;
   readonly suffix?: string | undefined;
+  readonly rect?: SelectionViewportRect | undefined;
 }
 
 export interface TocItem {

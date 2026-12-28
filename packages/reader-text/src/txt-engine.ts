@@ -8,14 +8,21 @@
  * Zero node:* imports.
  */
 import {
+  type DecoratableReaderEngine,
   type ReadableBinarySource,
   type ReaderAnchor,
   type ReaderCapabilities,
+  type ReaderDecoration,
   type ReaderEvent,
   type ReaderLocator,
   type ReaderPresentationSettings,
   type ReaderSelection,
   type SelectableReaderEngine,
+  type SelectionViewportRect,
+  DEFAULT_SELECTION_CONTEXT_CHARS,
+  applyHighlightMarksToRoot,
+  extractSurroundingContext,
+  normalizeViewportRect,
   resolveReaderTheme,
   sanitizeFontFamily,
 } from "@lector/reader-core";
@@ -57,6 +64,30 @@ export interface TxtContainerLike {
   textContent: string | null;
   style?: Record<string, string>;
   setAttribute?(name: string, value: string): void;
+  getAttribute?(name: string): string | null;
+  addEventListener?(type: string, listener: () => void): void;
+  removeEventListener?(type: string, listener: () => void): void;
+  contains?(node: unknown): boolean;
+  ownerDocument?: {
+    getSelection?(): {
+      readonly isCollapsed?: boolean | undefined;
+      readonly rangeCount?: number | undefined;
+      readonly anchorNode?: unknown;
+      getRangeAt?(index: number): {
+        readonly startContainer?: unknown;
+        readonly startOffset?: number | undefined;
+        readonly endContainer?: unknown;
+        readonly endOffset?: number | undefined;
+        getBoundingClientRect?(): {
+          readonly top: number;
+          readonly left: number;
+          readonly width: number;
+          readonly height: number;
+        };
+      };
+      toString(): string;
+    } | null;
+  };
 }
 
 export interface TxtReaderEngineOptions {
@@ -109,7 +140,7 @@ function themeColors(theme: ReaderPresentationSettings["theme"]): { bg: string; 
   return { bg: palette.canvas, fg: palette.ink };
 }
 
-export class TxtReaderEngine implements SelectableReaderEngine {
+export class TxtReaderEngine implements SelectableReaderEngine, DecoratableReaderEngine {
   readonly format = "txt" as const;
   readonly capabilities: ReaderCapabilities = TXT_CAPABILITIES;
 
@@ -123,7 +154,10 @@ export class TxtReaderEngine implements SelectableReaderEngine {
   private currentStart = 0;
   private currentEnd = 0;
   private currentSelection: ReaderSelection | null = null;
+  private decorations: readonly ReaderDecoration[] = [];
   private presentation: ReaderPresentationSettings = {};
+  private lastWindowStart = 0;
+  private selectionListenerCleanup: (() => void) | null = null;
 
   constructor(options?: TxtReaderEngineOptions) {
     this.container = options?.container;
@@ -142,6 +176,7 @@ export class TxtReaderEngine implements SelectableReaderEngine {
       this.currentSelection = null;
 
       this.renderWindow(0);
+      this.attachContainerSelectionListeners();
       this.emit({ type: "ready", capabilities: this.capabilities });
       const locator = this.buildLocator(this.currentStart, this.currentEnd);
       if (locator) {
@@ -155,6 +190,8 @@ export class TxtReaderEngine implements SelectableReaderEngine {
   }
 
   async close(): Promise<void> {
+    this.selectionListenerCleanup?.();
+    this.selectionListenerCleanup = null;
     this.text = null;
     this.chunks = [];
     this.currentStart = 0;
@@ -214,7 +251,11 @@ export class TxtReaderEngine implements SelectableReaderEngine {
     return this.currentSelection;
   }
 
-  setSelection(startOffset: number, endOffset: number): ReaderSelection | null {
+  setSelection(
+    startOffset: number,
+    endOffset: number,
+    rect?: SelectionViewportRect,
+  ): ReaderSelection | null {
     if (this.text === null) {
       this.currentSelection = null;
       return null;
@@ -227,19 +268,82 @@ export class TxtReaderEngine implements SelectableReaderEngine {
       return null;
     }
     const quote = buildTextQuoteAnchor(this.text, start, end);
+    const context = extractSurroundingContext(
+      this.text,
+      start,
+      end,
+      DEFAULT_SELECTION_CONTEXT_CHARS,
+    );
     const locator = this.buildLocator(start, end);
     if (!locator) {
       return null;
     }
+    const prefix = context.prefix ?? quote.prefix;
+    const suffix = context.suffix ?? quote.suffix;
     const selection: ReaderSelection = {
       locator,
       text: quote.exact,
-      ...(quote.prefix !== undefined ? { prefix: quote.prefix } : {}),
-      ...(quote.suffix !== undefined ? { suffix: quote.suffix } : {}),
+      ...(prefix !== undefined ? { prefix } : {}),
+      ...(suffix !== undefined ? { suffix } : {}),
+      ...(rect !== undefined ? { rect } : {}),
     };
     this.currentSelection = selection;
     this.emit({ type: "selectionchange", selection });
     return selection;
+  }
+
+  private attachContainerSelectionListeners(): void {
+    this.selectionListenerCleanup?.();
+    this.selectionListenerCleanup = null;
+    const container = this.container;
+    if (!container?.addEventListener) {
+      return;
+    }
+    const readSelection = () => {
+      if (this.text === null) {
+        return;
+      }
+      const doc = container.ownerDocument;
+      const sel = doc?.getSelection?.();
+      if (!sel || sel.isCollapsed || (sel.rangeCount ?? 0) === 0) {
+        if (this.currentSelection !== null) {
+          this.currentSelection = null;
+          this.emit({ type: "selectionchange", selection: null });
+        }
+        return;
+      }
+      const range = sel.getRangeAt?.(0);
+      if (
+        range?.startContainer &&
+        typeof container.contains === "function" &&
+        !container.contains(range.startContainer)
+      ) {
+        return;
+      }
+      const rawText = sel.toString().trim();
+      if (rawText === "") {
+        return;
+      }
+      const windowStart = Number(container.getAttribute?.("data-window-start") ?? "0") || 0;
+      const localText = container.textContent ?? "";
+      const rawIdx = localText.indexOf(rawText);
+      const start =
+        rawIdx >= 0 ? windowStart + rawIdx : windowStart + Math.max(0, range?.startOffset ?? 0);
+      const end = start + rawText.length;
+      const rect = range?.getBoundingClientRect
+        ? normalizeViewportRect(range.getBoundingClientRect())
+        : undefined;
+      this.setSelection(start, end, rect);
+    };
+    const events = ["mouseup", "touchend", "keyup"] as const;
+    for (const evt of events) {
+      container.addEventListener(evt, readSelection);
+    }
+    this.selectionListenerCleanup = () => {
+      for (const evt of events) {
+        container.removeEventListener?.(evt, readSelection);
+      }
+    };
   }
 
   async applyPresentation(settings: ReaderPresentationSettings): Promise<void> {
@@ -291,6 +395,25 @@ export class TxtReaderEngine implements SelectableReaderEngine {
     if (this.presentation.textAlign === "left" || this.presentation.textAlign === "justify") {
       this.container.style.textAlign = this.presentation.textAlign;
     }
+    this.syncDecorations();
+  }
+
+  async applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void> {
+    this.decorations = [...decorations];
+    this.syncDecorations();
+  }
+
+  private syncDecorations(): void {
+    if (!this.container || this.text === null) {
+      return;
+    }
+    const palette = resolveReaderTheme(this.presentation.theme);
+    applyHighlightMarksToRoot(
+      this.container as unknown as Parameters<typeof applyHighlightMarksToRoot>[0],
+      this.decorations,
+      palette.isDark,
+      { offsetWindowStart: this.lastWindowStart },
+    );
   }
 
   getChunkWindow(startOffset: number, windowSize?: number): TxtWindow {
@@ -320,9 +443,11 @@ export class TxtReaderEngine implements SelectableReaderEngine {
       return;
     }
     const win = sliceTxtWindow(this.text, startOffset, this.windowSize);
+    this.lastWindowStart = win.startOffset;
     this.container.textContent = win.text;
     this.container.setAttribute?.("data-window-start", String(win.startOffset));
     this.container.setAttribute?.("data-window-end", String(win.endOffset));
+    this.syncDecorations();
   }
 
   private buildLocator(startOffset: number, endOffset: number): ReaderLocator | null {
