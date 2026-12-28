@@ -173,7 +173,7 @@ All create/update endpoints accept a public UUID and synchronization metadata as
 |---|---|---|
 | GET | `/interests` | Get selected interest taxonomy/preferences |
 | PUT | `/interests` | Replace or update selected interests |
-| GET | `/discover/suggestions` | Retrieve curated suggestions filtered by interests |
+| GET | `/discover/suggestions` | Retrieve curated suggestions filtered by interests (delegates internally to Open Catalog suggestions per `ADR 0018`) |
 | GET | `/books/:bookId/review` | Get private rating/review |
 | PUT | `/books/:bookId/review` | Create/update private rating/review |
 
@@ -214,6 +214,19 @@ Responses include `cacheScope` (`shared_public` for bare `define` only; `user_pr
 | GET | `TBD` (restricted admin route) | Read operational status where an admin capability is approved |
 
 Do not expose database connection details, environment variables or verbose stack traces in health responses.
+
+### 3.10 Open Catalog (`18_OPEN_CATALOG_PRD.md`, `ADR 0018`)
+
+All endpoints require an authenticated active adult-attested Lector session (CSRF enforced on `POST /import`).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/catalog/suggestions` | Return filtered, interest-aware open-catalog suggestions from `catalog_entries` (zero live upstream calls) |
+| GET | `/catalog/search` | Bounded, cached federated search across enabled Tier 1 open catalogs with deduplication and partial degradation (`sourcesStatus[]`) |
+| GET | `/catalog/items/:catalogId/download` | Deliver an enabled, verified asset via `mode=stream` (50 MB cap; `413` with `manifest` hint) or `mode=manifest` (100 MB cap) |
+| POST | `/catalog/items/:catalogId/import` | Idempotently register a validated catalog book in `books` with `sourceType: "open_catalog"` and `catalogProvenance` (`operationId` dedupe) |
+
+Supported Alpha formats are gated by the Format Capability Matrix (`epub`, `pdf`, `txt`, `html`); unsupported formats return `415 CATALOG_FORMAT_UNSUPPORTED`. Catalog error codes (`CATALOG_INVALID_FILTER`, `CATALOG_RIGHTS_RESTRICTED`, `CATALOG_HOST_BLOCKED`, `CATALOG_ITEM_NOT_FOUND`, `CATALOG_IMPORT_CONFLICT`, `CATALOG_FILE_TOO_LARGE`, `CATALOG_FORMAT_UNSUPPORTED`, `CATALOG_RATE_LIMITED`, `CATALOG_UPSTREAM_UNAVAILABLE`, `CATALOG_UPSTREAM_TIMEOUT`) are included in `ErrorCodeSchema`.
 
 ## 4. Authorization model
 

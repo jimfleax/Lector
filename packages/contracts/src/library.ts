@@ -5,6 +5,40 @@ import {
   createPaginatedEnvelopeSchema,
 } from "./envelope.js";
 
+const CatalogSourceInlineSchema = z.enum([
+  "gutenberg",
+  "doab",
+  "openlibrary_ia",
+  "wikisource",
+  "arxiv",
+]);
+
+const CatalogLicenseStatusInlineSchema = z.enum(["public_domain", "open_access"]);
+
+const BookSourceTypeInlineSchema = z.enum(["upload", "drive_picker", "open_catalog"]);
+
+const HttpsAttributionUrlSchema = z
+  .string()
+  .url()
+  .max(2048)
+  .refine((url) => url.startsWith("https://"), {
+    message: "attributionUrl must use https://",
+  });
+
+const CatalogProvenanceInlineSchema = z
+  .object({
+    catalogId: z.string().trim().min(1).max(200),
+    source: CatalogSourceInlineSchema,
+    externalId: z.string().trim().min(1).max(200),
+    assetId: z.string().trim().min(1).max(200),
+    licenseStatus: CatalogLicenseStatusInlineSchema,
+    attributionUrl: HttpsAttributionUrlSchema,
+    originalFilename: z.string().trim().min(1).max(255),
+    sha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
+    importedAt: z.string().datetime(),
+  })
+  .strict();
+
 export const BookFormatSchema = z.enum(["epub", "pdf", "txt", "html"]);
 
 export type BookFormat = z.infer<typeof BookFormatSchema>;
@@ -67,6 +101,8 @@ export const BookRecordSchema = z
     contentFingerprint: Sha256HexSchema.optional(),
     cover: BookCoverSchema.optional(),
     sources: z.array(BookSourceSchema).max(20),
+    sourceType: BookSourceTypeInlineSchema.optional(),
+    catalogProvenance: CatalogProvenanceInlineSchema.optional(),
     status: ReadingStatusSchema,
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),

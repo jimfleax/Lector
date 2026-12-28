@@ -171,3 +171,25 @@ The owner explicitly asked not to build elaborate age restriction or region-regi
 ## 5. Decision change procedure
 
 A change requires an ADR or decision-log amendment with: affected ID, evidence, alternatives, consequences for users/data/security/cost, migration path, tests and approval. External library replacement is not automatically a product change, but any effect on format support, privacy, data compatibility or launch promises must be reviewed.
+
+## 6. Append-only amendments
+
+### 6.1 Open-Source Ebook Catalog Integration (`2026-12-28`, `ADR 0018`, `18_OPEN_CATALOG_PRD.md`)
+
+Approved by product owner on 2026-12-28. Narrows `01_PRODUCT_PRD.md` §6.7 and §8 non-goal "Full external book-catalogue aggregation" strictly to **public-domain and explicitly open-access, DRM-free** sources (zero commercial aggregation, zero CDL/borrow-only, zero central Lector ebook storage).
+
+| ID | Decision | Status |
+|---|---|---|
+| `PD-CAT-01` | Programmatic interest/filter-driven suggestions via `GET /api/v1/catalog/suggestions` (zero live upstream calls) | Approved |
+| `PD-CAT-02` | Bounded federated search across enabled open catalogs via `GET /api/v1/catalog/search` with dedupe & `sourcesStatus[]` | Approved |
+| `PD-CAT-03` | Safe asset delivery via `GET /api/v1/catalog/items/:catalogId/download` (`stream` 50 MB cap / `manifest` 100 MB cap) + idempotent `POST /api/v1/catalog/items/:catalogId/import` | Approved |
+| `PD-CAT-04` | Strict public-domain and open-access eligibility only (mandatory IA MDAPI `access-restricted-item` exclusion) | Approved |
+| `PD-CAT-05` | Format Capability Matrix gating: `epub | pdf | txt | html` enabled; all others rejected with `415` | Approved |
+| `PD-CAT-06` | Handoff to 10-step hardened import validator (`T-43`), OPFS/local storage (`T-21`–`T-23`), and opt-in `drive.file` resumable upload | Approved |
+| `TD-CAT-01` | Monorepo placement in `apps/api/src/catalog/` (matching `ai`/`drive`; deviates from PRD §4.2's proposed `packages/infrastructure/` to avoid workspace churn) | Approved |
+| `TD-CAT-02` | Tier 1 providers only (`gutenberg` offline dump/seed — zero `gutendex.com` runtime dep, `doab`, `openlibrary_ia`, `wikisource` with `requiresGeneration: true`); `arxiv`/BYO-OPDS deferred to Stage 4 | Approved |
+| `TD-CAT-03` | Backward compat: `GET /api/v1/discover/suggestions` delegates to Open Catalog suggestions; web UI switches to `GET /api/v1/catalog/suggestions` | Approved |
+| `TD-CAT-04` | Additive `books` fields: `sourceType?: "upload" | "drive_picker" | "open_catalog"` + `catalogProvenance?` (`BookSourceKind` untouched) | Approved |
+| `TD-CAT-05` | Atlas M0 seed from `config/discovery-catalog.json` + offline `tooling/scripts/ingest-gutenberg-catalog.ts` | Approved |
+| `TD-CAT-06` | `SafeOutboundFetcher`: HTTPS-only, strict allowlist (+ `^ia\d+\.us\.archive\.org$` & `^[a-z]{2,3}\.wikisource\.org$`), post-DNS IP check, max 3 manual redirects | Approved |
+| `TD-CAT-07` | New MongoDB collections: `catalog_entries`, `catalog_query_cache`, `catalog_provider_state` (no binaries in MongoDB or R2) | Approved |

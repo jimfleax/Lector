@@ -42,6 +42,20 @@ export interface BookRecord {
   readonly contentFingerprint?: string | undefined;
   readonly cover?: BookCover | undefined;
   readonly sources: readonly BookSource[];
+  readonly sourceType?: "upload" | "drive_picker" | "open_catalog" | undefined;
+  readonly catalogProvenance?:
+    | {
+        readonly catalogId: string;
+        readonly source: "gutenberg" | "doab" | "openlibrary_ia" | "wikisource" | "arxiv";
+        readonly externalId: string;
+        readonly assetId: string;
+        readonly licenseStatus: "public_domain" | "open_access";
+        readonly attributionUrl: string;
+        readonly originalFilename: string;
+        readonly sha256: string;
+        readonly importedAt: string;
+      }
+    | undefined;
   readonly status: ReadingStatus;
   readonly createdAt: Date;
   readonly updatedAt: Date;

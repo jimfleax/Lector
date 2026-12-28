@@ -116,6 +116,18 @@ interface BookDocument {
     importedAt: Date;
   }>;
   status: string;                // constrained built-in reading status enum; define in Zod/domain contract
+  sourceType?: "upload" | "drive_picker" | "open_catalog"; // additive per ADR 0018
+  catalogProvenance?: {
+    catalogId: string;
+    source: "gutenberg" | "doab" | "openlibrary_ia" | "wikisource" | "arxiv";
+    externalId: string;
+    assetId: string;
+    licenseStatus: "public_domain" | "open_access";
+    attributionUrl: string;
+    originalFilename: string;
+    sha256: string;
+    importedAt: string;          // ISO-8601
+  };
   createdAt: Date;
   updatedAt: Date;
   schemaVersion: number;
@@ -282,6 +294,14 @@ Fields (`packages/persistence/src/models/migration-lock.model.ts`):
 
 Indexes: unique `{ lockId: 1 }`.
 
+### 3.16 Open Catalog collections (`18_OPEN_CATALOG_PRD.md`, `ADR 0018`)
+
+MongoDB holds metadata, query caches, and provider rate-limit/circuit-breaker state only — **never** third-party ebook binaries.
+
+- **`catalog_entries`**: Seeded offline catalog records (Atlas M0 seed from `config/discovery-catalog.json` + offline `tooling/scripts/ingest-gutenberg-catalog.ts`) and ephemeral resolved search entries referenced by downloads. Key fields: `catalogId` (unique), `(source, externalId)` (unique), `title`, `normalizedTitle`, `authors[]`, `languages[]`, `subjects[]`, `publicationYear`, `licenseStatus`, `attributionUrl`, `assets[]`, `dedupeKey`, `popularityScore`, `seedVersion`, `verifiedAt`, nullable `expiresAt` (TTL applies only when set).
+- **`catalog_query_cache`**: Short-lived normalized cache for `GET /api/v1/catalog/search`. Key fields: `cacheKey` (SHA-256, unique), `payload` (normalized IDs + `sourcesStatus`), `createdAt`, `expiresAt` (TTL 15–60 min).
+- **`catalog_provider_state`**: Serverless-safe rate limiting and circuit-breaker state. Key fields: `provider` (unique), `windowStart`, `requestCount`, `consecutiveFailures`, `circuitState` (`closed | open | half_open`), `openUntil`, `lastDumpChecksum`, `lastSyncedAt`.
+
 ## 4. Indexing guidance
 
 Indexes must be derived from actual endpoint queries and measured explain plans. Initial likely indexes:
@@ -308,6 +328,9 @@ Indexes must be derived from actual endpoint queries and measured explain plans.
 | `export_jobs` | `(ownerId, createdAt desc)`; unique `(ownerId, publicId)` |
 | `migration_history` | Unique `migrationId` |
 | `migration_locks` | Unique `lockId` |
+| `catalog_entries` | Unique `(source, externalId)`; unique `catalogId`; `(languages, subjects, popularityScore desc)`; `(dedupeKey)`; TTL on `expiresAt` (partial/nullable) |
+| `catalog_query_cache` | Unique `cacheKey`; TTL on `expiresAt` |
+| `catalog_provider_state` | Unique `provider` |
 
 Do not add indexes speculatively. Every index consumes storage and write work. Validate with query plans and the alpha test workload.
 

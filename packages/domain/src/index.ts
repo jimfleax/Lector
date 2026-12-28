@@ -12,6 +12,7 @@ export * from "./activity.js";
 export * from "./ai.js";
 export * from "./ai-allowlist.js";
 export * from "./annotations.js";
+export * from "./catalog.js";
 export * from "./deletion.js";
 export * from "./discovery.js";
 export * from "./drive.js";
