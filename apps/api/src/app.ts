@@ -24,9 +24,14 @@ import type { Context } from "hono";
 import { registerActivityRoutes } from "./activity-routes.js";
 import { registerAiRoutes } from "./ai-routes.js";
 import { registerAnnotationRoutes } from "./annotation-routes.js";
+import { registerDeletionRoutes } from "./deletion-routes.js";
+import { registerDiscoveryRoutes } from "./discovery-routes.js";
 import { registerDriveRoutes } from "./drive-routes.js";
+import { registerExportRoutes } from "./export-routes.js";
 import { registerLibraryRoutes } from "./library-routes.js";
 import { mapErrorToHttp, toSessionSummary, toUserProfile } from "./mappers.js";
+import { registerPrivacyRoutes } from "./privacy-routes.js";
+import { registerReviewRoutes } from "./review-routes.js";
 import { registerSyncRoutes } from "./sync-routes.js";
 import { registerVocabularyRoutes } from "./vocabulary-routes.js";
 import {
@@ -382,7 +387,11 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
           c.req.path.startsWith("/api/v1/reading-sessions") ||
           c.req.path.startsWith("/api/v1/reading-activity") ||
           c.req.path.startsWith("/api/v1/reading-goals") ||
-          c.req.path.startsWith("/api/v1/sync")
+          c.req.path.startsWith("/api/v1/sync") ||
+          c.req.path.startsWith("/api/v1/interests") ||
+          c.req.path.startsWith("/api/v1/discover") ||
+          c.req.path.startsWith("/api/v1/users/me/export") ||
+          c.req.path.startsWith("/api/v1/users/me/privacy")
         ? "library"
         : "auth";
     const mapped = mapErrorToHttp(err, scope);
@@ -884,6 +893,11 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   registerSyncRoutes(instance, routeHelpers);
   registerDriveRoutes(instance, routeHelpers);
   registerAiRoutes(instance, routeHelpers);
+  registerDiscoveryRoutes(instance, routeHelpers);
+  registerReviewRoutes(instance, routeHelpers);
+  registerExportRoutes(instance, routeHelpers);
+  registerDeletionRoutes(instance, routeHelpers);
+  registerPrivacyRoutes(instance, routeHelpers);
 
   instance.doc("/api/v1/openapi.json", OPENAPI_DOCUMENT_CONFIG);
 

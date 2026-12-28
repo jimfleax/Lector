@@ -360,10 +360,24 @@ export function registerActivityRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    const summary = toActivityStatsDto(result.stats);
+    if (result.longestStreakDays !== undefined) {
+      summary.longestStreakDays = result.longestStreakDays;
+    }
+    if (result.avgDailyMinutes !== undefined) {
+      summary.avgDailyMinutes = result.avgDailyMinutes;
+    }
+    if (result.formatBreakdown !== undefined) {
+      summary.formatBreakdown = result.formatBreakdown.map((item) => ({ ...item }));
+    }
+    if (result.bookBreakdown !== undefined) {
+      summary.bookBreakdown = result.bookBreakdown.map((item) => ({ ...item }));
+    }
+
     return c.json(
       {
         data: {
-          summary: toActivityStatsDto(result.stats),
+          summary,
           sessions: result.sessions.map(toReadingSessionDto),
         },
         meta: { requestId, nextCursor: result.nextCursor },

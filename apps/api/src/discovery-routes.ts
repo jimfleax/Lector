@@ -1,0 +1,245 @@
+import { type OpenAPIHono, createRoute } from "@hono/zod-openapi";
+import {
+  getDiscoverySuggestions,
+  getUserInterests,
+  updateUserInterests,
+} from "@lector/application";
+import {
+  DiscoverySuggestionsEnvelopeSchema,
+  DiscoverySuggestionsQuerySchema,
+  ErrorEnvelopeSchema,
+  InterestsEnvelopeSchema,
+  UpdateInterestsRequestSchema,
+} from "@lector/contracts";
+import type { Context, Next } from "hono";
+import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
+import { toDiscoverySuggestionsDataDto, toInterestsDataDto } from "./phase7-mappers.js";
+import type { ResolvedPhase7Deps } from "./runtime.js";
+
+type AppVariables = {
+  requestId: string;
+};
+
+type AppContext = Context<{ Variables: AppVariables }>;
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const verifiedSessionByRequest = new WeakMap<Request, SessionCheckSuccess>();
+
+const errorContent = {
+  "application/json": {
+    schema: ErrorEnvelopeSchema,
+  },
+};
+
+const getInterestsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/interests",
+  tags: ["Discovery"],
+  summary: "Get selected reading interests and available taxonomy",
+  responses: {
+    200: {
+      description: "User interests and taxonomy",
+      content: { "application/json": { schema: InterestsEnvelopeSchema } },
+    },
+    401: { description: "Authentication required", content: errorContent },
+    404: { description: "User not found", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+const putInterestsRoute = createRoute({
+  method: "put",
+  path: "/api/v1/interests",
+  tags: ["Discovery"],
+  summary: "Update selected reading interests",
+  request: {
+    body: {
+      required: true,
+      content: { "application/json": { schema: UpdateInterestsRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Updated user interests and taxonomy",
+      content: { "application/json": { schema: InterestsEnvelopeSchema } },
+    },
+    400: { description: "Validation error", content: errorContent },
+    401: { description: "Authentication required", content: errorContent },
+    403: { description: "CSRF rejected or account deleting", content: errorContent },
+    404: { description: "User not found", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+const getDiscoverSuggestionsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/discover/suggestions",
+  tags: ["Discovery"],
+  summary: "Get curated public-domain book suggestions ranked by user interests",
+  request: {
+    query: DiscoverySuggestionsQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Discovery suggestions",
+      content: { "application/json": { schema: DiscoverySuggestionsEnvelopeSchema } },
+    },
+    400: { description: "Validation error", content: errorContent },
+    401: { description: "Authentication required", content: errorContent },
+    404: { description: "User not found", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+function unauthResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
+  const requestId = resolveRequestId(c);
+  return c.json(
+    { error: { code: "UNAUTHENTICATED" as const, message: "Authentication required.", requestId } },
+    401,
+  );
+}
+
+function accountDeletingResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
+  const requestId = resolveRequestId(c);
+  return c.json(
+    {
+      error: {
+        code: "ACCOUNT_UNAVAILABLE" as const,
+        message: "Account is pending deletion.",
+        requestId,
+      },
+    },
+    403,
+  );
+}
+
+function unconfiguredResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
+  const requestId = resolveRequestId(c);
+  return c.json(
+    {
+      error: {
+        code: "CONFIG_UNAVAILABLE" as const,
+        message: "Discovery service is not configured.",
+        requestId,
+      },
+    },
+    503,
+  );
+}
+
+async function requirePhase7Context(
+  c: AppContext,
+  helpers: LibraryRouteHelpers,
+): Promise<
+  | { readonly ok: true; readonly session: SessionCheckSuccess; readonly deps: ResolvedPhase7Deps }
+  | { readonly ok: false; readonly status: 401 | 503 }
+> {
+  const sessionCheck = verifiedSessionByRequest.get(c.req.raw);
+  if (sessionCheck === undefined) {
+    return { ok: false, status: 401 };
+  }
+  const deps = await helpers.runtime.resolvePhase7Deps();
+  if (deps === null) {
+    return { ok: false, status: 503 };
+  }
+  return { ok: true, session: sessionCheck, deps };
+}
+
+export function registerDiscoveryRoutes(
+  instance: OpenAPIHono<{ Variables: AppVariables }>,
+  helpers: LibraryRouteHelpers,
+): void {
+  const { runtime, resolveRequestId } = helpers;
+
+  const discoveryGuard = async (c: AppContext, next: Next): Promise<Response | void> => {
+    const sessionCheck = await helpers.requireActiveSession(c);
+    if (!sessionCheck.ok) {
+      return sessionCheck.response;
+    }
+    if (MUTATING_METHODS.has(c.req.method)) {
+      if (sessionCheck.active.user.status === "deleting") {
+        return accountDeletingResponse(c, resolveRequestId);
+      }
+      const csrfResult = helpers.checkDoubleSubmitCsrf(
+        c,
+        sessionCheck.config.webOrigin,
+        sessionCheck.isSecure,
+        sessionCheck.cookies,
+      );
+      if (!csrfResult.ok) {
+        return helpers.csrfRejectedResponse(c);
+      }
+    }
+    verifiedSessionByRequest.set(c.req.raw, sessionCheck);
+    await next();
+  };
+
+  instance.use("/api/v1/interests", discoveryGuard);
+  instance.use("/api/v1/discover/suggestions", discoveryGuard);
+
+  instance.openapi(getInterestsRoute, async (c) => {
+    const ctx = await requirePhase7Context(c, helpers);
+    if (!ctx.ok) {
+      return ctx.status === 401
+        ? unauthResponse(c, resolveRequestId)
+        : unconfiguredResponse(c, resolveRequestId);
+    }
+
+    const result = await getUserInterests(
+      { users: ctx.deps.users, catalog: ctx.deps.catalogPort },
+      ctx.session.active.actor.userId,
+    );
+
+    const requestId = resolveRequestId(c);
+    return c.json({ data: toInterestsDataDto(result), meta: { requestId } }, 200);
+  });
+
+  instance.openapi(putInterestsRoute, async (c) => {
+    const ctx = await requirePhase7Context(c, helpers);
+    if (!ctx.ok) {
+      return ctx.status === 401
+        ? unauthResponse(c, resolveRequestId)
+        : unconfiguredResponse(c, resolveRequestId);
+    }
+
+    const body = c.req.valid("json");
+    const result = await updateUserInterests(
+      { users: ctx.deps.users, catalog: ctx.deps.catalogPort, clock: runtime.clock },
+      ctx.session.active.actor.userId,
+      body.interests,
+    );
+
+    const requestId = resolveRequestId(c);
+    return c.json({ data: toInterestsDataDto(result), meta: { requestId } }, 200);
+  });
+
+  instance.openapi(getDiscoverSuggestionsRoute, async (c) => {
+    const ctx = await requirePhase7Context(c, helpers);
+    if (!ctx.ok) {
+      return ctx.status === 401
+        ? unauthResponse(c, resolveRequestId)
+        : unconfiguredResponse(c, resolveRequestId);
+    }
+
+    const query = c.req.valid("query");
+    const result = await getDiscoverySuggestions(
+      { users: ctx.deps.users, catalog: ctx.deps.catalogPort },
+      ctx.session.active.actor.userId,
+      { limit: query.limit },
+    );
+
+    const selectedInterestIds = result.personalized ? ctx.session.active.user.interests : [];
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: toDiscoverySuggestionsDataDto(
+          result.catalogVersion,
+          selectedInterestIds,
+          result.suggestions,
+        ),
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+}
