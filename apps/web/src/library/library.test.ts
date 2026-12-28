@@ -336,4 +336,160 @@ describe("LibraryView", () => {
     expect(html).toContain("File needed to open");
     expect(html).toContain("DRM-protected or encrypted books cannot be imported in Lector.");
   });
+
+  it("preserves accessibility contracts, Neo-Swiss shelf styling, BookPoster, and omits external images", () => {
+    const api = createLibraryApiClient({ baseUrl: "/api/v1" });
+    const fileStore = createSessionFileStore();
+    const book = makeBook({ status: "reading", authors: ["Rabindranath Tagore"] });
+
+    const html = renderToStaticMarkup(
+      createElement(LibraryView, {
+        api,
+        fileStore,
+        onOpenBook: () => {},
+        library: {
+          books: [book],
+          hasMoreBooks: false,
+          collections: [makeCollection()],
+          activeCollectionId: COLLECTION_ID,
+          activeBook: null,
+          loading: false,
+          busy: false,
+          errorMessage: null,
+          setActiveCollectionId: () => {},
+          setActiveBook: () => {},
+          clearError: () => {},
+          refresh: async () => {},
+          importFile: async () => null,
+          deleteBook: async () => {},
+          createCollection: async () => null,
+          attachFileForBook: async () => false,
+          hasSessionFile: () => true,
+        },
+      }),
+    );
+
+    expect(html).toContain('aria-label="Library"');
+    expect(html).toContain('aria-label="Collections"');
+    expect(html).toContain('aria-label="Books"');
+    expect(html).toContain('id="lector-import-file"');
+    expect(html).toContain('id="lector-new-collection"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain("lector-book-poster");
+    expect(html).toContain("bg-[var(--surface-soft)]");
+    expect(html).toContain("tabular-nums");
+    expect(html).toContain("TXT");
+    expect(html).toContain("reading");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("File needed to open");
+    expect(html).not.toContain("border:1px solid #d4d4d8");
+    expect(html).not.toContain("#991b1b");
+    expect(html).not.toContain("#52525b");
+  });
+
+  it("renders DottedProgressBar when bookProgressById is supplied and calm empty state otherwise", () => {
+    const api = createLibraryApiClient({ baseUrl: "/api/v1" });
+    const fileStore = createSessionFileStore();
+    const book = makeBook({ title: "Gitanjali", fileSizeBytes: 50_000 });
+
+    const withProgressHtml = renderToStaticMarkup(
+      createElement(LibraryView, {
+        api,
+        fileStore,
+        onOpenBook: () => {},
+        bookProgressById: { [BOOK_ID]: 0.6 },
+        library: {
+          books: [book],
+          hasMoreBooks: false,
+          collections: [],
+          activeCollectionId: null,
+          activeBook: null,
+          loading: false,
+          busy: false,
+          errorMessage: null,
+          setActiveCollectionId: () => {},
+          setActiveBook: () => {},
+          clearError: () => {},
+          refresh: async () => {},
+          importFile: async () => null,
+          deleteBook: async () => {},
+          createCollection: async () => null,
+          attachFileForBook: async () => false,
+          hasSessionFile: () => true,
+        },
+      }),
+    );
+
+    expect(withProgressHtml).toContain('role="progressbar"');
+    expect(withProgressHtml).toContain('aria-valuenow="60"');
+    expect(withProgressHtml).toContain("60%");
+
+    const emptyHtml = renderToStaticMarkup(
+      createElement(LibraryView, {
+        api,
+        fileStore,
+        onOpenBook: () => {},
+        library: {
+          books: [],
+          hasMoreBooks: false,
+          collections: [],
+          activeCollectionId: null,
+          activeBook: null,
+          loading: false,
+          busy: false,
+          errorMessage: null,
+          setActiveCollectionId: () => {},
+          setActiveBook: () => {},
+          clearError: () => {},
+          refresh: async () => {},
+          importFile: async () => null,
+          deleteBook: async () => {},
+          createCollection: async () => null,
+          attachFileForBook: async () => false,
+          hasSessionFile: () => false,
+        },
+      }),
+    );
+
+    expect(emptyHtml).toContain("No books yet.");
+    expect(emptyHtml).not.toContain('aria-label="Books"');
+  });
+
+  it("renders accessible loading skeleton state and alert role on error", () => {
+    const api = createLibraryApiClient({ baseUrl: "/api/v1" });
+    const fileStore = createSessionFileStore();
+
+    const loadingHtml = renderToStaticMarkup(
+      createElement(LibraryView, {
+        api,
+        fileStore,
+        onOpenBook: () => {},
+        library: {
+          books: [],
+          hasMoreBooks: false,
+          collections: [],
+          activeCollectionId: null,
+          activeBook: null,
+          loading: true,
+          busy: false,
+          errorMessage: "Unable to load",
+          setActiveCollectionId: () => {},
+          setActiveBook: () => {},
+          clearError: () => {},
+          refresh: async () => {},
+          importFile: async () => null,
+          deleteBook: async () => {},
+          createCollection: async () => null,
+          attachFileForBook: async () => false,
+          hasSessionFile: () => false,
+        },
+      }),
+    );
+
+    expect(loadingHtml).toContain("Loading library…");
+    expect(loadingHtml).toContain('data-slot="skeleton"');
+    expect(loadingHtml).toContain('role="alert"');
+    expect(loadingHtml).toContain("Unable to load");
+  });
 });
