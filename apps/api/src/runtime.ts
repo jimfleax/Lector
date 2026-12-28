@@ -11,6 +11,14 @@ import {
   type AnnotationRepository,
   type BookPreferencesRepository,
   type BookRepository,
+  type CatalogBookLookupPort,
+  type CatalogEntryRepository,
+  type CatalogHashPort,
+  type CatalogImportReceiptPort,
+  type CatalogProviderPort,
+  type CatalogProviderStateRepository,
+  type CatalogQueryCachePayload,
+  type CatalogQueryCacheRepository,
   type Clock,
   type CollectionMembershipRepository,
   type CollectionRepository,
@@ -68,6 +76,9 @@ import {
   MongoAnnotationRepository,
   MongoBookPreferencesRepository,
   MongoBookRepository,
+  MongoCatalogEntryRepository,
+  MongoCatalogProviderStateRepository,
+  MongoCatalogQueryCacheRepository,
   MongoCollectionMembershipRepository,
   MongoCollectionRepository,
   MongoDeletionJobRepository,
@@ -91,6 +102,8 @@ import {
   UserModel,
   VocabularyEntryModel,
   connectDatabase,
+  findBookByOwnerAndCatalogId,
+  listOwnedCatalogIds,
   pingDatabase,
   purgeUserAiPrivateCache,
   purgeUserData,
@@ -119,6 +132,18 @@ import {
   loadAiAllowlistFromFile,
 } from "./ai/allowlist-loader.js";
 import { WaterfallAiClient } from "./ai/waterfall-client.js";
+import {
+  type CatalogProviderAdapter,
+  createDoabOapenAdapter,
+  createGutenbergIndexAdapter,
+  createOpenLibraryIaAdapter,
+  createWikisourceAdapter,
+} from "./catalog/providers/index.js";
+import {
+  type SafeOutboundFetcher,
+  createSafeOutboundFetcher,
+} from "./catalog/safe-outbound-fetcher.js";
+import { loadGutenbergSeedCatalogEntries } from "./catalog/seed-loader.js";
 import { createFileDiscoveryCatalogPort } from "./discovery/catalog-loader.js";
 import { GoogleDriveClientError, createGoogleDriveClient } from "./drive/google-drive-client.js";
 import { createFflateZipAdapter } from "./export/fflate-zip-adapter.js";
@@ -198,6 +223,14 @@ export interface CreateAppDeps {
   readonly aiQuotaLimits?: AiQuotaLimits | undefined;
   readonly aiDisclosureWarnings?: readonly string[] | undefined;
   readonly discoveryCatalogPort?: DiscoveryCatalogPort | undefined;
+  readonly catalogEntryRepo?: CatalogEntryRepository | undefined;
+  readonly catalogCacheRepo?: CatalogQueryCacheRepository | undefined;
+  readonly catalogProviderStateRepo?: CatalogProviderStateRepository | undefined;
+  readonly catalogProviders?: readonly CatalogProviderPort[] | undefined;
+  readonly catalogOutboundFetcher?: SafeOutboundFetcher | undefined;
+  readonly catalogImportReceiptPort?: CatalogImportReceiptPort | undefined;
+  readonly catalogBookLookupPort?: CatalogBookLookupPort | undefined;
+  readonly catalogHashPort?: CatalogHashPort | undefined;
   readonly reviewRepo?: ReviewRepository | undefined;
   readonly exportJobRepo?: ExportJobRepository | undefined;
   readonly exportDataSource?: ExportDataSourcePort | undefined;
@@ -281,6 +314,19 @@ export interface ResolvedAiDeps {
   readonly consentVersion: string;
   readonly quotaLimits?: AiQuotaLimits | undefined;
   readonly disclosureWarnings: readonly string[];
+}
+
+export interface ResolvedCatalogDeps {
+  readonly entryRepo: CatalogEntryRepository;
+  readonly cacheRepo: CatalogQueryCacheRepository;
+  readonly providerStateRepo: CatalogProviderStateRepository;
+  readonly providers: readonly CatalogProviderPort[];
+  readonly outboundFetcher: SafeOutboundFetcher;
+  readonly importReceiptPort: CatalogImportReceiptPort;
+  readonly bookLookupPort: CatalogBookLookupPort;
+  readonly bookRepo: BookRepository;
+  readonly hashPort: CatalogHashPort;
+  readonly logger: LoggerPort;
 }
 
 export interface ResolvedPhase7Deps {
@@ -575,6 +621,117 @@ function createMongoDeletionExecutor(
 const defaultHashService: HashService = {
   sha256Hex: (input: string) => createHash("sha256").update(input, "utf8").digest("hex"),
 };
+
+function adaptCatalogProvider(adapter: CatalogProviderAdapter): CatalogProviderPort {
+  return {
+    source: adapter.source,
+    async search(query, options) {
+      const searchText =
+        query.q?.trim() ||
+        query.title?.trim() ||
+        query.author?.trim() ||
+        query.isbn?.trim() ||
+        query.topic?.trim() ||
+        "";
+      const entries = await adapter.search({
+        query: searchText,
+        language: query.languages?.[0],
+        limit: options.limit,
+        signal: options.signal,
+        verifiedAt: options.now.toISOString(),
+      });
+      return { entries, nextCursor: null };
+    },
+  };
+}
+
+function createMongoCatalogQueryCacheAdapter(
+  repo: MongoCatalogQueryCacheRepository,
+): CatalogQueryCacheRepository {
+  return {
+    get: (cacheKey, now) => repo.get<CatalogQueryCachePayload>(cacheKey, now),
+    set: (cacheKey, payload, expiresAt) => repo.set(cacheKey, payload, expiresAt),
+  };
+}
+
+function createMongoCatalogProviderStateAdapter(
+  repo: MongoCatalogProviderStateRepository,
+): CatalogProviderStateRepository {
+  return {
+    async consumeRateLimit(provider, windowMs, limit, now) {
+      const res = await repo.consumeRateLimit(provider, windowMs, limit, now);
+      return {
+        allowed: res.allowed,
+        remaining: res.remaining,
+        ...(res.allowed
+          ? {}
+          : {
+              retryAfterSec: Math.max(1, Math.ceil((res.resetAt.getTime() - now.getTime()) / 1000)),
+            }),
+      };
+    },
+    async getCircuitState(provider, now) {
+      const snap = await repo.getCircuitState(provider, now);
+      return {
+        state: snap.circuitState,
+        consecutiveFailures: snap.consecutiveFailures,
+        openUntil: snap.openUntil,
+      };
+    },
+    recordSuccess: (provider, now) => repo.recordSuccess(provider, now),
+    async recordFailure(provider, threshold, cooldownMs, now) {
+      const snap = await repo.recordFailure(provider, threshold, cooldownMs, now);
+      return {
+        state: snap.circuitState,
+        consecutiveFailures: snap.consecutiveFailures,
+        openUntil: snap.openUntil,
+      };
+    },
+  };
+}
+
+function createMongoCatalogImportReceiptPort(
+  repo: MongoSyncReceiptRepository,
+  clock: Clock,
+): CatalogImportReceiptPort {
+  return {
+    async findByOwnerOperation(ownerId, operationId) {
+      const found = await repo.findByOperationId(ownerId, operationId);
+      if (found === null || found.deviceId !== "open_catalog") {
+        return null;
+      }
+      return {
+        ownerId: found.ownerId,
+        operationId: found.operationId,
+        bookId: found.entityPublicId,
+        sha256: found.reason ?? "",
+        ...(found.conflictId ? { catalogId: found.conflictId } : {}),
+      };
+    },
+    async recordReceipt(ownerId, operationId, bookId, sha256, catalogId) {
+      await repo.create({
+        ownerId,
+        operationId,
+        deviceId: "open_catalog",
+        entityType: "book",
+        entityPublicId: bookId,
+        operationType: "create",
+        status: "applied",
+        reason: sha256,
+        conflictId: catalogId ?? null,
+        appliedAt: clock.now(),
+      });
+    },
+  };
+}
+
+function createMongoCatalogBookLookupPort(): CatalogBookLookupPort {
+  return {
+    findByOwnerAndCatalogId: (ownerId, catalogId) =>
+      findBookByOwnerAndCatalogId(ownerId, catalogId),
+    listOwnedCatalogIds: (ownerId) => listOwnedCatalogIds(ownerId),
+  };
+}
 
 function secondsUntilNextUtcMidnight(now: Date): number {
   const nextMidnightMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
@@ -1506,6 +1663,7 @@ export interface LazyRuntime {
   readonly resolveSyncDeps: () => Promise<ResolvedSyncDeps | null>;
   readonly resolveDriveDeps: () => Promise<ResolvedDriveDeps | null>;
   readonly resolveAiDeps: () => Promise<ResolvedAiDeps>;
+  readonly resolveCatalogDeps: () => Promise<ResolvedCatalogDeps | null>;
   readonly resolvePhase7Deps: () => Promise<ResolvedPhase7Deps | null>;
   readonly checkDatabaseHealth: (
     timeoutMs: number,
@@ -1561,6 +1719,14 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   let cachedMongoAiCacheRepo: AiCacheRepository | undefined;
   let cachedMongoAiUsageRepo: AiUsageRepository | undefined;
   let cachedDiscoveryCatalogPort: DiscoveryCatalogPort | undefined;
+  let cachedMongoCatalogEntryRepo: CatalogEntryRepository | undefined;
+  let cachedMongoCatalogCacheRepo: CatalogQueryCacheRepository | undefined;
+  let cachedMongoCatalogProviderStateRepo: CatalogProviderStateRepository | undefined;
+  let cachedCatalogOutboundFetcher: SafeOutboundFetcher | undefined;
+  let cachedCatalogProviders: readonly CatalogProviderPort[] | undefined;
+  let cachedCatalogImportReceiptPort: CatalogImportReceiptPort | undefined;
+  let cachedCatalogBookLookupPort: CatalogBookLookupPort | undefined;
+  let catalogSeedPromise: Promise<void> | null = null;
   let cachedMongoReviewRepo: ReviewRepository | undefined;
   let cachedMongoExportJobRepo: ExportJobRepository | undefined;
   let cachedMongoExportDataSource: ExportDataSourcePort | undefined;
@@ -2127,6 +2293,125 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     };
   };
 
+  const resolveCatalogDeps = async (): Promise<ResolvedCatalogDeps | null> => {
+    const config = getConfig();
+    const needsMongo =
+      deps.catalogEntryRepo === undefined ||
+      deps.catalogCacheRepo === undefined ||
+      deps.catalogProviderStateRepo === undefined ||
+      deps.catalogImportReceiptPort === undefined ||
+      deps.catalogBookLookupPort === undefined ||
+      deps.bookRepo === undefined;
+
+    if (needsMongo) {
+      if (config.mongodbUri === undefined) {
+        return null;
+      }
+      await ensureDbConnected(config.mongodbUri);
+    }
+
+    let entryRepo = deps.catalogEntryRepo;
+    if (entryRepo === undefined) {
+      if (cachedMongoCatalogEntryRepo === undefined) {
+        const mongoRepo = new MongoCatalogEntryRepository();
+        cachedMongoCatalogEntryRepo = {
+          querySuggestions: (filter, now) => mongoRepo.querySuggestions(filter, now),
+          findByCatalogId: (catalogId, now) => mongoRepo.findByCatalogId(catalogId, now),
+          upsertMany: async (entries) => {
+            await mongoRepo.upsertMany(entries);
+          },
+          listByCatalogIds: (ids) => mongoRepo.listByCatalogIds(ids),
+        };
+      }
+      const seededRepo = cachedMongoCatalogEntryRepo;
+      entryRepo = seededRepo;
+      if (catalogSeedPromise === null) {
+        catalogSeedPromise = (async () => {
+          try {
+            const seedEntries = loadGutenbergSeedCatalogEntries();
+            if (seedEntries.length > 0) {
+              await seededRepo.upsertMany(seedEntries);
+            }
+          } catch (err) {
+            logger.warn("catalog_seed_failed", {
+              message: err instanceof Error ? err.message : String(err),
+            });
+          }
+        })();
+      }
+      await catalogSeedPromise;
+    }
+
+    let cacheRepo = deps.catalogCacheRepo;
+    if (cacheRepo === undefined) {
+      cachedMongoCatalogCacheRepo ??= createMongoCatalogQueryCacheAdapter(
+        new MongoCatalogQueryCacheRepository(),
+      );
+      cacheRepo = cachedMongoCatalogCacheRepo;
+    }
+
+    let providerStateRepo = deps.catalogProviderStateRepo;
+    if (providerStateRepo === undefined) {
+      cachedMongoCatalogProviderStateRepo ??= createMongoCatalogProviderStateAdapter(
+        new MongoCatalogProviderStateRepository(),
+      );
+      providerStateRepo = cachedMongoCatalogProviderStateRepo;
+    }
+
+    let outboundFetcher = deps.catalogOutboundFetcher;
+    if (outboundFetcher === undefined) {
+      cachedCatalogOutboundFetcher ??= createSafeOutboundFetcher();
+      outboundFetcher = cachedCatalogOutboundFetcher;
+    }
+
+    let providers = deps.catalogProviders;
+    if (providers === undefined) {
+      if (cachedCatalogProviders === undefined) {
+        let gutenbergEntries: ReturnType<typeof loadGutenbergSeedCatalogEntries> = [];
+        try {
+          gutenbergEntries = loadGutenbergSeedCatalogEntries();
+        } catch {
+          gutenbergEntries = [];
+        }
+        cachedCatalogProviders = [
+          adaptCatalogProvider(createGutenbergIndexAdapter(gutenbergEntries)),
+          adaptCatalogProvider(createDoabOapenAdapter({ fetcher: outboundFetcher })),
+          adaptCatalogProvider(createOpenLibraryIaAdapter({ fetcher: outboundFetcher })),
+          adaptCatalogProvider(createWikisourceAdapter({ fetcher: outboundFetcher })),
+        ];
+      }
+      providers = cachedCatalogProviders;
+    }
+
+    let importReceiptPort = deps.catalogImportReceiptPort;
+    if (importReceiptPort === undefined) {
+      cachedCatalogImportReceiptPort ??= createMongoCatalogImportReceiptPort(
+        new MongoSyncReceiptRepository(),
+        clock,
+      );
+      importReceiptPort = cachedCatalogImportReceiptPort;
+    }
+
+    let bookLookupPort = deps.catalogBookLookupPort;
+    if (bookLookupPort === undefined) {
+      cachedCatalogBookLookupPort ??= createMongoCatalogBookLookupPort();
+      bookLookupPort = cachedCatalogBookLookupPort;
+    }
+
+    return {
+      entryRepo,
+      cacheRepo,
+      providerStateRepo,
+      providers,
+      outboundFetcher,
+      importReceiptPort,
+      bookLookupPort,
+      bookRepo: getBookRepo(),
+      hashPort: deps.catalogHashPort ?? defaultHashService,
+      logger,
+    };
+  };
+
   const resolvePhase7Deps = async (): Promise<ResolvedPhase7Deps | null> => {
     const config = getConfig();
     const needsMongo =
@@ -2236,6 +2521,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     resolveSyncDeps,
     resolveDriveDeps,
     resolveAiDeps,
+    resolveCatalogDeps,
     resolvePhase7Deps,
     checkDatabaseHealth,
   };
