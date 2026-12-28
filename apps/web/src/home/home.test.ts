@@ -1,4 +1,9 @@
-import type { ActivityStatsSummary, BookRecord, ReadingGoal } from "@lector/contracts";
+import type {
+  ActivityStatsSummary,
+  BookRecord,
+  DiscoverySuggestion,
+  ReadingGoal,
+} from "@lector/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -106,5 +111,58 @@ describe("HomeView", () => {
     expect(html).toContain("10 / 30 min");
     expect(html).toContain("15 / 120 min");
     expect(html).toContain("10 / 20 pages");
+  });
+
+  it("renders curated suggestions strip only when personalizedHome is not false and suggestions exist", () => {
+    const suggestions: readonly DiscoverySuggestion[] = [
+      {
+        id: "pg-gitanjali",
+        title: "Gitanjali (Public Domain)",
+        authors: ["Rabindranath Tagore"],
+        summary: "Collection of devotional poems.",
+        language: "en",
+        format: "epub",
+        interestIds: ["poetry"],
+        publicDomain: true,
+        sourceUrl: "https://www.gutenberg.org/ebooks/7164",
+      },
+      {
+        id: "bad-url-item",
+        title: "Unsafe Link Book",
+        authors: ["Author"],
+        summary: "Should not render insecure link.",
+        language: "en",
+        format: "txt",
+        interestIds: ["poetry"],
+        publicDomain: true,
+      },
+    ];
+
+    const shown = renderToStaticMarkup(
+      createElement(HomeView, {
+        books: [],
+        suggestions,
+        personalizedHome: true,
+        onOpenBook: () => {},
+        onNavigate: () => {},
+      }),
+    );
+    expect(shown).toContain('aria-label="Curated suggestions"');
+    expect(shown).toContain("Gitanjali (Public Domain)");
+    expect(shown).toContain('href="https://www.gutenberg.org/ebooks/7164"');
+    expect(shown).toContain('rel="noopener noreferrer"');
+    expect(shown).not.toContain("<img");
+
+    const hidden = renderToStaticMarkup(
+      createElement(HomeView, {
+        books: [],
+        suggestions,
+        personalizedHome: false,
+        onOpenBook: () => {},
+        onNavigate: () => {},
+      }),
+    );
+    expect(hidden).not.toContain('aria-label="Curated suggestions"');
+    expect(hidden).not.toContain("Gitanjali (Public Domain)");
   });
 });

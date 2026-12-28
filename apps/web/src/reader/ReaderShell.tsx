@@ -1,4 +1,10 @@
-import type { AnnotationRecord, BookRecord, CreateVocabularyRequest } from "@lector/contracts";
+import type {
+  AnnotationRecord,
+  BookRecord,
+  BookReview,
+  CreateVocabularyRequest,
+  UpsertBookReviewRequest,
+} from "@lector/contracts";
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityTracker } from "../activity/ActivityTracker.js";
 import type { ActivityApiClient } from "../activity/api.js";
@@ -12,6 +18,7 @@ import type { AnnotationsApiClient } from "../annotations/api.js";
 import { type UseAnnotationsResult, useAnnotations } from "../annotations/useAnnotations.js";
 import type { LibraryApiClient } from "../library/api.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
+import { BookReviewCard } from "../reviews/BookReviewCard.js";
 import { SaveVocabForm } from "../vocabulary/SaveVocabForm.js";
 import type { VocabularyApiClient } from "../vocabulary/api.js";
 import { type UseVocabularyResult, useVocabulary } from "../vocabulary/useVocabulary.js";
@@ -86,6 +93,12 @@ export interface ReaderShellProps {
   readonly aiBusy?: boolean;
   /** Optional AI definition to pre-fill SaveVocabForm. */
   readonly defaultAiDefinition?: string;
+  /** Optional private book review for the active book. */
+  readonly review?: BookReview | null;
+  readonly reviewSaving?: boolean;
+  readonly reviewError?: string | null;
+  readonly onLoadReview?: (bookId: string) => void;
+  readonly onSaveReview?: (bookId: string, input: UpsertBookReviewRequest) => void;
 }
 
 export function ReaderShell(props: ReaderShellProps) {
@@ -106,6 +119,11 @@ export function ReaderShell(props: ReaderShellProps) {
     onRequestAi,
     aiBusy = false,
     defaultAiDefinition,
+    review = null,
+    reviewSaving = false,
+    reviewError = null,
+    onLoadReview,
+    onSaveReview,
   } = props;
 
   const annotationsEnabled = externalAnnotations !== undefined || annotationsApi !== undefined;
@@ -593,6 +611,22 @@ export function ReaderShell(props: ReaderShellProps) {
               annotations.updateAnnotation(annotationId, { note, baseRevision })
             }
             onDelete={(annotationId) => annotations.deleteAnnotation(annotationId)}
+          />
+        </div>
+      )}
+      {onSaveReview !== undefined && (
+        <div style={{ marginTop: "1rem" }}>
+          {onLoadReview !== undefined && (
+            <button type="button" onClick={() => onLoadReview(book.publicId)}>
+              Load review
+            </button>
+          )}
+          <BookReviewCard
+            bookId={book.publicId}
+            initialReview={review}
+            saving={reviewSaving}
+            error={reviewError}
+            onSave={onSaveReview}
           />
         </div>
       )}

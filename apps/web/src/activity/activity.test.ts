@@ -330,6 +330,45 @@ describe("ActivityView & GoalsEditor", () => {
     expect(html).toContain(BOOK_ID);
   });
 
+  it("renders optional detailed stats breakdowns when present in summary", () => {
+    const html = renderToStaticMarkup(
+      createElement(ActivityView, {
+        api: {} as ActivityApiClient,
+        activity: {
+          ...baseActivity,
+          summary: makeSummary({
+            longestStreakDays: 7,
+            avgDailyMinutes: 18.5,
+            formatBreakdown: [
+              { format: "epub", durationMs: 600_000, sessionCount: 2, pagesRead: 25 },
+              { format: "pdf", durationMs: 300_000, sessionCount: 1, pagesRead: 10 },
+            ],
+            bookBreakdown: [
+              {
+                bookId: BOOK_ID,
+                title: "Discovery of India",
+                format: "epub",
+                durationMs: 600_000,
+                sessionCount: 2,
+                pagesRead: 25,
+              },
+            ],
+          }),
+          sessions: [makeSession()],
+        },
+      }),
+    );
+
+    expect(html).toContain("Longest streak");
+    expect(html).toContain("7 days");
+    expect(html).toContain("18.5 min");
+    expect(html).toContain('aria-label="Reading by format"');
+    expect(html).toContain("epub");
+    expect(html).toContain("pdf");
+    expect(html).toContain('aria-label="Reading by book"');
+    expect(html).toContain("Discovery of India");
+  });
+
   it("renders GoalsEditor form with verbatim ReadingGoal field names", () => {
     const onSave = vi.fn<(input: UpsertReadingGoalRequest) => Promise<ReadingGoal | null>>();
     const html = renderToStaticMarkup(

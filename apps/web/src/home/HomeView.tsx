@@ -1,5 +1,11 @@
-import type { ActivityStatsSummary, BookRecord, ReadingGoal } from "@lector/contracts";
+import type {
+  ActivityStatsSummary,
+  BookRecord,
+  DiscoverySuggestion,
+  ReadingGoal,
+} from "@lector/contracts";
 import { READING_ESTIMATION_METHOD } from "@lector/domain";
+import { isSafeHttpsUrl } from "../discover/discover-api.js";
 
 export type HomeNavTarget = "library" | "annotations" | "vocabulary" | "activity";
 
@@ -9,6 +15,8 @@ export interface HomeViewProps {
   readonly lastReadProgress?: number | null;
   readonly summary?: ActivityStatsSummary | null;
   readonly goals?: ReadingGoal | null;
+  readonly suggestions?: readonly DiscoverySuggestion[];
+  readonly personalizedHome?: boolean;
   readonly onOpenBook: (book: BookRecord) => void;
   readonly onNavigate: (target: HomeNavTarget) => void;
 }
@@ -26,6 +34,8 @@ export function HomeView(props: HomeViewProps) {
     lastReadProgress = null,
     summary = null,
     goals = null,
+    suggestions = [],
+    personalizedHome = true,
     onOpenBook,
     onNavigate,
   } = props;
@@ -145,6 +155,35 @@ export function HomeView(props: HomeViewProps) {
           </div>
         )}
       </section>
+
+      {personalizedHome !== false && suggestions.length > 0 && (
+        <section aria-label="Curated suggestions">
+          <h2>Curated for you</h2>
+          <ul>
+            {suggestions.map((item) => {
+              const safeUrl = isSafeHttpsUrl(item.sourceUrl) ? item.sourceUrl : undefined;
+              return (
+                <li key={item.id}>
+                  <strong>{item.title}</strong>
+                  {item.authors.length > 0 && <span> — {item.authors.join(", ")}</span>}
+                  <span>
+                    {" "}
+                    ({item.format}, {item.language})
+                  </span>
+                  {safeUrl && (
+                    <>
+                      {" "}
+                      <a href={safeUrl} target="_blank" rel="noopener noreferrer">
+                        View source
+                      </a>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </section>
   );
 }

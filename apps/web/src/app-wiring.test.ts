@@ -22,6 +22,9 @@ import type { UseVocabularyResult } from "./vocabulary/useVocabulary.js";
 import type { SyncApiClient } from "./sync/api.js";
 import type { UseSyncResult } from "./sync/useSync.js";
 import type { UseDriveState } from "./drive/useDrive.js";
+import type { DiscoverApiClient } from "./discover/discover-api.js";
+import type { ReviewsApiClient } from "./reviews/reviews-api.js";
+import type { SettingsApiClient } from "./settings/settings-api.js";
 
 const BOOK_ID = "44444444-4444-4444-8444-444444444444";
 const ANNOTATION_ID = "55555555-5555-4555-8555-555555555555";
@@ -412,12 +415,64 @@ describe("App wiring", () => {
     }
   });
 
-  it("renders primary nav and switches between all 6 workspace views without auto-fetching", () => {
+  it("renders primary nav and switches between all 8 workspace views without auto-fetching", () => {
     const libraryApi = makeStubLibraryApi();
     const annotationsApi = makeStubAnnotationsApi();
     const vocabularyApi = makeStubVocabularyApi();
     const activityApi = makeStubActivityApi();
     const drive = makeStubDrive();
+    const discoverApi: DiscoverApiClient = {
+      getInterests: vi.fn(async () => ({ selectedInterestIds: [], taxonomy: [] })),
+      updateInterests: vi.fn(async () => ({ selectedInterestIds: [], taxonomy: [] })),
+      getSuggestions: vi.fn(async () => ({
+        catalogVersion: "2026-12-v1",
+        selectedInterestIds: [],
+        suggestions: [],
+      })),
+    };
+    const reviewsApi: ReviewsApiClient = {
+      getBookReview: vi.fn(async () => null),
+      upsertBookReview: vi.fn(async () => ({
+        publicId: "99999999-9999-4999-8999-999999999999",
+        bookId: BOOK_ID,
+        rating: 5,
+        isPrivate: true as const,
+        schemaVersion: 1,
+        createdAt: ISO_NOW,
+        updatedAt: ISO_NOW,
+      })),
+    };
+    const settingsApi: SettingsApiClient = {
+      getPrivacySettings: vi.fn(async () => ({
+        personalizedHome: true,
+        includeAiHistoryInExport: false,
+        minimalDiagnosticsOnly: true,
+        shareAnonymousCrashReports: false,
+      })),
+      updatePrivacySettings: vi.fn(async () => ({
+        personalizedHome: true,
+        includeAiHistoryInExport: false,
+        minimalDiagnosticsOnly: true,
+        shareAnonymousCrashReports: false,
+      })),
+      listExportJobs: vi.fn(async () => []),
+      downloadExportZip: vi.fn(async () => ({
+        blob: new Blob(),
+        jobId: undefined,
+        filename: undefined,
+      })),
+      startAccountDeletion: vi.fn(async () => {
+        throw new Error("not expected");
+      }),
+      getDeletionStatus: vi.fn(async () => ({
+        job: null,
+        backupRetentionDisclosure: "Backups expire in 30 days.",
+        localCleanupInstructions: [],
+      })),
+      resumeAccountDeletion: vi.fn(async () => {
+        throw new Error("not expected");
+      }),
+    };
     const fileStore = createSessionFileStore();
 
     const expectedSnippets: Record<AppTab, string> = {
@@ -427,6 +482,8 @@ describe("App wiring", () => {
       vocabulary: 'aria-label="Vocabulary"',
       activity: 'aria-label="Reading Activity"',
       drive: 'aria-label="Google Drive"',
+      discover: 'id="discover-heading"',
+      settings: 'id="settings-heading"',
     };
 
     for (const [tab, snippet] of Object.entries(expectedSnippets) as [AppTab, string][]) {
@@ -444,6 +501,9 @@ describe("App wiring", () => {
           syncApi: makeStubSyncApi(),
           sync: makeStubSync(),
           drive,
+          discoverApi,
+          reviewsApi,
+          settingsApi,
           fileStore,
         }),
       );
@@ -456,6 +516,8 @@ describe("App wiring", () => {
       expect(html).toContain("Vocabulary");
       expect(html).toContain("Activity");
       expect(html).toContain("Drive");
+      expect(html).toContain("Discover");
+      expect(html).toContain("Settings");
       expect(html).toContain(snippet);
       if (tab === "activity") {
         expect(html).toContain('aria-label="Reading Goals"');
@@ -473,6 +535,12 @@ describe("App wiring", () => {
     expect(activityApi.getReadingActivity).not.toHaveBeenCalled();
     expect(activityApi.getReadingGoals).not.toHaveBeenCalled();
     expect(drive.refreshStatus).not.toHaveBeenCalled();
+    expect(discoverApi.getInterests).not.toHaveBeenCalled();
+    expect(discoverApi.getSuggestions).not.toHaveBeenCalled();
+    expect(reviewsApi.getBookReview).not.toHaveBeenCalled();
+    expect(settingsApi.getPrivacySettings).not.toHaveBeenCalled();
+    expect(settingsApi.listExportJobs).not.toHaveBeenCalled();
+    expect(settingsApi.getDeletionStatus).not.toHaveBeenCalled();
   });
 
   it("passes loaded books into HomeView instead of an empty array", () => {
@@ -743,5 +811,44 @@ describe("Phase 6 AI wiring", () => {
     expect(html).toContain("local cache");
     expect(html).toContain("Lasting for a very short time.");
     expect(html).toContain("Daily quota reached.");
+  });
+});
+
+describe("Phase 7 wiring", () => {
+  it("renders optional BookReviewCard in ReaderShell only when onSaveReview is provided", () => {
+    const withoutReview = renderToStaticMarkup(
+      createElement(ReaderShell, {
+        book: makeBook(),
+        api: makeStubLibraryApi(),
+        fileStore: createSessionFileStore(),
+        onBack: () => {},
+        controller: makeController(),
+      }),
+    );
+    expect(withoutReview).not.toContain("Private — only visible to you");
+
+    const withReview = renderToStaticMarkup(
+      createElement(ReaderShell, {
+        book: makeBook(),
+        api: makeStubLibraryApi(),
+        fileStore: createSessionFileStore(),
+        onBack: () => {},
+        controller: makeController(),
+        review: {
+          publicId: "99999999-9999-4999-8999-999999999999",
+          bookId: BOOK_ID,
+          rating: 4,
+          note: "Thoughtful essay.",
+          isPrivate: true,
+          schemaVersion: 1,
+          createdAt: ISO_NOW,
+          updatedAt: ISO_NOW,
+        },
+        onSaveReview: () => {},
+      }),
+    );
+    expect(withReview).toContain("Private — only visible to you");
+    expect(withReview).toContain("Your review");
+    expect(withReview).toContain("Thoughtful essay.");
   });
 });

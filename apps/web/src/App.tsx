@@ -1,4 +1,14 @@
-import type { BookRecord, UserProfile } from "@lector/contracts";
+import type {
+  BookRecord,
+  BookReview,
+  DeletionStatusData,
+  DiscoveryInterest,
+  DiscoverySuggestion,
+  ExportJob,
+  PrivacySettings,
+  UpsertBookReviewRequest,
+  UserProfile,
+} from "@lector/contracts";
 import {
   type BinaryMetaRecord,
   type BinaryMetaStorePort,
@@ -6,6 +16,7 @@ import {
   type LocalAiCache,
   type StorageQuotaInfo,
   createLocalAiCache,
+  deleteAccountDatabase,
   openIdbStore,
 } from "@lector/platform-web";
 import { AppShell } from "@lector/ui";
@@ -23,6 +34,8 @@ import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
 import { type AnnotationsApiClient, createAnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
+import { DiscoverView } from "./discover/DiscoverView.js";
+import { type DiscoverApiClient, createDiscoverApiClient } from "./discover/discover-api.js";
 import { DriveConnectStep } from "./drive/DriveConnectStep.js";
 import { DrivePanel } from "./drive/DrivePanel.js";
 import { type DriveApiClient, createDriveApiClient } from "./drive/api.js";
@@ -39,6 +52,9 @@ import {
 import type { SessionFileStore } from "./library/session-file-store.js";
 import { useLibrary } from "./library/useLibrary.js";
 import { ReaderShell } from "./reader/ReaderShell.js";
+import { type ReviewsApiClient, createReviewsApiClient } from "./reviews/reviews-api.js";
+import { SettingsView } from "./settings/SettingsView.js";
+import { type SettingsApiClient, createSettingsApiClient } from "./settings/settings-api.js";
 import { ConflictResolutionPanel } from "./sync/ConflictResolutionPanel.js";
 import { LogoutWarningDialog } from "./sync/LogoutWarningDialog.js";
 import { type OfflineStorageEntry, OfflineStoragePanel } from "./sync/OfflineStoragePanel.js";
@@ -48,7 +64,15 @@ import { type UseSyncResult, runLogoutGate, useSync } from "./sync/useSync.js";
 import { VocabularyView } from "./vocabulary/VocabularyView.js";
 import { type VocabularyApiClient, createVocabularyApiClient } from "./vocabulary/api.js";
 
-export type AppTab = "home" | "library" | "annotations" | "vocabulary" | "activity" | "drive";
+export type AppTab =
+  | "home"
+  | "library"
+  | "annotations"
+  | "vocabulary"
+  | "activity"
+  | "drive"
+  | "discover"
+  | "settings";
 
 const NAV_ITEMS: readonly { readonly id: AppTab; readonly label: string }[] = [
   { id: "home", label: "Home" },
@@ -57,6 +81,8 @@ const NAV_ITEMS: readonly { readonly id: AppTab; readonly label: string }[] = [
   { id: "vocabulary", label: "Vocabulary" },
   { id: "activity", label: "Activity" },
   { id: "drive", label: "Drive" },
+  { id: "discover", label: "Discover" },
+  { id: "settings", label: "Settings" },
 ];
 
 export interface AppWorkspaceProps {
@@ -77,9 +103,15 @@ export interface AppWorkspaceProps {
   readonly aiApi?: AiApiClient;
   readonly localAiCache?: LocalAiCache;
   readonly ai?: UseAiResult;
+  readonly discoverApi?: DiscoverApiClient;
+  readonly reviewsApi?: ReviewsApiClient;
+  readonly settingsApi?: SettingsApiClient;
+  readonly onClearLocalData?: () => void;
   readonly accountId?: string | null;
   readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly initialBooks?: readonly BookRecord[];
+  readonly initialSuggestions?: readonly DiscoverySuggestion[];
+  readonly initialPersonalizedHome?: boolean;
   /** Defaults to false until e2e mocks POST /reading-sessions (unconfigured API returns 503). */
   readonly trackReadingActivity?: boolean;
   /** Defaults to false so unconfigured CI e2e emits 0 unexpected sync fetches. */
@@ -88,6 +120,8 @@ export interface AppWorkspaceProps {
   readonly autoLoadDrive?: boolean;
   /** Defaults to false so unconfigured CI e2e emits 0 unexpected AI fetches. */
   readonly autoLoadAi?: boolean;
+  /** Defaults to false so unconfigured CI e2e emits 0 unexpected Phase 7 fetches on mount. */
+  readonly autoLoadPhase7?: boolean;
 }
 
 function isPersistentFileStore(
@@ -115,13 +149,20 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     aiApi,
     localAiCache,
     ai: externalAi,
+    discoverApi,
+    reviewsApi,
+    settingsApi,
+    onClearLocalData,
     accountId = null,
     fileStore,
     initialBooks,
+    initialSuggestions = [],
+    initialPersonalizedHome = true,
     trackReadingActivity = false,
     autoLoadSync = false,
     autoLoadDrive = false,
     autoLoadAi = false,
+    autoLoadPhase7 = false,
   } = props;
 
   const fallbackSyncApi = useMemo(
@@ -156,6 +197,18 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     () => aiApi ?? createAiApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
     [aiApi],
   );
+  const fallbackDiscoverApi = useMemo(
+    () => discoverApi ?? createDiscoverApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
+    [discoverApi],
+  );
+  const fallbackReviewsApi = useMemo(
+    () => reviewsApi ?? createReviewsApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
+    [reviewsApi],
+  );
+  const fallbackSettingsApi = useMemo(
+    () => settingsApi ?? createSettingsApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
+    [settingsApi],
+  );
   const internalAi = useAi({
     apiClient: fallbackAiApi,
     ...(localAiCache !== undefined ? { localCache: localAiCache } : {}),
@@ -176,6 +229,184 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   const [quota, setQuota] = useState<StorageQuotaInfo | null>(null);
   const [persisted, setPersisted] = useState<boolean | "unsupported" | null>(null);
   const [binaryMetaList, setBinaryMetaList] = useState<readonly BinaryMetaRecord[]>([]);
+
+  // Phase 7: Discover, Home personalization, Private Reviews, Settings (lazy-loaded per tab/book)
+  const [taxonomy, setTaxonomy] = useState<readonly DiscoveryInterest[]>([]);
+  const [selectedInterestIds, setSelectedInterestIds] = useState<readonly string[]>([]);
+  const [suggestions, setSuggestions] =
+    useState<readonly DiscoverySuggestion[]>(initialSuggestions);
+  const [catalogVersion, setCatalogVersion] = useState<string | undefined>(undefined);
+  const [discoverLoading, setDiscoverLoading] = useState(false);
+  const [discoverSaving, setDiscoverSaving] = useState(false);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [discoverLoaded, setDiscoverLoaded] = useState(false);
+
+  const [personalizedHome, setPersonalizedHome] = useState<boolean>(initialPersonalizedHome);
+  const [settingsVersion, setSettingsVersion] = useState(0);
+  const [loadedPrivacy, setLoadedPrivacy] = useState<PrivacySettings | undefined>(undefined);
+  const [loadedExportJobs, setLoadedExportJobs] = useState<readonly ExportJob[]>([]);
+  const [loadedDeletionStatus, setLoadedDeletionStatus] = useState<DeletionStatusData | null>(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+
+  const [activeReview, setActiveReview] = useState<BookReview | null>(null);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+
+  const wrappedSettingsApi: SettingsApiClient = useMemo(
+    () => ({
+      ...fallbackSettingsApi,
+      async getPrivacySettings() {
+        const privacy = await fallbackSettingsApi.getPrivacySettings();
+        setPersonalizedHome(privacy.personalizedHome);
+        return privacy;
+      },
+      async updatePrivacySettings(patch) {
+        const updated = await fallbackSettingsApi.updatePrivacySettings(patch);
+        setPersonalizedHome(updated.personalizedHome);
+        setLoadedPrivacy(updated);
+        return updated;
+      },
+    }),
+    [fallbackSettingsApi],
+  );
+
+  const refreshDiscover = useCallback(async () => {
+    setDiscoverLoading(true);
+    setDiscoverError(null);
+    try {
+      const [interestsData, suggestionsData] = await Promise.all([
+        fallbackDiscoverApi.getInterests(),
+        fallbackDiscoverApi.getSuggestions(),
+      ]);
+      setTaxonomy(interestsData.taxonomy);
+      setSelectedInterestIds(interestsData.selectedInterestIds);
+      setSuggestions(suggestionsData.suggestions);
+      setCatalogVersion(suggestionsData.catalogVersion);
+      setDiscoverLoaded(true);
+    } catch (err) {
+      setDiscoverError(err instanceof Error ? err.message : "Failed to load discovery data.");
+    } finally {
+      setDiscoverLoading(false);
+    }
+  }, [fallbackDiscoverApi]);
+
+  const handleSaveInterests = useCallback(
+    (interestIds: string[]) => {
+      setDiscoverSaving(true);
+      setDiscoverError(null);
+      void fallbackDiscoverApi
+        .updateInterests(interestIds)
+        .then(async (updated) => {
+          setTaxonomy(updated.taxonomy);
+          setSelectedInterestIds(updated.selectedInterestIds);
+          const nextSuggestions = await fallbackDiscoverApi.getSuggestions();
+          setSuggestions(nextSuggestions.suggestions);
+          setCatalogVersion(nextSuggestions.catalogVersion);
+        })
+        .catch((err) => {
+          setDiscoverError(err instanceof Error ? err.message : "Failed to save interests.");
+        })
+        .finally(() => {
+          setDiscoverSaving(false);
+        });
+    },
+    [fallbackDiscoverApi],
+  );
+
+  const refreshSettings = useCallback(async () => {
+    try {
+      const [privacy, jobs, deletion] = await Promise.all([
+        fallbackSettingsApi.getPrivacySettings(),
+        fallbackSettingsApi.listExportJobs(),
+        fallbackSettingsApi.getDeletionStatus(),
+      ]);
+      setLoadedPrivacy(privacy);
+      setPersonalizedHome(privacy.personalizedHome);
+      setLoadedExportJobs(jobs);
+      setLoadedDeletionStatus(deletion);
+      setSettingsLoaded(true);
+      setSettingsVersion((v) => v + 1);
+    } catch {
+      setSettingsLoaded(true);
+    }
+  }, [fallbackSettingsApi]);
+
+  useEffect(() => {
+    if ((activeTab === "discover" || autoLoadPhase7) && !discoverLoaded) {
+      void refreshDiscover();
+    }
+  }, [activeTab, autoLoadPhase7, discoverLoaded, refreshDiscover]);
+
+  useEffect(() => {
+    if ((activeTab === "settings" || autoLoadPhase7) && !settingsLoaded) {
+      void refreshSettings();
+    }
+  }, [activeTab, autoLoadPhase7, settingsLoaded, refreshSettings]);
+
+  const handleLoadReview = useCallback(
+    (bookId: string) => {
+      setReviewError(null);
+      void fallbackReviewsApi
+        .getBookReview(bookId)
+        .then((loaded) => {
+          setActiveReview(loaded);
+        })
+        .catch(() => {
+          setActiveReview(null);
+        });
+    },
+    [fallbackReviewsApi],
+  );
+
+  const activeBookId = activeBook?.publicId ?? null;
+  useEffect(() => {
+    if (!activeBookId) {
+      setActiveReview(null);
+      setReviewError(null);
+      return;
+    }
+    if (!autoLoadPhase7) {
+      setActiveReview(null);
+      setReviewError(null);
+      return;
+    }
+    let cancelled = false;
+    setReviewError(null);
+    void fallbackReviewsApi
+      .getBookReview(activeBookId)
+      .then((loaded) => {
+        if (!cancelled) {
+          setActiveReview(loaded);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setActiveReview(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBookId, autoLoadPhase7, fallbackReviewsApi]);
+
+  const handleSaveReview = useCallback(
+    (bookId: string, input: UpsertBookReviewRequest) => {
+      setReviewSaving(true);
+      setReviewError(null);
+      void fallbackReviewsApi
+        .upsertBookReview(bookId, input)
+        .then((saved) => {
+          setActiveReview(saved);
+        })
+        .catch((err) => {
+          setReviewError(err instanceof Error ? err.message : "Failed to save review.");
+        })
+        .finally(() => {
+          setReviewSaving(false);
+        });
+    },
+    [fallbackReviewsApi],
+  );
 
   const refreshStorageState = useCallback(async () => {
     if (!isPersistentFileStore(fileStore)) {
@@ -296,6 +527,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             onRequestAi={(draft) => void ai.requestWithConsent(draft)}
             aiBusy={ai.loading}
             {...(ai.result !== null ? { defaultAiDefinition: ai.result.outputText } : {})}
+            review={activeReview}
+            reviewSaving={reviewSaving}
+            reviewError={reviewError}
+            onLoadReview={handleLoadReview}
+            onSaveReview={handleSaveReview}
           />
           {ai.error !== null && (
             <AiUnavailableBanner
@@ -321,6 +557,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           books={homeBooks}
           summary={activity.summary}
           goals={activity.goals}
+          suggestions={suggestions}
+          personalizedHome={personalizedHome}
           onOpenBook={onOpenBook}
           onNavigate={onSelectTab}
         />
@@ -363,6 +601,27 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             }}
           />
         </>
+      ) : activeTab === "discover" ? (
+        <DiscoverView
+          taxonomy={taxonomy}
+          selectedInterestIds={selectedInterestIds}
+          suggestions={suggestions}
+          {...(catalogVersion !== undefined ? { catalogVersion } : {})}
+          loading={discoverLoading}
+          saving={discoverSaving}
+          error={discoverError}
+          onSaveInterests={handleSaveInterests}
+          onRefreshSuggestions={() => void refreshDiscover()}
+        />
+      ) : activeTab === "settings" ? (
+        <SettingsView
+          key={settingsVersion}
+          api={wrappedSettingsApi}
+          {...(loadedPrivacy !== undefined ? { initialPrivacy: loadedPrivacy } : {})}
+          initialExportJobs={loadedExportJobs}
+          initialDeletionStatus={loadedDeletionStatus}
+          {...(onClearLocalData ? { onClearLocalData } : {})}
+        />
       ) : (
         <>
           <ActivityView api={activityApi} activity={activity} autoLoad={false} />
@@ -431,6 +690,9 @@ export function App({
   const syncApi = useMemo(() => createSyncApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const driveApi = useMemo(() => createDriveApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const aiApi = useMemo(() => createAiApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  const discoverApi = useMemo(() => createDiscoverApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  const reviewsApi = useMemo(() => createReviewsApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  const settingsApi = useMemo(() => createSettingsApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const drivePickerLoader = useMemo(
     () => createDrivePickerLoader({ apiKey: googlePickerApiKey }),
     [googlePickerApiKey],
@@ -581,6 +843,14 @@ export function App({
     resolve?.(true);
   }, []);
 
+  const handleClearLocalData = useCallback(() => {
+    if (!accountId || typeof globalThis.indexedDB === "undefined") {
+      return;
+    }
+    accountFileStore.close();
+    void deleteAccountDatabase(accountId).catch(() => {});
+  }, [accountFileStore, accountId]);
+
   return (
     <AppShell>
       <main
@@ -628,6 +898,10 @@ export function App({
             drivePickerLoader={drivePickerLoader}
             drive={drive}
             aiApi={aiApi}
+            discoverApi={discoverApi}
+            reviewsApi={reviewsApi}
+            settingsApi={settingsApi}
+            onClearLocalData={handleClearLocalData}
             {...(localAiCache !== undefined ? { localAiCache } : {})}
             accountId={authUser?.id ?? null}
             fileStore={fileStore}
