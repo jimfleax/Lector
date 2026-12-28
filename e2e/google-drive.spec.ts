@@ -543,11 +543,12 @@ async function signInAndOpenDriveTab(
     .getByTestId("google-signin-button-container")
     .getByRole("button", { name: "Sign in with Google" })
     .click();
-  await expect(page.getByRole("heading", { name: "Before you start" })).toBeVisible();
-  await page.getByRole("checkbox", { name: /18\+/i }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
   if (options.refreshLibrary) {
+    await page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("button", { name: "Library" })
+      .click();
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(page.getByRole("region", { name: "Library" })).toBeVisible();
   }

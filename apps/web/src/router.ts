@@ -25,9 +25,8 @@ export type AppTab = (typeof APP_TABS)[number];
 
 /**
  * Default landing tab when no hash (or an invalid hash) is present.
- * Kept as `"library"` to preserve existing E2E and workspace landing expectations.
  */
-export const DEFAULT_TAB: AppTab = "library";
+export const DEFAULT_TAB: AppTab = "home";
 
 const APP_TAB_SET: ReadonlySet<string> = new Set(APP_TABS);
 const MAX_BOOK_ID_LENGTH = 200;

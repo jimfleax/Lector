@@ -64,7 +64,7 @@ async function waitForServer(url: string, timeoutMs = 20_000): Promise<void> {
   throw new Error(`Timed out waiting for web server at ${url}`);
 }
 
-test("logged-out view renders Lector heading, Google sign-in entry, India alpha notice, and Drive-optional copy", async ({
+test("logged-out view renders Lector heading, Google sign-in entry, and legal links", async ({
   page,
 }) => {
   const consoleErrors: string[] = [];
@@ -83,8 +83,9 @@ test("logged-out view renders Lector heading, Google sign-in entry, India alpha 
 
   await expect(page.getByRole("heading", { name: "Lector" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
-  await expect(page.getByText(/India-first non-commercial alpha/i)).toBeVisible();
-  await expect(page.getByText(/Google Drive is optional/i)).toBeVisible();
+  await expect(page.getByText(/By signing in, you agree to our/i)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Terms of Service" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Privacy Policy" })).toBeVisible();
 
   expect(consoleErrors, "expected 0 console errors").toEqual([]);
   expect(pageErrors, "expected 0 uncaught page errors").toEqual([]);
@@ -134,7 +135,7 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
     }
   });
 
-  test("unattested sign-in shows 18+ checkbox without DOB/ID inputs, sends X-CSRF-Token on PATCH & logout", async ({
+  test("Google sign-in goes directly to ready account view without age consent, sends X-CSRF-Token on PATCH & logout", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -149,7 +150,6 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
     });
 
     let patchCsrfHeader: string | undefined;
-    let patchBody: Record<string, unknown> | undefined;
     let logoutCsrfHeader: string | undefined;
     let googleAuthCalls = 0;
 
@@ -206,18 +206,13 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
         return;
       }
       patchCsrfHeader = route.request().headers()["x-csrf-token"];
-      patchBody = route.request().postDataJSON() as Record<string, unknown>;
-      const policyVersion =
-        typeof patchBody.acceptAlphaPolicyVersion === "string"
-          ? patchBody.acceptAlphaPolicyVersion
-          : "alpha-v1";
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
           data: buildUserProfile({
-            adultAttestedAt: "2026-01-01T00:01:00.000Z",
-            policyVersion,
+            adultAttestedAt: null,
+            policyVersion: null,
           }),
           meta: { requestId: TEST_REQUEST_ID },
         }),
@@ -244,33 +239,19 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
     await expect(signInButton).toBeEnabled();
     await signInButton.click();
 
-    await expect(page.getByRole("heading", { name: "Before you start" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Good (morning|afternoon|evening), Asha!/i }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Before you start" })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: /18\+/i })).toHaveCount(0);
     expect(googleAuthCalls).toBe(1);
 
-    const checkbox = page.getByRole("checkbox", { name: /18\+/i });
-    await expect(checkbox).toBeVisible();
-    await expect(page.getByText(/alpha policy/i)).toBeVisible();
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitemradio", { name: "Dark" }).click();
+    await expect.poll(() => patchCsrfHeader).toBe(TEST_CSRF_TOKEN);
 
-    await expect(page.locator('input[type="date"]')).toHaveCount(0);
-    await expect(page.getByLabel(/date of birth|dob|aadhaar|passport|pan|id number/i)).toHaveCount(
-      0,
-    );
-
-    const continueButton = page.getByRole("button", { name: "Continue" });
-    await expect(continueButton).toBeDisabled();
-
-    await checkbox.check();
-    await expect(continueButton).toBeEnabled();
-    await continueButton.click();
-
-    await expect(page.getByRole("heading", { name: /Welcome, Asha Reader/i })).toBeVisible();
-    await expect(page.getByText(/Your Lector account is ready/i)).toBeVisible();
-
-    expect(patchCsrfHeader).toBe(TEST_CSRF_TOKEN);
-    expect(patchBody?.attestAdult).toBe(true);
-    expect(typeof patchBody?.acceptAlphaPolicyVersion).toBe("string");
-
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
     expect(logoutCsrfHeader).toBe(TEST_CSRF_TOKEN);
 

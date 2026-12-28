@@ -414,7 +414,17 @@ describe("App wiring", () => {
         createElement<AppProps>(App, { autoLoadSession: false }),
       );
       expect(signedOutHtml).toContain("<h1>Lector</h1>");
+      expect(signedOutHtml).toContain("lector-split-shell");
+      expect(signedOutHtml).toContain("lg:grid-cols-2");
+      expect(signedOutHtml).toContain("/media/reading-poster-v1.webp");
       expect(signedOutHtml).toContain('aria-label="Sign in to Lector"');
+      expect(signedOutHtml).toContain("Read without distraction");
+      expect(signedOutHtml).toContain("By signing in, you agree to our");
+      expect(signedOutHtml).toContain("Privacy Policy");
+      expect(signedOutHtml).toContain("Terms of Service");
+      expect(signedOutHtml).not.toMatch(/Your library and notes stay private/i);
+      expect(signedOutHtml).not.toContain("<hr");
+      expect(signedOutHtml).not.toMatch(/India-first/i);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = originalFetch;
@@ -587,11 +597,10 @@ describe("App wiring", () => {
     );
 
     expect(html).toContain('aria-label="Home"');
-    expect(html).toContain('aria-label="Continue Reading"');
+    expect(html).toContain("Continue reading");
     expect(html).toContain("Gitanjali");
     expect(html).toContain("Rabindranath Tagore");
-    expect(html).toContain("Resume");
-    expect(html).not.toContain("No book in progress.");
+    expect(html).not.toContain("No books on your shelf yet.");
   });
 });
 

@@ -1,13 +1,13 @@
-import type { ThemePreference, UpdateMeRequest, UserProfile } from "@lector/contracts";
-import { ALPHA_POLICY_VERSION } from "@lector/domain";
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ThemePreference, UserProfile } from "@lector/contracts";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getWebEnv } from "../env.js";
 import { type AuthApiClient, AuthApiError, createAuthApiClient } from "./api-client.js";
 
 export const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 
 export type AuthStatus = "loading" | "signed_out" | "authenticated";
-export type AuthView = "loading" | "signed_out" | "onboarding" | "ready";
+export type AuthView = "loading" | "signed_out" | "ready";
 
 export interface AuthViewState {
   readonly status: AuthStatus;
@@ -18,10 +18,15 @@ export interface AuthPanelProps {
   readonly client?: AuthApiClient;
   readonly googleClientId?: string;
   readonly autoLoadSession?: boolean;
-  readonly alphaPolicyVersion?: string;
   readonly initialUser?: UserProfile | null;
   readonly onAuthStateChange?: (view: AuthView, user: UserProfile | null) => void;
   readonly onBeforeLogout?: () => Promise<boolean> | boolean;
+  /** When true, omits the outer card chrome so AuthPanel sits inside an existing card container. */
+  readonly embedded?: boolean;
+  /** When true, hides the signed-out privacy/Drive footnote so a parent layout can place it outside the card. */
+  readonly hideFootnote?: boolean;
+  /** When true, renders nothing while authenticated so account actions can live in the workspace shell. */
+  readonly hideWhenReady?: boolean;
 }
 
 export interface PromptMomentNotification {
@@ -38,6 +43,7 @@ export interface GoogleButtonOptions {
   readonly theme: "outline" | "filled_blue" | "filled_black";
   readonly size: "large" | "medium" | "small";
   readonly text: "signin_with" | "signup_with" | "continue_with" | "signin";
+  readonly shape?: "rectangular" | "pill" | "circle" | "square";
 }
 
 export const GOOGLE_SIGN_IN_BUTTON_OPTIONS: GoogleButtonOptions = {
@@ -45,6 +51,7 @@ export const GOOGLE_SIGN_IN_BUTTON_OPTIONS: GoogleButtonOptions = {
   theme: "outline",
   size: "large",
   text: "signin_with",
+  shape: "pill",
 };
 
 export interface GoogleAccountsIdApi {
@@ -95,23 +102,7 @@ export function deriveAuthView(state: AuthViewState): AuthView {
   if (state.status === "signed_out" || state.user === null) {
     return "signed_out";
   }
-  if (!state.user.eligibility.adultAttestedAt) {
-    return "onboarding";
-  }
   return "ready";
-}
-
-export function buildOnboardingPatch(
-  attestAdult: boolean,
-  alphaPolicyVersion: string,
-): UpdateMeRequest {
-  if (!attestAdult) {
-    throw new Error("Please confirm you are 18+ to continue.");
-  }
-  return {
-    attestAdult: true,
-    acceptAlphaPolicyVersion: alphaPolicyVersion,
-  };
 }
 
 export function isGoogleSignInConfigured(googleClientId: string | undefined): boolean {
@@ -186,66 +177,81 @@ export function loadGoogleIdentityScript(): Promise<void> {
   return gisLoadPromise;
 }
 
-const cardStyle = {
-  border: "1px solid #d4d4d8",
-  borderRadius: 12,
-  padding: "1.5rem",
-  backgroundColor: "#ffffff",
-  color: "#18181b",
-  maxWidth: 520,
-  width: "100%",
-  boxSizing: "border-box" as const,
-};
+const SERIF_FONT = 'var(--font-display, "EB Garamond", Georgia, "Times New Roman", serif)';
+const SANS_FONT =
+  'var(--font-sans, "Geist Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif)';
+
+const standaloneCardClass = "lector-auth-card box-border w-full max-w-[392px] rounded-[20px] p-7";
+const embeddedClass = "box-border flex w-full flex-col items-center";
 
 const noteStyle = {
-  fontSize: "0.9rem",
-  color: "#52525b",
-  lineHeight: 1.5,
+  fontFamily: SANS_FONT,
+  fontSize: "0.78125rem",
+  color: "var(--footnote, rgba(24, 34, 53, 0.78))",
+  lineHeight: 1.55,
   margin: "0.75rem 0 0",
-};
-
-const primaryButtonStyle = {
-  appearance: "none" as const,
-  border: "1px solid #18181b",
-  borderRadius: 8,
-  backgroundColor: "#18181b",
-  color: "#ffffff",
-  padding: "0.65rem 1.1rem",
-  fontSize: "0.95rem",
-  fontWeight: 600,
-  cursor: "pointer",
 };
 
 const secondaryButtonStyle = {
   appearance: "none" as const,
-  border: "1px solid #a1a1aa",
-  borderRadius: 8,
+  border: "1px solid rgba(24, 34, 53, 0.16)",
+  borderRadius: 9999,
   backgroundColor: "#ffffff",
-  color: "#18181b",
-  padding: "0.6rem 1rem",
-  fontSize: "0.9rem",
+  color: "#182235",
+  padding: "0.625rem 1.25rem",
+  fontFamily: SANS_FONT,
+  fontSize: "0.875rem",
   fontWeight: 500,
   cursor: "pointer",
+  transition: "background-color 150ms ease, border-color 150ms ease",
 };
 
 const errorBoxStyle = {
-  marginTop: "0.75rem",
-  padding: "0.65rem 0.85rem",
-  borderRadius: 8,
-  border: "1px solid #fca5a5",
-  backgroundColor: "#fef2f2",
+  marginTop: "1rem",
+  padding: "0.65rem 0.9rem",
+  borderRadius: 16,
+  border: "1px solid rgba(239, 68, 68, 0.25)",
+  backgroundColor: "rgba(254, 242, 242, 0.92)",
   color: "#991b1b",
-  fontSize: "0.9rem",
+  fontFamily: SANS_FONT,
+  fontSize: "0.8125rem",
+  lineHeight: 1.45,
+  textAlign: "left" as const,
 };
+
+function GoogleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M17.64 9.205c0-.639-.057-1.252-.164-1.841H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615Z"
+      />
+      <path
+        fill="#34A853"
+        d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58Z"
+      />
+    </svg>
+  );
+}
 
 export function AuthPanel({
   client,
   googleClientId,
   autoLoadSession = false,
-  alphaPolicyVersion = ALPHA_POLICY_VERSION,
   initialUser = null,
   onAuthStateChange,
   onBeforeLogout,
+  embedded = false,
+  hideFootnote = false,
+  hideWhenReady = false,
 }: AuthPanelProps) {
   const apiClient = useMemo(
     () => client ?? createAuthApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
@@ -259,7 +265,6 @@ export function AuthPanel({
     return autoLoadSession ? "loading" : "signed_out";
   });
   const [user, setUser] = useState<UserProfile | null>(initialUser);
-  const [adultAttested, setAdultAttested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [gisButtonRendered, setGisButtonRendered] = useState(false);
@@ -430,33 +435,6 @@ export function AuthPanel({
     }
   }, [ensureGoogleInitialized, trimmedClientId]);
 
-  const handleOnboardingSubmit = useCallback(
-    async (event: FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
-      setErrorMessage(null);
-      let patch: UpdateMeRequest;
-      try {
-        patch = buildOnboardingPatch(adultAttested, alphaPolicyVersion);
-      } catch (error) {
-        setErrorMessage(
-          error instanceof Error ? error.message : "Please confirm you are 18+ to continue.",
-        );
-        return;
-      }
-
-      setBusy(true);
-      try {
-        const updated = await apiClient.updateMe(patch);
-        setUser(updated);
-      } catch (error) {
-        setErrorMessage(toSafeErrorMessage(error));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [adultAttested, alphaPolicyVersion, apiClient],
-  );
-
   const handleThemeChange = useCallback(
     async (theme: ThemePreference) => {
       if (!user) {
@@ -494,7 +472,6 @@ export function AuthPanel({
       await apiClient.logout();
       setUser(null);
       setStatus("signed_out");
-      setAdultAttested(false);
     } catch (error) {
       setErrorMessage(toSafeErrorMessage(error));
     } finally {
@@ -506,145 +483,181 @@ export function AuthPanel({
     onAuthStateChange?.(view, user);
   }, [onAuthStateChange, user, view]);
 
+  const containerClass = embedded ? embeddedClass : standaloneCardClass;
+
   if (view === "loading") {
     return (
-      <section aria-label="Account session" aria-live="polite" style={cardStyle}>
-        <p style={{ margin: 0 }}>Checking your session…</p>
+      <section
+        aria-label="Account session"
+        aria-live="polite"
+        className={`${containerClass} flex flex-col items-center gap-3.5 text-center ${embedded ? "py-2" : "py-8"}`}
+      >
+        <p
+          className="m-0 italic text-[1.125rem] tracking-[0.005em]"
+          style={{
+            fontFamily: SERIF_FONT,
+            color: "var(--muted-foreground, #4b5a73)",
+          }}
+        >
+          Checking your session…
+        </p>
+        <div
+          aria-hidden="true"
+          className="relative h-[2px] w-20 overflow-hidden rounded-full"
+          style={{ backgroundColor: "rgba(57, 95, 162, 0.16)" }}
+        >
+          <motion.div
+            initial={{ x: "-100%" }}
+            animate={{ x: "100%" }}
+            transition={{
+              duration: 1.35,
+              repeat: Number.POSITIVE_INFINITY,
+              ease: "easeInOut",
+            }}
+            className="absolute inset-0 rounded-full"
+            style={{ backgroundColor: "var(--ns-accent, #395fa2)" }}
+          />
+        </div>
       </section>
     );
   }
 
   if (view === "signed_out") {
-    return (
-      <section aria-label="Sign in to Lector" style={cardStyle}>
-        <h2 style={{ margin: "0 0 0.5rem", fontSize: "1.2rem" }}>Sign in</h2>
-        <p style={{ margin: "0 0 1rem", color: "#3f3f46", lineHeight: 1.5 }}>
-          Use your Google account to access Lector.
-        </p>
-
+    const innerContent = (
+      <>
         {configured && (
           <div
             ref={googleButtonRef}
             data-testid="google-signin-button-container"
-            style={{ minHeight: gisButtonRendered && !gisFallbackVisible ? 40 : 0 }}
+            className="flex w-full justify-center"
+            style={{ minHeight: gisButtonRendered && !gisFallbackVisible ? 44 : 0 }}
           />
         )}
 
         {(!configured || !gisButtonRendered || gisFallbackVisible) && (
           <button
             type="button"
+            className="lector-auth-google-btn inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border px-4 py-2.5 text-[0.9rem] font-medium tracking-[0.005em] appearance-none box-border"
             onClick={() => void handleGoogleSignIn()}
             disabled={busy || !configured}
-            style={{
-              ...primaryButtonStyle,
-              opacity: busy || !configured ? 0.65 : 1,
-              cursor: busy || !configured ? "not-allowed" : "pointer",
-            }}
           >
-            Sign in with Google
+            <GoogleMark />
+            <span>Sign in with Google</span>
           </button>
         )}
 
         {!configured && (
-          <p style={noteStyle}>Google Sign-In is not configured in this preview environment yet.</p>
+          <p className="mt-3 mb-0 text-center text-[0.75rem] leading-relaxed" style={noteStyle}>
+            Google Sign-In is not configured in this preview environment yet.
+          </p>
         )}
 
-        <p style={noteStyle}>
-          <strong>India-first non-commercial alpha:</strong> Lector is currently available for adult
-          (18+) readers in India during our non-commercial preview.
-        </p>
-        <p style={noteStyle}>
-          Connecting Google Drive is optional and can be skipped — you can link it later when cloud
-          sync is enabled.
+        {!hideFootnote && (
+          <p
+            className="mx-auto mt-10 mb-0 max-w-[32ch] text-center text-[0.75rem] leading-relaxed"
+            style={{
+              fontFamily: SANS_FONT,
+              color: "var(--footnote, #64748b)",
+            }}
+          >
+            By signing in, you agree to our{" "}
+            <a
+              href="#/terms"
+              className="underline underline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#395fa2]"
+              style={{ color: "var(--muted-foreground, #526074)" }}
+            >
+              Terms of Service
+            </a>{" "}
+            and{" "}
+            <a
+              href="#/privacy"
+              className="underline underline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#395fa2]"
+              style={{ color: "var(--muted-foreground, #526074)" }}
+            >
+              Privacy Policy
+            </a>
+            .
+          </p>
+        )}
+
+        <AnimatePresence>
+          {errorMessage !== null && (
+            <motion.div
+              key="auth-signed-out-error"
+              role="alert"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: "easeOut" }}
+              className="w-full box-border"
+              style={errorBoxStyle}
+            >
+              {errorMessage}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </>
+    );
+
+    return (
+      <section
+        aria-label="Sign in to Lector"
+        className={`${containerClass} flex flex-col items-center text-center`}
+      >
+        <h2
+          className="m-0 font-normal leading-[1.08] tracking-[-0.02em]"
+          style={{
+            fontFamily: SERIF_FONT,
+            fontSize: "clamp(2.25rem, 3.6vw, 3.25rem)",
+            color: "var(--foreground, #182235)",
+          }}
+        >
+          Read without distraction
+        </h2>
+        <p
+          className="mx-auto mt-3 mb-11 max-w-[36ch] text-[0.9375rem] leading-relaxed"
+          style={{
+            fontFamily: SANS_FONT,
+            color: "var(--muted-foreground, #526074)",
+          }}
+        >
+          Your library, notes, and progress in one quiet place.
         </p>
 
-        {errorMessage !== null && (
-          <div role="alert" style={errorBoxStyle}>
-            {errorMessage}
-          </div>
-        )}
+        <div className="box-border flex w-full max-w-[340px] flex-col items-center">
+          {innerContent}
+        </div>
       </section>
     );
   }
 
-  if (view === "onboarding" && user !== null) {
-    return (
-      <section aria-label="Alpha eligibility onboarding" style={cardStyle}>
-        <h2 style={{ margin: "0 0 0.5rem", fontSize: "1.2rem" }}>Before you start</h2>
-        <p style={{ margin: "0 0 1rem", color: "#3f3f46", lineHeight: 1.5 }}>
-          Lector is an India-first, non-commercial alpha for readers aged 18+.
-        </p>
-
-        <form onSubmit={(event) => void handleOnboardingSubmit(event)}>
-          <label
-            style={{
-              display: "flex",
-              alignItems: "flex-start",
-              gap: "0.6rem",
-              lineHeight: 1.45,
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={adultAttested}
-              onChange={(event) => setAdultAttested(event.target.checked)}
-              style={{ marginTop: "0.2rem" }}
-            />
-            <span>
-              I confirm that I am 18+ years old and accept the Lector alpha policy (version{" "}
-              <code>{alphaPolicyVersion}</code>).
-            </span>
-          </label>
-
-          <p style={noteStyle}>Google Drive connection is optional and can be skipped for now.</p>
-
-          <div style={{ display: "flex", gap: "0.75rem", marginTop: "1.1rem", flexWrap: "wrap" }}>
-            <button
-              type="submit"
-              disabled={busy || !adultAttested}
-              style={{
-                ...primaryButtonStyle,
-                opacity: busy || !adultAttested ? 0.65 : 1,
-                cursor: busy || !adultAttested ? "not-allowed" : "pointer",
-              }}
-            >
-              Continue
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              disabled={busy}
-              style={secondaryButtonStyle}
-            >
-              Sign out
-            </button>
-          </div>
-        </form>
-
-        {errorMessage !== null && (
-          <div role="alert" style={errorBoxStyle}>
-            {errorMessage}
-          </div>
-        )}
-      </section>
-    );
+  if (hideWhenReady) {
+    return null;
   }
 
   const displayName = user?.displayName ?? "Reader";
   const currentTheme: ThemePreference = user?.preferences.theme ?? "system";
 
   return (
-    <section aria-label="Account settings" style={cardStyle}>
-      <h2 style={{ margin: "0 0 0.25rem", fontSize: "1.2rem" }}>Welcome, {displayName}</h2>
-      <p style={{ margin: "0 0 1rem", color: "#52525b", fontSize: "0.95rem" }}>
+    <section
+      aria-label="Account settings"
+      className="box-border w-full max-w-[520px] rounded-[20px] border p-6"
+      style={{
+        borderColor: "rgba(57, 95, 162, 0.16)",
+        backgroundColor: "#ffffff",
+        color: "var(--card-foreground, #182235)",
+        fontFamily: SANS_FONT,
+      }}
+    >
+      <h2 className="m-0 mb-1 text-[1.15rem] font-medium">Welcome, {displayName}</h2>
+      <p className="m-0 mb-4 text-[0.875rem]" style={{ color: "var(--muted-foreground, #4b5a73)" }}>
         Your Lector account is ready.
       </p>
 
-      <div style={{ marginBottom: "1rem" }}>
+      <div className="mb-4">
         <label
           htmlFor="lector-theme-preference"
-          style={{ display: "block", fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.35rem" }}
+          className="mb-1.5 block text-[0.85rem] font-medium"
         >
           Theme preference
         </label>
@@ -653,13 +666,11 @@ export function AuthPanel({
           value={currentTheme}
           disabled={busy}
           onChange={(event) => void handleThemeChange(event.target.value as ThemePreference)}
+          className="rounded-lg border px-3 py-2 text-[0.875rem]"
           style={{
-            padding: "0.5rem 0.75rem",
-            borderRadius: 8,
-            border: "1px solid #a1a1aa",
-            fontSize: "0.95rem",
+            borderColor: "rgba(57, 95, 162, 0.24)",
             backgroundColor: "#ffffff",
-            color: "#18181b",
+            color: "#182235",
           }}
         >
           <option value="system">System</option>
@@ -672,7 +683,7 @@ export function AuthPanel({
         Google Drive connection is optional and can be skipped — you can add it later.
       </p>
 
-      <div style={{ marginTop: "1.1rem" }}>
+      <div className="mt-4">
         <button
           type="button"
           onClick={() => void handleSignOut()}
@@ -683,11 +694,21 @@ export function AuthPanel({
         </button>
       </div>
 
-      {errorMessage !== null && (
-        <div role="alert" style={errorBoxStyle}>
-          {errorMessage}
-        </div>
-      )}
+      <AnimatePresence>
+        {errorMessage !== null && (
+          <motion.div
+            key="auth-ready-error"
+            role="alert"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            style={errorBoxStyle}
+          >
+            {errorMessage}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

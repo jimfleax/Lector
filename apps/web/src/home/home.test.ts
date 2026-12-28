@@ -3,16 +3,17 @@ import type {
   BookRecord,
   CatalogBookDto,
   DiscoverySuggestion,
-  ReadingGoal,
+  VocabularyEntry,
 } from "@lector/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { HomeView } from "./HomeView.js";
+import { formatLocalDateKey } from "./home-helpers.js";
 
 const BOOK_ID_1 = "44444444-4444-4444-8444-444444444444";
 const BOOK_ID_2 = "55555555-5555-4555-8555-555555555555";
-const ISO_NOW = "2026-12-27T10:00:00.000Z";
+const ISO_NOW = "2026-12-28T10:00:00.000Z";
 const SHA256_SAMPLE = "a".repeat(64);
 
 function makeBook(overrides: Partial<BookRecord> = {}): BookRecord {
@@ -22,7 +23,7 @@ function makeBook(overrides: Partial<BookRecord> = {}): BookRecord {
     authors: ["Rabindranath Tagore"],
     format: "txt",
     originalFileName: "gitanjali.txt",
-    fileSizeBytes: 1200,
+    fileSizeBytes: 120_000,
     contentFingerprint: SHA256_SAMPLE,
     sources: [{ kind: "web_upload", importedAt: ISO_NOW }],
     status: "reading",
@@ -32,86 +33,104 @@ function makeBook(overrides: Partial<BookRecord> = {}): BookRecord {
   };
 }
 
+function makeVocab(id: string, createdAt: string): VocabularyEntry {
+  return {
+    publicId: id,
+    term: "ephemeral",
+    normalizedTerm: "ephemeral",
+    reviewStatus: "new",
+    schemaVersion: 1,
+    revision: 1,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
 describe("HomeView", () => {
-  it("renders honest zero-state without fabricated activity metrics", () => {
+  it("renders calm zero-state with time-aware prompt and no fabricated metrics", () => {
+    const evening = new Date(2026, 11, 28, 20, 0);
     const html = renderToStaticMarkup(
       createElement(HomeView, {
         books: [],
+        userName: "Asha Reader",
+        now: evening,
         onOpenBook: () => {},
         onNavigate: () => {},
       }),
     );
 
-    expect(html).toContain("Library");
-    expect(html).toContain("Annotations");
-    expect(html).toContain("Vocabulary");
-    expect(html).toContain("Activity");
-    expect(html).toContain("No book in progress");
-    expect(html).toContain("No books in your library yet");
-    expect(html).toContain("No active reading recorded yet");
-    expect(html).toContain("active_events_capped_idle_v1");
+    expect(html).toContain("Good evening, ");
+    expect(html).toContain('<span class="italic" style="color:var(--ns-accent)">Asha</span>!');
+    expect(html).toContain("Let’s call it a day with a book?");
+    expect(html).not.toContain("Your shelf is ready.");
+    expect(html).not.toContain('aria-label="Reading metrics"');
+    expect(html).toContain("No books on your shelf yet.");
+    expect(html).not.toContain("Open Library");
+    expect(html).not.toContain("words read today");
   });
 
-  it("renders continue reading, recent books, and today/week goal progress from real data", () => {
-    const book1 = makeBook();
-    const book2 = makeBook({ publicId: BOOK_ID_2, title: "Chokher Bali", status: "want_to_read" });
+  it("renders continuation prompt, real metrics with vocab threshold, posters, and dotted progress", () => {
+    const evening = new Date(2026, 11, 28, 19, 30);
+    const todayKey = formatLocalDateKey(evening);
+    const todayIso = new Date(2026, 11, 28, 11, 0).toISOString();
+
+    const book1 = makeBook({ fileSizeBytes: 2_000_000 });
+    const book2 = makeBook({
+      publicId: BOOK_ID_2,
+      title: "Chokher Bali",
+      status: "want_to_read",
+      fileSizeBytes: 200_000,
+    });
     const summary: ActivityStatsSummary = {
       totalDurationMs: 900_000,
       totalSessions: 2,
       totalPagesRead: 15,
       totalProgressDelta: 0.2,
       activeDays: 2,
-      currentStreakDays: 2,
+      currentStreakDays: 4,
       dailyBuckets: [
         {
-          date: "2026-12-27",
+          date: todayKey,
           durationMs: 600_000,
           sessionCount: 1,
           pagesRead: 10,
           progressDelta: 0.1,
         },
-        {
-          date: "2026-12-26",
-          durationMs: 300_000,
-          sessionCount: 1,
-          pagesRead: 5,
-          progressDelta: 0.1,
-        },
       ],
-      goalProgress: {
-        dailyMinutes: { target: 30, actual: 10, ratio: 1 / 3, met: false },
-        weeklyMinutes: { target: 120, actual: 15, ratio: 15 / 120, met: false },
-        dailyPages: { target: 20, actual: 10, ratio: 0.5, met: false },
-      },
+      goalProgress: {},
     };
-    const goals: ReadingGoal = {
-      dailyTargetMinutes: 30,
-      weeklyTargetMinutes: 120,
-      dailyTargetPages: 20,
-      timezone: "UTC",
-      updatedAt: ISO_NOW,
-      revision: 1,
-    };
+    const vocabEntries = Array.from({ length: 11 }, (_, idx) =>
+      makeVocab(`00000000-0000-4000-8000-0000000000${String(idx).padStart(2, "0")}`, todayIso),
+    );
 
     const html = renderToStaticMarkup(
       createElement(HomeView, {
         books: [book1, book2],
         lastReadBook: book1,
         lastReadProgress: 0.42,
+        bookProgressById: { [BOOK_ID_1]: 0.62, [BOOK_ID_2]: 0.18 },
         summary,
-        goals,
+        vocabEntries,
+        userName: "Asha",
+        now: evening,
         onOpenBook: () => {},
         onNavigate: () => {},
       }),
     );
 
-    expect(html).toContain("Continue Reading");
+    expect(html).toContain("Continue reading");
     expect(html).toContain("Gitanjali");
-    expect(html).toContain("42%");
     expect(html).toContain("Chokher Bali");
-    expect(html).toContain("10 / 30 min");
-    expect(html).toContain("15 / 120 min");
-    expect(html).toContain("10 / 20 pages");
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain("62%");
+    expect(html).toContain("18%");
+    expect(html).toContain("10");
+    expect(html).toContain("pages read today");
+    expect(html).toContain("11");
+    expect(html).toContain("vocab collected today");
+    expect(html).toContain("books on the shelf");
+    expect(html).toContain("day streak");
+    expect(html).toContain("lector-library-arrow");
   });
 
   it("renders curated suggestions strip only when personalizedHome is not false and suggestions exist", () => {
@@ -150,6 +169,7 @@ describe("HomeView", () => {
     );
     expect(shown).toContain('aria-label="Curated suggestions"');
     expect(shown).toContain("Gitanjali (Public Domain)");
+    expect(shown).toContain("h-[40px] w-[28px]");
     expect(shown).toContain('href="https://www.gutenberg.org/ebooks/7164"');
     expect(shown).toContain('rel="noopener noreferrer"');
     expect(shown).not.toContain("<img");

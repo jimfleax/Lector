@@ -9,6 +9,7 @@ import type {
   DiscoverySuggestion,
   ExportJob,
   PrivacySettings,
+  ThemePreference,
   UpsertBookReviewRequest,
   UserProfile,
 } from "@lector/contracts";
@@ -23,7 +24,9 @@ import {
   openIdbStore,
 } from "@lector/platform-web";
 import { AppShell } from "@lector/ui";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SplashScreen, useLoaderSettled } from "./SplashScreen.js";
 import { ActivityView } from "./activity/ActivityView.js";
 import { GoalsEditor } from "./activity/GoalsEditor.js";
 import { type ActivityApiClient, createActivityApiClient } from "./activity/api.js";
@@ -37,8 +40,12 @@ import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
 import { type AnnotationsApiClient, createAnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
+import { ReadingVideoPanel } from "./auth/ReadingVideoPanel.js";
+import { createAuthApiClient } from "./auth/api-client.js";
 import { type CatalogApiClient, createCatalogApiClient } from "./catalog/catalog-api.js";
 import { useCatalog } from "./catalog/useCatalog.js";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./components/ui/sheet.js";
+import { TooltipProvider } from "./components/ui/tooltip.js";
 import { type LectorDesktopBridge, getDesktopBridge } from "./desktop-bridge.js";
 import { DiscoverView } from "./discover/DiscoverView.js";
 import { type DiscoverApiClient, createDiscoverApiClient } from "./discover/discover-api.js";
@@ -49,6 +56,7 @@ import { type DrivePickerLoader, createDrivePickerLoader } from "./drive/picker-
 import { type UseDriveState, useDrive } from "./drive/useDrive.js";
 import { getWebEnv } from "./env.js";
 import { HomeView } from "./home/HomeView.js";
+import { sortBooksForHome } from "./home/home-helpers.js";
 import { LibraryView } from "./library/LibraryView.js";
 import { type LibraryApiClient, createLibraryApiClient } from "./library/api.js";
 import {
@@ -62,29 +70,26 @@ import { type ReviewsApiClient, createReviewsApiClient } from "./reviews/reviews
 import { type AppTab, navigateToRoute, readCurrentRoute, subscribeRouteChange } from "./router.js";
 import { SettingsView } from "./settings/SettingsView.js";
 import { type SettingsApiClient, createSettingsApiClient } from "./settings/settings-api.js";
+import { SidebarNavContent, WorkspaceSidebar } from "./shell/WorkspaceSidebar.js";
+import { WorkspaceTopNav } from "./shell/WorkspaceTopNav.js";
 import { ConflictResolutionPanel } from "./sync/ConflictResolutionPanel.js";
 import { LogoutWarningDialog } from "./sync/LogoutWarningDialog.js";
 import { type OfflineStorageEntry, OfflineStoragePanel } from "./sync/OfflineStoragePanel.js";
-import { SyncStatusBar } from "./sync/SyncStatusBar.js";
 import { type SyncApiClient, createSyncApiClient } from "./sync/api.js";
 import { type UseSyncResult, runLogoutGate, useSync } from "./sync/useSync.js";
+import { useThemePreference } from "./theme/useThemePreference.js";
 import { VocabularyView } from "./vocabulary/VocabularyView.js";
 import { type VocabularyApiClient, createVocabularyApiClient } from "./vocabulary/api.js";
+import { useVocabulary } from "./vocabulary/useVocabulary.js";
 
 export type { AppTab };
 
-const NAV_ITEMS: readonly { readonly id: AppTab; readonly label: string }[] = [
-  { id: "home", label: "Home" },
-  { id: "library", label: "Library" },
-  { id: "annotations", label: "Annotations" },
-  { id: "vocabulary", label: "Vocabulary" },
-  { id: "activity", label: "Activity" },
-  { id: "drive", label: "Drive" },
-  { id: "discover", label: "Discover" },
-  { id: "settings", label: "Settings" },
-];
-
 export interface AppWorkspaceProps {
+  readonly user?: UserProfile | null;
+  readonly theme?: ThemePreference;
+  readonly accountBusy?: boolean;
+  readonly onThemeChange?: (theme: ThemePreference) => void;
+  readonly onSignOut?: () => void;
   readonly activeTab: AppTab;
   readonly onSelectTab: (tab: AppTab) => void;
   readonly activeBook: BookRecord | null;
@@ -135,6 +140,8 @@ export interface AppWorkspaceProps {
   readonly autoLoadAi?: boolean;
   /** Defaults to true so authenticated users auto-load Discover, Settings, and book reviews. */
   readonly autoLoadPhase7?: boolean;
+  /** Called when initial background loaders for the workspace have settled. */
+  readonly onReadinessChange?: (ready: boolean) => void;
 }
 
 function isPersistentFileStore(
@@ -145,6 +152,11 @@ function isPersistentFileStore(
 
 export function AppWorkspace(props: AppWorkspaceProps) {
   const {
+    user = null,
+    theme = user?.preferences.theme ?? "system",
+    accountBusy = false,
+    onThemeChange = () => {},
+    onSignOut = () => {},
     activeTab,
     onSelectTab,
     activeBook,
@@ -184,6 +196,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     autoLoadDrive = true,
     autoLoadAi = true,
     autoLoadPhase7 = true,
+    onReadinessChange,
   } = props;
 
   const fallbackSyncApi = useMemo(
@@ -294,8 +307,21 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   ]);
   const annotations = useAnnotations(annotationsApi, { autoLoad: autoLoadAnnotations });
   const activity = useActivity(activityApi, { autoLoad: autoLoadActivity });
+  const homeVocab = useVocabulary(vocabularyApi, {
+    autoLoad: autoLoadVocabulary,
+    limit: 100,
+  });
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const homeBooks = library.books.length > 0 ? library.books : (initialBooks ?? []);
+  const homeSortedBookIds = useMemo(
+    () =>
+      sortBooksForHome(homeBooks)
+        .slice(0, 6)
+        .map((book) => book.publicId),
+    [homeBooks],
+  );
+  const homeSortedBookIdsKey = homeSortedBookIds.join(",");
   const lastReadBook = useMemo(() => {
     const readingBooks = homeBooks.filter((book) => book.status === "reading");
     if (readingBooks.length === 0) {
@@ -306,6 +332,10 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     );
   }, [homeBooks]);
   const [lastReadProgress, setLastReadProgress] = useState<number | null>(null);
+  const [bookProgressById, setBookProgressById] = useState<Readonly<Record<string, number | null>>>(
+    {},
+  );
+  const fetchedProgressIdsRef = useRef<Set<string>>(new Set());
   const lastReadBookId = lastReadBook?.publicId ?? null;
 
   useEffect(() => {
@@ -319,6 +349,10 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       .then((record) => {
         if (!cancelled) {
           setLastReadProgress(record?.progress ?? null);
+          setBookProgressById((prev) => ({
+            ...prev,
+            [lastReadBookId]: record?.progress ?? null,
+          }));
         }
       })
       .catch(() => {
@@ -330,6 +364,44 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       cancelled = true;
     };
   }, [autoLoadLibrary, lastReadBookId, libraryApi]);
+
+  useEffect(() => {
+    if (!autoLoadLibrary || homeSortedBookIdsKey === "") {
+      return;
+    }
+    const missingIds = homeSortedBookIdsKey
+      .split(",")
+      .filter((id) => id.length > 0 && !fetchedProgressIdsRef.current.has(id));
+    if (missingIds.length === 0) {
+      return;
+    }
+    for (const id of missingIds) {
+      fetchedProgressIdsRef.current.add(id);
+    }
+    let cancelled = false;
+    void Promise.allSettled(
+      missingIds.map(async (bookId) => {
+        const record = await libraryApi.getProgress(bookId);
+        return [bookId, record?.progress ?? null] as const;
+      }),
+    ).then((results) => {
+      if (cancelled) {
+        return;
+      }
+      const updates: Record<string, number | null> = {};
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          updates[result.value[0]] = result.value[1];
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        setBookProgressById((prev) => ({ ...prev, ...updates }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoLoadLibrary, homeSortedBookIdsKey, libraryApi]);
 
   const [quota, setQuota] = useState<StorageQuotaInfo | null>(null);
   const [persisted, setPersisted] = useState<boolean | "unsupported" | null>(null);
@@ -343,6 +415,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   const [discoverSaving, setDiscoverSaving] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [discoverLoaded, setDiscoverLoaded] = useState(false);
+  const [discoverSettled, setDiscoverSettled] = useState(false);
 
   const [personalizedHome, setPersonalizedHome] = useState<boolean>(initialPersonalizedHome);
   const [loadedPrivacy, setLoadedPrivacy] = useState<PrivacySettings | undefined>(undefined);
@@ -390,6 +463,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       setDiscoverError(err instanceof Error ? err.message : "Failed to load discovery data.");
     } finally {
       setDiscoverLoading(false);
+      setDiscoverSettled(true);
     }
   }, [catalog.loadSuggestions, fallbackDiscoverApi]);
 
@@ -448,6 +522,30 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       void refreshSettings();
     }
   }, [activeTab, autoLoadPhase7, settingsLoaded, refreshSettings]);
+
+  const libraryReady = useLoaderSettled(autoLoadLibrary, library.loading);
+  const annotationsReady = useLoaderSettled(autoLoadAnnotations, annotations.loading);
+  const activityReady = useLoaderSettled(autoLoadActivity, activity.loading);
+  const syncReady = useLoaderSettled(autoLoadSync, sync.status === "syncing");
+  const driveReady = useLoaderSettled(autoLoadDrive, drive.isLoading);
+  const aiReady = useLoaderSettled(autoLoadAi, ai.loading);
+  const phase7Ready = !autoLoadPhase7 || (discoverSettled && settingsLoaded);
+  const workspaceReadyRef = useRef(false);
+  const allLoadersSettled =
+    libraryReady &&
+    annotationsReady &&
+    activityReady &&
+    syncReady &&
+    driveReady &&
+    aiReady &&
+    phase7Ready;
+
+  useEffect(() => {
+    if (allLoadersSettled && !workspaceReadyRef.current) {
+      workspaceReadyRef.current = true;
+      onReadinessChange?.(true);
+    }
+  }, [allLoadersSettled, onReadinessChange]);
 
   const handleLoadReview = useCallback(
     (bookId: string) => {
@@ -577,196 +675,238 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     [fileStore, library, refreshStorageState],
   );
 
+  const syncChipProps = {
+    status: sync.status,
+    pendingCount: sync.pendingCount,
+    conflictCount: sync.conflicts.length,
+    lastSyncAt: sync.lastSyncAt,
+    errorMessage: sync.errorMessage,
+    onSyncNow: () => void sync.syncNow(),
+  };
+
   return (
-    <>
-      <SyncStatusBar
-        status={sync.status}
-        pendingCount={sync.pendingCount}
-        conflictCount={sync.conflicts.length}
-        lastSyncAt={sync.lastSyncAt}
-        errorMessage={sync.errorMessage}
-        onSyncNow={() => void sync.syncNow()}
-      />
+    <TooltipProvider>
+      <div className="flex min-h-svh w-full flex-col bg-[var(--background)] text-[var(--foreground)]">
+        <WorkspaceTopNav
+          user={user}
+          theme={theme}
+          accountBusy={accountBusy}
+          libraryApi={libraryApi}
+          vocabularyApi={vocabularyApi}
+          annotationsApi={annotationsApi}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+          onSelectTab={onSelectTab}
+          onOpenBook={onOpenBook}
+          onThemeChange={onThemeChange}
+          onSignOut={onSignOut}
+        />
 
-      <ConflictResolutionPanel
-        conflicts={sync.conflicts}
-        busy={sync.busy}
-        onResolve={(conflictId, choice, expectedServerRevision, mergedPayload) => {
-          void sync.resolveConflict(conflictId, choice, expectedServerRevision, mergedPayload);
-        }}
-      />
+        <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+          <SheetContent side="left">
+            <SheetHeader>
+              <SheetTitle>Lector</SheetTitle>
+            </SheetHeader>
+            <div className="flex-1 overflow-y-auto">
+              <SidebarNavContent
+                activeTab={activeTab}
+                hasActiveBook={activeBook !== null}
+                onSelectTab={onSelectTab}
+                onNavigateComplete={() => setMobileNavOpen(false)}
+                sync={syncChipProps}
+              />
+            </div>
+          </SheetContent>
+        </Sheet>
 
-      <nav
-        aria-label="Primary"
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.5rem",
-          margin: "1rem 0",
-        }}
-      >
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-current={activeTab === item.id && activeBook === null ? "page" : undefined}
-            onClick={() => {
-              onSelectTab(item.id);
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
-
-      {activeBook ? (
-        <>
-          <ReaderShell
-            book={activeBook}
-            api={libraryApi}
-            fileStore={fileStore}
-            onBack={onCloseBook}
-            annotationsApi={annotationsApi}
-            vocabularyApi={vocabularyApi}
-            {...(trackReadingActivity ? { activityApi } : {})}
-            autoLoadAnnotations={autoLoadAnnotations}
-            onRequestAi={(draft) => void ai.requestWithConsent(draft)}
-            aiBusy={ai.loading}
-            {...(ai.result?.task === "define" ? { defaultAiDefinition: ai.result.outputText } : {})}
-            review={activeReview}
-            reviewSaving={reviewSaving}
-            reviewError={reviewError}
-            onLoadReview={handleLoadReview}
-            onSaveReview={handleSaveReview}
+        <div className="flex flex-1 min-w-0">
+          <WorkspaceSidebar
+            activeTab={activeTab}
+            hasActiveBook={activeBook !== null}
+            onSelectTab={onSelectTab}
+            sync={syncChipProps}
           />
-          {ai.error !== null && (
-            <AiUnavailableBanner
-              error={ai.error}
-              onRetry={() => void ai.confirmConsentAndSend()}
-              onDismiss={() => ai.clearResult()}
-            />
-          )}
-          {ai.pendingConsent !== null && (
-            <AiConsentDialog
-              pendingConsent={ai.pendingConsent}
-              loading={ai.loading}
-              onConfirm={() => void ai.confirmConsentAndSend()}
-              onCancel={() => ai.cancelConsent()}
-            />
-          )}
-          {ai.result !== null && (
-            <AiResultPanel result={ai.result} onClose={() => ai.clearResult()} />
-          )}
-        </>
-      ) : activeTab === "home" ? (
-        <HomeView
-          books={homeBooks}
-          lastReadBook={lastReadBook}
-          lastReadProgress={lastReadProgress}
-          summary={activity.summary}
-          goals={activity.goals}
-          suggestions={suggestions}
-          catalogSuggestions={catalogSuggestions}
-          importingCatalogId={catalog.importingId}
-          personalizedHome={personalizedHome}
-          onOpenBook={onOpenBook}
-          onNavigate={onSelectTab}
-          onAddCatalogBook={(book, preferredFormat) => {
-            void catalog.addToLibrary(book, preferredFormat);
-          }}
-        />
-      ) : activeTab === "library" ? (
-        <LibraryView
-          api={libraryApi}
-          fileStore={fileStore}
-          library={library}
-          onOpenBook={onOpenBook}
-          autoLoad={autoLoadLibrary}
-        />
-      ) : activeTab === "annotations" ? (
-        <AnnotationsReviewView annotations={annotations} />
-      ) : activeTab === "vocabulary" ? (
-        <VocabularyView api={vocabularyApi} autoLoad={autoLoadVocabulary} />
-      ) : activeTab === "drive" ? (
-        <>
-          {(!drive.status || drive.status.status === "disconnected") && (
-            <DriveConnectStep
-              busy={drive.isBusy || drive.isLoading}
-              error={drive.error}
-              onConnect={() => {
-                void drive.beginConnect().then((res) => {
-                  if (res && typeof window !== "undefined") {
-                    window.location.assign(res.authorizationUrl);
-                  }
-                });
+          <main className="min-w-0 flex-1 box-border px-6 py-8 sm:px-10 sm:py-10 lg:px-16 lg:py-12">
+            <ConflictResolutionPanel
+              conflicts={sync.conflicts}
+              busy={sync.busy}
+              onResolve={(conflictId, choice, expectedServerRevision, mergedPayload) => {
+                void sync.resolveConflict(
+                  conflictId,
+                  choice,
+                  expectedServerRevision,
+                  mergedPayload,
+                );
               }}
-              onSkip={() => onSelectTab("library")}
             />
-          )}
-          <DrivePanel
-            drive={drive}
-            books={homeBooks}
-            onOpenBook={onOpenBook}
-            onBookImported={() => void library.refresh()}
-            onBookDownloaded={(book) => {
-              void refreshStorageState();
-              onOpenBook(book);
-            }}
-          />
-        </>
-      ) : activeTab === "discover" ? (
-        <DiscoverView
-          taxonomy={taxonomy}
-          selectedInterestIds={selectedInterestIds}
-          suggestions={suggestions}
-          catalogSuggestions={catalogSuggestions}
-          catalogSearchResults={catalog.searchResults}
-          sourcesStatus={catalog.sourcesStatus}
-          loading={discoverLoading}
-          loadingCatalog={discoverLoading || catalog.loadingSuggestions}
-          loadingCatalogSearch={catalog.loadingSearch}
-          importingCatalogId={catalog.importingId}
-          catalogError={catalog.error}
-          saving={discoverSaving}
-          error={discoverError}
-          onSaveInterests={handleSaveInterests}
-          onRefreshSuggestions={() => void refreshDiscover()}
-          onLoadCatalogSuggestions={(filter) => void catalog.loadSuggestions(filter)}
-          onSearchCatalog={(query) => void catalog.search(query)}
-          onAddCatalogBook={(book, preferredFormat) => {
-            void catalog.addToLibrary(book, preferredFormat);
-          }}
-        />
-      ) : activeTab === "settings" ? (
-        <SettingsView
-          api={wrappedSettingsApi}
-          {...(loadedPrivacy !== undefined ? { initialPrivacy: loadedPrivacy } : {})}
-          initialExportJobs={loadedExportJobs}
-          initialDeletionStatus={loadedDeletionStatus}
-          loadError={settingsError}
-          onRetryLoad={() => void refreshSettings()}
-          {...(onClearLocalData ? { onClearLocalData } : {})}
-        />
-      ) : (
-        <>
-          <ActivityView api={activityApi} activity={activity} autoLoad={autoLoadActivity} />
-          <GoalsEditor
-            goals={activity.goals}
-            saving={activity.savingGoals}
-            errorMessage={activity.errorMessage}
-            onSave={activity.saveGoals}
-          />
-          <OfflineStoragePanel
-            quota={quota}
-            persisted={persisted}
-            entries={storageEntries}
-            onRequestPersist={handleRequestPersist}
-            onClearCachedFile={handleClearCachedFile}
-            onReselectFile={handleReselectFile}
-          />
-        </>
-      )}
-    </>
+
+            {activeBook ? (
+              <>
+                <ReaderShell
+                  book={activeBook}
+                  api={libraryApi}
+                  fileStore={fileStore}
+                  onBack={onCloseBook}
+                  annotationsApi={annotationsApi}
+                  vocabularyApi={vocabularyApi}
+                  {...(trackReadingActivity ? { activityApi } : {})}
+                  autoLoadAnnotations={autoLoadAnnotations}
+                  onRequestAi={(draft) => void ai.requestWithConsent(draft)}
+                  aiBusy={ai.loading}
+                  {...(ai.result?.task === "define"
+                    ? { defaultAiDefinition: ai.result.outputText }
+                    : {})}
+                  review={activeReview}
+                  reviewSaving={reviewSaving}
+                  reviewError={reviewError}
+                  onLoadReview={handleLoadReview}
+                  onSaveReview={handleSaveReview}
+                />
+                {ai.error !== null && (
+                  <AiUnavailableBanner
+                    error={ai.error}
+                    onRetry={() => void ai.confirmConsentAndSend()}
+                    onDismiss={() => ai.clearResult()}
+                  />
+                )}
+                {ai.pendingConsent !== null && (
+                  <AiConsentDialog
+                    pendingConsent={ai.pendingConsent}
+                    loading={ai.loading}
+                    onConfirm={() => void ai.confirmConsentAndSend()}
+                    onCancel={() => ai.cancelConsent()}
+                  />
+                )}
+                {ai.result !== null && (
+                  <AiResultPanel result={ai.result} onClose={() => ai.clearResult()} />
+                )}
+              </>
+            ) : activeTab === "home" ? (
+              <HomeView
+                books={homeBooks}
+                booksHasMore={library.hasMoreBooks}
+                lastReadBook={lastReadBook}
+                lastReadProgress={lastReadProgress}
+                bookProgressById={bookProgressById}
+                summary={activity.summary}
+                goals={activity.goals}
+                vocabEntries={homeVocab.entries}
+                vocabHasMore={homeVocab.nextCursor !== null}
+                suggestions={suggestions}
+                catalogSuggestions={catalogSuggestions}
+                importingCatalogId={catalog.importingId}
+                personalizedHome={personalizedHome}
+                userName={user?.displayName ?? null}
+                onOpenBook={onOpenBook}
+                onNavigate={onSelectTab}
+                onAddCatalogBook={(book, preferredFormat) => {
+                  void catalog.addToLibrary(book, preferredFormat);
+                }}
+              />
+            ) : activeTab === "library" ? (
+              <div className="mx-auto w-full max-w-[1000px]">
+                <LibraryView
+                  api={libraryApi}
+                  fileStore={fileStore}
+                  library={library}
+                  onOpenBook={onOpenBook}
+                  autoLoad={autoLoadLibrary}
+                />
+              </div>
+            ) : activeTab === "annotations" ? (
+              <div className="mx-auto w-full max-w-[1000px]">
+                <AnnotationsReviewView annotations={annotations} />
+              </div>
+            ) : activeTab === "vocabulary" ? (
+              <div className="mx-auto w-full max-w-[1000px]">
+                <VocabularyView api={vocabularyApi} autoLoad={autoLoadVocabulary} />
+              </div>
+            ) : activeTab === "drive" ? (
+              <div className="mx-auto w-full max-w-[1000px]">
+                {(!drive.status || drive.status.status === "disconnected") && (
+                  <DriveConnectStep
+                    busy={drive.isBusy || drive.isLoading}
+                    error={drive.error}
+                    onConnect={() => {
+                      void drive.beginConnect().then((res) => {
+                        if (res && typeof window !== "undefined") {
+                          window.location.assign(res.authorizationUrl);
+                        }
+                      });
+                    }}
+                    onSkip={() => onSelectTab("library")}
+                  />
+                )}
+                <DrivePanel
+                  drive={drive}
+                  books={homeBooks}
+                  onOpenBook={onOpenBook}
+                  onBookImported={() => void library.refresh()}
+                  onBookDownloaded={(book) => {
+                    void refreshStorageState();
+                    onOpenBook(book);
+                  }}
+                />
+              </div>
+            ) : activeTab === "discover" ? (
+              <div className="mx-auto w-full max-w-[1000px]">
+                <DiscoverView
+                  taxonomy={taxonomy}
+                  selectedInterestIds={selectedInterestIds}
+                  suggestions={suggestions}
+                  catalogSuggestions={catalogSuggestions}
+                  catalogSearchResults={catalog.searchResults}
+                  sourcesStatus={catalog.sourcesStatus}
+                  loading={discoverLoading}
+                  loadingCatalog={discoverLoading || catalog.loadingSuggestions}
+                  loadingCatalogSearch={catalog.loadingSearch}
+                  importingCatalogId={catalog.importingId}
+                  catalogError={catalog.error}
+                  saving={discoverSaving}
+                  error={discoverError}
+                  onSaveInterests={handleSaveInterests}
+                  onRefreshSuggestions={() => void refreshDiscover()}
+                  onLoadCatalogSuggestions={(filter) => void catalog.loadSuggestions(filter)}
+                  onSearchCatalog={(query) => void catalog.search(query)}
+                  onAddCatalogBook={(book, preferredFormat) => {
+                    void catalog.addToLibrary(book, preferredFormat);
+                  }}
+                />
+              </div>
+            ) : activeTab === "settings" ? (
+              <div className="mx-auto w-full max-w-[1000px]">
+                <SettingsView
+                  api={wrappedSettingsApi}
+                  {...(loadedPrivacy !== undefined ? { initialPrivacy: loadedPrivacy } : {})}
+                  initialExportJobs={loadedExportJobs}
+                  initialDeletionStatus={loadedDeletionStatus}
+                  loadError={settingsError}
+                  onRetryLoad={() => void refreshSettings()}
+                  {...(onClearLocalData ? { onClearLocalData } : {})}
+                />
+              </div>
+            ) : (
+              <div className="mx-auto w-full max-w-[1000px]">
+                <ActivityView api={activityApi} activity={activity} autoLoad={autoLoadActivity} />
+                <GoalsEditor
+                  goals={activity.goals}
+                  saving={activity.savingGoals}
+                  errorMessage={activity.errorMessage}
+                  onSave={activity.saveGoals}
+                />
+                <OfflineStoragePanel
+                  quota={quota}
+                  persisted={persisted}
+                  entries={storageEntries}
+                  onRequestPersist={handleRequestPersist}
+                  onClearCachedFile={handleClearCachedFile}
+                  onReselectFile={handleReselectFile}
+                />
+              </div>
+            )}
+          </main>
+        </div>
+      </div>
+    </TooltipProvider>
   );
 }
 
@@ -824,8 +964,14 @@ export function App({
   const resolvedAutoLoadVocabulary = autoLoadVocabulary ?? resolvedAutoLoadSession;
   const resolvedAutoLoadActivity = autoLoadActivity ?? resolvedAutoLoadSession;
   const resolvedTrackReadingActivity = trackReadingActivity ?? resolvedAutoLoadSession;
-  const [authView, setAuthView] = useState<AuthView>("signed_out");
+  const [authView, setAuthView] = useState<AuthView>(() =>
+    resolvedAutoLoadSession ? "loading" : "signed_out",
+  );
   const [authUser, setAuthUser] = useState<UserProfile | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(!resolvedAutoLoadSession);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
   const [desktopBridge] = useState<LectorDesktopBridge | null>(() => getDesktopBridge());
   const [desktopAppInfo, setDesktopAppInfo] = useState<DesktopAppInfo | null>(null);
   const [desktopStorageStatus, setDesktopStorageStatus] = useState<DesktopAuthStorageStatus | null>(
@@ -842,6 +988,7 @@ export function App({
 
   const logoutResolverRef = useRef<((proceed: boolean) => void) | null>(null);
 
+  const authApi = useMemo(() => createAuthApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const libraryApi = useMemo(() => createLibraryApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const annotationsApi = useMemo(
     () => createAnnotationsApiClient({ baseUrl: apiBaseUrl }),
@@ -1024,12 +1171,34 @@ export function App({
   const handleAuthStateChange = useCallback((view: AuthView, user: UserProfile | null) => {
     setAuthView(view);
     setAuthUser(user);
+    if (view !== "loading") {
+      setSessionChecked(true);
+    }
     if (view !== "ready") {
+      setWorkspaceReady(false);
       setActiveBook(null);
       setPendingBookId(null);
-      setActiveTab("library");
+      setActiveTab("home");
     }
   }, []);
+
+  const handleWorkspaceReadinessChange = useCallback((ready: boolean) => {
+    if (ready) {
+      setWorkspaceReady(true);
+    }
+  }, []);
+
+  const handleSplashComplete = useCallback(() => {
+    setShowSplash(false);
+  }, []);
+
+  const isAppReady = authView !== "loading" && (authView !== "ready" || workspaceReady);
+  const splashLoadingMessage =
+    authView === "loading"
+      ? "Verifying session…"
+      : authView === "ready" && !workspaceReady
+        ? "Preparing your library…"
+        : undefined;
 
   const handleBeforeLogout = useCallback(async (): Promise<boolean> => {
     return runLogoutGate(sync.pendingCount, () => {
@@ -1053,6 +1222,55 @@ export function App({
     logoutResolverRef.current = null;
     resolve?.(true);
   }, []);
+
+  const currentTheme: ThemePreference = authUser?.preferences.theme ?? "system";
+  useThemePreference(currentTheme);
+
+  const handleThemeChange = useCallback(
+    (nextTheme: ThemePreference) => {
+      if (!authUser || accountBusy) {
+        return;
+      }
+      setAccountBusy(true);
+      void authApi
+        .updateMe({
+          preferences: {
+            ...authUser.preferences,
+            theme: nextTheme,
+          },
+        })
+        .then((updated) => {
+          setAuthUser(updated);
+        })
+        .catch(() => {})
+        .finally(() => {
+          setAccountBusy(false);
+        });
+    },
+    [accountBusy, authApi, authUser],
+  );
+
+  const handleSignOut = useCallback(() => {
+    if (accountBusy) {
+      return;
+    }
+    void (async () => {
+      const allowed = await handleBeforeLogout();
+      if (!allowed) {
+        return;
+      }
+      setAccountBusy(true);
+      try {
+        await authApi.logout();
+        setAuthUser(null);
+        setAuthView("signed_out");
+      } catch {
+        // Keep current session visible on failure so user can retry.
+      } finally {
+        setAccountBusy(false);
+      }
+    })();
+  }, [accountBusy, authApi, handleBeforeLogout]);
 
   const handleClearLocalData = useCallback(() => {
     if (!accountId || typeof globalThis.indexedDB === "undefined") {
@@ -1117,55 +1335,89 @@ export function App({
       });
   }, [desktopBridge, desktopOAuthBusy]);
 
+  const showAuthStage = authView !== "ready";
+
   return (
-    <AppShell>
-      <main
-        style={{
-          maxWidth: 720,
-          margin: "4rem auto",
-          padding: "0 1.5rem",
-          boxSizing: "border-box",
-        }}
-      >
-        <h1>Lector</h1>
-        <p style={{ marginBottom: "1.5rem", color: "#52525b" }}>
-          India-first, non-commercial alpha reading workspace.
-        </p>
-        {desktopBridge && (
-          <aside role="status" style={{ marginBottom: "1rem" }}>
-            <p>Desktop ({desktopAppInfo?.signingStatus ?? "unsigned_alpha"})</p>
-            {desktopStorageStatus && !desktopStorageStatus.persistentAllowed && (
-              <p>
-                {desktopStorageStatus.warning ??
-                  "OS keyring unavailable; credentials are stored for this session only (session_only)."}
-              </p>
-            )}
-            {authView !== "ready" && (
-              <button type="button" onClick={handleDesktopSignIn} disabled={desktopOAuthBusy}>
-                Sign in with Google (Desktop)
-              </button>
-            )}
-            {desktopOAuthMessage && <p>{desktopOAuthMessage}</p>}
-          </aside>
-        )}
-        {/* autoLoad* and trackReadingActivity default to resolvedAutoLoadSession (true in prod, false when VITE_AUTO_LOAD_SESSION=false in CI e2e) */}
-        <AuthPanel
-          autoLoadSession={resolvedAutoLoadSession}
-          onAuthStateChange={handleAuthStateChange}
-          onBeforeLogout={handleBeforeLogout}
-          {...(googleClientId !== undefined ? { googleClientId } : {})}
-        />
+    <MotionConfig reducedMotion="user">
+      <AppShell>
+        <AnimatePresence>
+          {showSplash && (
+            <SplashScreen
+              key="lector-splash"
+              isAppReady={isAppReady}
+              loadingMessage={splashLoadingMessage}
+              onComplete={handleSplashComplete}
+            />
+          )}
+        </AnimatePresence>
 
-        <LogoutWarningDialog
-          open={logoutWarningOpen}
-          pendingCount={sync.pendingCount}
-          onCancel={handleCancelLogout}
-          onConfirm={handleConfirmLogout}
-        />
+        {showAuthStage ? (
+          <div className="lector-split-shell grid min-h-svh w-full grid-cols-1 lg:grid-cols-2">
+            <motion.main
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              className="relative box-border flex min-h-svh w-full flex-col px-6 py-6 sm:px-10 sm:py-8"
+            >
+              <header className="lector-split-wordmark">
+                <h1>Lector</h1>
+              </header>
 
-        {authView === "ready" && (
+              <div className="flex flex-1 flex-col items-center justify-center py-10 lg:py-8">
+                {/* autoLoad* and trackReadingActivity default to resolvedAutoLoadSession (true in prod, false when VITE_AUTO_LOAD_SESSION=false in CI e2e) */}
+                <AuthPanel
+                  key="lector-auth-panel"
+                  autoLoadSession={sessionChecked ? false : resolvedAutoLoadSession}
+                  onAuthStateChange={handleAuthStateChange}
+                  onBeforeLogout={handleBeforeLogout}
+                  embedded
+                  hideWhenReady
+                  {...(googleClientId !== undefined ? { googleClientId } : {})}
+                />
+
+                {desktopBridge && (
+                  <aside
+                    role="status"
+                    className="mt-6 w-full max-w-[380px] text-center text-[0.8125rem]"
+                    style={{
+                      color: "var(--footnote, #64748b)",
+                      fontFamily: "var(--font-sans)",
+                    }}
+                  >
+                    <p style={{ margin: "0 0 0.5rem" }}>
+                      Desktop ({desktopAppInfo?.signingStatus ?? "unsigned_alpha"})
+                    </p>
+                    {desktopStorageStatus && !desktopStorageStatus.persistentAllowed && (
+                      <p style={{ margin: "0 0 0.5rem" }}>
+                        {desktopStorageStatus.warning ??
+                          "OS keyring unavailable; credentials are stored for this session only (session_only)."}
+                      </p>
+                    )}
+                    <button type="button" onClick={handleDesktopSignIn} disabled={desktopOAuthBusy}>
+                      Sign in with Google (Desktop)
+                    </button>
+                    {desktopOAuthMessage && (
+                      <p style={{ margin: "0.5rem 0 0" }}>{desktopOAuthMessage}</p>
+                    )}
+                  </aside>
+                )}
+              </div>
+            </motion.main>
+            <aside
+              aria-hidden="true"
+              className="hidden box-border lg:block lg:h-svh lg:p-4 lg:pl-0"
+            >
+              <ReadingVideoPanel />
+            </aside>
+          </div>
+        ) : (
           <AppWorkspace
             key={authUser?.id ?? "signed-out"}
+            user={authUser}
+            theme={currentTheme}
+            accountBusy={accountBusy}
+            onThemeChange={handleThemeChange}
+            onSignOut={handleSignOut}
             activeTab={activeTab}
             onSelectTab={handleSelectTab}
             activeBook={activeBook}
@@ -1200,9 +1452,17 @@ export function App({
             autoLoadVocabulary={resolvedAutoLoadVocabulary}
             autoLoadActivity={resolvedAutoLoadActivity}
             trackReadingActivity={resolvedTrackReadingActivity}
+            onReadinessChange={handleWorkspaceReadinessChange}
           />
         )}
-      </main>
-    </AppShell>
+
+        <LogoutWarningDialog
+          open={logoutWarningOpen}
+          pendingCount={sync.pendingCount}
+          onCancel={handleCancelLogout}
+          onConfirm={handleConfirmLogout}
+        />
+      </AppShell>
+    </MotionConfig>
   );
 }

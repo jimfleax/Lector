@@ -5,171 +5,285 @@ import type {
   CatalogBookDto,
   DiscoverySuggestion,
   ReadingGoal,
+  VocabularyEntry,
 } from "@lector/contracts";
-import { READING_ESTIMATION_METHOD } from "@lector/domain";
+import { ArrowRight, ArrowUpRight, Library } from "lucide-react";
+import { motion } from "motion/react";
 import { CatalogBookCard } from "../catalog/CatalogBookCard.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
+import { BookPoster } from "./BookPoster.js";
+import { DottedProgressBar } from "./DottedProgressBar.js";
+import {
+  computeHomeMetrics,
+  extractFirstName,
+  getEmptyReadingPrompt,
+  getGreetingPeriod,
+  sortBooksForHome,
+} from "./home-helpers.js";
 
-export type HomeNavTarget = "library" | "annotations" | "vocabulary" | "activity";
+export type HomeNavTarget = "library" | "annotations" | "vocabulary" | "activity" | "discover";
 
 export interface HomeViewProps {
   readonly books: readonly BookRecord[];
   readonly lastReadBook?: BookRecord | null;
   readonly lastReadProgress?: number | null;
+  readonly bookProgressById?: Readonly<Record<string, number | null>>;
   readonly summary?: ActivityStatsSummary | null;
   readonly goals?: ReadingGoal | null;
+  readonly vocabEntries?: readonly VocabularyEntry[];
+  readonly vocabHasMore?: boolean;
+  readonly booksHasMore?: boolean;
   readonly suggestions?: readonly DiscoverySuggestion[];
   readonly catalogSuggestions?: readonly CatalogBookDto[];
   readonly importingCatalogId?: string | null;
   readonly personalizedHome?: boolean;
+  readonly userName?: string | null;
+  readonly now?: Date;
   readonly onOpenBook: (book: BookRecord) => void;
   readonly onNavigate: (target: HomeNavTarget) => void;
   readonly onAddCatalogBook?: (book: CatalogBookDto, preferredFormat?: BookFormat) => void;
 }
 
-const MAX_RECENT_BOOKS = 5;
-
-function formatMinutes(value: number): string {
-  return `${Math.round(Math.max(0, value))}`;
-}
+const MAX_HOME_BOOKS = 6;
+const MAX_HOME_SUGGESTIONS = 6;
 
 export function HomeView(props: HomeViewProps) {
   const {
     books,
     lastReadBook = null,
     lastReadProgress = null,
+    bookProgressById,
     summary = null,
-    goals = null,
+    vocabEntries = [],
+    vocabHasMore = false,
+    booksHasMore = false,
     suggestions = [],
     catalogSuggestions = [],
     importingCatalogId = null,
     personalizedHome = true,
+    userName = null,
+    now,
     onOpenBook,
     onNavigate,
     onAddCatalogBook,
   } = props;
 
-  const recentBooks = books.slice(0, MAX_RECENT_BOOKS);
-  const progressPercent =
-    lastReadProgress !== null && Number.isFinite(lastReadProgress)
-      ? Math.round(Math.min(1, Math.max(0, lastReadProgress)) * 100)
-      : null;
-
-  const hasActivity = summary !== null && summary.totalSessions > 0;
-  const gp = summary?.goalProgress;
+  const sortedBooks = sortBooksForHome(books);
+  const visibleBooks = sortedBooks.slice(0, MAX_HOME_BOOKS);
+  const greetingPeriod = getGreetingPeriod(now);
+  const greetingPrefix =
+    greetingPeriod === "morning"
+      ? "Good morning"
+      : greetingPeriod === "afternoon"
+        ? "Good afternoon"
+        : "Good evening";
+  const firstName = extractFirstName(userName);
+  const emptyPrompt = getEmptyReadingPrompt(now);
+  const metrics = computeHomeMetrics({
+    booksCount: books.length,
+    booksHasMore,
+    summary,
+    vocabEntries,
+    vocabHasMore,
+    ...(now !== undefined ? { now } : {}),
+  });
 
   return (
-    <section aria-label="Home">
-      <nav aria-label="Quick navigation">
-        <button type="button" onClick={() => onNavigate("library")}>
-          Library
-        </button>
-        <button type="button" onClick={() => onNavigate("annotations")}>
-          Annotations
-        </button>
-        <button type="button" onClick={() => onNavigate("vocabulary")}>
-          Vocabulary
-        </button>
-        <button type="button" onClick={() => onNavigate("activity")}>
-          Activity
-        </button>
-      </nav>
+    <section
+      aria-label="Home"
+      className="mx-auto flex w-full max-w-[1000px] flex-col gap-12 py-4 sm:gap-14 sm:py-6"
+    >
+      <motion.header
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+        className="flex flex-col gap-8 md:flex-row md:items-start md:justify-between md:gap-12"
+      >
+        <div className="min-w-0 flex-1">
+          <p
+            className="m-0 font-normal leading-snug tracking-[-0.01em] text-[var(--muted-foreground)]"
+            style={{
+              fontFamily: "var(--font-display)",
+              fontSize: "clamp(1.25rem, 1.8vw, 1.5rem)",
+            }}
+          >
+            {firstName ? (
+              <>
+                {greetingPrefix},{" "}
+                <span className="italic" style={{ color: "var(--ns-accent)" }}>
+                  {firstName}
+                </span>
+                !
+              </>
+            ) : (
+              `${greetingPrefix}!`
+            )}
+          </p>
 
-      <section aria-label="Continue Reading">
-        <h2>Continue Reading</h2>
-        {lastReadBook ? (
-          <div>
-            <strong>{lastReadBook.title}</strong>
-            {lastReadBook.authors.length > 0 && <span> — {lastReadBook.authors.join(", ")}</span>}
-            {progressPercent !== null && <span> · {progressPercent}%</span>}
-            <button type="button" onClick={() => onOpenBook(lastReadBook)}>
-              Resume
-            </button>
-          </div>
-        ) : (
-          <p>No book in progress.</p>
-        )}
-      </section>
+          {lastReadBook ? (
+            <h2
+              className="m-0 mt-3 font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)]"
+              style={{
+                fontFamily: "var(--font-display)",
+                fontSize: "clamp(2rem, 3.3vw, 2.75rem)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => onOpenBook(lastReadBook)}
+                className="group inline-flex max-w-full cursor-pointer appearance-none items-baseline gap-2.5 border-0 bg-transparent p-0 text-left font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ring)]"
+                style={{
+                  fontFamily: "inherit",
+                  fontSize: "inherit",
+                }}
+              >
+                <span className="min-w-0">
+                  Continue reading{" "}
+                  <em className="font-normal italic underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-[var(--ns-accent)]">
+                    {lastReadBook.title}
+                  </em>
+                  ?
+                </span>
+                <ArrowRight
+                  className="size-5 shrink-0 self-center text-[var(--ns-accent)] transition-transform duration-150 group-hover:translate-x-0.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </button>
+            </h2>
+          ) : (
+            <h2
+              className="m-0 mt-3 font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)]"
+              style={{
+                fontFamily: "var(--font-display)",
+                fontSize: "clamp(2rem, 3.3vw, 2.75rem)",
+              }}
+            >
+              {emptyPrompt}
+            </h2>
+          )}
+        </div>
 
-      <section aria-label="Recent Books">
-        <h2>Recent Books</h2>
-        {recentBooks.length === 0 ? (
-          <p>No books in your library yet.</p>
-        ) : (
-          <ul>
-            {recentBooks.map((book) => (
-              <li key={book.publicId}>
-                <strong>{book.title}</strong>
-                {book.authors.length > 0 && <span> — {book.authors.join(", ")}</span>}
-                <button type="button" onClick={() => onOpenBook(book)}>
-                  Open
-                </button>
-              </li>
+        {metrics.length > 0 && (
+          <aside
+            aria-label="Reading metrics"
+            className="flex shrink-0 flex-row flex-wrap gap-x-6 gap-y-2 font-sans text-[0.84rem] md:flex-col md:items-end md:gap-2 md:pt-2 md:text-right"
+          >
+            {metrics.map((metric) => (
+              <div key={metric.id} className="whitespace-nowrap">
+                <span className="font-medium text-[var(--foreground)] tabular-nums">
+                  {metric.value}
+                </span>{" "}
+                <span className="text-[var(--muted-foreground)]">{metric.label}</span>
+              </div>
             ))}
-          </ul>
+          </aside>
         )}
-      </section>
+      </motion.header>
 
-      <section aria-label="Today and Week Activity">
-        <h2>Activity &amp; Goals</h2>
-        {!hasActivity ? (
-          <p>
-            No active reading recorded yet (measured via <code>{READING_ESTIMATION_METHOD}</code>).
+      <motion.section
+        aria-label="Library"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.36, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+        className="lector-library-card flex flex-col gap-5 rounded-[20px] p-6 sm:p-8"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigate("library")}
+            className="inline-flex cursor-pointer appearance-none items-center gap-2 border-0 bg-transparent p-0 font-sans text-[0.84rem] font-medium tracking-[0.01em] text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ring)]"
+          >
+            <Library className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>Library</span>
+            <ArrowUpRight
+              className="lector-library-arrow size-3.5 shrink-0 text-[var(--ns-accent)]"
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+
+        {visibleBooks.length === 0 ? (
+          <p className="m-0 px-1 py-6 font-sans text-[0.9rem] text-[var(--muted-foreground)]">
+            No books on your shelf yet.
           </p>
         ) : (
-          <div>
-            <dl>
-              <div>
-                <dt>Active days</dt>
-                <dd>{summary.activeDays}</dd>
-              </div>
-              <div>
-                <dt>Current streak</dt>
-                <dd>{summary.currentStreakDays} days</dd>
-              </div>
-              {gp?.dailyMinutes && (
-                <div>
-                  <dt>Today (minutes)</dt>
-                  <dd>
-                    {formatMinutes(gp.dailyMinutes.actual)} / {gp.dailyMinutes.target} min
-                  </dd>
-                </div>
-              )}
-              {gp?.weeklyMinutes && (
-                <div>
-                  <dt>This week (minutes)</dt>
-                  <dd>
-                    {formatMinutes(gp.weeklyMinutes.actual)} / {gp.weeklyMinutes.target} min
-                  </dd>
-                </div>
-              )}
-              {gp?.dailyPages && (
-                <div>
-                  <dt>Today (pages)</dt>
-                  <dd>
-                    {gp.dailyPages.actual} / {gp.dailyPages.target} pages
-                  </dd>
-                </div>
-              )}
-              {gp?.weeklyPages && (
-                <div>
-                  <dt>This week (pages)</dt>
-                  <dd>
-                    {gp.weeklyPages.actual} / {gp.weeklyPages.target} pages
-                  </dd>
-                </div>
-              )}
-            </dl>
-            {goals?.timezone && <p>Timezone: {goals.timezone}</p>}
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {visibleBooks.map((book) => {
+              const progress =
+                bookProgressById?.[book.publicId] ??
+                (lastReadBook?.publicId === book.publicId ? lastReadProgress : null);
+              return (
+                <li key={book.publicId}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenBook(book)}
+                    className="flex w-full cursor-pointer appearance-none flex-col gap-4 rounded-[14px] border-0 bg-transparent px-3.5 py-3.5 text-left transition-colors duration-150 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-4">
+                      <BookPoster title={book.title} />
+                      <div className="min-w-0 flex-1">
+                        <span
+                          className="block truncate text-[1.1rem] leading-snug text-[var(--foreground)]"
+                          style={{ fontFamily: "var(--font-serif)" }}
+                        >
+                          {book.title}
+                        </span>
+                        {book.authors.length > 0 && (
+                          <span className="mt-0.5 block truncate font-sans text-[0.8rem] text-[var(--muted-foreground)]">
+                            {book.authors.join(", ")}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pl-[54px] sm:pl-0">
+                      <DottedProgressBar
+                        title={book.title}
+                        progress={progress}
+                        fileSizeBytes={book.fileSizeBytes}
+                      />
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {(sortedBooks.length > MAX_HOME_BOOKS || booksHasMore) && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => onNavigate("library")}
+              className="cursor-pointer appearance-none border-0 bg-transparent px-2.5 py-1 font-sans text-[0.8rem] text-[var(--muted-foreground)] transition-colors hover:text-[var(--ns-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+            >
+              View all {books.length}
+              {booksHasMore ? "+" : ""} books
+            </button>
           </div>
         )}
-      </section>
+      </motion.section>
 
       {personalizedHome !== false && catalogSuggestions.length > 0 ? (
-        <section aria-label="Curated suggestions">
-          <h2>Curated for you</h2>
-          <div>
-            {catalogSuggestions.map((book) => (
+        <section aria-label="Curated suggestions" className="flex flex-col gap-4 px-2">
+          <div className="flex items-center justify-between gap-3 px-1">
+            <h3 className="m-0 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
+              Curated for you
+            </h3>
+            {catalogSuggestions.length > MAX_HOME_SUGGESTIONS && (
+              <button
+                type="button"
+                onClick={() => onNavigate("discover")}
+                className="cursor-pointer appearance-none border-0 bg-transparent p-0 font-sans text-[0.78rem] text-[var(--muted-foreground)] transition-colors hover:text-[var(--ns-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+              >
+                See all
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {catalogSuggestions.slice(0, MAX_HOME_SUGGESTIONS).map((book) => (
               <CatalogBookCard
                 key={book.catalogId}
                 book={book}
@@ -180,26 +294,55 @@ export function HomeView(props: HomeViewProps) {
           </div>
         </section>
       ) : personalizedHome !== false && suggestions.length > 0 ? (
-        <section aria-label="Curated suggestions">
-          <h2>Curated for you</h2>
-          <ul>
-            {suggestions.map((item) => {
+        <section aria-label="Curated suggestions" className="flex flex-col gap-4 px-2">
+          <div className="flex items-center justify-between gap-3 px-1">
+            <h3 className="m-0 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
+              Curated for you
+            </h3>
+            {suggestions.length > MAX_HOME_SUGGESTIONS && (
+              <button
+                type="button"
+                onClick={() => onNavigate("discover")}
+                className="cursor-pointer appearance-none border-0 bg-transparent p-0 font-sans text-[0.78rem] text-[var(--muted-foreground)] transition-colors hover:text-[var(--ns-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+              >
+                See all
+              </button>
+            )}
+          </div>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {suggestions.slice(0, MAX_HOME_SUGGESTIONS).map((item) => {
               const safeUrl = isSafeHttpsUrl(item.sourceUrl) ? item.sourceUrl : undefined;
               return (
-                <li key={item.id}>
-                  <strong>{item.title}</strong>
-                  {item.authors.length > 0 && <span> — {item.authors.join(", ")}</span>}
-                  <span>
-                    {" "}
-                    ({item.format}, {item.language})
-                  </span>
+                <li
+                  key={item.id}
+                  className="flex items-center justify-between gap-4 rounded-[12px] px-2.5 py-2 font-sans text-[0.86rem] transition-colors duration-150 hover:bg-[var(--surface-hover)]"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                    <BookPoster title={item.title} size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <span
+                        className="block truncate text-[1rem] leading-snug text-[var(--foreground)]"
+                        style={{ fontFamily: "var(--font-serif)" }}
+                      >
+                        {item.title}
+                      </span>
+                      {item.authors.length > 0 && (
+                        <span className="mt-0.5 block truncate text-[0.78rem] text-[var(--muted-foreground)]">
+                          {item.authors.join(", ")}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                   {safeUrl && (
-                    <>
-                      {" "}
-                      <a href={safeUrl} target="_blank" rel="noopener noreferrer">
-                        View source
-                      </a>
-                    </>
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 text-[0.78rem] text-[var(--ns-accent)] no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                    >
+                      <span>View source</span>
+                      <ArrowUpRight className="size-3" strokeWidth={1.75} aria-hidden="true" />
+                    </a>
                   )}
                 </li>
               );

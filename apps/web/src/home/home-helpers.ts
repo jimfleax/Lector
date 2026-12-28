@@ -1,0 +1,241 @@
+import type { ActivityStatsSummary, BookRecord, VocabularyEntry } from "@lector/contracts";
+
+export type GreetingPeriod = "morning" | "afternoon" | "evening";
+
+export interface BookPosterPalette {
+  readonly bg: string;
+  readonly fg: string;
+}
+
+export interface HomeMetricLine {
+  readonly id: string;
+  readonly value: string;
+  readonly label: string;
+}
+
+export interface ComputeHomeMetricsInput {
+  readonly booksCount: number;
+  readonly booksHasMore?: boolean;
+  readonly summary?: ActivityStatsSummary | null;
+  readonly vocabEntries?: readonly VocabularyEntry[];
+  readonly vocabHasMore?: boolean;
+  readonly now?: Date;
+}
+
+const MIN_PROGRESS_DOTS = 10;
+const DEFAULT_PROGRESS_DOTS = 14;
+const MAX_PROGRESS_DOTS = 28;
+const VOCAB_TODAY_THRESHOLD = 10;
+
+const POSTER_PALETTES: readonly BookPosterPalette[] = [
+  { bg: "#dfe6f2", fg: "#263f6e" },
+  { bg: "#e3ece6", fg: "#2e4e3c" },
+  { bg: "#ede4e2", fg: "#62352f" },
+  { bg: "#ece8dc", fg: "#5b4a26" },
+  { bg: "#e6e3ee", fg: "#463869" },
+  { bg: "#dde9eb", fg: "#244e56" },
+  { bg: "#e8e6e2", fg: "#3d3a34" },
+  { bg: "#e2e6ec", fg: "#2c3d59" },
+];
+
+const LEADING_ARTICLES = new Set(["the", "a", "an"]);
+const MONOGRAM_STOPWORDS = new Set(["the", "a", "an", "of", "to", "in", "and", "for", "on", "by"]);
+
+export function formatLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function getGreetingPeriod(date: Date = new Date()): GreetingPeriod {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) {
+    return "morning";
+  }
+  if (hour >= 12 && hour < 17) {
+    return "afternoon";
+  }
+  return "evening";
+}
+
+export function extractFirstName(name?: string | null): string | null {
+  if (!name) {
+    return null;
+  }
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const firstToken = trimmed.split(/\s+/)[0];
+  return firstToken && firstToken.length > 0 ? firstToken : null;
+}
+
+export function formatGreeting(name?: string | null, date: Date = new Date()): string {
+  const period = getGreetingPeriod(date);
+  const firstName = extractFirstName(name);
+  const prefix =
+    period === "morning"
+      ? "Good morning"
+      : period === "afternoon"
+        ? "Good afternoon"
+        : "Good evening";
+  return firstName ? `${prefix}, ${firstName}!` : `${prefix}!`;
+}
+
+export function getEmptyReadingPrompt(date: Date = new Date()): string {
+  const period = getGreetingPeriod(date);
+  if (period === "morning") {
+    return "Start your day with a book?";
+  }
+  if (period === "afternoon") {
+    return "A quiet chapter this afternoon?";
+  }
+  return "Let’s call it a day with a book?";
+}
+
+export function sortBooksForHome(books: readonly BookRecord[]): readonly BookRecord[] {
+  return [...books].sort((a, b) => {
+    const aReading = a.status === "reading" ? 0 : 1;
+    const bReading = b.status === "reading" ? 0 : 1;
+    if (aReading !== bReading) {
+      return aReading - bReading;
+    }
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+}
+
+export function computeProgressDotCount(fileSizeBytes?: number): number {
+  if (fileSizeBytes === undefined || !Number.isFinite(fileSizeBytes) || fileSizeBytes <= 0) {
+    return DEFAULT_PROGRESS_DOTS;
+  }
+  // Log scale from ~10 KB (10 dots) up to ~20 MB+ (28 dots).
+  const minLog = Math.log10(10_000);
+  const maxLog = Math.log10(20_000_000);
+  const ratio = Math.min(1, Math.max(0, (Math.log10(fileSizeBytes) - minLog) / (maxLog - minLog)));
+  return Math.round(MIN_PROGRESS_DOTS + ratio * (MAX_PROGRESS_DOTS - MIN_PROGRESS_DOTS));
+}
+
+function hashString(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function getBookPosterPalette(title: string): BookPosterPalette {
+  const index = hashString(title.trim().toLowerCase()) % POSTER_PALETTES.length;
+  return POSTER_PALETTES[index] ?? { bg: "#dfe6f2", fg: "#263f6e" };
+}
+
+export function getBookMonogram(title: string): string {
+  const words = title
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.replace(/[^A-Za-z0-9\p{L}]/gu, ""))
+    .filter((word) => word.length > 0);
+  if (words.length === 0) {
+    return "L";
+  }
+  const withoutLeading =
+    words.length > 1 && LEADING_ARTICLES.has((words[0] ?? "").toLowerCase())
+      ? words.slice(1)
+      : words;
+  const significant = withoutLeading.filter((word) => !MONOGRAM_STOPWORDS.has(word.toLowerCase()));
+  const pool = significant.length > 0 ? significant : withoutLeading;
+  const first = pool[0]?.[0] ?? "L";
+  const second = pool[1]?.[0] ?? "";
+  return `${first}${second}`.toUpperCase();
+}
+
+export function computeHomeMetrics(input: ComputeHomeMetricsInput): readonly HomeMetricLine[] {
+  const {
+    booksCount,
+    booksHasMore = false,
+    summary = null,
+    vocabEntries = [],
+    vocabHasMore = false,
+    now = new Date(),
+  } = input;
+
+  const todayKey = formatLocalDateKey(now);
+  const todayBucket = summary?.dailyBuckets.find((bucket) => bucket.date === todayKey);
+
+  const pagesToday =
+    todayBucket !== undefined
+      ? todayBucket.pagesRead
+      : summary?.goalProgress.dailyPages !== undefined
+        ? Math.round(summary.goalProgress.dailyPages.actual)
+        : 0;
+
+  const minutesToday =
+    todayBucket !== undefined
+      ? Math.round(todayBucket.durationMs / 60_000)
+      : summary?.goalProgress.dailyMinutes !== undefined
+        ? Math.round(summary.goalProgress.dailyMinutes.actual)
+        : 0;
+
+  const streakDays = summary?.currentStreakDays ?? 0;
+
+  const activeVocab = vocabEntries.filter((entry) => entry.deletedAt == null);
+  let vocabTodayCount = 0;
+  for (const entry of activeVocab) {
+    const createdDate = new Date(entry.createdAt);
+    if (!Number.isNaN(createdDate.getTime()) && formatLocalDateKey(createdDate) === todayKey) {
+      vocabTodayCount += 1;
+    }
+  }
+  const vocabTotalCount = activeVocab.length;
+
+  const lines: HomeMetricLine[] = [];
+
+  if (pagesToday > 0) {
+    lines.push({
+      id: "pages-today",
+      value: `${pagesToday}`,
+      label: pagesToday === 1 ? "page read today" : "pages read today",
+    });
+  }
+
+  if (minutesToday > 0) {
+    lines.push({
+      id: "minutes-today",
+      value: `${minutesToday}`,
+      label: minutesToday === 1 ? "min read today" : "min read today",
+    });
+  }
+
+  if (vocabTodayCount > VOCAB_TODAY_THRESHOLD) {
+    lines.push({
+      id: "vocab-today",
+      value: `${vocabTodayCount}`,
+      label: "vocab collected today",
+    });
+  } else if (vocabTotalCount > 0) {
+    lines.push({
+      id: "vocab-total",
+      value: vocabHasMore ? `${vocabTotalCount}+` : `${vocabTotalCount}`,
+      label: "vocab collected",
+    });
+  }
+
+  if (booksCount > 0) {
+    lines.push({
+      id: "books-shelf",
+      value: booksHasMore ? `${booksCount}+` : `${booksCount}`,
+      label: booksCount === 1 && !booksHasMore ? "book on the shelf" : "books on the shelf",
+    });
+  }
+
+  if (streakDays > 0) {
+    lines.push({
+      id: "streak",
+      value: `${streakDays}`,
+      label: streakDays === 1 ? "day streak" : "day streak",
+    });
+  }
+
+  return lines;
+}
