@@ -1,5 +1,10 @@
 import type { AnnotationRecord } from "@lector/contracts";
+import { AlertTriangle, CornerDownRight, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { Badge } from "../components/ui/badge.js";
+import { Button } from "../components/ui/button.js";
+import { Textarea } from "../components/ui/textarea.js";
+import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
 
 export interface AnnotationPanelProps {
   readonly items: readonly AnnotationRecord[];
@@ -61,138 +66,199 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
   };
 
   return (
-    <aside aria-label="Annotations" style={{ width: "100%" }}>
-      <header
-        style={{
-          display: "flex",
-          gap: "0.5rem",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: "0.5rem",
-        }}
-      >
-        <h2 style={{ margin: 0, fontSize: "1rem" }}>Annotations</h2>
+    <aside aria-label="Annotations" className="flex w-full flex-col gap-4 font-sans">
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2">
+          <h2 className="m-0 font-[family-name:var(--font-display)] text-[1.375rem] font-medium leading-none tracking-[-0.01em] text-[var(--foreground)]">
+            Annotations
+          </h2>
+          {!loading && items.length > 0 && (
+            <span className="font-sans text-[0.75rem] tabular-nums text-[var(--muted-foreground)]">
+              {items.length}
+            </span>
+          )}
+        </div>
         {onRefresh !== undefined && (
-          <button type="button" disabled={loading || busy} onClick={() => void onRefresh()}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={loading || busy}
+            onClick={() => void onRefresh()}
+            className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+          >
+            <RefreshCw aria-hidden="true" className="size-3.5" />
             Refresh
-          </button>
+          </Button>
         )}
       </header>
 
       {errorMessage !== null && (
-        <div role="alert" style={{ marginBottom: "0.5rem" }}>
+        <div
+          role="alert"
+          className="rounded-[12px] bg-[var(--destructive-soft)] px-3.5 py-2.5 text-[0.8125rem] leading-snug text-[var(--destructive)]"
+        >
           {errorMessage}
         </div>
       )}
 
       {loading ? (
-        <p>Loading annotations…</p>
+        <p className="m-0 py-4 text-[0.875rem] text-[var(--muted-foreground)]">
+          Loading annotations…
+        </p>
       ) : items.length === 0 ? (
-        <p>No annotations yet.</p>
+        <div className="rounded-[16px] bg-[var(--surface-soft)] px-4 py-6 text-center">
+          <p className="m-0 text-[0.875rem] text-[var(--muted-foreground)]">No annotations yet.</p>
+        </div>
       ) : (
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+        <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {items.map((annotation) => {
             const isEditing = editingId === annotation.publicId;
             const isUnresolved = annotation.anchorState === "unresolved";
             const isDeleted = annotation.deletedAt !== undefined && annotation.deletedAt !== null;
+            const colorStyle =
+              annotation.color !== "none"
+                ? HIGHLIGHT_COLOR_STYLES[annotation.color as SelectableHighlightColor]
+                : undefined;
 
             return (
               <li
                 key={annotation.publicId}
-                style={{
-                  border: "1px solid #d4d4d8",
-                  borderRadius: 4,
-                  padding: "0.5rem",
-                  marginBottom: "0.5rem",
-                }}
+                className="flex flex-col gap-2.5 rounded-[16px] bg-[var(--surface-soft)] p-4 transition-colors duration-150 hover:bg-[var(--surface-hover)]"
               >
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "0.5rem",
-                    alignItems: "center",
-                    fontSize: "0.85rem",
-                  }}
-                >
-                  <span>{annotation.type}</span>
-                  {annotation.color !== "none" && <span>({annotation.color})</span>}
-                  {isDeleted && <span>Deleted</span>}
+                <div className="flex flex-wrap items-center gap-2 font-sans text-[0.75rem] tabular-nums">
+                  <Badge variant="neutral" className="bg-[var(--background)]/70 capitalize">
+                    {annotation.type}
+                  </Badge>
+                  {colorStyle !== undefined && (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--muted-foreground)]">
+                      <span
+                        aria-hidden="true"
+                        className={`size-2 rounded-full ${colorStyle.dot}`}
+                      />
+                      <span className="sr-only">(</span>
+                      {annotation.color}
+                      <span className="sr-only">)</span>
+                    </span>
+                  )}
+                  {isDeleted && <Badge variant="destructive">Deleted</Badge>}
                   {isUnresolved &&
                     (onRepairAnchor !== undefined ? (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => onRepairAnchor(annotation)}
+                        className="inline-flex items-center gap-1 rounded-full border-0 bg-[var(--warning-soft)] px-2.5 py-0.5 font-sans text-[0.75rem] font-medium text-[var(--warning)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] disabled:pointer-events-none disabled:opacity-50"
                       >
+                        <AlertTriangle aria-hidden="true" className="size-3" />
                         Unresolved — Repair
                       </button>
                     ) : (
-                      <span>Unresolved — Repair</span>
+                      <Badge variant="warning">
+                        <AlertTriangle aria-hidden="true" className="size-3" />
+                        Unresolved — Repair
+                      </Badge>
                     ))}
                 </div>
 
                 {annotation.selectedText !== undefined && annotation.selectedText !== "" && (
-                  <blockquote style={{ margin: "0.25rem 0" }}>{annotation.selectedText}</blockquote>
+                  <blockquote
+                    className={`m-0 border-l-2 pl-3 font-[family-name:var(--font-serif)] text-[1.0625rem] leading-[1.55] text-[var(--foreground)] ${
+                      colorStyle?.quoteBorder ?? "border-l-[var(--border)]"
+                    }`}
+                  >
+                    {annotation.selectedText}
+                  </blockquote>
                 )}
 
                 {isEditing ? (
-                  <form onSubmit={(event) => handleSaveNote(event, annotation)}>
-                    <label htmlFor={`annotation-note-${annotation.publicId}`}>Note</label>
-                    <textarea
+                  <form
+                    onSubmit={(event) => handleSaveNote(event, annotation)}
+                    className="flex flex-col gap-2"
+                  >
+                    <label
+                      htmlFor={`annotation-note-${annotation.publicId}`}
+                      className="text-[0.75rem] font-medium text-[var(--muted-foreground)]"
+                    >
+                      Note
+                    </label>
+                    <Textarea
                       id={`annotation-note-${annotation.publicId}`}
                       rows={3}
                       value={draftNote}
                       disabled={busy}
                       onChange={(event) => setDraftNote(event.target.value)}
-                      style={{ display: "block", width: "100%", margin: "0.25rem 0" }}
+                      className="bg-[var(--background)] focus-visible:bg-[var(--background)]"
                     />
-                    <div style={{ display: "flex", gap: "0.25rem" }}>
-                      <button type="submit" disabled={busy}>
+                    <div className="flex items-center gap-2">
+                      <Button type="submit" size="sm" disabled={busy}>
                         Save
-                      </button>
-                      <button type="button" disabled={busy} onClick={cancelEdit}>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={cancelEdit}
+                      >
                         Cancel
-                      </button>
+                      </Button>
                     </div>
                   </form>
                 ) : (
                   annotation.note !== undefined &&
-                  annotation.note !== "" && <p style={{ margin: "0.25rem 0" }}>{annotation.note}</p>
+                  annotation.note !== "" && (
+                    <p className="m-0 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
+                      {annotation.note}
+                    </p>
+                  )
                 )}
 
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "0.25rem",
-                    marginTop: "0.25rem",
-                  }}
-                >
-                  {onJumpToAnchor !== undefined && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onJumpToAnchor(annotation)}
-                    >
-                      Jump
-                    </button>
-                  )}
-                  {onUpdateNote !== undefined && !isEditing && !isDeleted && (
-                    <button type="button" disabled={busy} onClick={() => startEdit(annotation)}>
-                      Edit
-                    </button>
-                  )}
-                  {onDelete !== undefined && !isDeleted && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void onDelete(annotation.publicId)}
-                    >
-                      Delete
-                    </button>
-                  )}
-                </div>
+                {(onJumpToAnchor !== undefined ||
+                  (onUpdateNote !== undefined && !isEditing && !isDeleted) ||
+                  (onDelete !== undefined && !isDeleted)) && (
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    {onJumpToAnchor !== undefined && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => onJumpToAnchor(annotation)}
+                        className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                      >
+                        <CornerDownRight aria-hidden="true" className="size-3" />
+                        Jump
+                      </Button>
+                    )}
+                    {onUpdateNote !== undefined && !isEditing && !isDeleted && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => startEdit(annotation)}
+                        className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                      >
+                        <Pencil aria-hidden="true" className="size-3" />
+                        Edit
+                      </Button>
+                    )}
+                    {onDelete !== undefined && !isDeleted && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void onDelete(annotation.publicId)}
+                        className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+                      >
+                        <Trash2 aria-hidden="true" className="size-3" />
+                        Delete
+                      </Button>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}
@@ -200,9 +266,15 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
       )}
 
       {nextCursor !== null && onLoadMore !== undefined && (
-        <button type="button" disabled={loadingMore || busy} onClick={() => void onLoadMore()}>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={loadingMore || busy}
+          onClick={() => void onLoadMore()}
+          className="w-full"
+        >
           {loadingMore ? "Loading…" : "Load more"}
-        </button>
+        </Button>
       )}
     </aside>
   );

@@ -1,5 +1,19 @@
 import type { AnnotationRecord, AnnotationType } from "@lector/contracts";
+import {
+  AlertTriangle,
+  CornerDownRight,
+  Highlighter,
+  Pencil,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { Badge } from "../components/ui/badge.js";
+import { Button } from "../components/ui/button.js";
+import { Input } from "../components/ui/input.js";
+import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
+import { Textarea } from "../components/ui/textarea.js";
+import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
 import type { AnnotationFilters, UseAnnotationsResult } from "./useAnnotations.js";
 
 export interface ReviewBookOption {
@@ -13,6 +27,9 @@ export interface AnnotationsReviewViewProps {
   readonly onJumpToAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
   readonly onRepairAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
 }
+
+const SELECT_CLASS_NAME =
+  "flex h-9.5 w-full min-w-0 rounded-[12px] border border-transparent bg-[var(--background)] px-3 py-2 font-sans text-[0.875rem] text-[var(--foreground)] outline-none transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--surface-hover)] focus-visible:border-[var(--ns-accent)]/40 focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/25";
 
 export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
   const { annotations, books, onJumpToAnchor, onRepairAnchor } = props;
@@ -60,245 +77,340 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
   };
 
   return (
-    <section aria-label="Annotations review" style={{ width: "100%" }}>
-      <header
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.5rem",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: "0.75rem",
-        }}
+    <Reveal className="w-full">
+      <section
+        aria-label="Annotations review"
+        className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 font-sans sm:gap-8"
       >
-        <h2 style={{ margin: 0, fontSize: "1.2rem" }}>Annotations review</h2>
-        <button
-          type="button"
-          disabled={annotations.loading || annotations.busy}
-          onClick={() => void annotations.load()}
-        >
-          Refresh
-        </button>
-      </header>
-
-      <form
-        onSubmit={handleSearchSubmit}
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.5rem",
-          alignItems: "center",
-          marginBottom: "0.75rem",
-        }}
-      >
-        <label htmlFor="review-filter-book">Book</label>
-        {books !== undefined && books.length > 0 ? (
-          <select
-            id="review-filter-book"
-            value={filters.bookId ?? ""}
-            onChange={(event) => applyFilterPatch({ bookId: event.target.value || undefined })}
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <h2 className="m-0 font-[family-name:var(--font-display)] text-[clamp(1.85rem,2.8vw,2.35rem)] font-medium leading-[1.12] tracking-[-0.015em] text-[var(--foreground)]">
+              Annotations review
+            </h2>
+            {!annotations.loading && annotations.items.length > 0 && (
+              <p className="m-0 font-sans text-[0.875rem] tabular-nums text-[var(--muted-foreground)]">
+                {annotations.items.length}{" "}
+                {annotations.items.length === 1 ? "annotation" : "annotations"}
+              </p>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={annotations.loading || annotations.busy}
+            onClick={() => void annotations.load()}
           >
-            <option value="">All books</option>
-            {books.map((book) => (
-              <option key={book.publicId} value={book.publicId}>
-                {book.title}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            id="review-filter-book"
-            type="text"
-            placeholder="Book ID"
-            value={filters.bookId ?? ""}
-            onChange={(event) =>
-              annotations.setFilters({
-                ...filters,
-                bookId: event.target.value || undefined,
-              })
-            }
-          />
+            <RefreshCw aria-hidden="true" className="size-3.5" />
+            Refresh
+          </Button>
+        </header>
+
+        <form
+          onSubmit={handleSearchSubmit}
+          className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-5 sm:p-6"
+        >
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="review-filter-book"
+                className="text-[0.75rem] font-medium text-[var(--muted-foreground)]"
+              >
+                Book
+              </label>
+              {books !== undefined && books.length > 0 ? (
+                <select
+                  id="review-filter-book"
+                  value={filters.bookId ?? ""}
+                  onChange={(event) =>
+                    applyFilterPatch({ bookId: event.target.value || undefined })
+                  }
+                  className={SELECT_CLASS_NAME}
+                >
+                  <option value="">All books</option>
+                  {books.map((book) => (
+                    <option key={book.publicId} value={book.publicId}>
+                      {book.title}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input
+                  id="review-filter-book"
+                  type="text"
+                  placeholder="Book ID"
+                  value={filters.bookId ?? ""}
+                  onChange={(event) =>
+                    annotations.setFilters({
+                      ...filters,
+                      bookId: event.target.value || undefined,
+                    })
+                  }
+                  className="bg-[var(--background)] focus-visible:bg-[var(--background)]"
+                />
+              )}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="review-filter-type"
+                className="text-[0.75rem] font-medium text-[var(--muted-foreground)]"
+              >
+                Type
+              </label>
+              <select
+                id="review-filter-type"
+                value={filters.type ?? ""}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  applyFilterPatch({
+                    type: value === "" ? undefined : (value as AnnotationType),
+                  });
+                }}
+                className={SELECT_CLASS_NAME}
+              >
+                <option value="">All types</option>
+                <option value="highlight">Highlight</option>
+                <option value="note">Note</option>
+                <option value="bookmark">Bookmark</option>
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-1">
+              <label
+                htmlFor="review-filter-search"
+                className="text-[0.75rem] font-medium text-[var(--muted-foreground)]"
+              >
+                Search
+              </label>
+              <Input
+                id="review-filter-search"
+                type="search"
+                placeholder="Search annotations"
+                value={filters.q ?? ""}
+                onChange={(event) => annotations.setFilters({ ...filters, q: event.target.value })}
+                className="bg-[var(--background)] focus-visible:bg-[var(--background)]"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-sans text-[0.8125rem] text-[var(--foreground)] select-none">
+              <input
+                type="checkbox"
+                checked={filters.anchorState === "unresolved"}
+                onChange={(event) =>
+                  applyFilterPatch({
+                    anchorState: event.target.checked ? "unresolved" : undefined,
+                  })
+                }
+                className="size-4 accent-[var(--ns-accent)]"
+              />
+              Unresolved only
+            </label>
+
+            <Button type="submit" size="sm" disabled={annotations.loading}>
+              Apply
+            </Button>
+          </div>
+        </form>
+
+        {annotations.errorMessage !== null && (
+          <div
+            role="alert"
+            className="rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] leading-snug text-[var(--destructive)]"
+          >
+            {annotations.errorMessage}
+          </div>
         )}
 
-        <label htmlFor="review-filter-type">Type</label>
-        <select
-          id="review-filter-type"
-          value={filters.type ?? ""}
-          onChange={(event) => {
-            const value = event.target.value;
-            applyFilterPatch({
-              type: value === "" ? undefined : (value as AnnotationType),
-            });
-          }}
-        >
-          <option value="">All types</option>
-          <option value="highlight">Highlight</option>
-          <option value="note">Note</option>
-          <option value="bookmark">Bookmark</option>
-        </select>
+        {annotations.loading ? (
+          <p className="m-0 py-8 text-[0.9375rem] text-[var(--muted-foreground)]">
+            Loading annotations…
+          </p>
+        ) : annotations.items.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2.5 rounded-[20px] bg-[var(--surface-soft)] px-6 py-14 text-center">
+            <Highlighter aria-hidden="true" className="size-6 text-[var(--muted-foreground)]" />
+            <p className="m-0 font-[family-name:var(--font-serif)] text-[1.25rem] text-[var(--foreground)]">
+              No matching annotations.
+            </p>
+          </div>
+        ) : (
+          <StaggerList>
+            <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
+              {annotations.items.map((annotation) => {
+                const isEditing = editingId === annotation.publicId;
+                const isUnresolved = annotation.anchorState === "unresolved";
+                const isDeleted =
+                  annotation.deletedAt !== undefined && annotation.deletedAt !== null;
+                const bookLabel = bookTitleById.get(annotation.bookId) ?? annotation.bookId;
+                const colorStyle =
+                  annotation.color !== "none"
+                    ? HIGHLIGHT_COLOR_STYLES[annotation.color as SelectableHighlightColor]
+                    : undefined;
 
-        <label htmlFor="review-filter-search">Search</label>
-        <input
-          id="review-filter-search"
-          type="search"
-          placeholder="Search annotations"
-          value={filters.q ?? ""}
-          onChange={(event) => annotations.setFilters({ ...filters, q: event.target.value })}
-        />
+                return (
+                  <li key={annotation.publicId}>
+                    <StaggerItem className="flex flex-col gap-3 rounded-[20px] bg-[var(--surface-soft)] p-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:p-6">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <strong className="font-[family-name:var(--font-serif)] text-[1.1875rem] font-medium leading-snug text-[var(--foreground)]">
+                          {bookLabel}
+                        </strong>
+                        <div className="flex flex-wrap items-center gap-2 font-sans text-[0.75rem] tabular-nums">
+                          <Badge variant="neutral" className="bg-[var(--background)]/75 capitalize">
+                            {annotation.type}
+                          </Badge>
+                          {colorStyle !== undefined && (
+                            <span className="inline-flex items-center gap-1.5 text-[var(--muted-foreground)]">
+                              <span
+                                aria-hidden="true"
+                                className={`size-2.5 rounded-full ${colorStyle.dot}`}
+                              />
+                              <span className="sr-only">(</span>
+                              {annotation.color}
+                              <span className="sr-only">)</span>
+                            </span>
+                          )}
+                          {isDeleted && <Badge variant="destructive">Deleted</Badge>}
+                          {isUnresolved &&
+                            (onRepairAnchor !== undefined ? (
+                              <button
+                                type="button"
+                                disabled={annotations.busy}
+                                onClick={() => onRepairAnchor(annotation)}
+                                className="inline-flex items-center gap-1 rounded-full border-0 bg-[var(--warning-soft)] px-2.5 py-0.5 font-sans text-[0.75rem] font-medium text-[var(--warning)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] disabled:pointer-events-none disabled:opacity-50"
+                              >
+                                <AlertTriangle aria-hidden="true" className="size-3" />
+                                Unresolved — Repair
+                              </button>
+                            ) : (
+                              <Badge variant="warning">
+                                <AlertTriangle aria-hidden="true" className="size-3" />
+                                Unresolved — Repair
+                              </Badge>
+                            ))}
+                        </div>
+                      </div>
 
-        <label>
-          <input
-            type="checkbox"
-            checked={filters.anchorState === "unresolved"}
-            onChange={(event) =>
-              applyFilterPatch({
-                anchorState: event.target.checked ? "unresolved" : undefined,
-              })
-            }
-          />
-          Unresolved only
-        </label>
+                      {annotation.selectedText !== undefined && annotation.selectedText !== "" && (
+                        <blockquote
+                          className={`m-0 border-l-2 pl-4 font-[family-name:var(--font-serif)] text-[1.125rem] leading-[1.6] text-[var(--foreground)] ${
+                            colorStyle?.quoteBorder ?? "border-l-[var(--border)]"
+                          }`}
+                        >
+                          {annotation.selectedText}
+                        </blockquote>
+                      )}
 
-        <button type="submit" disabled={annotations.loading}>
-          Apply
-        </button>
-      </form>
+                      {isEditing ? (
+                        <form
+                          onSubmit={(event) => handleSaveNote(event, annotation)}
+                          className="flex flex-col gap-2.5"
+                        >
+                          <label
+                            htmlFor={`review-note-${annotation.publicId}`}
+                            className="text-[0.75rem] font-medium text-[var(--muted-foreground)]"
+                          >
+                            Note
+                          </label>
+                          <Textarea
+                            id={`review-note-${annotation.publicId}`}
+                            rows={3}
+                            value={draftNote}
+                            disabled={annotations.busy}
+                            onChange={(event) => setDraftNote(event.target.value)}
+                            className="bg-[var(--background)] focus-visible:bg-[var(--background)]"
+                          />
+                          <div className="flex items-center gap-2">
+                            <Button type="submit" size="sm" disabled={annotations.busy}>
+                              Save
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={annotations.busy}
+                              onClick={cancelEdit}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </form>
+                      ) : (
+                        annotation.note !== undefined &&
+                        annotation.note !== "" && (
+                          <p className="m-0 font-sans text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]">
+                            {annotation.note}
+                          </p>
+                        )
+                      )}
 
-      {annotations.errorMessage !== null && (
-        <div role="alert" style={{ marginBottom: "0.75rem" }}>
-          {annotations.errorMessage}
-        </div>
-      )}
+                      {(onJumpToAnchor !== undefined ||
+                        (!isEditing && !isDeleted) ||
+                        !isDeleted) && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          {onJumpToAnchor !== undefined && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={annotations.busy}
+                              onClick={() => onJumpToAnchor(annotation)}
+                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                            >
+                              <CornerDownRight aria-hidden="true" className="size-3.5" />
+                              Jump
+                            </Button>
+                          )}
+                          {!isEditing && !isDeleted && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={annotations.busy}
+                              onClick={() => startEdit(annotation)}
+                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                            >
+                              <Pencil aria-hidden="true" className="size-3.5" />
+                              Edit
+                            </Button>
+                          )}
+                          {!isDeleted && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={annotations.busy}
+                              onClick={() => void annotations.deleteAnnotation(annotation.publicId)}
+                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+                            >
+                              <Trash2 aria-hidden="true" className="size-3.5" />
+                              Delete
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </StaggerItem>
+                  </li>
+                );
+              })}
+            </ul>
+          </StaggerList>
+        )}
 
-      {annotations.loading ? (
-        <p>Loading annotations…</p>
-      ) : annotations.items.length === 0 ? (
-        <p>No matching annotations.</p>
-      ) : (
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {annotations.items.map((annotation) => {
-            const isEditing = editingId === annotation.publicId;
-            const isUnresolved = annotation.anchorState === "unresolved";
-            const isDeleted = annotation.deletedAt !== undefined && annotation.deletedAt !== null;
-            const bookLabel = bookTitleById.get(annotation.bookId) ?? annotation.bookId;
-
-            return (
-              <li
-                key={annotation.publicId}
-                style={{
-                  border: "1px solid #d4d4d8",
-                  borderRadius: 4,
-                  padding: "0.5rem",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "0.5rem",
-                    alignItems: "center",
-                    fontSize: "0.85rem",
-                  }}
-                >
-                  <strong>{bookLabel}</strong>
-                  <span>{annotation.type}</span>
-                  {annotation.color !== "none" && <span>({annotation.color})</span>}
-                  {isDeleted && <span>Deleted</span>}
-                  {isUnresolved &&
-                    (onRepairAnchor !== undefined ? (
-                      <button
-                        type="button"
-                        disabled={annotations.busy}
-                        onClick={() => onRepairAnchor(annotation)}
-                      >
-                        Unresolved — Repair
-                      </button>
-                    ) : (
-                      <span>Unresolved — Repair</span>
-                    ))}
-                </div>
-
-                {annotation.selectedText !== undefined && annotation.selectedText !== "" && (
-                  <blockquote style={{ margin: "0.25rem 0" }}>{annotation.selectedText}</blockquote>
-                )}
-
-                {isEditing ? (
-                  <form onSubmit={(event) => handleSaveNote(event, annotation)}>
-                    <label htmlFor={`review-note-${annotation.publicId}`}>Note</label>
-                    <textarea
-                      id={`review-note-${annotation.publicId}`}
-                      rows={3}
-                      value={draftNote}
-                      disabled={annotations.busy}
-                      onChange={(event) => setDraftNote(event.target.value)}
-                      style={{ display: "block", width: "100%", margin: "0.25rem 0" }}
-                    />
-                    <div style={{ display: "flex", gap: "0.25rem" }}>
-                      <button type="submit" disabled={annotations.busy}>
-                        Save
-                      </button>
-                      <button type="button" disabled={annotations.busy} onClick={cancelEdit}>
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  annotation.note !== undefined &&
-                  annotation.note !== "" && <p style={{ margin: "0.25rem 0" }}>{annotation.note}</p>
-                )}
-
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "0.25rem",
-                    marginTop: "0.25rem",
-                  }}
-                >
-                  {onJumpToAnchor !== undefined && (
-                    <button
-                      type="button"
-                      disabled={annotations.busy}
-                      onClick={() => onJumpToAnchor(annotation)}
-                    >
-                      Jump
-                    </button>
-                  )}
-                  {!isEditing && !isDeleted && (
-                    <button
-                      type="button"
-                      disabled={annotations.busy}
-                      onClick={() => startEdit(annotation)}
-                    >
-                      Edit
-                    </button>
-                  )}
-                  {!isDeleted && (
-                    <button
-                      type="button"
-                      disabled={annotations.busy}
-                      onClick={() => void annotations.deleteAnnotation(annotation.publicId)}
-                    >
-                      Delete
-                    </button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {annotations.nextCursor !== null && (
-        <button
-          type="button"
-          disabled={annotations.loadingMore || annotations.busy}
-          onClick={() => void annotations.loadMore()}
-        >
-          {annotations.loadingMore ? "Loading…" : "Load more"}
-        </button>
-      )}
-    </section>
+        {annotations.nextCursor !== null && (
+          <div className="flex justify-center">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={annotations.loadingMore || annotations.busy}
+              onClick={() => void annotations.loadMore()}
+            >
+              {annotations.loadingMore ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        )}
+      </section>
+    </Reveal>
   );
 }

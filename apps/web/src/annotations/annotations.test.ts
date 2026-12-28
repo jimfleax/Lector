@@ -241,13 +241,14 @@ describe("useAnnotations helpers (CRUD, filters, tombstones, conflicts)", () => 
 });
 
 describe("SelectionPopover", () => {
-  it("renders toolbar with 5 highlight color buttons, Add Note, and Save Word actions", () => {
+  it("renders toolbar with 5 highlight color buttons, Add Note, Save Word, and Close actions", () => {
     const html = renderToStaticMarkup(
       createElement(SelectionPopover, {
         selectedText: "Fearless mind",
         onHighlight: () => {},
         onAddNote: () => {},
         onSaveWord: () => {},
+        onDismiss: () => {},
       }),
     );
 
@@ -255,14 +256,20 @@ describe("SelectionPopover", () => {
     expect(html).toContain('aria-label="Selection actions"');
     for (const color of ["yellow", "green", "blue", "pink", "purple"]) {
       expect(html.toLowerCase()).toContain(`highlight ${color}`);
+      expect(html).toContain(`data-color="${color}"`);
     }
     expect(html).toContain("Add Note");
     expect(html).toContain("Save Word");
+    expect(html).toContain('aria-label="Dismiss selection"');
+    expect(html).toContain("Close");
+    expect(html).toContain("var(--popover)");
+    expect(html).toContain("var(--border)");
+    expect(html).not.toContain("<img");
   });
 });
 
 describe("AnnotationPanel", () => {
-  it("renders aside with items, jump/edit/delete controls, and Unresolved — Repair badge", () => {
+  it("renders aside with tonal cards, serif blockquotes, jump/edit/delete controls, and tonal unresolved badge", () => {
     const resolved = makeAnnotation({
       publicId: ANN_ID_1,
       type: "highlight",
@@ -283,7 +290,10 @@ describe("AnnotationPanel", () => {
         items: [resolved, unresolved],
         loading: false,
         busy: false,
-        errorMessage: null,
+        errorMessage: "Sync warning",
+        nextCursor: "next-cursor",
+        onRefresh: () => {},
+        onLoadMore: () => {},
         onJumpToAnchor: () => {},
         onUpdateNote: () => {},
         onDelete: () => {},
@@ -293,12 +303,20 @@ describe("AnnotationPanel", () => {
 
     expect(html).toContain("<aside");
     expect(html).toContain('aria-label="Annotations"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Sync warning");
     expect(html).toContain("Resolved quote");
     expect(html).toContain("My note");
     expect(html).toContain("Unresolved — Repair");
+    expect(html).toContain("var(--warning-soft)");
+    expect(html).toContain("var(--warning)");
+    expect(html).toContain("var(--surface-soft)");
+    expect(html).toContain("var(--font-serif)");
     expect(html).toContain("Jump");
     expect(html).toContain("Edit");
     expect(html).toContain("Delete");
+    expect(html).toContain("Load more");
+    expect(html).not.toContain("<img");
   });
 });
 
@@ -324,6 +342,56 @@ describe("AnnotationsReviewView", () => {
           loading: false,
           loadingMore: false,
           busy: false,
+          errorMessage: "Load failed",
+          setFilters: () => {},
+          clearError: () => {},
+          load: async () => {},
+          loadMore: async () => {},
+          createAnnotation: async () => null,
+          updateAnnotation: async () => null,
+          deleteAnnotation: async () => false,
+        },
+        onJumpToAnchor: () => {},
+        onRepairAnchor: () => {},
+      }),
+    );
+
+    expect(html).toContain('aria-label="Annotations review"');
+    expect(html).toContain("Annotations review");
+    expect(html).toContain('id="review-filter-book"');
+    expect(html).toContain('id="review-filter-type"');
+    expect(html).toContain('id="review-filter-search"');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain("Unresolved only");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Load failed");
+    expect(html).toContain("Gitanjali");
+    expect(html).toContain("Discovery of India");
+    expect(html).toContain("Sample highlight");
+    expect(html).toContain("Unresolved — Repair");
+    expect(html).toContain("var(--warning-soft)");
+    expect(html).toContain("var(--surface-soft)");
+    expect(html).toContain("var(--font-display)");
+    expect(html).toContain("var(--font-serif)");
+    expect(html).toContain("max-w-[1000px]");
+    expect(html).toContain("tabular-nums");
+    expect(html).toContain("Load more");
+    expect(html).toContain("Jump");
+    expect(html).toContain("Edit");
+    expect(html).toContain("Delete");
+    expect(html).not.toContain("<img");
+  });
+
+  it("renders calm empty state when there are no matching annotations", () => {
+    const html = renderToStaticMarkup(
+      createElement(AnnotationsReviewView, {
+        annotations: {
+          items: [],
+          filters: { bookId: undefined, type: undefined, q: "", anchorState: undefined },
+          nextCursor: null,
+          loading: false,
+          loadingMore: false,
+          busy: false,
           errorMessage: null,
           setFilters: () => {},
           clearError: () => {},
@@ -333,17 +401,11 @@ describe("AnnotationsReviewView", () => {
           updateAnnotation: async () => null,
           deleteAnnotation: async () => false,
         },
-        onRepairAnchor: () => {},
       }),
     );
 
-    expect(html).toContain("Annotations review");
-    expect(html).toContain("Gitanjali");
-    expect(html).toContain("Discovery of India");
-    expect(html).toContain("Sample highlight");
-    expect(html).toContain("Unresolved — Repair");
-    expect(html).toContain("Load more");
-    expect(html).toContain("Edit");
-    expect(html).toContain("Delete");
+    expect(html).toContain("No matching annotations.");
+    expect(html).toContain('id="review-filter-book"');
+    expect(html).not.toContain("Load more");
   });
 });
