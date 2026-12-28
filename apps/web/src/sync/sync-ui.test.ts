@@ -366,6 +366,9 @@ describe("Sync UI components", () => {
     );
 
     expect(html).toContain('aria-label="Sync status"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('data-status="conflicts"');
+    expect(html).toContain("tabular-nums");
     expect(html).toContain("3 pending");
     expect(html).toContain("1 conflict");
     expect(html).toContain("Sync now");
@@ -384,6 +387,10 @@ describe("Sync UI components", () => {
       }),
     );
 
+    expect(html).toContain('aria-label="Sync conflicts"');
+    expect(html).toContain('aria-label="Server version"');
+    expect(html).toContain('aria-label="This device"');
+    expect(html).toContain(`id="merge-${CONFLICT_ID}"`);
     expect(html).toContain("Server version");
     expect(html).toContain("Server note text");
     expect(html).toContain("This device");
@@ -420,6 +427,9 @@ describe("Sync UI components", () => {
     );
 
     expect(html).toContain('aria-label="Offline storage"');
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain("10%");
+    expect(html).toContain("tabular-nums");
     expect(html).toContain("Request persistent storage");
     expect(html).toContain("Evicted");
     expect(html).toContain("Re-select file");
@@ -448,6 +458,8 @@ describe("Sync UI components", () => {
       }),
     );
     expect(openHtml).toContain('role="alertdialog"');
+    expect(openHtml).toContain('aria-modal="true"');
+    expect(openHtml).toContain('id="logout-warning-title"');
     expect(openHtml).toContain("2");
     expect(openHtml).toContain("Cancel");
     expect(openHtml).toContain("Sign out anyway");
