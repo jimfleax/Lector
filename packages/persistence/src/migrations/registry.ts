@@ -5,6 +5,7 @@ import { migration0004SyncIndexes } from "./0004_sync_indexes.js";
 import { migration0005DriveCredentialsIndexes } from "./0005_drive_credentials_indexes.js";
 import { migration0006AiIndexes } from "./0006_ai_indexes.js";
 import { migration0007Phase7Indexes } from "./0007_phase7_indexes.js";
+import { migration0008OpenCatalogIndexes } from "./0008_open_catalog_indexes.js";
 import type { MigrationDefinition } from "./types.js";
 
 export const MIGRATIONS: readonly MigrationDefinition[] = [
@@ -15,4 +16,5 @@ export const MIGRATIONS: readonly MigrationDefinition[] = [
   migration0005DriveCredentialsIndexes,
   migration0006AiIndexes,
   migration0007Phase7Indexes,
+  migration0008OpenCatalogIndexes,
 ];
