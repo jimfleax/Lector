@@ -16,12 +16,22 @@ export { MongoBookPreferencesRepository } from "./book-preferences.repository.js
 export { MongoCollectionRepository } from "./collection.repository.js";
 export { MongoCollectionMembershipRepository } from "./collection-membership.repository.js";
 export {
+  MongoDeletionJobRepository,
+  toDeletionJobRecord,
+  type DeletionJobUpdatePatch,
+} from "./deletion-job.repository.js";
+export {
   MongoDriveCredentialRepository,
   toDriveCredentialRecord,
   type UpdateDriveCredentialStatusInput,
   type UpsertDriveCredentialInput,
 } from "./drive-credential.repository.js";
 export { isDuplicateKeyError, translatePersistenceError } from "./errors.js";
+export {
+  MongoExportJobRepository,
+  toExportJobRecord,
+  type ExportJobUpdatePatch,
+} from "./export-job.repository.js";
 export { MongoExternalIdentityRepository } from "./external-identity.repository.js";
 export {
   decodeCursor,
@@ -44,9 +54,18 @@ export {
   toVocabularyEntryRecord,
   type DecodedTimestampCursor,
 } from "./phase3-mappers.js";
+export {
+  purgeUserAiPrivateCache,
+  purgeUserData,
+  purgeUserIdentityAndRecord,
+  purgeUserSessions,
+  purgeUserSyncState,
+  type UserDataPurgeCounts,
+} from "./phase7-purge.js";
 export { MongoReadingGoalRepository } from "./reading-goal.repository.js";
 export { MongoReadingProgressRepository } from "./reading-progress.repository.js";
 export { MongoReadingSessionRepository } from "./reading-session.repository.js";
+export { MongoReviewRepository, toReviewRecord } from "./review.repository.js";
 export { MongoSessionRepository } from "./session.repository.js";
 export {
   MongoSyncConflictRepository,

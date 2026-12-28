@@ -36,11 +36,23 @@ export {
   type CollectionMembershipDoc,
 } from "./collection-membership.model.js";
 export {
+  DeletionJobModel,
+  deletionJobSchema,
+  type DeletionJobDoc,
+  type DeletionStepDoc,
+} from "./deletion-job.model.js";
+export {
   DriveCredentialModel,
   driveCredentialSchema,
   type DriveCredentialDoc,
   type EncryptedTokenEnvelopeDoc,
 } from "./drive-credential.model.js";
+export {
+  ExportJobModel,
+  exportJobSchema,
+  type ExportCountsDoc,
+  type ExportJobDoc,
+} from "./export-job.model.js";
 export {
   ExternalIdentityModel,
   externalIdentitySchema,
@@ -72,6 +84,11 @@ export {
   readingSessionSchema,
   type ReadingSessionDoc,
 } from "./reading-session.model.js";
+export {
+  ReviewModel,
+  reviewSchema,
+  type ReviewDoc,
+} from "./review.model.js";
 export { SessionModel, sessionSchema, type SessionDoc } from "./session.model.js";
 export {
   SYNC_CONFLICT_RESOLVED_TTL_MS,

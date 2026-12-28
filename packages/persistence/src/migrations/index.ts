@@ -4,6 +4,7 @@ export { migration0003AnnotationsVocabActivityIndexes } from "./0003_annotations
 export { migration0004SyncIndexes } from "./0004_sync_indexes.js";
 export { migration0005DriveCredentialsIndexes } from "./0005_drive_credentials_indexes.js";
 export { migration0006AiIndexes } from "./0006_ai_indexes.js";
+export { migration0007Phase7Indexes } from "./0007_phase7_indexes.js";
 export { computeMigrationChecksum } from "./checksum.js";
 export { MIGRATIONS } from "./registry.js";
 export {
