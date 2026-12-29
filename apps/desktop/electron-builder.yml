@@ -7,15 +7,18 @@ files:
 directories:
   output: dist-pack
 linux:
+  icon: ../../apps/web/public/icons/android-chrome-512x512.png
   target:
     - AppImage
     - tar.gz
 win:
+  icon: ../../apps/web/public/icons/android-chrome-512x512.png
   target:
     - dir
     - zip
 mac:
   identity: null
+  icon: ../../assets/brand/source/lector-master-1024.png
   target:
     - dir
     - zip

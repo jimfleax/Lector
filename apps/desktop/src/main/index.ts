@@ -7,7 +7,13 @@ import {
   exchangeDesktopOAuthWithApi,
   registerDesktopIpcHandlers,
 } from "./ipc-handlers.js";
-import { configureDesktopCsp, createDesktopWindow, getRendererAllowedOrigin } from "./window.js";
+import { createDesktopTray } from "./tray.js";
+import {
+  configureDesktopCsp,
+  createDesktopWindow,
+  getRendererAllowedOrigin,
+  resolveDesktopIconPath,
+} from "./window.js";
 
 function normalizePlatform(value: NodeJS.Platform): DesktopAppInfo["platform"] {
   if (value === "darwin" || value === "win32") {
@@ -35,6 +41,22 @@ function createElectronSafeStorageAdapter(): SafeStorageAdapter {
   };
 }
 
+let mainWindow: BrowserWindow | null = null;
+let trayRef: ReturnType<typeof createDesktopTray> = null;
+
+function focusMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  if (!mainWindow.isVisible()) {
+    mainWindow.show();
+  }
+  mainWindow.focus();
+}
+
 async function bootstrap(): Promise<void> {
   await app.whenReady();
 
@@ -53,6 +75,7 @@ async function bootstrap(): Promise<void> {
 
   const handlers = createDesktopMainHandlers({
     libraryDir,
+    userDataDir,
     credentialStore,
     getAppInfo: () => ({
       appName: "Lector",
@@ -73,6 +96,41 @@ async function bootstrap(): Promise<void> {
         return null;
       }
       return selection.filePaths[0] ?? null;
+    },
+    openFolderPath: async (dirPath) => shell.openPath(dirPath),
+    windowControls: {
+      minimize: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.minimize();
+        }
+      },
+      toggleMaximize: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          return false;
+        }
+        if (mainWindow.isMaximized()) {
+          mainWindow.unmaximize();
+        } else {
+          mainWindow.maximize();
+        }
+        return mainWindow.isMaximized();
+      },
+      close: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.close();
+        }
+      },
+      reload: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.reloadIgnoringCache();
+        }
+      },
+      isMaximized: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          return false;
+        }
+        return mainWindow.isMaximized();
+      },
     },
     googleDesktopClientId: process.env.GOOGLE_DESKTOP_CLIENT_ID,
     apiOrigin: apiOrigin ?? "",
@@ -99,19 +157,71 @@ async function bootstrap(): Promise<void> {
     handlers,
   });
 
-  await createDesktopWindow();
+  mainWindow = await createDesktopWindow({ userDataDir });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+
+  trayRef = createDesktopTray(
+    {
+      isWindowVisible: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()),
+      showWindow: () => focusMainWindow(),
+      hideWindow: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.hide();
+        }
+      },
+      setAlwaysOnTop: (flag) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.setAlwaysOnTop(flag);
+        }
+      },
+      isAlwaysOnTop: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop()),
+      openBooksFolder: () => {
+        void shell.openPath(libraryDir);
+      },
+      openAppDataFolder: () => {
+        void shell.openPath(userDataDir);
+      },
+      quit: () => {
+        app.quit();
+      },
+    },
+    { iconPath: resolveDesktopIconPath() },
+  );
+
+  app.on("before-quit", () => {
+    trayRef?.destroy();
+    trayRef = null;
+  });
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      void createDesktopWindow();
+      void createDesktopWindow({ userDataDir }).then((win) => {
+        mainWindow = win;
+        mainWindow.on("closed", () => {
+          mainWindow = null;
+        });
+      });
+    } else {
+      focusMainWindow();
     }
   });
 }
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
-});
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    focusMainWindow();
+  });
 
-void bootstrap();
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") {
+      app.quit();
+    }
+  });
+
+  void bootstrap();
+}

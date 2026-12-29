@@ -143,8 +143,31 @@ describe("desktop ipc handlers", () => {
         originalFilename: "sample.txt",
         format: "txt" as const,
         content: "hello",
+        encoding: "utf8" as const,
       })),
       deleteBook: vi.fn(async () => ({ deleted: true })),
+      getLibraryInfo: vi.fn(async () => ({
+        libraryDir: "/tmp/lib",
+        userDataDir: "/tmp/userdata",
+        bookCount: 0,
+        totalBytes: 0,
+        userDataBytes: 0,
+        byFormat: {
+          txt: { count: 0, bytes: 0 },
+          epub: { count: 0, bytes: 0 },
+          pdf: { count: 0, bytes: 0 },
+          html: { count: 0, bytes: 0 },
+        },
+      })),
+      openFolder: vi.fn(async () => ({ opened: true })),
+      importBookBytes: vi.fn(async () => ({
+        bookId: "bk_test_1",
+        originalFilename: "sample.txt",
+        format: "txt" as const,
+        sizeBytes: 5,
+        sha256: "a".repeat(64),
+        importedAt: new Date().toISOString(),
+      })),
       getAuthStorageStatus: vi.fn(async () => ({
         mode: "session_only" as const,
         persistentAllowed: false,
@@ -153,6 +176,11 @@ describe("desktop ipc handlers", () => {
       startOAuth: vi.fn(async () => ({ status: "unconfigured" as const })),
       getSessionStatus: vi.fn(async () => ({ signedIn: false })),
       signOut: vi.fn(async () => ({ signedOut: true })),
+      minimizeWindow: vi.fn(async () => ({ ok: true as const })),
+      maximizeWindow: vi.fn(async () => ({ isMaximized: true })),
+      closeWindow: vi.fn(async () => ({ ok: true as const })),
+      reloadWindow: vi.fn(async () => ({ ok: true as const })),
+      isMaximized: vi.fn(async () => ({ isMaximized: false })),
     };
 
     registerDesktopIpcHandlers(ipcMain, {
@@ -198,6 +226,54 @@ describe("desktop ipc handlers", () => {
     expect(handlers.importBook).not.toHaveBeenCalled();
   });
 
+  it("rejects unauthorized sender frame on window:* and library:* channels", async () => {
+    const { registered, handlers } = createHarness();
+    for (const channel of [
+      "window:minimize",
+      "window:maximize",
+      "window:close",
+      "window:reload",
+      "window:isMaximized",
+      "library:getInfo",
+      "library:openFolder",
+      "library:importBytes",
+    ]) {
+      const listener = registered.get(channel);
+      const result = await listener?.({ senderFrame: { url: "https://evil.com/x" } });
+      expect(result).toEqual({
+        ok: false,
+        error: {
+          code: "UNAUTHORIZED_FRAME",
+          message: "IPC request rejected from unauthorized frame",
+        },
+      });
+    }
+    expect(handlers.minimizeWindow).not.toHaveBeenCalled();
+    expect(handlers.maximizeWindow).not.toHaveBeenCalled();
+    expect(handlers.closeWindow).not.toHaveBeenCalled();
+    expect(handlers.reloadWindow).not.toHaveBeenCalled();
+    expect(handlers.isMaximized).not.toHaveBeenCalled();
+    expect(handlers.getLibraryInfo).not.toHaveBeenCalled();
+    expect(handlers.openFolder).not.toHaveBeenCalled();
+    expect(handlers.importBookBytes).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid openFolder target and invalid importBytes payload", async () => {
+    const { registered, handlers } = createHarness();
+    const frame = { senderFrame: { url: "http://127.0.0.1:5173/index.html" } };
+
+    const badFolder = await registered.get("library:openFolder")?.(frame, { target: "etc" });
+    expect(badFolder).toMatchObject({ ok: false, error: { code: "INVALID_PAYLOAD" } });
+    expect(handlers.openFolder).not.toHaveBeenCalled();
+
+    const badBytes = await registered.get("library:importBytes")?.(frame, {
+      originalFilename: "../evil.txt",
+      contentBase64: "not-valid-b64!!!",
+    });
+    expect(badBytes).toMatchObject({ ok: false, error: { code: "INVALID_PAYLOAD" } });
+    expect(handlers.importBookBytes).not.toHaveBeenCalled();
+  });
+
   it("returns ok envelope for valid requests and hides internal error stack traces", async () => {
     const { registered, handlers } = createHarness();
     const infoListener = registered.get("app:getInfo");
@@ -233,10 +309,42 @@ describe("desktop preload boundary", () => {
 
     expect(source).toContain('contextBridge.exposeInMainWorld("lectorDesktop"');
     expect(source).toContain("Object.freeze(");
+    expect(source).toContain("isElectron: true");
+    expect(source).toContain("onMaximizedChange");
+    expect(source).toContain('"window:maximizedChanged"');
+    expect(source).toContain("removeListener");
     expect(source).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer/);
     expect(source).not.toMatch(/\brequire\b/);
     expect(source).not.toMatch(/\bprocess\b/);
     expect(source).not.toMatch(/\bnode:fs\b|\bfrom\s+["']fs["']/);
     expect(source).not.toMatch(/\binvoke\s*:\s*\(\s*channel/);
+    expect(source).not.toMatch(/cb\([^)]*event/);
+  });
+
+  it("exposes exact 17 allowlisted invoke methods plus isElectron and onMaximizedChange", () => {
+    const preloadPath = resolve(import.meta.dirname, "../preload/index.ts");
+    const source = readFileSync(preloadPath, "utf8");
+    const expectedMethods = [
+      "getAppInfo",
+      "listBooks",
+      "importBook",
+      "importBookBytes",
+      "readBook",
+      "deleteBook",
+      "getLibraryInfo",
+      "openFolder",
+      "getAuthStorageStatus",
+      "startOAuth",
+      "getSessionStatus",
+      "signOut",
+      "minimizeWindow",
+      "maximizeWindow",
+      "closeWindow",
+      "reloadWindow",
+      "isMaximized",
+    ];
+    for (const method of expectedMethods) {
+      expect(source).toContain(`${method}:`);
+    }
   });
 });
