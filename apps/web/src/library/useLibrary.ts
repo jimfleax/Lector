@@ -4,7 +4,7 @@ import {
   type ValidatedImportResult,
   validateImportFile,
 } from "@lector/reader-core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type LibraryApiClient, LibraryApiError } from "./api.js";
 import type { PersistentFileStore } from "./persistent-file-store.js";
 import type { SessionFileStore } from "./session-file-store.js";
@@ -152,7 +152,7 @@ export interface UseLibraryResult {
   setActiveBook(book: BookRecord | null): void;
   upsertBook(book: BookRecord): void;
   clearError(): void;
-  refresh(collectionId?: string | null): Promise<void>;
+  refresh(collectionId?: string | null, options?: { readonly silent?: boolean }): Promise<void>;
   importFile(file: File): Promise<BookRecord | null>;
   deleteBook(bookId: string): Promise<void>;
   createCollection(name: string): Promise<Collection | null>;
@@ -178,17 +178,26 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const hasLoadedRef = useRef(false);
+  const lastBooksSignatureRef = useRef<string | null>(null);
+  const lastCollectionsSignatureRef = useRef<string | null>(null);
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
   }, []);
 
   const refresh = useCallback(
-    async (overrideCollectionId?: string | null) => {
+    async (
+      overrideCollectionId?: string | null,
+      refreshOptions?: { readonly silent?: boolean },
+    ) => {
       const targetCollectionId =
         overrideCollectionId !== undefined ? overrideCollectionId : activeCollectionId;
-      setLoading(true);
-      setErrorMessage(null);
+      const isSilent = refreshOptions?.silent === true || hasLoadedRef.current;
+      if (!isSilent) {
+        setLoading(true);
+        setErrorMessage(null);
+      }
       try {
         const [booksPage, collectionsPage] = await Promise.all([
           api.listBooks(
@@ -196,13 +205,32 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           ),
           api.listCollections(),
         ]);
-        setBooks(booksPage.items);
-        setHasMoreBooks(booksPage.nextCursor !== null);
-        setCollections(collectionsPage.items);
+        hasLoadedRef.current = true;
+        const nextBooksSig = JSON.stringify({
+          items: booksPage.items,
+          nextCursor: booksPage.nextCursor,
+        });
+        if (nextBooksSig !== lastBooksSignatureRef.current) {
+          lastBooksSignatureRef.current = nextBooksSig;
+          setBooks(booksPage.items);
+          setHasMoreBooks(booksPage.nextCursor !== null);
+        }
+        const nextCollectionsSig = JSON.stringify(collectionsPage.items);
+        if (nextCollectionsSig !== lastCollectionsSignatureRef.current) {
+          lastCollectionsSignatureRef.current = nextCollectionsSig;
+          setCollections(collectionsPage.items);
+        }
+        if (!isSilent) {
+          setErrorMessage(null);
+        }
       } catch (error) {
-        setErrorMessage(toSafeImportErrorMessage(error));
+        if (!refreshOptions?.silent) {
+          setErrorMessage(toSafeImportErrorMessage(error));
+        }
       } finally {
-        setLoading(false);
+        if (!isSilent) {
+          setLoading(false);
+        }
       }
     },
     [activeCollectionId, api],
@@ -216,6 +244,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
   }, [autoLoad, refresh]);
 
   const upsertBook = useCallback((book: BookRecord) => {
+    lastBooksSignatureRef.current = null;
     setBooks((prev) => {
       const exists = prev.some((item) => item.publicId === book.publicId);
       if (!exists) {
@@ -232,6 +261,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       setErrorMessage(null);
       try {
         const { book } = await runBookImportPipeline(file, api, fileStore);
+        lastBooksSignatureRef.current = null;
         setBooks((prev) => [book, ...prev.filter((item) => item.publicId !== book.publicId)]);
         onLocalStorageChanged?.();
         onBookImported?.(book, file);
@@ -259,6 +289,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         }
         onLocalStorageChanged?.();
         onBookDeleted?.(bookId);
+        lastBooksSignatureRef.current = null;
         setBooks((prev) => prev.filter((item) => item.publicId !== bookId));
         setActiveBook((prev) => (prev?.publicId === bookId ? null : prev));
       } catch (error) {
@@ -281,6 +312,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       setErrorMessage(null);
       try {
         const created = await api.createCollection({ name: trimmed });
+        lastCollectionsSignatureRef.current = null;
         setCollections((prev) => [...prev, created]);
         return created;
       } catch (error) {

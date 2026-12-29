@@ -41,6 +41,10 @@ export interface BookUpdatePatch {
 export interface BookRepository {
   listByOwner(ownerId: PublicId, options?: ListBooksOptions): Promise<CursorPage<BookRecord>>;
   findByPublicId(ownerId: PublicId, bookId: PublicId): Promise<BookRecord | null>;
+  findByContentFingerprint?(
+    ownerId: PublicId,
+    contentFingerprint: string,
+  ): Promise<BookRecord | null>;
   create(book: BookRecord): Promise<BookRecord>;
   update(ownerId: PublicId, bookId: PublicId, patch: BookUpdatePatch): Promise<BookRecord | null>;
   delete(ownerId: PublicId, bookId: PublicId): Promise<boolean>;

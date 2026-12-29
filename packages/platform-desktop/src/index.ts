@@ -27,6 +27,7 @@ export {
   type DesktopBookFormat,
   type DesktopLibraryBook,
   deleteLibraryBook,
+  DuplicateDesktopBookError,
   type ImportBookOptions,
   importBookFromPath,
   LIBRARY_INDEX_FILENAME,

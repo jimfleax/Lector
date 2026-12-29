@@ -328,7 +328,7 @@ export function LibraryView(props: LibraryViewProps) {
 
       <Reveal delay={0.08} duration={0.36} yOffset={8}>
         <div className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8">
-          {library.loading ? (
+          {library.loading && library.books.length === 0 ? (
             <div className="flex flex-col gap-4" aria-busy="true">
               <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
                 Loading library…

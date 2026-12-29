@@ -28,6 +28,19 @@ export interface DesktopLibraryBook {
   author?: string;
 }
 
+export class DuplicateDesktopBookError extends Error {
+  readonly code = "DUPLICATE_BOOK" as const;
+  readonly existingBook: DesktopLibraryBook;
+
+  constructor(existingBook: DesktopLibraryBook) {
+    super(
+      `Duplicate file rejected: identical content is already stored in library as "${existingBook.originalFilename}" (${existingBook.bookId})`,
+    );
+    this.name = "DuplicateDesktopBookError";
+    this.existingBook = existingBook;
+  }
+}
+
 export interface ImportBookOptions {
   maxBytes?: number;
   bookId?: string;
@@ -176,6 +189,28 @@ function readRegularFileNoFollow(filePath: string, maxBytes: number): Buffer {
   }
 }
 
+function findDuplicateBook(
+  books: readonly DesktopLibraryBook[],
+  sizeBytes: number,
+  sha256: string,
+  excludeBookId: string,
+): DesktopLibraryBook | null {
+  const normalizedHash = sha256.toLowerCase();
+  for (const existing of books) {
+    if (existing.bookId === excludeBookId) {
+      continue;
+    }
+    // Fast size pre-check skips hash comparison for all non-matching byte lengths.
+    if (existing.sizeBytes !== sizeBytes) {
+      continue;
+    }
+    if (typeof existing.sha256 === "string" && existing.sha256.toLowerCase() === normalizedHash) {
+      return existing;
+    }
+  }
+  return null;
+}
+
 export function importBookFromPath(
   libraryDir: string,
   sourcePath: string,
@@ -208,6 +243,12 @@ export function importBookFromPath(
 
   const bytes = readRegularFileNoFollow(sourcePath, maxBytes);
   const expectedHash = sha256Hex(bytes);
+
+  const manifest = readManifest(libraryDir);
+  const duplicate = findDuplicateBook(manifest.books, bytes.byteLength, expectedHash, bookId);
+  if (duplicate !== null) {
+    throw new DuplicateDesktopBookError(duplicate);
+  }
 
   mkdirSync(libraryDir, { recursive: true, mode: 0o700 });
   const targetPath = assertInsideLibraryDir(libraryDir, join(libraryDir, `${bookId}.${format}`));
@@ -243,7 +284,6 @@ export function importBookFromPath(
     ...(options.author ? { author: options.author } : {}),
   };
 
-  const manifest = readManifest(libraryDir);
   const nextBooks = manifest.books.filter((book) => book.bookId !== bookId);
   nextBooks.push(entry);
   writeManifest(libraryDir, nextBooks);

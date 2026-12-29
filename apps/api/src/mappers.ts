@@ -1,6 +1,7 @@
 import {
   AppError,
   ConflictError,
+  DuplicateBookError,
   ForbiddenError,
   NotFoundError,
   UnauthorizedError,
@@ -471,7 +472,10 @@ export function mapErrorToHttp(
         return {
           status: 409,
           code: "CONFLICT",
-          message: "Resource state conflict.",
+          message:
+            error instanceof DuplicateBookError
+              ? "A book with identical file content already exists in your library."
+              : "Resource state conflict.",
         };
       }
       return {

@@ -106,7 +106,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
         </div>
       )}
 
-      {loading ? (
+      {loading && items.length === 0 ? (
         <p className="m-0 py-4 text-[0.875rem] text-[var(--muted-foreground)]">
           Loading annotations…
         </p>

@@ -212,16 +212,35 @@ function maxBytesForFormat(format: BookFormat): number {
     : IMPORT_LIMITS.maxTextFileBytes;
 }
 
-async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const digest = await getSubtleCrypto().digest("SHA-256", copy.buffer);
-  const view = new Uint8Array(digest);
+const HEX_LUT: readonly string[] = Array.from({ length: 256 }, (_, i) =>
+  i.toString(16).padStart(2, "0"),
+);
+
+function bytesToHex(view: Uint8Array): string {
   let hex = "";
   for (let i = 0; i < view.length; i += 1) {
-    hex += (view[i] ?? 0).toString(16).padStart(2, "0");
+    hex += HEX_LUT[view[i] ?? 0];
   }
   return hex;
+}
+
+function toDigestBuffer(bytes: Uint8Array): ArrayBuffer {
+  // Zero-copy fast path when the view spans an entire ArrayBuffer (avoids duplicating up to 50 MiB).
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return bytes.buffer;
+  }
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
+async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await getSubtleCrypto().digest("SHA-256", toDigestBuffer(bytes));
+  return bytesToHex(new Uint8Array(digest));
 }
 
 function validateText(bytes: Uint8Array): void {

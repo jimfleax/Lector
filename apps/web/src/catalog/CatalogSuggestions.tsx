@@ -153,7 +153,7 @@ export function CatalogSuggestions({
         </p>
       ) : null}
 
-      {loading ? (
+      {loading && items.length === 0 ? (
         <div className="flex flex-col gap-3">
           <p className="sr-only">Loading suggestions...</p>
           <Skeleton className="h-[104px] w-full rounded-[14px]" />

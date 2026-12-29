@@ -73,6 +73,7 @@ export interface GoogleDriveFileMetadata {
   readonly name: string;
   readonly mimeType: string;
   readonly size?: number | undefined;
+  readonly sha256Checksum?: string | undefined;
   readonly trashed?: boolean | undefined;
   readonly parents?: readonly string[] | undefined;
 }
@@ -169,11 +170,17 @@ function parseDriveFileMetadata(raw: Record<string, unknown>): GoogleDriveFileMe
     ? raw.parents.filter((p): p is string => typeof p === "string")
     : undefined;
 
+  const sha256Checksum =
+    typeof raw.sha256Checksum === "string" && /^[0-9a-f]{64}$/i.test(raw.sha256Checksum)
+      ? raw.sha256Checksum.toLowerCase()
+      : undefined;
+
   return {
     id,
     name,
     mimeType,
     ...(size !== undefined ? { size } : {}),
+    ...(sha256Checksum !== undefined ? { sha256Checksum } : {}),
     ...(typeof raw.trashed === "boolean" ? { trashed: raw.trashed } : {}),
     ...(parents !== undefined ? { parents } : {}),
   };
@@ -440,7 +447,7 @@ export function createGoogleDriveClient(options: GoogleDriveClientOptions): Goog
       assertNonEmpty(fileId, "fileId");
 
       const url = assertAllowedUrl(
-        `${GOOGLE_DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,trashed,parents`,
+        `${GOOGLE_DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,trashed,parents,sha256Checksum`,
       );
       const response = await doFetch(
         url.toString(),

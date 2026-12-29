@@ -1256,6 +1256,7 @@ function createGoogleDriveProviderAdapter(config: {
           name: meta.name,
           mimeType: meta.mimeType,
           sizeBytes: meta.size,
+          ...(meta.sha256Checksum !== undefined ? { sha256Checksum: meta.sha256Checksum } : {}),
           trashed: meta.trashed,
         };
       } catch (err) {

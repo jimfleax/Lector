@@ -22,6 +22,7 @@ import {
   isSyncOperationType,
   isVocabReviewStatus,
   nextRevision,
+  normalizeContentFingerprint,
   normalizeTerm,
   READING_ESTIMATION_METHOD,
   READING_GOAL_SCHEMA_VERSION,
@@ -61,7 +62,7 @@ import type {
 } from "./activity-ports.js";
 import type { AnnotationRepository, AnnotationUpdatePatch } from "./annotation-ports.js";
 import { type Actor, authorize } from "./authz.js";
-import { ConflictError, NotFoundError, ValidationError } from "./errors.js";
+import { ConflictError, DuplicateBookError, NotFoundError, ValidationError } from "./errors.js";
 import type {
   BookPreferencesRepository,
   BookPreferencesUpdatePatch,
@@ -1042,12 +1043,32 @@ async function applyBookOp(
       typeof op.payload.status === "string" ? op.payload.status : "want_to_read"
     ) as ReadingStatus;
 
+    let contentFingerprint: string | undefined;
+    if (op.payload.contentFingerprint !== undefined) {
+      const normalized = normalizeContentFingerprint(
+        typeof op.payload.contentFingerprint === "string"
+          ? op.payload.contentFingerprint
+          : undefined,
+      );
+      if (normalized === null) {
+        return { status: "rejected", reason: "INVALID_CONTENT_FINGERPRINT" };
+      }
+      contentFingerprint = normalized;
+      if (deps.books.findByContentFingerprint) {
+        const duplicate = await deps.books.findByContentFingerprint(ownerId, contentFingerprint);
+        if (duplicate !== null) {
+          return { status: "rejected", reason: "DUPLICATE_CONTENT" };
+        }
+      }
+    }
+
     const created: BookRecord = {
       publicId: op.entityPublicId,
       ownerId,
       title: titleRes.value,
       authors,
       format: rawFormat,
+      ...(contentFingerprint !== undefined ? { contentFingerprint } : {}),
       sources: [{ kind: "web_upload", deviceId: op.deviceId, importedAt: now }],
       status,
       createdAt: now,
@@ -1055,7 +1076,14 @@ async function applyBookOp(
       revision: 1,
       schemaVersion: 1,
     };
-    await deps.books.create(created);
+    try {
+      await deps.books.create(created);
+    } catch (error) {
+      if (error instanceof DuplicateBookError) {
+        return { status: "rejected", reason: "DUPLICATE_CONTENT" };
+      }
+      throw error;
+    }
     return { status: "applied", serverRevision: 1 };
   }
 

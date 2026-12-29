@@ -352,7 +352,7 @@ export function ActivityView(props: ActivityViewProps) {
         </div>
       )}
 
-      {loading ? (
+      {loading && !hasSessions && activity.summary === null ? (
         <div className="flex flex-col gap-6" aria-busy="true">
           <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
             Loading activity…

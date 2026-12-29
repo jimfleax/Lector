@@ -20,6 +20,7 @@ import {
   isFormatEnabled,
   isPublicCatalogLicense,
   normalizeCatalogTitle,
+  normalizeContentFingerprint,
 } from "@lector/domain";
 import {
   CatalogServiceError,
@@ -884,6 +885,8 @@ export async function importCatalogBook(
 ): Promise<CatalogImportResult> {
   const now = deps.clock.now();
 
+  const normalizedSha256 = normalizeContentFingerprint(input.sha256) ?? input.sha256.toLowerCase();
+
   const existingReceipt = await deps.receipts.findByOwnerOperation(ownerId, input.operationId);
   if (existingReceipt !== null) {
     const existingBook = await deps.books.findByPublicId(ownerId, existingReceipt.bookId);
@@ -891,7 +894,7 @@ export async function importCatalogBook(
       (existingReceipt.catalogId !== undefined && existingReceipt.catalogId !== input.catalogId) ||
       (existingBook?.catalogProvenance?.catalogId !== undefined &&
         existingBook.catalogProvenance.catalogId !== input.catalogId);
-    const shaMismatch = existingReceipt.sha256 !== input.sha256;
+    const shaMismatch = existingReceipt.sha256.toLowerCase() !== normalizedSha256;
 
     if (catalogMismatch || shaMismatch || existingBook === null) {
       throw new CatalogServiceError(
@@ -915,6 +918,21 @@ export async function importCatalogBook(
       alreadyImported: true,
       replayed: false,
     };
+  }
+
+  if (deps.books.findByContentFingerprint) {
+    const duplicateByHash = await deps.books.findByContentFingerprint(ownerId, normalizedSha256);
+    if (duplicateByHash !== null) {
+      deps.logger?.info("catalog.import.duplicate_hash", {
+        format: input.format,
+        storageTarget: input.storageTarget,
+      });
+      return {
+        book: duplicateByHash,
+        alreadyImported: true,
+        replayed: false,
+      };
+    }
   }
 
   if (!isFormatEnabled(input.format)) {
@@ -965,7 +983,7 @@ export async function importCatalogBook(
     format: input.format,
     originalFileName: input.originalFilename,
     fileSizeBytes: input.byteSize,
-    contentFingerprint: input.sha256,
+    contentFingerprint: normalizedSha256,
     sources: [
       {
         kind: input.storageTarget === "google_drive" ? "google_drive" : "web_upload",
@@ -983,7 +1001,7 @@ export async function importCatalogBook(
       licenseStatus: entry.licenseStatus,
       attributionUrl: entry.attributionUrl,
       originalFilename: input.originalFilename,
-      sha256: input.sha256,
+      sha256: normalizedSha256,
       importedAt: now.toISOString(),
     },
     status: "want_to_read",
@@ -999,7 +1017,7 @@ export async function importCatalogBook(
     ownerId,
     input.operationId,
     created.publicId,
-    input.sha256,
+    normalizedSha256,
     entry.catalogId,
   );
 

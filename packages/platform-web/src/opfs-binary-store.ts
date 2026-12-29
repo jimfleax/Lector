@@ -150,20 +150,39 @@ async function readAllBytes(
   return combined;
 }
 
+const HEX_LUT: readonly string[] = Array.from({ length: 256 }, (_, i) =>
+  i.toString(16).padStart(2, "0"),
+);
+
+function bytesToHex(bytes: Uint8Array): string {
+  let hex = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += HEX_LUT[bytes[i] ?? 0];
+  }
+  return hex;
+}
+
+function toDigestBuffer(data: Uint8Array): ArrayBuffer {
+  // Zero-copy fast path when the view spans an entire ArrayBuffer (avoids duplicating up to 50 MiB).
+  if (
+    data.buffer instanceof ArrayBuffer &&
+    data.byteOffset === 0 &&
+    data.byteLength === data.buffer.byteLength
+  ) {
+    return data.buffer;
+  }
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(data);
+  return copy.buffer;
+}
+
 export async function computeSha256Hex(data: Uint8Array): Promise<string> {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) {
     throw new Error("Web Crypto subtle.digest is not available in this environment");
   }
-  const copy = new Uint8Array(data.byteLength);
-  copy.set(data);
-  const digest = await subtle.digest("SHA-256", copy.buffer);
-  const bytes = new Uint8Array(digest);
-  let hex = "";
-  for (const byte of bytes) {
-    hex += byte.toString(16).padStart(2, "0");
-  }
-  return hex;
+  const digest = await subtle.digest("SHA-256", toDigestBuffer(data));
+  return bytesToHex(new Uint8Array(digest));
 }
 
 export function createInMemoryOpfsBackend(options: InMemoryOpfsOptions = {}): OpfsBackend {

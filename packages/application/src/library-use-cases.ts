@@ -8,6 +8,7 @@ import {
   type CollectionRecord,
   type EpubLayoutPreference,
   isAlphaFormat,
+  normalizeContentFingerprint,
   type PublicId,
   type ReadingProgressRecord,
   type ReadingStatus,
@@ -17,7 +18,7 @@ import {
   validateBookTitle,
 } from "@lector/domain";
 import { type Actor, authorize } from "./authz.js";
-import { NotFoundError, ValidationError } from "./errors.js";
+import { DuplicateBookError, NotFoundError, ValidationError } from "./errors.js";
 import type {
   BookPreferencesRepository,
   BookPreferencesUpdatePatch,
@@ -175,6 +176,29 @@ export async function createBook(
     throw new ValidationError("fileSizeBytes must be a non-negative integer");
   }
 
+  let contentFingerprint: string | undefined;
+  if (input.contentFingerprint !== undefined) {
+    const normalized = normalizeContentFingerprint(input.contentFingerprint);
+    if (normalized === null) {
+      throw new ValidationError("contentFingerprint must be a 64-character SHA-256 hex digest");
+    }
+    contentFingerprint = normalized;
+
+    if (deps.books.findByContentFingerprint) {
+      const existing = await deps.books.findByContentFingerprint(
+        input.actor.userId,
+        contentFingerprint,
+      );
+      if (existing !== null) {
+        deps.logger.info("book.duplicate_rejected", { format: input.format });
+        throw new DuplicateBookError(
+          "A book with identical file content already exists in your library",
+          existing.publicId,
+        );
+      }
+    }
+  }
+
   const now = deps.clock.now();
   const book: BookRecord = {
     publicId: deps.idGenerator.generate(),
@@ -186,7 +210,7 @@ export async function createBook(
     format: input.format,
     originalFileName: sanitizedFileName,
     fileSizeBytes: input.fileSizeBytes,
-    contentFingerprint: input.contentFingerprint,
+    contentFingerprint,
     cover: input.cover,
     sources: input.sources ?? [],
     status: input.status ?? "want_to_read",

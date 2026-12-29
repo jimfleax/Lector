@@ -350,7 +350,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       return;
     }
     lastObservedSyncAtRef.current = sync.lastSyncAt;
-    void library.refresh();
+    void library.refresh(undefined, { silent: true });
   }, [autoLoadLibrary, library.refresh, sync.lastSyncAt]);
 
   const catalog = useCatalog({

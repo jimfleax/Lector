@@ -5,7 +5,7 @@ import type {
   ReadingSession,
   UpsertReadingGoalRequest,
 } from "@lector/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type ActivityApiClient, ActivityApiError } from "./api.js";
 
 export function toSafeActivityErrorMessage(error: unknown): string {
@@ -71,6 +71,8 @@ export function useActivity(
   const [loading, setLoading] = useState(false);
   const [savingGoals, setSavingGoals] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const hasLoadedRef = useRef(false);
+  const lastActivitySigRef = useRef<string | null>(null);
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
@@ -78,21 +80,38 @@ export function useActivity(
 
   const refresh = useCallback(
     async (queryOverride?: Partial<ReadingActivityQuery>) => {
-      setLoading(true);
-      setErrorMessage(null);
+      const isSilent = hasLoadedRef.current;
+      if (!isSilent) {
+        setLoading(true);
+        setErrorMessage(null);
+      }
       try {
         const [activityPage, currentGoals] = await Promise.all([
           api.getReadingActivity(queryOverride ?? initialQuery),
           api.getReadingGoals(),
         ]);
-        setSummary(activityPage.summary);
-        setSessions(activityPage.sessions);
-        setNextCursor(activityPage.nextCursor);
-        setGoals(currentGoals);
+        hasLoadedRef.current = true;
+        const nextSig = JSON.stringify({
+          summary: activityPage.summary,
+          sessions: activityPage.sessions,
+          nextCursor: activityPage.nextCursor,
+          goals: currentGoals,
+        });
+        if (nextSig !== lastActivitySigRef.current) {
+          lastActivitySigRef.current = nextSig;
+          setSummary(activityPage.summary);
+          setSessions(activityPage.sessions);
+          setNextCursor(activityPage.nextCursor);
+          setGoals(currentGoals);
+        }
       } catch (error) {
-        setErrorMessage(toSafeActivityErrorMessage(error));
+        if (!isSilent) {
+          setErrorMessage(toSafeActivityErrorMessage(error));
+        }
       } finally {
-        setLoading(false);
+        if (!isSilent) {
+          setLoading(false);
+        }
       }
     },
     [api, initialQuery],

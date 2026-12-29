@@ -12,6 +12,7 @@ import {
   isDriveActionAllowed,
   isLectorManagedDriveFile,
   mapDriveMimeOrExtToAlphaFormat,
+  normalizeContentFingerprint,
   validateDriveScopeOnlyDriveFile,
   type BookRecord,
   type BookSource,
@@ -30,7 +31,7 @@ import type {
   DriveTokenCipher,
   GoogleDriveProvider,
 } from "./drive-ports.js";
-import { ForbiddenError, NotFoundError, ValidationError } from "./errors.js";
+import { DuplicateBookError, ForbiddenError, NotFoundError, ValidationError } from "./errors.js";
 import type { BookRepository } from "./library-ports.js";
 import type { Clock, IdGenerator, LoggerPort } from "./ports.js";
 
@@ -402,6 +403,21 @@ export async function importDriveFile(
       metadata.name || fileName,
     ) ?? initialFormat;
 
+  const contentFingerprint = normalizeContentFingerprint(metadata.sha256Checksum) ?? undefined;
+  if (contentFingerprint !== undefined && deps.bookRepo.findByContentFingerprint) {
+    const existing = await deps.bookRepo.findByContentFingerprint(userId, contentFingerprint);
+    if (existing !== null) {
+      deps.logger.info("drive.file.duplicate_rejected", {
+        userId,
+        format: resolvedFormat,
+      });
+      throw new DuplicateBookError(
+        "A book with identical file content already exists in your library",
+        existing.publicId,
+      );
+    }
+  }
+
   const now = deps.clock.now();
   const bookId = input.publicId ?? deps.idGenerator.generate();
   const resolvedTitle =
@@ -431,6 +447,7 @@ export async function importDriveFile(
     updatedAt: now,
     schemaVersion: DRIVE_BOOK_SCHEMA_VERSION,
     ...(resolvedSizeBytes !== undefined ? { fileSizeBytes: resolvedSizeBytes } : {}),
+    ...(contentFingerprint !== undefined ? { contentFingerprint } : {}),
   };
 
   const created = await deps.bookRepo.create(book);

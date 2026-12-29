@@ -210,6 +210,19 @@ export const FORMAT_CAPABILITIES: Readonly<Record<AllKnownBookFormat, FormatCapa
 export const MAX_BOOK_TITLE_LENGTH = 500;
 export const MAX_ORIGINAL_FILENAME_LENGTH = 255;
 
+const SHA256_HEX_REGEX = /^[0-9a-f]{64}$/i;
+
+/**
+ * Validates and normalizes a SHA-256 content fingerprint to lowercase hex.
+ * Returns null if the input is not a valid 64-character hexadecimal digest.
+ */
+export function normalizeContentFingerprint(value: string | undefined | null): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!SHA256_HEX_REGEX.test(trimmed)) return null;
+  return trimmed.toLowerCase();
+}
+
 function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);

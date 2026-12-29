@@ -224,7 +224,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
           </div>
         )}
 
-        {annotations.loading ? (
+        {annotations.loading && annotations.items.length === 0 ? (
           <p className="m-0 py-8 text-[0.9375rem] text-[var(--muted-foreground)]">
             Loading annotations…
           </p>

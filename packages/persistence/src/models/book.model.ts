@@ -139,6 +139,17 @@ bookSchema.index(
 );
 bookSchema.index({ ownerId: 1, publicId: 1 }, { unique: true, name: "uniq_books_owner_public_id" });
 bookSchema.index(
+  { ownerId: 1, contentFingerprint: 1 },
+  {
+    unique: true,
+    name: "uniq_books_owner_content_fingerprint",
+    partialFilterExpression: {
+      contentFingerprint: { $type: "string" },
+      deletedAt: null,
+    },
+  },
+);
+bookSchema.index(
   { ownerId: 1, "catalogProvenance.catalogId": 1 },
   { sparse: true, name: "idx_books_owner_catalog_id" },
 );

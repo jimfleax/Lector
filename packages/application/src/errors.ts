@@ -40,3 +40,15 @@ export class ConflictError extends AppError {
   readonly code = "CONFLICT" as const;
   readonly statusCode = 409;
 }
+
+export class DuplicateBookError extends ConflictError {
+  readonly existingBookId?: string | undefined;
+
+  constructor(
+    message = "A book with identical file content already exists in your library",
+    existingBookId?: string | undefined,
+  ) {
+    super(message);
+    this.existingBookId = existingBookId;
+  }
+}

@@ -5,7 +5,7 @@ import type {
   VocabularyEntry,
   VocabularyListQuery,
 } from "@lector/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type VocabularyApiClient, VocabularyApiError } from "./api.js";
 
 export interface VocabularyFilters {
@@ -158,6 +158,8 @@ export function useVocabulary(
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const hasLoadedRef = useRef(false);
+  const lastEntriesSigRef = useRef<string | null>(null);
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
@@ -176,19 +178,32 @@ export function useVocabulary(
         reviewStatus: "reviewStatus" in overrides ? overrides.reviewStatus : reviewStatus,
         bookId: "bookId" in overrides ? overrides.bookId : bookId,
       };
-      setLoading(true);
-      setErrorMessage(null);
-      setConflict(false);
+      const isSilent = Object.keys(overrides).length === 0 && hasLoadedRef.current;
+      if (!isSilent) {
+        setLoading(true);
+        setErrorMessage(null);
+        setConflict(false);
+      }
       try {
         const page = await api.listVocabulary(
           buildVocabularyListQuery(filters, limit !== undefined ? { limit } : {}),
         );
-        setEntries(page.items.filter((entry) => entry.deletedAt == null));
-        setNextCursor(page.nextCursor);
+        hasLoadedRef.current = true;
+        const filtered = page.items.filter((entry) => entry.deletedAt == null);
+        const nextSig = JSON.stringify({ items: filtered, nextCursor: page.nextCursor });
+        if (nextSig !== lastEntriesSigRef.current) {
+          lastEntriesSigRef.current = nextSig;
+          setEntries(filtered);
+          setNextCursor(page.nextCursor);
+        }
       } catch (error) {
-        recordError(error);
+        if (!isSilent) {
+          recordError(error);
+        }
       } finally {
-        setLoading(false);
+        if (!isSilent) {
+          setLoading(false);
+        }
       }
     },
     [api, bookId, limit, q, recordError, reviewStatus],

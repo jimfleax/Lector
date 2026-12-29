@@ -1,10 +1,11 @@
-import type {
-  BookRepository,
-  BookUpdatePatch,
-  CursorPage,
-  ListBooksOptions,
+import {
+  type BookRepository,
+  type BookUpdatePatch,
+  type CursorPage,
+  DuplicateBookError,
+  type ListBooksOptions,
 } from "@lector/application";
-import type { BookRecord, PublicId } from "@lector/domain";
+import { normalizeContentFingerprint, type BookRecord, type PublicId } from "@lector/domain";
 import {
   BookModel,
   BookPreferencesModel,
@@ -13,7 +14,7 @@ import {
   type BookDoc,
   type CollectionMembershipDoc,
 } from "../models/index.js";
-import { translatePersistenceError } from "./errors.js";
+import { isDuplicateKeyError, translatePersistenceError } from "./errors.js";
 import { decodeCursor, encodeCursor, toBookRecord } from "./library-mappers.js";
 
 const DEFAULT_LIMIT = 20;
@@ -31,6 +32,24 @@ function normalizeLimit(limit: number | undefined): number {
     return DEFAULT_LIMIT;
   }
   return Math.min(Math.max(limit, 1), MAX_LIMIT);
+}
+
+function isContentFingerprintDuplicateError(error: unknown): boolean {
+  if (!isDuplicateKeyError(error)) {
+    return false;
+  }
+  const err = error as { keyPattern?: Record<string, unknown>; message?: unknown };
+  if (err.keyPattern && Object.hasOwn(err.keyPattern, "contentFingerprint")) {
+    return true;
+  }
+  if (
+    typeof err.message === "string" &&
+    (err.message.includes("uniq_books_owner_content_fingerprint") ||
+      err.message.includes("contentFingerprint"))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export class MongoBookRepository implements BookRepository {
@@ -99,6 +118,24 @@ export class MongoBookRepository implements BookRepository {
     return doc === null ? null : toBookRecord(doc);
   }
 
+  async findByContentFingerprint(
+    ownerId: PublicId,
+    contentFingerprint: string,
+  ): Promise<BookRecord | null> {
+    const normalized = normalizeContentFingerprint(contentFingerprint);
+    if (normalized === null) {
+      return null;
+    }
+    const doc = await BookModel.findOne({
+      ownerId,
+      contentFingerprint: normalized,
+      deletedAt: null,
+    })
+      .lean<BookDoc>()
+      .exec();
+    return doc === null ? null : toBookRecord(doc);
+  }
+
   async create(book: BookRecord): Promise<BookRecord> {
     const payload: Record<string, unknown> = {
       publicId: book.publicId,
@@ -143,8 +180,11 @@ export class MongoBookRepository implements BookRepository {
       payload.fileSizeBytes = book.fileSizeBytes;
     }
     if (book.contentFingerprint !== undefined) {
-      payload.contentFingerprint = book.contentFingerprint;
+      payload.contentFingerprint =
+        normalizeContentFingerprint(book.contentFingerprint) ??
+        book.contentFingerprint.toLowerCase();
     }
+    payload.deletedAt = book.deletedAt ?? null;
     if (book.cover !== undefined) {
       const cover: Record<string, unknown> = { source: book.cover.source };
       if (book.cover.driveFileId !== undefined) {
@@ -157,6 +197,11 @@ export class MongoBookRepository implements BookRepository {
       const created = await BookModel.create(payload);
       return toBookRecord(created.toObject());
     } catch (error) {
+      if (isContentFingerprintDuplicateError(error)) {
+        throw new DuplicateBookError(
+          "A book with identical file content already exists in your library",
+        );
+      }
       translatePersistenceError(error, "Book with this publicId already exists for owner");
     }
   }

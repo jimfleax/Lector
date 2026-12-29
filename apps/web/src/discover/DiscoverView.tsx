@@ -186,7 +186,7 @@ export function DiscoverView(props: DiscoverViewProps) {
             )}
           </div>
 
-          {loading ? (
+          {loading && suggestions.length === 0 ? (
             <div className="flex flex-col gap-3">
               <p className="sr-only">Loading suggestions...</p>
               <Skeleton className="h-[96px] w-full rounded-[14px]" />

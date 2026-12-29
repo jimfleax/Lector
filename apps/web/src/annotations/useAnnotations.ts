@@ -206,6 +206,9 @@ export function useAnnotations(
   const nextCursorRef = useRef(nextCursor);
   nextCursorRef.current = nextCursor;
 
+  const hasLoadedAnnotationsRef = useRef(false);
+  const lastAnnotationsSigRef = useRef<string | null>(null);
+
   const setFilters = useCallback(
     (next: AnnotationFilters | ((prev: AnnotationFilters) => AnnotationFilters)) => {
       setFiltersState((prev) => {
@@ -228,16 +231,29 @@ export function useAnnotations(
         setFiltersState(overrideFilters);
         filtersRef.current = overrideFilters;
       }
-      setLoading(true);
-      setErrorMessage(null);
+      const isSilent = overrideFilters === undefined && hasLoadedAnnotationsRef.current;
+      if (!isSilent) {
+        setLoading(true);
+        setErrorMessage(null);
+      }
       const result = await performFetchAnnotations(api, targetFilters);
       if (result.ok) {
-        setItems(result.items);
-        setNextCursor(result.nextCursor);
-      } else {
+        hasLoadedAnnotationsRef.current = true;
+        const nextSig = JSON.stringify({
+          items: result.items,
+          nextCursor: result.nextCursor,
+        });
+        if (nextSig !== lastAnnotationsSigRef.current) {
+          lastAnnotationsSigRef.current = nextSig;
+          setItems(result.items);
+          setNextCursor(result.nextCursor);
+        }
+      } else if (!isSilent) {
         setErrorMessage(result.errorMessage);
       }
-      setLoading(false);
+      if (!isSilent) {
+        setLoading(false);
+      }
     },
     [api],
   );

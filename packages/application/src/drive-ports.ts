@@ -147,6 +147,7 @@ export interface DriveFileMetadata {
   readonly mimeType?: string | undefined;
   readonly sizeBytes?: number | undefined;
   readonly revisionId?: string | undefined;
+  readonly sha256Checksum?: string | undefined;
   readonly trashed?: boolean | undefined;
 }
 
