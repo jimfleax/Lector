@@ -54,8 +54,23 @@ export const HTML_CAPABILITIES: ReaderCapabilities = {
   toc: false,
 };
 
+export interface HtmlScrollableLike {
+  scrollTop: number;
+  readonly scrollHeight: number;
+  readonly clientHeight: number;
+}
+
 export interface HtmlIframeElementLike {
   setAttribute(name: string, value: string): void;
+  contentDocument?: {
+    querySelector?(selector: string): { textContent: string | null } | null;
+    scrollingElement?: HtmlScrollableLike | null;
+    documentElement?: HtmlScrollableLike | null;
+    body?: HtmlScrollableLike | null;
+  } | null;
+  contentWindow?: {
+    scrollTo?(options: { top: number; behavior?: string }): void;
+  } | null;
 }
 
 export interface HtmlContainerLike {
@@ -108,7 +123,11 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
   if (settings.textAlign === "left" || settings.textAlign === "justify") {
     rules.push(`text-align: ${settings.textAlign}`);
   }
-  return `body { margin: 0; ${rules.join("; ")}; }`;
+  return [
+    `body { margin: 0; overflow-wrap: anywhere; ${rules.join("; ")}; }`,
+    "pre, table { max-width: 100%; overflow-x: auto; }",
+    "img, svg { max-width: 100%; height: auto; }",
+  ].join(" ");
 }
 
 export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableReaderEngine {
@@ -124,6 +143,7 @@ export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableR
   private plainText: string | null = null;
   private metricsIndex: BookMetricsIndex | null = null;
   private iframeConfig: SandboxedIframeConfig | null = null;
+  private iframeElement: HtmlIframeElementLike | null = null;
   private currentStart = 0;
   private currentEnd = 0;
   private currentSelector: string | undefined;
@@ -178,6 +198,7 @@ export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableR
     this.plainText = null;
     this.metricsIndex = null;
     this.iframeConfig = null;
+    this.iframeElement = null;
     this.currentStart = 0;
     this.currentEnd = 0;
     this.currentSelector = undefined;
@@ -211,6 +232,12 @@ export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableR
     this.currentStart = clampOffset(resolvedStart, this.plainText.length);
     this.currentEnd = Math.max(this.currentStart, clampOffset(resolvedEnd, this.plainText.length));
     this.currentSelector = cssSelector;
+
+    const progress =
+      this.plainText.length === 0
+        ? 0
+        : Math.max(0, Math.min(1, this.currentStart / this.plainText.length));
+    this.scrollIframeToProgress(progress);
 
     const locator = this.buildLocator(this.currentStart, this.currentEnd, this.currentSelector);
     if (locator) {
@@ -283,9 +310,18 @@ export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableR
 
   async applyPresentation(settings: ReaderPresentationSettings): Promise<void> {
     this.presentation = { ...this.presentation, ...settings };
-    if (this.plainText !== null) {
-      this.refreshIframe();
+    if (this.plainText === null) {
+      return;
     }
+    const css = buildPresentationCss(this.presentation);
+    this.iframeConfig = buildSandboxedIframeConfig(this.sanitizedHtml, css);
+
+    const styleEl = this.iframeElement?.contentDocument?.querySelector?.("style");
+    if (styleEl) {
+      styleEl.textContent = css;
+      return;
+    }
+    this.refreshIframe();
   }
 
   handleLinkClick(rawUrl: string): boolean {
@@ -355,12 +391,33 @@ export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableR
     };
   }
 
+  private scrollIframeToProgress(progress: number): void {
+    const iframe = this.iframeElement;
+    if (!iframe) {
+      return;
+    }
+    const doc = iframe.contentDocument;
+    const scroller = doc?.scrollingElement ?? doc?.documentElement ?? doc?.body ?? null;
+    if (!scroller) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(1, progress));
+    const maxScroll = Math.max(0, (scroller.scrollHeight ?? 0) - (scroller.clientHeight ?? 0));
+    const targetTop = Math.round(maxScroll * clamped);
+    if (typeof iframe.contentWindow?.scrollTo === "function") {
+      iframe.contentWindow.scrollTo({ top: targetTop, behavior: "auto" });
+    } else {
+      scroller.scrollTop = targetTop;
+    }
+  }
+
   private refreshIframe(): void {
     const css = buildPresentationCss(this.presentation);
     const config = buildSandboxedIframeConfig(this.sanitizedHtml, css);
     this.iframeConfig = config;
 
     if (!this.container) {
+      this.iframeElement = null;
       return;
     }
     if (this.container.ownerDocument && this.container.appendChild) {
@@ -370,6 +427,7 @@ export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableR
       iframe.setAttribute("referrerpolicy", config.referrerPolicy);
       iframe.setAttribute("srcdoc", config.srcdoc);
       this.container.appendChild(iframe);
+      this.iframeElement = iframe;
     }
   }
 
