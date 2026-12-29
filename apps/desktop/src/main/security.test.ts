@@ -55,7 +55,7 @@ describe("desktop security helpers", () => {
     expect(baseCsp).toContain("object-src 'none'");
     expect(baseCsp).toContain("base-uri 'self'");
     expect(baseCsp).toContain("frame-ancestors 'none'");
-    expect(baseCsp).toContain("img-src 'self' data: blob:");
+    expect(baseCsp).toContain("img-src 'self' data: blob: https:");
     expect(baseCsp).toContain("font-src 'self' data: blob:");
     expect(baseCsp).toContain("style-src 'self' 'unsafe-inline'");
     expect(baseCsp).toContain("worker-src 'self' blob:");
@@ -68,7 +68,11 @@ describe("desktop security helpers", () => {
     expect(apiCsp).toContain(
       "connect-src 'self' https://api.fontsource.org https://cdn.jsdelivr.net https://api.lector.example",
     );
+    expect(apiCsp).toContain("img-src 'self' data: blob: https:");
     expect(apiCsp).not.toContain("'unsafe-eval'");
+
+    const localApiCsp = buildDesktopCspHeader("http://localhost:3001");
+    expect(localApiCsp).toContain("img-src 'self' data: blob: https: http://localhost:3001");
   });
 
   it("attachWindowSecurityGuards blocks disallowed navigation and denies new windows", () => {

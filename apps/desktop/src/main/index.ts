@@ -14,8 +14,7 @@ import { loadDesktopRuntimeConfig } from "./runtime-config.js";
 import { createDesktopTray } from "./tray.js";
 import {
   clearAuthCookies,
-  configureApiOriginHeaderRewrite,
-  configureDesktopCsp,
+  configureDesktopNetworkHandlers,
   createDesktopWindow,
   getRendererAllowedOrigin,
   hydrateAuthCookies,
@@ -80,12 +79,15 @@ async function bootstrap(): Promise<void> {
   const runtimeConfig = loadDesktopRuntimeConfig();
   const apiOrigin = runtimeConfig.apiOrigin;
   const webOrigin = runtimeConfig.webOrigin;
-  configureDesktopCsp(apiOrigin);
-  configureApiOriginHeaderRewrite({
+  configureDesktopNetworkHandlers({
     apiOrigin,
     webOrigin,
     getMainWindowWebContentsId: () =>
       mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.id : null,
+    getAuthTokens: () => ({
+      sessionToken: credentialStore.getToken(SESSION_CREDENTIAL_KEY),
+      csrfToken: credentialStore.getToken(CSRF_CREDENTIAL_KEY),
+    }),
   });
 
   if (credentialStore.getStorageStatus().persistentAllowed) {
@@ -204,6 +206,9 @@ async function bootstrap(): Promise<void> {
       await clearAuthCookies(apiOrigin);
     },
     onSessionChanged: (status) => {
+      if (status.signedIn) {
+        focusMainWindow();
+      }
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send("auth:sessionChanged", {
           signedIn: Boolean(status.signedIn),
