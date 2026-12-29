@@ -332,4 +332,36 @@ describe("Settings components", () => {
     expect(html).toContain("7 days");
     expect(html).not.toMatch(/<input(?![^>]*aria-hidden="true")[^>]*type="radio"/);
   });
+
+  it("renders Drive auto-upload toggle checked by default and reflects false/error/hint states", () => {
+    const api = createSettingsApiClient({
+      fetchFn: vi.fn(async () => jsonResponse({ data: PRIVACY, meta: { requestId: REQ_ID } })),
+    });
+
+    const defaultHtml = renderWithMenu(
+      createElement(SettingsView, {
+        api,
+        initialPrivacy: PRIVACY,
+        driveConnected: true,
+        onDriveAutoUploadChange: () => undefined,
+      }),
+    );
+    expect(defaultHtml).toContain("Auto-upload imported books to Google Drive");
+    expect(defaultHtml).toContain('aria-checked="true"');
+    expect(defaultHtml).toContain("Applies when Google Drive is connected");
+
+    const optedOutHtml = renderWithMenu(
+      createElement(SettingsView, {
+        api,
+        initialPrivacy: PRIVACY,
+        driveAutoUpload: false,
+        driveConnected: false,
+        driveAutoUploadError: "Could not update Drive auto-upload setting.",
+        onDriveAutoUploadChange: () => undefined,
+      }),
+    );
+    expect(optedOutHtml).toContain('name="driveAutoUpload"');
+    expect(optedOutHtml).toContain('aria-checked="false"');
+    expect(optedOutHtml).toContain("Could not update Drive auto-upload setting.");
+  });
 });

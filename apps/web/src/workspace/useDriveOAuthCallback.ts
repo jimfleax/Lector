@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  readDriveOnboardingSkipped,
+  writeDriveOnboardingSkipped,
+} from "../drive/drive-access-hint.js";
 import type { UseDriveState } from "../drive/useDrive.js";
 import { navigateToRouteState } from "../router.js";
-
-function driveSkipKey(accountId: string): string {
-  return `lector:drive-onboarding-skipped:${accountId}`;
-}
 
 export interface UseDriveOAuthCallbackOptions {
   readonly accountId: string | null;
@@ -15,24 +15,18 @@ export interface UseDriveOAuthCallbackOptions {
 
 /**
  * Handles Google Drive OAuth callback query parameters (`?drive_code=`, `?drive_state=`,
- * `?drive_error=`) and per-session onboarding skip state.
+ * `?drive_error=`) and persistent per-account onboarding skip state.
  */
 export function useDriveOAuthCallback(options: UseDriveOAuthCallbackOptions) {
   const { accountId, authReady, drive, onClearTabOverride } = options;
 
-  const [driveOnboardingSkipped, setDriveOnboardingSkipped] = useState(false);
+  const [driveOnboardingSkipped, setDriveOnboardingSkipped] = useState(() =>
+    readDriveOnboardingSkipped(accountId),
+  );
   const [driveCallbackError, setDriveCallbackError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!accountId || typeof window === "undefined") {
-      setDriveOnboardingSkipped(false);
-      return;
-    }
-    try {
-      setDriveOnboardingSkipped(window.sessionStorage.getItem(driveSkipKey(accountId)) === "1");
-    } catch {
-      setDriveOnboardingSkipped(false);
-    }
+    setDriveOnboardingSkipped(readDriveOnboardingSkipped(accountId));
   }, [accountId]);
 
   const handledDriveCallbackRef = useRef(false);
@@ -74,26 +68,15 @@ export function useDriveOAuthCallback(options: UseDriveOAuthCallbackOptions) {
   const continueWithoutDrive = useCallback(() => {
     setDriveCallbackError(null);
     setDriveOnboardingSkipped(true);
-    if (accountId && typeof window !== "undefined") {
-      try {
-        window.sessionStorage.setItem(driveSkipKey(accountId), "1");
-      } catch {
-        // Ignore storage errors (private mode / quota).
-      }
-    }
+    writeDriveOnboardingSkipped(accountId, true);
   }, [accountId]);
 
   const resetOnSignOut = useCallback(() => {
-    if (accountId && typeof window !== "undefined") {
-      try {
-        window.sessionStorage.removeItem(driveSkipKey(accountId));
-      } catch {
-        // Ignore storage errors.
-      }
-    }
+    // Only reset in-memory React state; keep persisted localStorage opt-out so
+    // users are not re-prompted after sign-out and re-sign-in.
     setDriveOnboardingSkipped(false);
     setDriveCallbackError(null);
-  }, [accountId]);
+  }, []);
 
   return {
     driveOnboardingSkipped,

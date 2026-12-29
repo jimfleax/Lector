@@ -59,6 +59,11 @@ export function toUserProfile(user: UserRecord): UserProfile {
   if (user.preferences.readingSpeedWpm !== undefined) {
     preferences.readingSpeedWpm = user.preferences.readingSpeedWpm;
   }
+  const driveAutoUpload = (user.preferences as { readonly driveAutoUpload?: unknown })
+    .driveAutoUpload;
+  if (typeof driveAutoUpload === "boolean") {
+    preferences.driveAutoUpload = driveAutoUpload;
+  }
 
   const eligibility: UserProfile["eligibility"] = {};
   if (user.eligibility.adultAttestedAt !== undefined) {
