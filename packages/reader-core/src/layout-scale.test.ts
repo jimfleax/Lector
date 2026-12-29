@@ -80,5 +80,12 @@ describe("layout-scale", () => {
       { margins: 16 },
     );
     expect(sameMode).toMatchObject({ margins: 16, measureCh: 56, lineHeight: 1.5 });
+
+    // lineHeight clamps at LINE_HEIGHT_MAX (2.4) when adapting from 2-col to 1-col
+    const clampedLineHeight = adaptPresentationForColumnChange(
+      { layout: "paginated", columnCount: 2, margins: 24, measureCh: 56, lineHeight: 2.4 },
+      { columnCount: 1 },
+    );
+    expect(clampedLineHeight.lineHeight).toBe(2.4);
   });
 });

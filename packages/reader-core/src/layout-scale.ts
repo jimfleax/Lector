@@ -33,7 +33,7 @@ export const TWO_COLUMN_LAYOUT_SCALE: ColumnLayoutScale = {
 };
 
 const LINE_HEIGHT_MIN = 1;
-const LINE_HEIGHT_MAX = 3;
+const LINE_HEIGHT_MAX = 2.4;
 const LINE_HEIGHT_DELTA = 0.1;
 
 function clamp(value: number, min: number, max: number): number {
@@ -65,7 +65,7 @@ export function getColumnLayoutScale(columnCount: ReaderColumnCount): ColumnLayo
  * Scales are exact inverses over their normal ranges:
  * - `margins`: 2-col [0, 48]px <-> 1-col [0, 96]px (x2 / /2, snapped to 4px)
  * - `measureCh`: 2-col [40, 72]ch <-> 1-col [50, 90]ch (exact 5:4 ratio: x1.25 / x0.8)
- * - `lineHeight`: +/- 0.1 (clamped [1.0, 3.0], snapped to 0.1)
+ * - `lineHeight`: +/- 0.1 (clamped [1.0, 2.4], snapped to 0.1)
  *
  * `fontSize`, `letterSpacing`, and `textAlign` stay untouched to respect
  * visual acuity and personal style. Any property explicitly provided in `patch`

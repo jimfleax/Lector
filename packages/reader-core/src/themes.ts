@@ -83,7 +83,7 @@ export const READER_THEMES: Readonly<Record<CanonicalReaderThemeId, ReaderThemeP
     canvas: "#090909",
     ink: "#B8AA96",
     surface: "#141312",
-    muted: "#82786B",
+    muted: "#8A8072",
     accent: "#C48F5A",
     isDark: true,
     contrast: "~8.7:1",
