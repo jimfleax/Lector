@@ -400,4 +400,12 @@ describe("UserPreferencesSchema reading metrics fields", () => {
     expect(UserPreferencesSchema.safeParse({ readingSpeedWpm: 901 }).success).toBe(false);
     expect(UserPreferencesSchema.safeParse({ readingSpeedWpm: 250.5 }).success).toBe(false);
   });
+
+  it("accepts optional boolean driveAutoUpload and rejects non-boolean values", () => {
+    expect(UserPreferencesSchema.safeParse({}).success).toBe(true);
+    expect(UserPreferencesSchema.safeParse({ driveAutoUpload: true }).success).toBe(true);
+    expect(UserPreferencesSchema.safeParse({ driveAutoUpload: false }).success).toBe(true);
+    expect(UserPreferencesSchema.safeParse({ driveAutoUpload: "yes" }).success).toBe(false);
+    expect(UserPreferencesSchema.safeParse({ driveAutoUpload: 1 }).success).toBe(false);
+  });
 });

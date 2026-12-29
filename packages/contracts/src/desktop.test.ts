@@ -2,17 +2,23 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   DESKTOP_IPC_CHANNELS,
+  DESKTOP_IPC_EVENTS,
   DesktopAppInfoSchema,
   DesktopAuthStorageStatusSchema,
+  DesktopBookContentSchema,
   DesktopBookFormatSchema,
   DesktopCredentialStorageModeSchema,
   DesktopDeleteBookRequestSchema,
   DesktopGoogleExchangeRequestSchema,
+  DesktopImportBookBytesRequestSchema,
   DesktopImportBookRequestSchema,
   DesktopIpcErrorSchema,
   DesktopLibraryBookSchema,
+  DesktopLibraryInfoSchema,
   DesktopOAuthStartResultSchema,
+  DesktopOpenFolderRequestSchema,
   DesktopReadBookRequestSchema,
+  DesktopWindowStateSchema,
   createDesktopIpcResultSchema,
 } from "./index.js";
 
@@ -34,7 +40,20 @@ describe("desktop contracts", () => {
       "auth:startOAuth",
       "auth:getSessionStatus",
       "auth:signOut",
+      "library:getInfo",
+      "library:openFolder",
+      "library:importBytes",
+      "window:minimize",
+      "window:maximize",
+      "window:close",
+      "window:reload",
+      "window:isMaximized",
     ]);
+  });
+
+  it("freezes DESKTOP_IPC_EVENTS allowlist", () => {
+    expect(Object.isFrozen(DESKTOP_IPC_EVENTS)).toBe(true);
+    expect(DESKTOP_IPC_EVENTS).toEqual(["window:maximizedChanged"]);
   });
 
   it("validates DesktopAppInfoSchema with signingStatus unsigned_alpha and rejects unknown fields", () => {
@@ -219,5 +238,169 @@ describe("desktop contracts", () => {
     expect(resultSchema.safeParse({ ok: true, data: { okFlag: true }, extra: 1 }).success).toBe(
       false,
     );
+  });
+
+  it("validates DesktopLibraryInfoSchema strictly and rejects null bytes and negative counts", () => {
+    const valid = {
+      libraryDir: "/home/user/.lector/library",
+      userDataDir: "/home/user/.lector",
+      bookCount: 3,
+      totalBytes: 4096,
+      userDataBytes: 8192,
+      byFormat: {
+        txt: { count: 1, bytes: 1024 },
+        epub: { count: 1, bytes: 2048 },
+        pdf: { count: 1, bytes: 1024 },
+        html: { count: 0, bytes: 0 },
+      },
+    };
+    expect(DesktopLibraryInfoSchema.safeParse(valid).success).toBe(true);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, libraryDir: "" }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, libraryDir: "a".repeat(4097) }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, libraryDir: "/bad\0/dir" }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, userDataDir: "" }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, userDataDir: "/bad\0/data" }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, bookCount: -1 }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, bookCount: 1.5 }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, totalBytes: -10 }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, userDataBytes: -1 }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({
+        ...valid,
+        byFormat: { txt: { count: 1, bytes: 1024 } },
+      }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({
+        ...valid,
+        byFormat: {
+          ...valid.byFormat,
+          mobi: { count: 0, bytes: 0 },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({
+        ...valid,
+        byFormat: {
+          ...valid.byFormat,
+          txt: { count: -1, bytes: 0 },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      DesktopLibraryInfoSchema.safeParse({ ...valid, extra: true }).success,
+    ).toBe(false);
+  });
+
+  it("validates DesktopOpenFolderRequestSchema strictly with default library target", () => {
+    expect(DesktopOpenFolderRequestSchema.parse({})).toEqual({ target: "library" });
+    expect(DesktopOpenFolderRequestSchema.parse({ target: "userData" })).toEqual({
+      target: "userData",
+    });
+    expect(DesktopOpenFolderRequestSchema.safeParse({ target: "home" }).success).toBe(false);
+    expect(
+      DesktopOpenFolderRequestSchema.safeParse({ target: "library", extra: true }).success,
+    ).toBe(false);
+  });
+
+  it("validates DesktopImportBookBytesRequestSchema strictly", () => {
+    const valid = {
+      originalFilename: "dune.epub",
+      contentBase64: Buffer.from("epub-bytes").toString("base64"),
+      title: "Dune",
+      author: "Frank Herbert",
+    };
+    expect(DesktopImportBookBytesRequestSchema.safeParse(valid).success).toBe(true);
+    expect(
+      DesktopImportBookBytesRequestSchema.safeParse({
+        originalFilename: "note.txt",
+        contentBase64: "SGVsbG8=",
+      }).success,
+    ).toBe(true);
+    // Reject traversal / null byte filenames
+    expect(
+      DesktopImportBookBytesRequestSchema.safeParse({
+        ...valid,
+        originalFilename: "../secret.epub",
+      }).success,
+    ).toBe(false);
+    expect(
+      DesktopImportBookBytesRequestSchema.safeParse({
+        ...valid,
+        originalFilename: "bad\0.epub",
+      }).success,
+    ).toBe(false);
+    // Reject empty or invalid base64
+    expect(
+      DesktopImportBookBytesRequestSchema.safeParse({ ...valid, contentBase64: "" }).success,
+    ).toBe(false);
+    expect(
+      DesktopImportBookBytesRequestSchema.safeParse({ ...valid, contentBase64: "not valid!@#$" })
+        .success,
+    ).toBe(false);
+    // Reject extra keys
+    expect(
+      DesktopImportBookBytesRequestSchema.safeParse({ ...valid, extra: 1 }).success,
+    ).toBe(false);
+  });
+
+  it("validates DesktopBookContentSchema backward-compatibly and strictly", () => {
+    const base = {
+      bookId: VALID_UUID,
+      originalFilename: "note.txt",
+      format: "txt",
+      content: "hello",
+    };
+    expect(DesktopBookContentSchema.safeParse(base).success).toBe(true);
+    expect(
+      DesktopBookContentSchema.safeParse({
+        ...base,
+        encoding: "utf8",
+      }).success,
+    ).toBe(true);
+    expect(
+      DesktopBookContentSchema.safeParse({
+        ...base,
+        format: "epub",
+        content: "",
+        encoding: "base64",
+        contentBase64: Buffer.from("PK\x03\x04").toString("base64"),
+      }).success,
+    ).toBe(true);
+    expect(
+      DesktopBookContentSchema.safeParse({ ...base, encoding: "latin1" }).success,
+    ).toBe(false);
+    expect(
+      DesktopBookContentSchema.safeParse({ ...base, originalFilename: "../evil.txt" }).success,
+    ).toBe(false);
+    expect(
+      DesktopBookContentSchema.safeParse({ ...base, extra: true }).success,
+    ).toBe(false);
+  });
+
+  it("validates DesktopWindowStateSchema strictly", () => {
+    expect(DesktopWindowStateSchema.safeParse({ isMaximized: true }).success).toBe(true);
+    expect(DesktopWindowStateSchema.safeParse({ isMaximized: false }).success).toBe(true);
+    expect(DesktopWindowStateSchema.safeParse({ isMaximized: "yes" }).success).toBe(false);
+    expect(DesktopWindowStateSchema.safeParse({ isMaximized: true, extra: 1 }).success).toBe(false);
   });
 });

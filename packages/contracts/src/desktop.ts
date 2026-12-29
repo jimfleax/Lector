@@ -14,9 +14,24 @@ export const DESKTOP_IPC_CHANNELS = Object.freeze([
   "auth:startOAuth",
   "auth:getSessionStatus",
   "auth:signOut",
+  "library:getInfo",
+  "library:openFolder",
+  "library:importBytes",
+  "window:minimize",
+  "window:maximize",
+  "window:close",
+  "window:reload",
+  "window:isMaximized",
 ] as const);
 
 export type DesktopIpcChannel = (typeof DESKTOP_IPC_CHANNELS)[number];
+
+/**
+ * Frozen IPC event allowlist pushed from Electron main -> renderer.
+ */
+export const DESKTOP_IPC_EVENTS = Object.freeze(["window:maximizedChanged"] as const);
+
+export type DesktopIpcEvent = (typeof DESKTOP_IPC_EVENTS)[number];
 
 const DesktopSha256Schema = z.string().regex(/^[a-fA-F0-9]{64}$/, {
   message: "sha256 must be a 64-character hex digest",
@@ -131,6 +146,85 @@ export const DesktopDeleteBookRequestSchema = z
   .strict();
 
 export type DesktopDeleteBookRequest = z.infer<typeof DesktopDeleteBookRequestSchema>;
+
+const DesktopFormatStorageBucketSchema = z
+  .object({
+    count: z.number().int().min(0),
+    bytes: z.number().int().min(0),
+  })
+  .strict();
+
+const DesktopSafePathSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((value) => !value.includes("\0"), {
+    message: "path must not contain null bytes",
+  });
+
+export const DesktopLibraryInfoSchema = z
+  .object({
+    libraryDir: DesktopSafePathSchema,
+    userDataDir: DesktopSafePathSchema,
+    bookCount: z.number().int().min(0),
+    totalBytes: z.number().int().min(0),
+    userDataBytes: z.number().int().min(0),
+    byFormat: z
+      .object({
+        txt: DesktopFormatStorageBucketSchema,
+        epub: DesktopFormatStorageBucketSchema,
+        pdf: DesktopFormatStorageBucketSchema,
+        html: DesktopFormatStorageBucketSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+export type DesktopLibraryInfo = z.infer<typeof DesktopLibraryInfoSchema>;
+
+export const DesktopOpenFolderRequestSchema = z
+  .object({
+    target: z.enum(["library", "userData"]).default("library"),
+  })
+  .strict();
+
+export type DesktopOpenFolderRequest = z.infer<typeof DesktopOpenFolderRequestSchema>;
+
+const BASE64_REGEX = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+export const DesktopImportBookBytesRequestSchema = z
+  .object({
+    originalFilename: DesktopSafeFilenameSchema,
+    contentBase64: z.string().min(1).max(100_000_000).regex(BASE64_REGEX, {
+      message: "contentBase64 must be valid base64",
+    }),
+    title: z.string().min(1).max(512).optional(),
+    author: z.string().min(1).max(512).optional(),
+  })
+  .strict();
+
+export type DesktopImportBookBytesRequest = z.infer<typeof DesktopImportBookBytesRequestSchema>;
+
+export const DesktopBookContentSchema = z
+  .object({
+    bookId: PublicIdSchema,
+    originalFilename: DesktopSafeFilenameSchema,
+    format: DesktopBookFormatSchema,
+    content: z.string(),
+    encoding: z.enum(["utf8", "base64"]).optional(),
+    contentBase64: z.string().optional(),
+  })
+  .strict();
+
+export type DesktopBookContent = z.infer<typeof DesktopBookContentSchema>;
+
+export const DesktopWindowStateSchema = z
+  .object({
+    isMaximized: z.boolean(),
+  })
+  .strict();
+
+export type DesktopWindowState = z.infer<typeof DesktopWindowStateSchema>;
 
 export const DesktopCredentialStorageModeSchema = z.enum(["os_encrypted", "session_only"]);
 

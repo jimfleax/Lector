@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -19,6 +20,9 @@ import {
   deleteLibraryBook,
   generateOAuthState,
   generatePkcePair,
+  getDirectorySizeBytes,
+  getLibraryInfo,
+  importBookFromBytes,
   importBookFromPath,
   isAllowedIpcChannel,
   listLibraryBooks,
@@ -147,6 +151,119 @@ describe("library-fs", () => {
     const reimported = importBookFromPath(libDir, fileB);
     expect(reimported.sha256).toBe(first.sha256);
     expect(listLibraryBooks(libDir)).toHaveLength(2);
+  });
+
+  it("imports bytes atomically with format/filename validation, sha256, and duplicate detection", () => {
+    const libDir = makeTempDir("lector-bytes-");
+    const content = Buffer.from("PK\x03\x04binary-epub-content");
+    const expectedHash = createHash("sha256").update(content).digest("hex");
+
+    const imported = importBookFromBytes(libDir, {
+      originalFilename: "sample.epub",
+      bytes: content,
+      title: "Sample EPUB",
+      author: "Author Name",
+    });
+
+    expect(imported.originalFilename).toBe("sample.epub");
+    expect(imported.format).toBe("epub");
+    expect(imported.sizeBytes).toBe(content.byteLength);
+    expect(imported.sha256).toBe(expectedHash);
+    expect(imported.title).toBe("Sample EPUB");
+    expect(imported.author).toBe("Author Name");
+    expect(readLibraryBookBytes(libDir, imported.bookId)).toEqual(content);
+    expect(statSync(join(libDir, `${imported.bookId}.epub`)).mode & 0o777).toBe(0o600);
+
+    // Duplicate bytes rejected
+    expect(() =>
+      importBookFromBytes(libDir, {
+        originalFilename: "copy.epub",
+        bytes: content,
+      }),
+    ).toThrow(DuplicateDesktopBookError);
+
+    // Reject traversal, path separators, null bytes, unsupported extensions
+    expect(() =>
+      importBookFromBytes(libDir, {
+        originalFilename: "../evil.epub",
+        bytes: Buffer.from("x"),
+      }),
+    ).toThrow(/filename/i);
+    expect(() =>
+      importBookFromBytes(libDir, {
+        originalFilename: "dir/evil.txt",
+        bytes: Buffer.from("x"),
+      }),
+    ).toThrow(/filename/i);
+    expect(() =>
+      importBookFromBytes(libDir, {
+        originalFilename: "bad\0.txt",
+        bytes: Buffer.from("x"),
+      }),
+    ).toThrow(/null/i);
+    expect(() =>
+      importBookFromBytes(libDir, {
+        originalFilename: "evil.exe",
+        bytes: Buffer.from("MZ"),
+      }),
+    ).toThrow(/extension/i);
+  });
+
+  it("calculates directory size safely with getDirectorySizeBytes skipping symlinks and ENOENT", () => {
+    expect(getDirectorySizeBytes(join(tmpdir(), "lector-nonexistent-dir-99999"))).toBe(0);
+
+    const rootDir = makeTempDir("lector-dirsize-");
+    const subDir = join(rootDir, "nested");
+    mkdirSync(subDir, { recursive: true });
+    writeFileSync(join(rootDir, "root.bin"), Buffer.alloc(10, 1));
+    writeFileSync(join(subDir, "child.bin"), Buffer.alloc(25, 2));
+
+    // Symlink pointing outside should be ignored
+    const outsideDir = makeTempDir("lector-outside-");
+    const outsideFile = join(outsideDir, "big.bin");
+    writeFileSync(outsideFile, Buffer.alloc(500, 3));
+    symlinkSync(outsideFile, join(rootDir, "link.bin"));
+    symlinkSync(outsideDir, join(rootDir, "link-dir"));
+
+    expect(getDirectorySizeBytes(rootDir)).toBe(35);
+  });
+
+  it("reports full library and userData metrics from getLibraryInfo", () => {
+    const userDataDir = makeTempDir("lector-userdata-");
+    const libDir = join(userDataDir, "library");
+    writeFileSync(join(userDataDir, "settings.json"), Buffer.from("{}"));
+
+    expect(getLibraryInfo(libDir, userDataDir)).toEqual({
+      libraryDir: libDir,
+      userDataDir,
+      bookCount: 0,
+      totalBytes: 0,
+      userDataBytes: 2,
+      byFormat: {
+        txt: { count: 0, bytes: 0 },
+        epub: { count: 0, bytes: 0 },
+        pdf: { count: 0, bytes: 0 },
+        html: { count: 0, bytes: 0 },
+      },
+    });
+
+    const a = Buffer.from("alpha");
+    const b = Buffer.from("beta-gamma");
+    importBookFromBytes(libDir, { originalFilename: "a.txt", bytes: a });
+    importBookFromBytes(libDir, { originalFilename: "b.html", bytes: b });
+
+    const info = getLibraryInfo(libDir, userDataDir);
+    expect(info.libraryDir).toBe(libDir);
+    expect(info.userDataDir).toBe(userDataDir);
+    expect(info.bookCount).toBe(2);
+    expect(info.totalBytes).toBe(a.byteLength + b.byteLength);
+    expect(info.userDataBytes).toBeGreaterThanOrEqual(2 + a.byteLength + b.byteLength);
+    expect(info.byFormat).toEqual({
+      txt: { count: 1, bytes: a.byteLength },
+      epub: { count: 0, bytes: 0 },
+      pdf: { count: 0, bytes: 0 },
+      html: { count: 1, bytes: b.byteLength },
+    });
   });
 });
 
