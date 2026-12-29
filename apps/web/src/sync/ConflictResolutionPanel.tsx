@@ -1,7 +1,14 @@
 import type { SyncConflict, SyncConflictResolution, SyncPayload } from "@lector/contracts";
+import { Check, Copy, GitMerge, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { Separator } from "../components/ui/separator.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { extractConflictText } from "./useSync.js";
@@ -29,16 +36,99 @@ function ConflictItem({
   const serverText = extractConflictText(conflict.serverSnapshot);
   const deviceText = extractConflictText(conflict.clientPayload);
   const [mergedText, setMergedText] = useState(deviceText);
+  const { openContextMenu } = useContextMenu();
   const mergeField = conflict.entityType === "vocabulary_entry" ? "definition" : "note";
   const entityLabel = conflict.entityType.replace(/_/g, " ");
+  const mergeValid = mergedText.trim() !== "";
+
+  const handleSaveMerge = () => {
+    if (busy || !mergeValid) {
+      return;
+    }
+    onResolve(conflict.conflictId, "manual_merge", conflict.serverRevision, {
+      ...conflict.serverSnapshot,
+      [mergeField]: mergedText,
+    });
+  };
+
+  const menuItems: ContextMenuItemDef[] = [
+    {
+      kind: "action",
+      id: `conflict-keep-server-${conflict.conflictId}`,
+      label: "Keep server",
+      icon: <Check className="size-4" strokeWidth={1.9} />,
+      disabled: busy,
+      onSelect: () => onResolve(conflict.conflictId, "keep_server", conflict.serverRevision),
+    },
+    {
+      kind: "action",
+      id: `conflict-keep-device-${conflict.conflictId}`,
+      label: "Keep device",
+      icon: <Smartphone className="size-4" strokeWidth={1.9} />,
+      disabled: busy,
+      onSelect: () => onResolve(conflict.conflictId, "keep_device", conflict.serverRevision),
+    },
+    {
+      kind: "action",
+      id: `conflict-save-merge-${conflict.conflictId}`,
+      label: "Save manual merge",
+      icon: <GitMerge className="size-4" strokeWidth={1.9} />,
+      disabled: busy || !mergeValid,
+      onSelect: handleSaveMerge,
+    },
+    {
+      kind: "separator",
+      id: `conflict-sep-${conflict.conflictId}`,
+    },
+    {
+      kind: "action",
+      id: `conflict-copy-server-${conflict.conflictId}`,
+      label: "Copy server payload",
+      icon: <Copy className="size-4" strokeWidth={1.9} />,
+      onSelect: () => {
+        void copyTextToClipboard(serverText);
+      },
+    },
+    {
+      kind: "action",
+      id: `conflict-copy-device-${conflict.conflictId}`,
+      label: "Copy device payload",
+      icon: <Copy className="size-4" strokeWidth={1.9} />,
+      onSelect: () => {
+        void copyTextToClipboard(deviceText);
+      },
+    },
+    {
+      kind: "action",
+      id: `conflict-copy-merged-${conflict.conflictId}`,
+      label: "Copy merged payload",
+      icon: <Copy className="size-4" strokeWidth={1.9} />,
+      onSelect: () => {
+        void copyTextToClipboard(mergedText);
+      },
+    },
+  ];
 
   return (
-    <article className="rounded-[20px] bg-[var(--surface-soft)] p-5 font-sans text-[var(--foreground)] sm:p-6">
+    <article
+      onContextMenu={(event) => {
+        if (shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, { items: menuItems, label: `${entityLabel} conflict` });
+      }}
+      className="rounded-[20px] bg-[var(--surface-soft)] p-5 font-sans text-[var(--foreground)] sm:p-6"
+    >
       <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <strong className="font-display text-[1.125rem] font-medium capitalize text-[var(--foreground)]">
+        <strong
+          data-selectable="true"
+          className="select-text font-display text-[1.125rem] font-medium capitalize text-[var(--foreground)]"
+        >
           {entityLabel} conflict
         </strong>
-        <Badge variant="warning">rev {conflict.serverRevision}</Badge>
+        <Badge variant="warning" data-selectable="true" className="select-text">
+          rev {conflict.serverRevision}
+        </Badge>
       </header>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -46,7 +136,10 @@ function ConflictItem({
           <h3 className="m-0 mb-2 text-[0.75rem] font-medium tracking-[0.04em] text-[var(--muted-foreground)] uppercase">
             Server version
           </h3>
-          <pre className="m-0 whitespace-pre-wrap break-words font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
+          <pre
+            data-selectable="true"
+            className="select-text m-0 whitespace-pre-wrap break-words font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]"
+          >
             {serverText}
           </pre>
         </section>
@@ -55,7 +148,10 @@ function ConflictItem({
           <h3 className="m-0 mb-2 text-[0.75rem] font-medium tracking-[0.04em] text-[var(--muted-foreground)] uppercase">
             This device
           </h3>
-          <pre className="m-0 whitespace-pre-wrap break-words font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
+          <pre
+            data-selectable="true"
+            className="select-text m-0 whitespace-pre-wrap break-words font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]"
+          >
             {deviceText}
           </pre>
         </section>
@@ -75,8 +171,9 @@ function ConflictItem({
           rows={3}
           value={mergedText}
           disabled={busy}
+          data-selectable="true"
           onChange={(event) => setMergedText(event.target.value)}
-          className="bg-[var(--background)] hover:bg-[var(--background)]"
+          className="select-text bg-[var(--background)] hover:bg-[var(--background)]"
         />
       </div>
 
@@ -103,13 +200,8 @@ function ConflictItem({
           type="button"
           variant="default"
           size="sm"
-          disabled={busy || mergedText.trim() === ""}
-          onClick={() =>
-            onResolve(conflict.conflictId, "manual_merge", conflict.serverRevision, {
-              ...conflict.serverSnapshot,
-              [mergeField]: mergedText,
-            })
-          }
+          disabled={busy || !mergeValid}
+          onClick={handleSaveMerge}
         >
           Save merged text
         </Button>

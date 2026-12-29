@@ -1,6 +1,14 @@
 import type { EvictionReason, OfflineBinaryStatus, StorageQuotaInfo } from "@lector/platform-web";
+import { Copy, Eraser, HardDrive, Trash2, Upload } from "lucide-react";
+import { useRef } from "react";
 import { Badge, type BadgeProps } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { Progress } from "../components/ui/progress.js";
 import { Separator } from "../components/ui/separator.js";
 import { cn } from "../lib/utils.js";
@@ -95,6 +103,9 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
     onReselectFile,
   } = props;
 
+  const { openContextMenu } = useContextMenu();
+  const fileInputRefs = useRef<Map<string, HTMLInputElement | null>>(new Map());
+
   const persistedLabel =
     persisted === true
       ? "Persistent storage enabled"
@@ -110,9 +121,42 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
       ? Math.min(100, Math.max(0, Math.round((quota.usage / quota.quota) * 100)))
       : null;
 
+  const panelMenuItems: ContextMenuItemDef[] = [
+    ...(persisted !== "unsupported"
+      ? [
+          {
+            kind: "action" as const,
+            id: "offline-request-persist",
+            label: "Request persist",
+            icon: <HardDrive className="size-4" strokeWidth={1.9} />,
+            disabled: busy,
+            onSelect: onRequestPersist,
+          },
+        ]
+      : []),
+    ...(onRunCleanup
+      ? [
+          {
+            kind: "action" as const,
+            id: "offline-run-cleanup",
+            label: "Run cleanup",
+            icon: <Eraser className="size-4" strokeWidth={1.9} />,
+            disabled: busy,
+            onSelect: onRunCleanup,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <section
       aria-label="Offline storage"
+      onContextMenu={(event) => {
+        if (panelMenuItems.length === 0 || shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, { items: panelMenuItems, label: "Offline storage" });
+      }}
       className="rounded-[20px] bg-[var(--surface-soft)] p-5 font-sans text-[var(--foreground)] sm:p-6"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -124,7 +168,10 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
 
       <div className="mb-4 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[0.875rem]">
-          <span className="text-[var(--foreground)] tabular-nums">
+          <span
+            data-selectable="true"
+            className="select-text text-[var(--foreground)] tabular-nums"
+          >
             Quota:{" "}
             {quota?.supported
               ? `${formatBytes(quota.usage)} / ${formatBytes(quota.quota)}`
@@ -175,7 +222,10 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
         )}
       </div>
 
-      <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
+      <p
+        data-selectable="true"
+        className="select-text m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]"
+      >
         {retentionDays !== undefined
           ? `Currently reading books stay pinned on this device. Other backed-up books are cleaned up when storage runs low or after ${retentionDays} days unopened. `
           : ""}
@@ -201,12 +251,65 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
             return (
               <li
                 key={entry.publicId}
+                onContextMenu={(event) => {
+                  if (shouldAllowNativeContextMenu(event.target)) {
+                    return;
+                  }
+                  const rowItems: ContextMenuItemDef[] = [
+                    ...(needsReselect
+                      ? [
+                          {
+                            kind: "action" as const,
+                            id: `offline-reselect-${entry.publicId}`,
+                            label: "Re-select file",
+                            icon: <Upload className="size-4" strokeWidth={1.9} />,
+                            disabled: busy,
+                            onSelect: () => {
+                              fileInputRefs.current.get(entry.publicId)?.click();
+                            },
+                          },
+                        ]
+                      : []),
+                    {
+                      kind: "action",
+                      id: `offline-copy-id-${entry.publicId}`,
+                      label: "Copy publicId",
+                      icon: <Copy className="size-4" strokeWidth={1.9} />,
+                      onSelect: () => {
+                        void copyTextToClipboard(entry.publicId);
+                      },
+                    },
+                    {
+                      kind: "separator",
+                      id: `offline-sep-${entry.publicId}`,
+                    },
+                    {
+                      kind: "action",
+                      id: `offline-clear-${entry.publicId}`,
+                      label: "Clear cached file",
+                      icon: <Trash2 className="size-4" strokeWidth={1.9} />,
+                      destructive: true,
+                      disabled: busy,
+                      onSelect: () => onClearCachedFile(entry.publicId),
+                    },
+                  ];
+                  openContextMenu(event, { items: rowItems, label: entry.title });
+                }}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] px-3 py-3 transition-colors hover:bg-[var(--surface-hover)]"
               >
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <strong className="font-display text-[1.0625rem] font-medium text-[var(--foreground)]">
+                  <strong
+                    data-selectable="true"
+                    className="select-text font-display text-[1.0625rem] font-medium text-[var(--foreground)]"
+                  >
                     {entry.title}
                   </strong>
+                  <code
+                    data-selectable="true"
+                    className="select-text rounded bg-[var(--background)] px-1.5 py-0.5 font-mono text-[0.7rem] text-[var(--muted-foreground)]"
+                  >
+                    {entry.publicId}
+                  </code>
                   <Badge variant={statusBadgeVariant(entry.status)}>
                     {statusBadgeLabel(entry.status)}
                   </Badge>
@@ -231,6 +334,13 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                     >
                       Re-select file
                       <input
+                        ref={(el) => {
+                          if (el) {
+                            fileInputRefs.current.set(entry.publicId, el);
+                          } else {
+                            fileInputRefs.current.delete(entry.publicId);
+                          }
+                        }}
                         type="file"
                         accept=".epub,.pdf,.txt,.html,.htm"
                         disabled={busy}

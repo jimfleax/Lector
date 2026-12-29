@@ -1,10 +1,16 @@
 import type { ActivityStatsSummary, BookRecord, GoalProgressItem } from "@lector/contracts";
 import { READING_ESTIMATION_METHOD } from "@lector/domain";
-import { Clock, RefreshCw } from "lucide-react";
+import { BarChart3, Clock, Copy, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { CountUp, Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
 import { Progress } from "../components/ui/progress.js";
 import { Separator } from "../components/ui/separator.js";
@@ -122,11 +128,12 @@ function DailyActivityTooltip({ active, payload, metric }: CustomTooltipProps) {
 
 interface DailyBucketsChartProps {
   readonly buckets: ActivityStatsSummary["dailyBuckets"];
+  readonly metric: ChartMetric;
+  readonly onMetricChange: (metric: ChartMetric) => void;
 }
 
-function DailyBucketsChart({ buckets }: DailyBucketsChartProps) {
+function DailyBucketsChart({ buckets, metric, onMetricChange }: DailyBucketsChartProps) {
   const [isClient, setIsClient] = useState(false);
-  const [metric, setMetric] = useState<ChartMetric>("minutes");
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   useEffect(() => {
@@ -171,7 +178,7 @@ function DailyBucketsChart({ buckets }: DailyBucketsChartProps) {
           value={metric}
           onValueChange={(value) => {
             if (value === "minutes" || value === "pages") {
-              setMetric(value);
+              onMetricChange(value);
             }
           }}
           className="bg-[var(--background)]"
@@ -360,6 +367,30 @@ export function ActivityView(props: ActivityViewProps) {
   });
   const activity = externalActivity ?? internalActivity;
   const { summary, sessions, loading, errorMessage } = activity;
+  const { openContextMenu } = useContextMenu();
+  const [chartMetric, setChartMetric] = useState<ChartMetric>("minutes");
+
+  const viewMenuItems: ContextMenuItemDef[] = [
+    {
+      kind: "action",
+      id: "activity-refresh",
+      label: "Refresh",
+      icon: <RefreshCw className="size-4" strokeWidth={1.9} />,
+      disabled: loading || activity.refreshing,
+      onSelect: () => {
+        void activity.refresh();
+      },
+    },
+    {
+      kind: "action",
+      id: "activity-toggle-metric",
+      label: chartMetric === "minutes" ? "Show pages in chart" : "Show minutes in chart",
+      icon: <BarChart3 className="size-4" strokeWidth={1.9} />,
+      onSelect: () => {
+        setChartMetric((current) => (current === "minutes" ? "pages" : "minutes"));
+      },
+    },
+  ];
 
   const { resolvedGlobalWpm, bookSpeedEntries } = useMemo(() => {
     const localGlobal = readGlobalReadingSpeedWpm(accountId);
@@ -400,6 +431,12 @@ export function ActivityView(props: ActivityViewProps) {
   return (
     <section
       aria-label="Reading Activity"
+      onContextMenu={(event) => {
+        if (shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, { items: viewMenuItems, label: "Reading Activity" });
+      }}
       className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
     >
       <Reveal duration={0.32} yOffset={6}>
@@ -416,7 +453,10 @@ export function ActivityView(props: ActivityViewProps) {
             </h2>
             <p className="m-0 mt-2 max-w-[68ch] font-sans text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
               Estimated using{" "}
-              <code className="rounded bg-[var(--surface-soft)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--foreground)]">
+              <code
+                data-selectable="true"
+                className="select-text rounded bg-[var(--surface-soft)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--foreground)]"
+              >
                 {READING_ESTIMATION_METHOD}
               </code>
               : only real reader events are counted, idle gaps are capped, and hidden tabs or open
@@ -443,7 +483,8 @@ export function ActivityView(props: ActivityViewProps) {
       {errorMessage !== null && (
         <div
           role="alert"
-          className="rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+          data-selectable="true"
+          className="select-text rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
         >
           {errorMessage}
         </div>
@@ -602,7 +643,11 @@ export function ActivityView(props: ActivityViewProps) {
 
           {summary.dailyBuckets.length > 0 && (
             <StaggerItem>
-              <DailyBucketsChart buckets={summary.dailyBuckets} />
+              <DailyBucketsChart
+                buckets={summary.dailyBuckets}
+                metric={chartMetric}
+                onMetricChange={setChartMetric}
+              />
             </StaggerItem>
           )}
 
@@ -696,9 +741,31 @@ export function ActivityView(props: ActivityViewProps) {
                       </TableHeader>
                       <TableBody>
                         {summary.bookBreakdown?.map((item) => (
-                          <TableRow key={item.bookId}>
+                          <TableRow
+                            key={item.bookId}
+                            onContextMenu={(event) => {
+                              if (shouldAllowNativeContextMenu(event.target)) {
+                                return;
+                              }
+                              openContextMenu(event, {
+                                label: item.title,
+                                items: [
+                                  {
+                                    kind: "action",
+                                    id: `copy-book-id-${item.bookId}`,
+                                    label: "Copy book ID",
+                                    icon: <Copy className="size-4" strokeWidth={1.9} />,
+                                    onSelect: () => {
+                                      void copyTextToClipboard(item.bookId);
+                                    },
+                                  },
+                                ],
+                              });
+                            }}
+                          >
                             <TableCell
-                              className="py-3 pl-0 pr-4 text-[1rem]"
+                              data-selectable="true"
+                              className="select-text py-3 pl-0 pr-4 text-[1rem]"
                               style={{ fontFamily: "var(--font-display)" }}
                             >
                               {item.title}
@@ -758,8 +825,34 @@ export function ActivityView(props: ActivityViewProps) {
                   </TableHeader>
                   <TableBody>
                     {summary.dailyBuckets.map((bucket) => (
-                      <TableRow key={bucket.date}>
-                        <TableCell className="py-3 pl-0 pr-4 tabular-nums">{bucket.date}</TableCell>
+                      <TableRow
+                        key={bucket.date}
+                        onContextMenu={(event) => {
+                          if (shouldAllowNativeContextMenu(event.target)) {
+                            return;
+                          }
+                          openContextMenu(event, {
+                            label: bucket.date,
+                            items: [
+                              {
+                                kind: "action",
+                                id: `copy-date-${bucket.date}`,
+                                label: "Copy date",
+                                icon: <Copy className="size-4" strokeWidth={1.9} />,
+                                onSelect: () => {
+                                  void copyTextToClipboard(bucket.date);
+                                },
+                              },
+                            ],
+                          });
+                        }}
+                      >
+                        <TableCell
+                          data-selectable="true"
+                          className="select-text py-3 pl-0 pr-4 tabular-nums"
+                        >
+                          {bucket.date}
+                        </TableCell>
                         <TableCell className="px-4 py-3 text-right tabular-nums">
                           {formatDurationMs(bucket.durationMs)}
                         </TableCell>
@@ -799,13 +892,56 @@ export function ActivityView(props: ActivityViewProps) {
                   {sessions.map((session) => (
                     <li
                       key={session.publicId}
+                      onContextMenu={(event) => {
+                        if (shouldAllowNativeContextMenu(event.target)) {
+                          return;
+                        }
+                        openContextMenu(event, {
+                          label: "Session",
+                          items: [
+                            {
+                              kind: "action",
+                              id: `copy-session-book-id-${session.publicId}`,
+                              label: "Copy book ID",
+                              icon: <Copy className="size-4" strokeWidth={1.9} />,
+                              onSelect: () => {
+                                void copyTextToClipboard(session.bookId);
+                              },
+                            },
+                            {
+                              kind: "action",
+                              id: `copy-session-date-${session.publicId}`,
+                              label: "Copy date",
+                              icon: <Copy className="size-4" strokeWidth={1.9} />,
+                              onSelect: () => {
+                                void copyTextToClipboard(session.startedAt);
+                              },
+                            },
+                            {
+                              kind: "action",
+                              id: `copy-session-method-${session.publicId}`,
+                              label: "Copy estimation method",
+                              icon: <Copy className="size-4" strokeWidth={1.9} />,
+                              onSelect: () => {
+                                void copyTextToClipboard(session.estimationMethod);
+                              },
+                            },
+                          ],
+                        });
+                      }}
                       className="flex flex-col gap-2 rounded-[14px] px-3.5 py-3 transition-colors hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0 flex flex-col gap-0.5">
-                        <strong className="truncate font-sans text-[0.875rem] font-medium text-[var(--foreground)]">
+                        <strong
+                          data-selectable="true"
+                          className="select-text truncate font-sans text-[0.875rem] font-medium text-[var(--foreground)]"
+                        >
                           {session.bookId}
                         </strong>
-                        <span className="font-sans text-[0.75rem] text-[var(--muted-foreground)] tabular-nums">
+                        <span
+                          data-selectable="true"
+                          className="select-text font-sans text-[0.75rem] text-[var(--muted-foreground)] tabular-nums"
+                        >
                           {session.startedAt}
                         </span>
                       </div>
@@ -817,7 +953,10 @@ export function ActivityView(props: ActivityViewProps) {
                         <span>{session.activeEventCount} events</span>
                         <span>{session.pagesRead ?? 0} pages</span>
                         <Badge variant="neutral">{session.source}</Badge>
-                        <code className="rounded bg-[var(--background)] px-1.5 py-0.5 font-mono text-[0.7rem] text-[var(--muted-foreground)]">
+                        <code
+                          data-selectable="true"
+                          className="select-text rounded bg-[var(--background)] px-1.5 py-0.5 font-mono text-[0.7rem] text-[var(--muted-foreground)]"
+                        >
                           {session.estimationMethod}
                         </code>
                       </div>

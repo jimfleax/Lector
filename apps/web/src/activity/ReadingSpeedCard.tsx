@@ -4,8 +4,13 @@ import {
   SPEED_ESTIMATING_MIN_SAMPLES,
   type ReadingSpeedSnapshot,
 } from "@lector/reader-core";
-import { Gauge } from "lucide-react";
+import { Copy, Gauge } from "lucide-react";
 import { Badge } from "../components/ui/badge.js";
+import {
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { CountUp } from "../components/ui/motion-primitives.js";
 import { Separator } from "../components/ui/separator.js";
 
@@ -76,6 +81,7 @@ export interface ReadingSpeedCardProps {
 }
 
 export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
+  const { openContextMenu } = useContextMenu();
   const calibratedBooks = books.filter(
     (b) => b.snapshot.sampleCount >= SPEED_CALIBRATED_MIN_SAMPLES,
   );
@@ -102,6 +108,25 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
   return (
     <section
       aria-label="Reading speed"
+      onContextMenu={(event) => {
+        if (shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, {
+          label: "Reading speed",
+          items: [
+            {
+              kind: "action",
+              id: "copy-global-wpm",
+              label: "Copy global WPM",
+              icon: <Copy className="size-4" strokeWidth={1.9} />,
+              onSelect: () => {
+                void copyTextToClipboard(`${displayWpm} WPM`);
+              },
+            },
+          ],
+        });
+      }}
       className="flex flex-col gap-6 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -126,7 +151,8 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
 
         <div className="flex items-baseline gap-2">
           <span
-            className="text-[2.25rem] font-normal leading-none tracking-[-0.02em] text-[var(--foreground)] tabular-nums sm:text-[2.75rem]"
+            data-selectable="true"
+            className="select-text text-[2.25rem] font-normal leading-none tracking-[-0.02em] text-[var(--foreground)] tabular-nums sm:text-[2.75rem]"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {overallStatus.label === "Baseline" ? (
@@ -244,11 +270,40 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
               return (
                 <li
                   key={entry.bookId}
+                  onContextMenu={(event) => {
+                    if (shouldAllowNativeContextMenu(event.target)) {
+                      return;
+                    }
+                    openContextMenu(event, {
+                      label: entry.title,
+                      items: [
+                        {
+                          kind: "action",
+                          id: `copy-speed-book-id-${entry.bookId}`,
+                          label: "Copy book ID",
+                          icon: <Copy className="size-4" strokeWidth={1.9} />,
+                          onSelect: () => {
+                            void copyTextToClipboard(entry.bookId);
+                          },
+                        },
+                        {
+                          kind: "action",
+                          id: `copy-speed-wpm-${entry.bookId}`,
+                          label: "Copy WPM",
+                          icon: <Copy className="size-4" strokeWidth={1.9} />,
+                          onSelect: () => {
+                            void copyTextToClipboard(`${bookWpm} WPM`);
+                          },
+                        },
+                      ],
+                    });
+                  }}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] px-3 py-2 transition-colors hover:bg-[var(--surface-hover)]"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
-                      className="truncate text-[0.9375rem] text-[var(--foreground)]"
+                      data-selectable="true"
+                      className="select-text truncate text-[0.9375rem] text-[var(--foreground)]"
                       style={{ fontFamily: "var(--font-display)" }}
                     >
                       {entry.title}
@@ -261,7 +316,12 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5 font-sans text-[0.8125rem] tabular-nums">
                     <Badge variant={status.variant}>{status.label}</Badge>
-                    <span className="font-medium text-[var(--foreground)]">{bookWpm} WPM</span>
+                    <span
+                      data-selectable="true"
+                      className="select-text font-medium text-[var(--foreground)]"
+                    >
+                      {bookWpm} WPM
+                    </span>
                     <span className="text-[0.75rem] text-[var(--muted-foreground)]">
                       {entry.snapshot.sampleCount}{" "}
                       {entry.snapshot.sampleCount === 1 ? "sample" : "samples"}

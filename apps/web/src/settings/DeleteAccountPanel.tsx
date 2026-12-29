@@ -1,8 +1,15 @@
 import type { DeletionStatusData, StartDeletionRequest } from "@lector/contracts";
+import { Copy, RefreshCw } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "@/components/ui/context-menu.js";
 
 export interface DeleteAccountPanelProps {
   readonly status?: DeletionStatusData | null;
@@ -41,8 +48,37 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
 
   const [confirmAccountDeletion, setConfirmAccountDeletion] = useState(false);
   const [confirmDeleteManagedDriveFiles, setConfirmDeleteManagedDriveFiles] = useState(false);
+  const { openContextMenu } = useContextMenu();
 
   const failedSteps = status?.job?.steps.filter((step) => step.status === "failed") ?? [];
+
+  const menuItems: ContextMenuItemDef[] = [
+    ...(deletionResumeToken && onResumeDeletion
+      ? [
+          {
+            kind: "action" as const,
+            id: "delete-account-retry",
+            label: "Retry failed deletion",
+            icon: <RefreshCw className="size-4" strokeWidth={1.9} />,
+            disabled: busy,
+            onSelect: () => onResumeDeletion(deletionResumeToken),
+          },
+        ]
+      : []),
+    ...(error
+      ? [
+          {
+            kind: "action" as const,
+            id: "delete-account-copy-error",
+            label: "Copy error",
+            icon: <Copy className="size-4" strokeWidth={1.9} />,
+            onSelect: () => {
+              void copyTextToClipboard(error);
+            },
+          },
+        ]
+      : []),
+  ];
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,6 +94,12 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
   return (
     <section
       aria-labelledby="delete-account-heading"
+      onContextMenu={(event) => {
+        if (menuItems.length === 0 || shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, { items: menuItems, label: "Delete account" });
+      }}
       className="flex h-full flex-col gap-6 rounded-[20px] bg-[var(--destructive-soft)] p-6 sm:p-8"
     >
       <div className="flex flex-col gap-1">
@@ -78,7 +120,10 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
           <h4 className="m-0 font-sans text-[0.8125rem] font-medium text-[var(--foreground)]">
             About backups
           </h4>
-          <p className="m-0 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
+          <p
+            data-selectable="true"
+            className="select-text m-0 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
+          >
             {status.backupRetentionDisclosure}
           </p>
         </div>
@@ -89,7 +134,10 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
           <h4 className="m-0 font-sans text-[0.8125rem] font-medium text-[var(--foreground)]">
             Cleaning up this device
           </h4>
-          <ul className="m-0 flex list-disc flex-col gap-1 pl-5 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
+          <ul
+            data-selectable="true"
+            className="select-text m-0 flex list-disc flex-col gap-1 pl-5 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
+          >
             {status.localCleanupInstructions.map((instruction) => (
               <li key={instruction}>{instruction}</li>
             ))}
@@ -170,7 +218,8 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
         {error && (
           <p
             role="alert"
-            className="m-0 rounded-[12px] bg-[var(--background)]/85 px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+            data-selectable="true"
+            className="select-text m-0 rounded-[12px] bg-[var(--background)]/85 px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
           >
             {error}
           </p>

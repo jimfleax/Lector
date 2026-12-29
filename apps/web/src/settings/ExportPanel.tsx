@@ -1,6 +1,13 @@
 import type { ExportJob } from "@lector/contracts";
+import { Copy, Download } from "lucide-react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "@/components/ui/context-menu.js";
 import {
   Table,
   TableBody,
@@ -60,10 +67,41 @@ function formatExportDate(iso: string): string {
 
 export function ExportPanel(props: ExportPanelProps) {
   const { jobs, downloading = false, error = null, lastJobId, onDownload } = props;
+  const { openContextMenu } = useContextMenu();
+
+  const menuItems: ContextMenuItemDef[] = [
+    {
+      kind: "action",
+      id: "export-download-zip",
+      label: "Export data ZIP",
+      icon: <Download className="size-4" strokeWidth={1.9} />,
+      disabled: downloading,
+      onSelect: onDownload,
+    },
+    ...(lastJobId
+      ? [
+          {
+            kind: "action" as const,
+            id: "export-copy-last-job-id",
+            label: "Copy last job ID",
+            icon: <Copy className="size-4" strokeWidth={1.9} />,
+            onSelect: () => {
+              void copyTextToClipboard(lastJobId);
+            },
+          },
+        ]
+      : []),
+  ];
 
   return (
     <section
       aria-labelledby="export-panel-heading"
+      onContextMenu={(event) => {
+        if (shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, { items: menuItems, label: "Download your data" });
+      }}
       className="flex h-full flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
     >
       <div className="flex flex-col gap-1.5">
@@ -85,7 +123,13 @@ export function ExportPanel(props: ExportPanelProps) {
         </Button>
         {lastJobId && (
           <p className="m-0 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
-            Your latest download is ready.
+            Your latest download is ready.{" "}
+            <code
+              data-selectable="true"
+              className="select-text rounded bg-[var(--background)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--foreground)]"
+            >
+              {lastJobId}
+            </code>
           </p>
         )}
       </div>
@@ -93,7 +137,8 @@ export function ExportPanel(props: ExportPanelProps) {
       {error && (
         <p
           role="alert"
-          className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+          data-selectable="true"
+          className="select-text m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
         >
           {error}
         </p>
@@ -125,7 +170,9 @@ export function ExportPanel(props: ExportPanelProps) {
                         {getExportStateLabel(job.state)}
                       </Badge>
                     </TableCell>
-                    <TableCell className="px-4 py-3">{formatExportDate(job.createdAt)}</TableCell>
+                    <TableCell data-selectable="true" className="select-text px-4 py-3">
+                      {formatExportDate(job.createdAt)}
+                    </TableCell>
                     <TableCell className="px-4 py-3 text-right tabular-nums text-[var(--muted-foreground)]">
                       {formatBytes(job.byteSize)}
                     </TableCell>

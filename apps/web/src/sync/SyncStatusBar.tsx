@@ -1,6 +1,12 @@
-import { RefreshCw } from "lucide-react";
+import { Copy, RefreshCw } from "lucide-react";
 import { Badge, type BadgeProps } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { cn } from "../lib/utils.js";
 import { type SyncUiStatus, deriveSyncStatusLabel } from "./useSync.js";
 
@@ -33,11 +39,55 @@ export function SyncStatusBar(props: SyncStatusBarProps) {
   const { status, pendingCount, conflictCount, lastSyncAt, errorMessage, onSyncNow } = props;
   const label = deriveSyncStatusLabel(status);
   const syncing = status === "syncing";
+  const { openContextMenu } = useContextMenu();
+
+  const menuItems: ContextMenuItemDef[] = [
+    {
+      kind: "action",
+      id: "sync-now",
+      label: "Sync now",
+      icon: <RefreshCw className="size-4" strokeWidth={1.9} />,
+      disabled: syncing,
+      onSelect: onSyncNow,
+    },
+    ...(lastSyncAt
+      ? [
+          {
+            kind: "action" as const,
+            id: "sync-copy-last-time",
+            label: "Copy last sync time",
+            icon: <Copy className="size-4" strokeWidth={1.9} />,
+            onSelect: () => {
+              void copyTextToClipboard(lastSyncAt);
+            },
+          },
+        ]
+      : []),
+    ...(errorMessage
+      ? [
+          {
+            kind: "action" as const,
+            id: "sync-copy-error",
+            label: "Copy error",
+            icon: <Copy className="size-4" strokeWidth={1.9} />,
+            onSelect: () => {
+              void copyTextToClipboard(errorMessage);
+            },
+          },
+        ]
+      : []),
+  ];
 
   return (
     <section
       aria-label="Sync status"
       aria-live="polite"
+      onContextMenu={(event) => {
+        if (shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, { items: menuItems, label: "Sync status" });
+      }}
       className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 font-sans text-[var(--foreground)]"
     >
       <div className="flex flex-wrap items-center gap-2.5 text-[0.8125rem]">
@@ -56,7 +106,10 @@ export function SyncStatusBar(props: SyncStatusBarProps) {
           </span>
         )}
         {lastSyncAt && (
-          <span className="text-[var(--muted-foreground)] tabular-nums">
+          <span
+            data-selectable="true"
+            className="select-text text-[var(--muted-foreground)] tabular-nums"
+          >
             Last synced: {lastSyncAt}
           </span>
         )}
@@ -81,7 +134,8 @@ export function SyncStatusBar(props: SyncStatusBarProps) {
       {errorMessage && (
         <p
           role="alert"
-          className="m-0 w-full rounded-[10px] bg-[var(--destructive-soft)] px-3 py-2 text-[0.8125rem] leading-snug text-[var(--destructive)]"
+          data-selectable="true"
+          className="select-text m-0 w-full rounded-[10px] bg-[var(--destructive-soft)] px-3 py-2 text-[0.8125rem] leading-snug text-[var(--destructive)]"
         >
           {errorMessage}
         </p>
