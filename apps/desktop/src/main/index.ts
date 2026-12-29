@@ -164,7 +164,8 @@ async function bootstrap(): Promise<void> {
 
   trayRef = createDesktopTray(
     {
-      isWindowVisible: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()),
+      isWindowVisible: () =>
+        Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()),
       showWindow: () => focusMainWindow(),
       hideWindow: () => {
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -176,7 +177,8 @@ async function bootstrap(): Promise<void> {
           mainWindow.setAlwaysOnTop(flag);
         }
       },
-      isAlwaysOnTop: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop()),
+      isAlwaysOnTop: () =>
+        Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop()),
       openBooksFolder: () => {
         void shell.openPath(libraryDir);
       },

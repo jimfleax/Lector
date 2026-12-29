@@ -309,9 +309,7 @@ export function DesktopTitleBar({
                   <span className="font-medium text-[var(--foreground)]">
                     {appInfo?.appName ?? "Lector"}
                   </span>
-                  <span className="text-[var(--muted-foreground)]">
-                    v{appInfo?.version ?? "—"}
-                  </span>
+                  <span className="text-[var(--muted-foreground)]">v{appInfo?.version ?? "—"}</span>
                 </div>
                 <dl className="space-y-1 text-[11px]">
                   <div className="flex justify-between gap-2">

@@ -350,8 +350,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     },
   });
 
-  const driveAutoUploadEnabled =
-    propDriveAutoUpload ?? (user?.preferences.driveAutoUpload !== false);
+  const driveAutoUploadEnabled = propDriveAutoUpload ?? user?.preferences.driveAutoUpload !== false;
 
   const mirrorImportedBookToDesktop = useCallback((book: BookRecord, file: File) => {
     if (typeof window === "undefined") {

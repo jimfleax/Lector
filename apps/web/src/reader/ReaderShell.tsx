@@ -2528,7 +2528,11 @@ export function ReaderShell(props: ReaderShellProps) {
       )}
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div
+          data-testid="reader-viewport"
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          style={{ paddingBlock: "clamp(20px, 3vh, 32px)", boxSizing: "border-box" }}
+        >
           {controller.status === "waiting_for_drive" ? (
             <section
               aria-label="Connecting to Google Drive"

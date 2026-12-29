@@ -282,9 +282,7 @@ export function SettingsView(props: SettingsViewProps) {
         )}
       </div>
 
-      {!onSaveOfflineRetentionDays && (
-        <DesktopStoragePanel />
-      )}
+      {!onSaveOfflineRetentionDays && <DesktopStoragePanel />}
 
       {onDriveAutoUploadChange && (
         <Reveal delay={0.07}>
