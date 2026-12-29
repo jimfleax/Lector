@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   EPUB_CSP_CONTENT,
   epubCapabilities,
+  expandXmlSelfClosingTags,
   FoliateEpubEngine,
   loadValidatedEpubArchive,
   resolvePaginatorLayoutAttrs,
@@ -672,5 +673,75 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
       expect(await blob?.text()).toBe(first);
     }
     archive.revokeAll();
+  });
+
+  it("expandXmlSelfClosingTags expands non-void XHTML self-closing tags without corrupting void, quoted, or SVG/MathML markup", () => {
+    const input = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      "<!DOCTYPE html>",
+      '<!-- <a id="in-comment"/> -->',
+      '<![CDATA[<a id="in-cdata"/>]]>',
+      '<p><a id="page_14"/>First paragraph text.</p>',
+      '<p><a id="page_15" />Second paragraph text.</p>',
+      '<p><A ID="page_16"/>Uppercase anchor.</p>',
+      '<p><span id="s1" /><em/>Normal text<br/><hr/><img src="cover.jpg"/></p>',
+      '<p><a title="a/>b" href="chap2.xhtml">Link</a></p>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><a xlink:href="x"/><path d="M0 0"/></svg>',
+      "<math><mi/><mo>+</mo></math>",
+      '<p><a id="after-svg"/>After SVG.</p>',
+    ].join("\n");
+
+    const out = expandXmlSelfClosingTags(input);
+
+    // Non-void HTML self-closing tags are expanded into explicit pairs
+    expect(out).toContain('<p><a id="page_14"></a>First paragraph text.</p>');
+    expect(out).toContain('<p><a id="page_15"></a>Second paragraph text.</p>');
+    expect(out).toContain('<p><A ID="page_16"></A>Uppercase anchor.</p>');
+    expect(out).toContain(
+      '<p><span id="s1"></span><em></em>Normal text<br/><hr/><img src="cover.jpg"/></p>',
+    );
+    expect(out).toContain('<p><a id="after-svg"></a>After SVG.</p>');
+
+    // Preserved untouched
+    expect(out).toContain('<?xml version="1.0" encoding="utf-8"?>');
+    expect(out).toContain('<!-- <a id="in-comment"/> -->');
+    expect(out).toContain('<![CDATA[<a id="in-cdata"/>]]>');
+    expect(out).toContain('<p><a title="a/>b" href="chap2.xhtml">Link</a></p>');
+    expect(out).toContain(
+      '<svg xmlns="http://www.w3.org/2000/svg"><a xlink:href="x"/><path d="M0 0"/></svg>',
+    );
+    expect(out).toContain("<math><mi/><mo>+</mo></math>");
+  });
+
+  it("sanitizeEpubXhtml expands self-closing anchor tags before sanitization", () => {
+    const raw =
+      '<html><body><p><a id="page_42"/>Layla\'s place is a one-story house.</p></body></html>';
+    const result = sanitizeEpubXhtml(raw);
+    expect(result.html).toContain(
+      '<p><a id="page_42"></a>Layla\'s place is a one-story house.</p>',
+    );
+  });
+
+  it("presentation CSS applies accent color only to links with href, not bare anchor targets", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub2-minimal.epub"));
+
+    let lastCss = "";
+    const internal = engine as unknown as {
+      foliateView: { setStyles: (css: string) => void } | null;
+    };
+    internal.foliateView = {
+      setStyles: (css) => {
+        lastCss = css;
+      },
+    };
+
+    await engine.applyPresentation({ theme: "warm-paper" });
+    expect(lastCss).toContain(
+      "body a[href], body a:link, body a:visited { color: #2E5E73 !important; }",
+    );
+    expect(lastCss).not.toContain("body a, body a:link");
+
+    await engine.close();
   });
 });

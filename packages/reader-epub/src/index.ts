@@ -18,6 +18,7 @@ export {
   type EpubMetadata,
   type EpubSpineItem,
   type EpubTocEntry,
+  expandXmlSelfClosingTags,
   extractTextQuote,
   loadValidatedEpubArchive,
   type SanitizedXhtmlResult,

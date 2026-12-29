@@ -358,7 +358,7 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
     rules.push(
       `body p, body div, body span, body li, body blockquote, body section, body article, body h1, body h2, body h3, body h4, body h5, body h6, body dt, body dd, body figcaption, body td, body th { color: ${palette.ink} !important; background-color: transparent !important; }`,
       `body code, body pre, body kbd, body samp { color: ${palette.ink} !important; background-color: ${codeBg} !important; }`,
-      `body a, body a:link, body a:visited { color: ${palette.accent} !important; }`,
+      `body a[href], body a:link, body a:visited { color: ${palette.accent} !important; }`,
     );
   }
   if (safeFont && fontFallback) {
