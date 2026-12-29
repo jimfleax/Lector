@@ -11,7 +11,7 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useState } from "react";
 import type { AiStructuredError } from "@/ai/api.js";
 import {
   TRANSLATE_LANGUAGE_OPTIONS,
@@ -21,6 +21,12 @@ import {
 import type { PendingAiConsent } from "@/ai/useAi.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "@/components/ui/context-menu.js";
 import {
   Select,
   SelectContent,
@@ -131,7 +137,10 @@ function AiProseContent({ text }: { readonly text: string }) {
     return `${base}#${count}`;
   };
   return (
-    <div className="flex flex-col gap-3 text-[0.9375rem] leading-[1.65] text-[var(--reader-ink)]">
+    <div
+      data-selectable="true"
+      className="flex select-text flex-col gap-3 text-[0.9375rem] leading-[1.65] text-[var(--reader-ink)]"
+    >
       {blocks.map((block) => {
         if (block.kind === "heading") {
           return (
@@ -178,6 +187,7 @@ export function ReaderLookupPanelBody({
   readonly lookup: ReaderLookupState;
   readonly themeVars?: ReaderThemeCssProperties | undefined;
 }) {
+  const { openContextMenu } = useContextMenu();
   const [copied, setCopied] = useState(false);
 
   const hasSelection = lookup.selectedText !== null && lookup.selectedText.trim() !== "";
@@ -192,15 +202,85 @@ export function ReaderLookupPanelBody({
     const text = lookup.result.outputText;
     if (lookup.onCopyOutput) {
       lookup.onCopyOutput(text);
-    } else if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(text).catch(() => {});
+    } else {
+      void copyTextToClipboard(text);
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
 
+  const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    if (shouldAllowNativeContextMenu(event.target)) {
+      return;
+    }
+    const outputText = lookup.result?.outputText ?? lookup.streamingText ?? "";
+    const items: ContextMenuItemDef[] = [];
+    if (outputText.trim() !== "") {
+      items.push({
+        kind: "action",
+        id: "lookup-copy-output",
+        label: "Copy output",
+        icon: <Copy className="size-4" strokeWidth={1.9} />,
+        onSelect: () => {
+          if (lookup.onCopyOutput) {
+            lookup.onCopyOutput(outputText);
+          } else {
+            void copyTextToClipboard(outputText);
+          }
+        },
+      });
+    }
+    if (lookup.onSaveWord && hasSelection && lookup.selectedText !== null) {
+      const term = lookup.selectedText;
+      const aiDef = lookup.result?.task === "define" ? lookup.result.outputText : undefined;
+      items.push({
+        kind: "action",
+        id: "lookup-save-vocabulary",
+        label: "Save to vocabulary",
+        icon: <BookmarkPlus className="size-4" strokeWidth={1.9} />,
+        onSelect: () => lookup.onSaveWord?.(term, aiDef),
+      });
+    }
+    if (lookup.onRetry) {
+      items.push({
+        kind: "action",
+        id: "lookup-retry",
+        label: "Retry",
+        icon: <RotateCcw className="size-4" strokeWidth={1.9} />,
+        onSelect: lookup.onRetry,
+      });
+    }
+    items.push({
+      kind: "submenu",
+      id: "lookup-task-submenu",
+      label: "Task",
+      icon: <Sparkles className="size-4" strokeWidth={1.9} />,
+      disabled: lookup.loading,
+      items: LOOKUP_TASKS.map((task) => ({
+        kind: "action" as const,
+        id: `lookup-task-${task.id}`,
+        label: task.label,
+        checked: lookup.activeTask === task.id,
+        onSelect: () => lookup.onSelectTask(task.id),
+      })),
+    });
+    items.push({
+      kind: "action",
+      id: "lookup-toggle-auto",
+      label: "Auto-lookup on select",
+      icon: <Sparkles className="size-4" strokeWidth={1.9} />,
+      checked: lookup.autoLookup,
+      onSelect: () => lookup.onChangeAutoLookup(!lookup.autoLookup),
+    });
+    openContextMenu(event, { items, label: "Lookup actions" });
+  };
+
   return (
-    <div className="flex h-full flex-col gap-4 font-sans text-[var(--reader-ink)]">
+    // biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu handler for lookup sidebar
+    <div
+      onContextMenu={handleContextMenu}
+      className="flex h-full flex-col gap-4 font-sans text-[var(--reader-ink)]"
+    >
       {/* Auto-lookup preference toggle */}
       <div className="flex items-center justify-between gap-3 rounded-[12px] bg-[var(--reader-surface)] px-3 py-2.5">
         <div className="flex flex-col gap-0.5">
@@ -224,7 +304,10 @@ export function ReaderLookupPanelBody({
       {/* Selected excerpt + task controls */}
       {hasSelection && lookup.selectedText !== null ? (
         <div className="flex flex-col gap-3">
-          <blockquote className="m-0 border-l-2 border-[var(--reader-accent)]/60 pl-3 font-display text-[1.0625rem] italic leading-snug text-[var(--reader-ink)]">
+          <blockquote
+            data-selectable="true"
+            className="m-0 select-text border-l-2 border-[var(--reader-accent)]/60 pl-3 font-display text-[1.0625rem] italic leading-snug text-[var(--reader-ink)]"
+          >
             {truncateSelectionQuote(lookup.selectedText, 240)}
           </blockquote>
 

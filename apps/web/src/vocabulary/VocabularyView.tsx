@@ -1,9 +1,15 @@
 import type { VocabReviewStatus, VocabularyEntry } from "@lector/contracts";
 import { MAX_VOCAB_NOTE_LENGTH, VOCAB_REVIEW_STATUSES } from "@lector/domain";
-import { BookMarked, Pencil, RefreshCw, Search, Trash2 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { BookMarked, Copy, Pencil, RefreshCw, Search, Tag, Trash2 } from "lucide-react";
+import { type FormEvent, type MouseEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { Input } from "../components/ui/input.js";
 import { Reveal } from "../components/ui/motion-primitives.js";
 import {
@@ -35,8 +41,91 @@ export function VocabularyView(props: VocabularyViewProps) {
   });
   const vocabulary = externalVocabulary ?? internalVocabulary;
 
+  const { openContextMenu } = useContextMenu();
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
+
+  const handleVocabContextMenu = (event: MouseEvent<HTMLElement>, entry: VocabularyEntry) => {
+    if (shouldAllowNativeContextMenu(event.target)) {
+      return;
+    }
+    const items: ContextMenuItemDef[] = [
+      {
+        kind: "action",
+        id: `vocab-edit-note-${entry.publicId}`,
+        label: "Edit note",
+        icon: <Pencil className="size-4" strokeWidth={1.9} />,
+        disabled: vocabulary.busy,
+        onSelect: () => handleStartEditNote(entry),
+      },
+      {
+        kind: "action",
+        id: `vocab-copy-term-${entry.publicId}`,
+        label: "Copy term",
+        icon: <Copy className="size-4" strokeWidth={1.9} />,
+        onSelect: () => {
+          void copyTextToClipboard(entry.term);
+        },
+      },
+      ...(entry.context
+        ? [
+            {
+              kind: "action" as const,
+              id: `vocab-copy-context-${entry.publicId}`,
+              label: "Copy context",
+              icon: <Copy className="size-4" strokeWidth={1.9} />,
+              onSelect: () => {
+                if (entry.context) {
+                  void copyTextToClipboard(entry.context);
+                }
+              },
+            },
+          ]
+        : []),
+      ...(entry.aiDefinition
+        ? [
+            {
+              kind: "action" as const,
+              id: `vocab-copy-definition-${entry.publicId}`,
+              label: "Copy AI definition",
+              icon: <Copy className="size-4" strokeWidth={1.9} />,
+              onSelect: () => {
+                if (entry.aiDefinition) {
+                  void copyTextToClipboard(entry.aiDefinition);
+                }
+              },
+            },
+          ]
+        : []),
+      {
+        kind: "submenu",
+        id: `vocab-status-${entry.publicId}`,
+        label: "Set status",
+        icon: <Tag className="size-4" strokeWidth={1.9} />,
+        disabled: vocabulary.busy,
+        items: VOCAB_REVIEW_STATUSES.map((status) => ({
+          kind: "action" as const,
+          id: `vocab-status-${entry.publicId}-${status}`,
+          label: status.charAt(0).toUpperCase() + status.slice(1),
+          checked: entry.reviewStatus === status,
+          onSelect: () => handleToggleStatus(entry, status),
+        })),
+      },
+      { kind: "separator", id: `vocab-sep-${entry.publicId}` },
+      {
+        kind: "action",
+        id: `vocab-delete-${entry.publicId}`,
+        label: "Delete",
+        icon: <Trash2 className="size-4" strokeWidth={1.9} />,
+        destructive: true,
+        disabled: vocabulary.busy,
+        onSelect: () => {
+          void vocabulary.deleteEntry(entry.publicId);
+        },
+      },
+    ];
+    openContextMenu(event, { items, label: "Vocabulary actions" });
+  };
 
   const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -235,10 +324,16 @@ export function VocabularyView(props: VocabularyViewProps) {
                   yOffset={8}
                   className="h-full"
                 >
-                  <article className="flex h-full flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] px-5 py-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:px-6 sm:py-6">
+                  <article
+                    onContextMenu={(event) => handleVocabContextMenu(event, entry)}
+                    className="flex h-full flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] px-5 py-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:px-6 sm:py-6"
+                  >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div className="flex flex-wrap items-baseline gap-2.5">
-                        <strong className="font-serif text-[1.5rem] font-medium leading-[1.2] tracking-[-0.01em] text-[var(--foreground)]">
+                        <strong
+                          data-selectable="true"
+                          className="select-text font-serif text-[1.5rem] font-medium leading-[1.2] tracking-[-0.01em] text-[var(--foreground)]"
+                        >
                           {entry.term}
                         </strong>
                         {entry.language && (
@@ -255,7 +350,10 @@ export function VocabularyView(props: VocabularyViewProps) {
                     </div>
 
                     {entry.context && (
-                      <blockquote className="m-0 border-l-2 border-[var(--ns-accent)]/35 pl-3.5 font-serif text-[1.0625rem] italic leading-[1.55] text-[var(--foreground)]/85">
+                      <blockquote
+                        data-selectable="true"
+                        className="m-0 select-text border-l-2 border-[var(--ns-accent)]/35 pl-3.5 font-serif text-[1.0625rem] italic leading-[1.55] text-[var(--foreground)]/85"
+                      >
                         {entry.context}
                       </blockquote>
                     )}
@@ -263,7 +361,10 @@ export function VocabularyView(props: VocabularyViewProps) {
                     {entry.aiDefinition && (
                       <div className="flex flex-col gap-1.5 rounded-[12px] bg-[var(--background)]/75 px-3.5 py-3 dark:bg-[var(--background)]/45">
                         <Badge variant="warning">AI definition (unverified)</Badge>
-                        <p className="m-0 font-sans text-[0.875rem] leading-[1.55] text-[var(--muted-foreground)]">
+                        <p
+                          data-selectable="true"
+                          className="m-0 select-text font-sans text-[0.875rem] leading-[1.55] text-[var(--muted-foreground)]"
+                        >
                           {entry.aiDefinition}
                         </p>
                       </div>
@@ -316,7 +417,10 @@ export function VocabularyView(props: VocabularyViewProps) {
                     ) : (
                       <div className="flex flex-col items-start gap-2">
                         {entry.note && (
-                          <p className="m-0 font-sans text-[0.875rem] leading-[1.55] text-[var(--foreground)]/90">
+                          <p
+                            data-selectable="true"
+                            className="m-0 select-text font-sans text-[0.875rem] leading-[1.55] text-[var(--foreground)]/90"
+                          >
                             {entry.note}
                           </p>
                         )}

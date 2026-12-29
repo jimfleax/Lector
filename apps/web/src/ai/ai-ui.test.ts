@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { clearAccountSwrCache, readSwrCache, writeSwrCache } from "../lib/swr-cache.js";
 import { AiConsentDialog, AiConsentDialogBody } from "./AiConsentDialog.js";
 import { AiResultPanel } from "./AiResultPanel.js";
@@ -463,19 +464,25 @@ describe("useAi / createAiController", () => {
 describe("AI UI components", () => {
   it("AiResultPanel escapes HTML/script payloads as plain text and shows cache badge", () => {
     const html = renderToStaticMarkup(
-      createElement(AiResultPanel, {
-        result: makeResponse({
-          outputText: "<script>alert(1)</script>",
-          cacheTier: "client_idb",
-          cacheHit: true,
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(AiResultPanel, {
+          result: makeResponse({
+            outputText: "<script>alert(1)</script>",
+            cacheTier: "client_idb",
+            cacheHit: true,
+          }),
+          onSaveToVocabulary: () => {},
+          onClose: () => {},
         }),
-        onSaveToVocabulary: () => {},
-        onClose: () => {},
-      }),
+      ),
     );
 
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain('data-selectable="true"');
+    expect(html).toContain("select-text");
     expect(html).toContain("local cache");
     expect(html).toContain("Save to vocabulary");
     expect(html).toContain("Close");

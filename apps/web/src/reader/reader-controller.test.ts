@@ -6,6 +6,7 @@ import { textCapabilities } from "@lector/reader-text";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { createSessionFileStore } from "../library/session-file-store.js";
 import { ReaderSettingsPanel } from "./ReaderSettingsPanel.js";
 import { ReaderShell } from "./ReaderShell.js";
@@ -88,37 +89,41 @@ describe("resolveSessionBookFile & missing-file prompt", () => {
     };
 
     const html = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book,
-        api,
-        fileStore: store,
-        onBack: () => {},
-        controller: {
-          status: "missing_file",
-          missingFile: true,
-          downloadProgress: null,
-          capabilities: EMPTY_CAPABILITIES,
-          controls: deriveControlVisibility(EMPTY_CAPABILITIES),
-          locator: null,
-          progress: 0,
-          toc: [],
-          selection: null,
-          presentation: {},
-          zoom: { mode: "fit-width" },
-          errorMessage: null,
-          mountRef: () => {},
-          open: async () => {},
-          close: async () => {},
-          cancelDownload: () => {},
-          reselectFile: async () => {},
-          goTo: async () => {},
-          applyPresentation: async () => {},
-          setZoom: async () => {},
-          stepPage: async () => {},
-          clearSelection: () => {},
-          applyDecorations: async () => {},
-        },
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book,
+          api,
+          fileStore: store,
+          onBack: () => {},
+          controller: {
+            status: "missing_file",
+            missingFile: true,
+            downloadProgress: null,
+            capabilities: EMPTY_CAPABILITIES,
+            controls: deriveControlVisibility(EMPTY_CAPABILITIES),
+            locator: null,
+            progress: 0,
+            toc: [],
+            selection: null,
+            presentation: {},
+            zoom: { mode: "fit-width" },
+            errorMessage: null,
+            mountRef: () => {},
+            open: async () => {},
+            close: async () => {},
+            cancelDownload: () => {},
+            reselectFile: async () => {},
+            goTo: async () => {},
+            applyPresentation: async () => {},
+            setZoom: async () => {},
+            stepPage: async () => {},
+            clearSelection: () => {},
+            applyDecorations: async () => {},
+          },
+        }),
+      ),
     );
 
     expect(html).toContain("Re-select local book file");
@@ -453,55 +458,62 @@ describe("ReaderShell v2 Reading Studio chrome", () => {
     };
 
     const html = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book,
-        api,
-        fileStore: store,
-        onBack: () => {},
-        controller: {
-          status: "ready",
-          missingFile: false,
-          capabilities: epubCapabilities,
-          controls: deriveControlVisibility(epubCapabilities),
-          locator: {
-            format: "epub",
-            engine: "reader-epub",
-            native: { kind: "epub", href: "ch1.xhtml", progression: 0.42 },
-            progression: 0.42,
-          },
-          progress: 0.42,
-          toc: [
-            {
-              id: "ch1",
-              label: "Book I",
-              anchor: {
-                format: "epub",
-                version: 1,
-                payload: { kind: "epub", href: "ch1.xhtml", progression: 0 },
-              },
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book,
+          api,
+          fileStore: store,
+          onBack: () => {},
+          controller: {
+            status: "ready",
+            missingFile: false,
+            capabilities: epubCapabilities,
+            controls: deriveControlVisibility(epubCapabilities),
+            locator: {
+              format: "epub",
+              engine: "reader-epub",
+              native: { kind: "epub", href: "ch1.xhtml", progression: 0.42 },
+              progression: 0.42,
             },
-          ],
-          selection: null,
-          presentation: { layout: "paginated", theme: "warm-paper", fontSize: 18 },
-          zoom: { mode: "fit-width" },
-          errorMessage: null,
-          downloadProgress: null,
-          cancelDownload: () => {},
-          mountRef: () => {},
-          open: async () => {},
-          close: async () => {},
-          reselectFile: async () => {},
-          goTo: async () => {},
-          applyPresentation: async () => {},
-          setZoom: async () => {},
-          stepPage: async () => {},
-          clearSelection: () => {},
-          applyDecorations: async () => {},
-        },
-        onRequestAi: () => {},
-        onSaveReview: () => {},
-      }),
+            progress: 0.42,
+            toc: [
+              {
+                id: "ch1",
+                label: "Book I",
+                anchor: {
+                  format: "epub",
+                  version: 1,
+                  payload: { kind: "epub", href: "ch1.xhtml", progression: 0 },
+                },
+              },
+            ],
+            selection: null,
+            presentation: { layout: "paginated", theme: "warm-paper", fontSize: 18 },
+            zoom: { mode: "fit-width" },
+            errorMessage: null,
+            downloadProgress: null,
+            cancelDownload: () => {},
+            mountRef: () => {},
+            open: async () => {},
+            close: async () => {},
+            reselectFile: async () => {},
+            goTo: async () => {},
+            applyPresentation: async () => {},
+            setZoom: async () => {},
+            stepPage: async () => {},
+            clearSelection: () => {},
+            applyDecorations: async () => {},
+          },
+          onRequestAi: () => {},
+          onSaveReview: () => {},
+        }),
+      ),
     );
+
+    expect(html).toContain('data-selectable="true"');
+    expect(html).toContain("select-text");
 
     expect(html).toContain('data-slot="reader-top-bar"');
     expect(html).toContain('data-slot="reader-bottom-bar"');

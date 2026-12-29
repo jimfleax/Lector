@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { computeFloatingStripPosition } from "../annotations/SelectionPopover.js";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { ReaderLookupSidebar } from "./ReaderLookupSidebar.js";
 import {
   buildQuickSaveVocabPayload,
@@ -45,47 +46,53 @@ describe("computeFloatingStripPosition", () => {
 describe("ReaderLookupSidebar", () => {
   it("renders unified panel tabs, auto-lookup toggle, structured prose, and save word CTA", () => {
     const html = renderToStaticMarkup(
-      createElement(ReaderLookupSidebar, {
-        open: true,
-        activeTab: "lookup",
-        onChangeTab: () => {},
-        onClose: () => {},
-        showLookupTab: true,
-        showAnnotationsTab: true,
-        showReviewTab: true,
-        lookup: {
-          selectedText: "ephemeral",
-          activeTask: "define",
-          translateLanguage: "fr",
-          result: {
-            requestId: "00000000-0000-4000-8000-000000000001",
-            task: "define",
-            outputText: "### Definition\nLasting for a very short time.\n\n- Brief\n- Fleeting",
-            cacheScope: "shared_public",
-            cacheTier: "server_shared",
-            cacheHit: true,
-            modelId: "test-model",
-            providerSlug: "test-provider",
-            retentionClass: "safety_only_disclosed",
-            remainingDailyForTask: 14,
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderLookupSidebar, {
+          open: true,
+          activeTab: "lookup",
+          onChangeTab: () => {},
+          onClose: () => {},
+          showLookupTab: true,
+          showAnnotationsTab: true,
+          showReviewTab: true,
+          lookup: {
+            selectedText: "ephemeral",
+            activeTask: "define",
+            translateLanguage: "fr",
+            result: {
+              requestId: "00000000-0000-4000-8000-000000000001",
+              task: "define",
+              outputText: "### Definition\nLasting for a very short time.\n\n- Brief\n- Fleeting",
+              cacheScope: "shared_public",
+              cacheTier: "server_shared",
+              cacheHit: true,
+              modelId: "test-model",
+              providerSlug: "test-provider",
+              retentionClass: "safety_only_disclosed",
+              remainingDailyForTask: 14,
+            },
+            error: null,
+            loading: false,
+            pendingConsent: null,
+            acceptedConsentVersion: "2026-12-v1",
+            autoLookup: true,
+            onChangeAutoLookup: () => {},
+            onSelectTask: () => {},
+            onChangeTranslateLanguage: () => {},
+            onConfirmConsent: () => {},
+            onCancelConsent: () => {},
+            onRevokeConsent: () => {},
+            onSaveWord: () => {},
           },
-          error: null,
-          loading: false,
-          pendingConsent: null,
-          acceptedConsentVersion: "2026-12-v1",
-          autoLookup: true,
-          onChangeAutoLookup: () => {},
-          onSelectTask: () => {},
-          onChangeTranslateLanguage: () => {},
-          onConfirmConsent: () => {},
-          onCancelConsent: () => {},
-          onRevokeConsent: () => {},
-          onSaveWord: () => {},
-        },
-      }),
+        }),
+      ),
     );
 
     expect(html).toContain('aria-label="Lookup sidebar"');
+    expect(html).toContain('data-selectable="true"');
+    expect(html).toContain("select-text");
     expect(html).toContain('data-slot="toggle-group"');
     expect(html).toContain('data-slot="tabs"');
     expect(html).toContain('data-slot="tabs-list"');

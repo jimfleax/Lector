@@ -2,6 +2,7 @@ import type { AnnotationRecord } from "@lector/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { AnnotationPanel } from "./AnnotationPanel.js";
 import { AnnotationsReviewView } from "./AnnotationsReviewView.js";
 import { SelectionPopover } from "./SelectionPopover.js";
@@ -286,23 +287,29 @@ describe("AnnotationPanel", () => {
     });
 
     const html = renderToStaticMarkup(
-      createElement(AnnotationPanel, {
-        items: [resolved, unresolved],
-        loading: false,
-        busy: false,
-        errorMessage: "Sync warning",
-        nextCursor: "next-cursor",
-        onRefresh: () => {},
-        onLoadMore: () => {},
-        onJumpToAnchor: () => {},
-        onUpdateNote: () => {},
-        onDelete: () => {},
-        onRepairAnchor: () => {},
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(AnnotationPanel, {
+          items: [resolved, unresolved],
+          loading: false,
+          busy: false,
+          errorMessage: "Sync warning",
+          nextCursor: "next-cursor",
+          onRefresh: () => {},
+          onLoadMore: () => {},
+          onJumpToAnchor: () => {},
+          onUpdateNote: () => {},
+          onDelete: () => {},
+          onRepairAnchor: () => {},
+        }),
+      ),
     );
 
     expect(html).toContain("<aside");
     expect(html).toContain('aria-label="Annotations"');
+    expect(html).toContain('data-selectable="true"');
+    expect(html).toContain("select-text");
     expect(html).toContain('role="alert"');
     expect(html).toContain("Sync warning");
     expect(html).toContain("Resolved quote");
@@ -323,37 +330,41 @@ describe("AnnotationPanel", () => {
 describe("AnnotationsReviewView", () => {
   it("renders cross-book filters, unresolved badge, load-more button, and edit/delete controls", () => {
     const html = renderToStaticMarkup(
-      createElement(AnnotationsReviewView, {
-        books: [
-          { publicId: BOOK_ID_A, title: "Gitanjali" },
-          { publicId: BOOK_ID_B, title: "Discovery of India" },
-        ],
-        annotations: {
-          items: [
-            makeAnnotation({
-              publicId: ANN_ID_1,
-              bookId: BOOK_ID_A,
-              selectedText: "Sample highlight",
-              anchorState: "unresolved",
-            }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(AnnotationsReviewView, {
+          books: [
+            { publicId: BOOK_ID_A, title: "Gitanjali" },
+            { publicId: BOOK_ID_B, title: "Discovery of India" },
           ],
-          filters: { bookId: undefined, type: undefined, q: "", anchorState: undefined },
-          nextCursor: "next-page",
-          loading: false,
-          loadingMore: false,
-          busy: false,
-          errorMessage: "Load failed",
-          setFilters: () => {},
-          clearError: () => {},
-          load: async () => {},
-          loadMore: async () => {},
-          createAnnotation: async () => null,
-          updateAnnotation: async () => null,
-          deleteAnnotation: async () => false,
-        },
-        onJumpToAnchor: () => {},
-        onRepairAnchor: () => {},
-      }),
+          annotations: {
+            items: [
+              makeAnnotation({
+                publicId: ANN_ID_1,
+                bookId: BOOK_ID_A,
+                selectedText: "Sample highlight",
+                anchorState: "unresolved",
+              }),
+            ],
+            filters: { bookId: undefined, type: undefined, q: "", anchorState: undefined },
+            nextCursor: "next-page",
+            loading: false,
+            loadingMore: false,
+            busy: false,
+            errorMessage: "Load failed",
+            setFilters: () => {},
+            clearError: () => {},
+            load: async () => {},
+            loadMore: async () => {},
+            createAnnotation: async () => null,
+            updateAnnotation: async () => null,
+            deleteAnnotation: async () => false,
+          },
+          onJumpToAnchor: () => {},
+          onRepairAnchor: () => {},
+        }),
+      ),
     );
 
     expect(html).toContain('aria-label="Annotations review"');
@@ -389,24 +400,28 @@ describe("AnnotationsReviewView", () => {
 
   it("renders calm empty state when there are no matching annotations", () => {
     const html = renderToStaticMarkup(
-      createElement(AnnotationsReviewView, {
-        annotations: {
-          items: [],
-          filters: { bookId: undefined, type: undefined, q: "", anchorState: undefined },
-          nextCursor: null,
-          loading: false,
-          loadingMore: false,
-          busy: false,
-          errorMessage: null,
-          setFilters: () => {},
-          clearError: () => {},
-          load: async () => {},
-          loadMore: async () => {},
-          createAnnotation: async () => null,
-          updateAnnotation: async () => null,
-          deleteAnnotation: async () => false,
-        },
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(AnnotationsReviewView, {
+          annotations: {
+            items: [],
+            filters: { bookId: undefined, type: undefined, q: "", anchorState: undefined },
+            nextCursor: null,
+            loading: false,
+            loadingMore: false,
+            busy: false,
+            errorMessage: null,
+            setFilters: () => {},
+            clearError: () => {},
+            load: async () => {},
+            loadMore: async () => {},
+            createAnnotation: async () => null,
+            updateAnnotation: async () => null,
+            deleteAnnotation: async () => false,
+          },
+        }),
+      ),
     );
 
     expect(html).toContain("No matching annotations.");
