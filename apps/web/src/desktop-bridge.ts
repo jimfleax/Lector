@@ -2,9 +2,12 @@ import type {
   DesktopAppInfo,
   DesktopAuthStorageStatus,
   DesktopDeleteBookRequest,
+  DesktopImportBookBytesRequest,
   DesktopImportBookRequest,
   DesktopLibraryBook,
+  DesktopLibraryInfo,
   DesktopOAuthStartResult,
+  DesktopOpenFolderRequest,
   DesktopReadBookRequest,
 } from "@lector/contracts";
 
@@ -17,6 +20,8 @@ export interface DesktopBookContent {
   readonly originalFilename: string;
   readonly format: "txt" | "epub" | "pdf" | "html";
   readonly content: string;
+  readonly encoding?: "utf8" | "base64";
+  readonly contentBase64?: string;
 }
 
 export interface DesktopSessionStatus {
@@ -24,17 +29,29 @@ export interface DesktopSessionStatus {
 }
 
 export interface LectorDesktopBridge {
+  readonly isElectron?: boolean;
   getAppInfo(): Promise<DesktopIpcResult<DesktopAppInfo>>;
   listBooks(): Promise<DesktopIpcResult<DesktopLibraryBook[]>>;
   importBook(
     request?: DesktopImportBookRequest,
   ): Promise<DesktopIpcResult<DesktopLibraryBook | null>>;
+  importBookBytes?(
+    request: DesktopImportBookBytesRequest,
+  ): Promise<DesktopIpcResult<DesktopLibraryBook>>;
+  getLibraryInfo?(): Promise<DesktopIpcResult<DesktopLibraryInfo>>;
+  openFolder?(request?: DesktopOpenFolderRequest): Promise<DesktopIpcResult<{ opened: boolean }>>;
   readBook(request: DesktopReadBookRequest): Promise<DesktopIpcResult<DesktopBookContent>>;
   deleteBook(request: DesktopDeleteBookRequest): Promise<DesktopIpcResult<{ deleted: boolean }>>;
   getAuthStorageStatus(): Promise<DesktopIpcResult<DesktopAuthStorageStatus>>;
   startOAuth(): Promise<DesktopIpcResult<DesktopOAuthStartResult>>;
   getSessionStatus(): Promise<DesktopIpcResult<DesktopSessionStatus>>;
   signOut(): Promise<DesktopIpcResult<{ signedOut: boolean }>>;
+  minimizeWindow?(): Promise<DesktopIpcResult<void> | void>;
+  maximizeWindow?(): Promise<DesktopIpcResult<{ isMaximized: boolean }> | void>;
+  closeWindow?(): Promise<DesktopIpcResult<void> | void>;
+  reloadWindow?(): Promise<DesktopIpcResult<void> | void>;
+  isMaximized?(): Promise<DesktopIpcResult<{ isMaximized: boolean }>>;
+  onMaximizedChange?(cb: (isMaximized: boolean) => void): () => void;
 }
 
 interface WindowWithDesktopBridge {

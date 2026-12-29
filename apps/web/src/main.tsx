@@ -9,6 +9,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.js";
 import { migrateLegacyHashIfNeeded } from "./router.js";
+import { DesktopTitleBar } from "./shell/DesktopTitleBar.js";
 
 migrateLegacyHashIfNeeded();
 
@@ -19,6 +20,7 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
+    <DesktopTitleBar />
     <App />
   </StrictMode>,
 );

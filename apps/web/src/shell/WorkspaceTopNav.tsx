@@ -36,7 +36,7 @@ export function WorkspaceTopNav({
 }: WorkspaceTopNavProps) {
   return (
     <header
-      className="pt-safe sticky top-0 z-40 flex min-h-[calc(4rem+env(safe-area-inset-top))] w-full items-center justify-between gap-4 box-border bg-[var(--background)]/92 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-md sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] lg:pr-[max(52px,env(safe-area-inset-right))] lg:pl-[max(52px,env(safe-area-inset-left))]"
+      className="pt-safe sticky top-[var(--desktop-titlebar-h,0px)] z-40 flex min-h-[calc(4rem+env(safe-area-inset-top))] w-full items-center justify-between gap-4 box-border bg-[var(--background)]/92 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-md sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] lg:pr-[max(52px,env(safe-area-inset-right))] lg:pl-[max(52px,env(safe-area-inset-left))]"
       style={{
         borderBottom: "1px solid var(--border)",
       }}
