@@ -1,7 +1,7 @@
-import type { ActivityStatsSummary, GoalProgressItem } from "@lector/contracts";
+import type { ActivityStatsSummary, BookRecord, GoalProgressItem } from "@lector/contracts";
 import { READING_ESTIMATION_METHOD } from "@lector/domain";
 import { Clock, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -18,6 +18,11 @@ import {
 } from "../components/ui/table.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
+import {
+  readAllBookReadingSpeeds,
+  readGlobalReadingSpeedWpm,
+} from "../reader/reading-speed-store.js";
+import { type BookReadingSpeedEntry, ReadingSpeedCard } from "./ReadingSpeedCard.js";
 import type { ActivityApiClient } from "./api.js";
 import { type UseActivityResult, useActivity } from "./useActivity.js";
 
@@ -26,6 +31,12 @@ export interface ActivityViewProps {
   readonly autoLoad?: boolean;
   /** Optional externally-managed hook result for tests or custom shells. */
   readonly activity?: UseActivityResult;
+  /** Optional account ID for reading locally cached speed snapshots. */
+  readonly accountId?: string | null | undefined;
+  /** Optional synced global reading speed (WPM) from the authenticated user profile. */
+  readonly globalReadingSpeedWpm?: number | null | undefined;
+  /** Optional library books used to label per-book reading speed rows. */
+  readonly books?: readonly BookRecord[] | undefined;
 }
 
 export function formatDurationMs(durationMs: number): string {
@@ -283,12 +294,48 @@ function getGoalProgressEntries(
 }
 
 export function ActivityView(props: ActivityViewProps) {
-  const { api, autoLoad = false, activity: externalActivity } = props;
+  const {
+    api,
+    autoLoad = false,
+    activity: externalActivity,
+    accountId = null,
+    globalReadingSpeedWpm,
+    books,
+  } = props;
   const internalActivity = useActivity(api, {
     autoLoad: externalActivity ? false : autoLoad,
   });
   const activity = externalActivity ?? internalActivity;
   const { summary, sessions, loading, errorMessage } = activity;
+
+  const { resolvedGlobalWpm, bookSpeedEntries } = useMemo(() => {
+    const localGlobal = readGlobalReadingSpeedWpm(accountId);
+    const localBooks = readAllBookReadingSpeeds(accountId);
+    const bookMetaById = new Map<string, { title: string; format?: string }>();
+    for (const book of books ?? []) {
+      bookMetaById.set(book.publicId, { title: book.title, format: book.format });
+    }
+    for (const item of summary?.bookBreakdown ?? []) {
+      if (!bookMetaById.has(item.bookId)) {
+        bookMetaById.set(item.bookId, { title: item.title, format: item.format });
+      }
+    }
+    const entries: BookReadingSpeedEntry[] = Object.entries(localBooks).map(
+      ([bookId, snapshot]) => {
+        const meta = bookMetaById.get(bookId);
+        return {
+          bookId,
+          title: meta?.title ?? bookId,
+          format: meta?.format,
+          snapshot,
+        };
+      },
+    );
+    return {
+      resolvedGlobalWpm: globalReadingSpeedWpm ?? localGlobal ?? null,
+      bookSpeedEntries: entries,
+    };
+  }, [accountId, books, globalReadingSpeedWpm, summary?.bookBreakdown]);
 
   const hasSessions = summary !== null && summary.totalSessions > 0;
   const goalEntries = hasSessions ? getGoalProgressEntries(summary.goalProgress) : [];
@@ -363,18 +410,21 @@ export function ActivityView(props: ActivityViewProps) {
           <Skeleton className="h-[260px] w-full rounded-[20px]" />
         </div>
       ) : !hasSessions ? (
-        <Reveal duration={0.34} yOffset={6}>
-          <div className="flex flex-col items-start gap-2 rounded-[20px] bg-[var(--surface-soft)] p-8 sm:p-10">
-            <Clock className="size-5 text-[var(--muted-foreground)]" aria-hidden="true" />
-            <p className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
-              No active reading sessions recorded yet.
-            </p>
-            <p className="m-0 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
-              Open a book from your library and turn a few pages to start tracking real reading
-              time.
-            </p>
-          </div>
-        </Reveal>
+        <div className="flex flex-col gap-6 sm:gap-8">
+          <Reveal duration={0.34} yOffset={6}>
+            <div className="flex flex-col items-start gap-2 rounded-[20px] bg-[var(--surface-soft)] p-8 sm:p-10">
+              <Clock className="size-5 text-[var(--muted-foreground)]" aria-hidden="true" />
+              <p className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
+                No active reading sessions recorded yet.
+              </p>
+              <p className="m-0 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+                Open a book from your library and turn a few pages to start tracking real reading
+                time.
+              </p>
+            </div>
+          </Reveal>
+          <ReadingSpeedCard globalWpm={resolvedGlobalWpm} books={bookSpeedEntries} />
+        </div>
       ) : (
         <StaggerList className="flex flex-col gap-8 sm:gap-10" staggerDelay={0.04}>
           <StaggerItem>
@@ -471,6 +521,10 @@ export function ActivityView(props: ActivityViewProps) {
                 </dd>
               </div>
             </dl>
+          </StaggerItem>
+
+          <StaggerItem>
+            <ReadingSpeedCard globalWpm={resolvedGlobalWpm} books={bookSpeedEntries} />
           </StaggerItem>
 
           {goalEntries.length > 0 && (

@@ -125,6 +125,13 @@ export function readBookReadingSpeed(
   return state.books[bookId] ?? null;
 }
 
+export function readAllBookReadingSpeeds(
+  accountId?: string | null,
+  storage: Storage | null = getSafeStorage(),
+): Record<string, ReadingSpeedSnapshot> {
+  return { ...readState(accountId, storage).books };
+}
+
 export function writeBookReadingSpeed(
   bookId: string,
   snapshot: ReadingSpeedSnapshot,

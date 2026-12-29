@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  clearBookReadingSpeed,
   clearAllReadingSpeed,
+  clearBookReadingSpeed,
+  readAllBookReadingSpeeds,
   readBookReadingSpeed,
   readGlobalReadingSpeedWpm,
   writeBookReadingSpeed,
@@ -68,5 +69,32 @@ describe("reading-speed-store", () => {
     storage.setItem("lector:reading-speed:v1:acct-a", "{not-valid-json");
     expect(readBookReadingSpeed("book-1", "acct-a", storage)).toBeNull();
     expect(readGlobalReadingSpeedWpm("acct-a", storage)).toBeNull();
+    expect(readAllBookReadingSpeeds("acct-a", storage)).toEqual({});
+  });
+
+  it("returns all stored per-book reading speed snapshots via readAllBookReadingSpeeds", () => {
+    const storage = createMemoryStorage();
+    const s1 = {
+      emaWpm: 252,
+      recentWpms: [248, 256],
+      sampleCount: 5,
+      globalBaselineWpm: 250,
+      updatedAt: "2026-12-29T10:00:00.000Z",
+    };
+    const s2 = {
+      emaWpm: 305,
+      recentWpms: [300, 310],
+      sampleCount: 3,
+      globalBaselineWpm: 260,
+      updatedAt: "2026-12-29T11:00:00.000Z",
+    };
+    writeBookReadingSpeed("book-1", s1, "acct-a", storage);
+    writeBookReadingSpeed("book-2", s2, "acct-a", storage);
+
+    expect(readAllBookReadingSpeeds("acct-a", storage)).toEqual({
+      "book-1": s1,
+      "book-2": s2,
+    });
+    expect(readAllBookReadingSpeeds("acct-b", storage)).toEqual({});
   });
 });

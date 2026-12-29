@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActivityTracker } from "./ActivityTracker.js";
 import { ActivityView } from "./ActivityView.js";
 import { GoalsEditor } from "./GoalsEditor.js";
+import { ReadingSpeedCard, classifyReadingPace } from "./ReadingSpeedCard.js";
 import type { ActivityApiClient } from "./api.js";
 import type { UseActivityResult } from "./useActivity.js";
 import { saveGoalsWithActivityRefresh, toSafeActivityErrorMessage } from "./useActivity.js";
@@ -520,5 +521,86 @@ describe("ActivityView & GoalsEditor", () => {
     expect(html).toContain("Invalid goal values.");
     expect(html).toContain("Save goals");
     expect(html).not.toContain("<img");
+  });
+});
+
+describe("ReadingSpeedCard", () => {
+  it("classifies reading speeds into clear human pace bands", () => {
+    expect(classifyReadingPace(160).label).toBe("Leisure");
+    expect(classifyReadingPace(238).label).toBe("Steady");
+    expect(classifyReadingPace(320).label).toBe("Brisk");
+    expect(classifyReadingPace(430).label).toBe("Rapid");
+  });
+
+  it("renders calibrated global WPM, pace gauge, and per-book breakdown without images", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReadingSpeedCard, {
+        globalWpm: 282,
+        books: [
+          {
+            bookId: BOOK_ID,
+            title: "The Analytical Engine",
+            format: "epub",
+            snapshot: {
+              emaWpm: 282.4,
+              recentWpms: [275, 280, 288, 285, 284],
+              sampleCount: 8,
+              globalBaselineWpm: 270,
+              updatedAt: ISO_NOW,
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(html).toContain('aria-label="Reading speed"');
+    expect(html).toContain("282");
+    expect(html).toContain("WPM");
+    expect(html).toContain("Calibrated");
+    expect(html).toContain("Steady");
+    expect(html).toContain("The Analytical Engine");
+    expect(html).toContain("238");
+    expect(html).toContain("tabular-nums");
+    expect(html).not.toContain("<img");
+  });
+
+  it("renders learning baseline state cleanly when no speed data exists yet", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReadingSpeedCard, {
+        globalWpm: null,
+        books: [],
+      }),
+    );
+
+    expect(html).toContain("238");
+    expect(html).toContain("Baseline");
+    expect(html).toContain("Read a few sequential pages");
+  });
+
+  it("renders ReadingSpeedCard inside ActivityView using globalReadingSpeedWpm", () => {
+    const html = renderToStaticMarkup(
+      createElement(ActivityView, {
+        api: {} as ActivityApiClient,
+        globalReadingSpeedWpm: 295,
+        activity: {
+          summary: makeSummary(),
+          goals: null,
+          sessions: [makeSession()],
+          nextCursor: null,
+          loading: false,
+          refreshing: false,
+          savingGoals: false,
+          errorMessage: null,
+          refresh: async () => {},
+          loadGoals: async () => null,
+          saveGoals: async () => null,
+          clearError: () => {},
+        },
+      }),
+    );
+
+    expect(html).toContain('aria-label="Reading speed"');
+    expect(html).toContain("295");
+    expect(html).toContain("WPM");
   });
 });

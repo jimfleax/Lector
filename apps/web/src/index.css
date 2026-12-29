@@ -263,6 +263,18 @@
     0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
+.lector-reader-shell {
+  box-shadow:
+    0 2px 12px rgba(15, 23, 42, 0.05),
+    0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.dark .lector-reader-shell {
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.32),
+    0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
 .lector-library-card {
   background-color: var(--surface-soft);
   transition: background-color 180ms ease;

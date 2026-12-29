@@ -873,9 +873,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                   className={
-                    isReading
-                      ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-                      : "flex flex-1 flex-col"
+                    isReading ? "flex min-h-0 flex-1 flex-col" : "flex flex-1 flex-col"
                   }
                 >
                   {activeBook ? (
@@ -1087,6 +1085,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         api={activityApi}
                         activity={activity}
                         autoLoad={autoLoadActivity}
+                        accountId={accountId}
+                        globalReadingSpeedWpm={user?.preferences.readingSpeedWpm ?? null}
+                        books={homeBooks}
                       />
                       <GoalsEditor
                         goals={activity.goals}

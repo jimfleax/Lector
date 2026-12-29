@@ -1988,7 +1988,7 @@ export function ReaderShell(props: ReaderShellProps) {
       className={
         prefs.readerMode
           ? "relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200"
-          : "relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[18px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200"
+          : "lector-reader-shell relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[18px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200"
       }
     >
       <a
