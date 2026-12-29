@@ -270,20 +270,31 @@ function validateText(bytes: Uint8Array): void {
   }
 }
 
+const NAMED_BASIC_ENTITIES = new Map<string, string>([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+]);
+
+const BASIC_ENTITY_RE = /&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([0-9a-fA-F]+));/g;
+
 function decodeBasicEntities(value: string): string {
   return value
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_m, code) => {
-      const n = Number(code);
-      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
-    })
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
-      const n = Number.parseInt(hex, 16);
-      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
+    .replace(BASIC_ENTITY_RE, (match, named?: string, dec?: string, hex?: string) => {
+      if (named !== undefined) {
+        return NAMED_BASIC_ENTITIES.get(named) ?? match;
+      }
+      if (dec !== undefined) {
+        const n = Number(dec);
+        return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
+      }
+      if (hex !== undefined) {
+        const n = Number.parseInt(hex, 16);
+        return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
+      }
+      return match;
     })
     .replace(/\s+/g, " ")
     .trim();
