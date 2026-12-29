@@ -10,10 +10,16 @@
     "build:preload": "tsc -p tsconfig.preload.json && node -e \"import('node:fs').then(fs=>{fs.rmSync('dist/preload/index.cjs',{force:true});fs.renameSync('dist/preload/index.js','dist/preload/index.cjs');})\"",
     "build:renderer": "pnpm --filter @lector/web exec vite build --base=./ --outDir=../desktop/dist/renderer --emptyOutDir",
     "build": "pnpm run build:main && pnpm run build:preload && pnpm run build:renderer",
+    "start": "electron .",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
     "pack:dir": "electron-builder --dir",
+    "dist:linux": "electron-builder --linux AppImage tar.gz",
+    "dist:appimage": "electron-builder --linux AppImage",
+    "dist:tar": "electron-builder --linux tar.gz",
+    "dist:win": "electron-builder --win zip",
+    "dist:mac": "electron-builder --mac zip --arm64 --x64",
     "clean": "rm -rf dist"
   },
   "dependencies": {
