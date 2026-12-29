@@ -22,6 +22,7 @@ import { z } from "zod";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toActivityStatsDto, toReadingGoalDto, toReadingSessionDto } from "./phase3-mappers.js";
 import type { ResolvedPhase3Deps } from "./runtime.js";
+import { setPrivateRevalidateHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -374,6 +375,7 @@ export function registerActivityRoutes(
       summary.bookBreakdown = result.bookBreakdown.map((item) => ({ ...item }));
     }
 
+    setPrivateRevalidateHeaders(c);
     return c.json(
       {
         data: {
@@ -400,6 +402,7 @@ export function registerActivityRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
     return c.json(
       {
         data: toReadingGoalDto(goals),

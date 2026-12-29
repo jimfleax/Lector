@@ -24,6 +24,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import type { ResolvedSyncDeps } from "./runtime.js";
+import { setNoStoreHeaders } from "./security/cache-headers.js";
 import {
   toSyncConflictDto,
   toSyncPullResponseDataDto,
@@ -323,6 +324,7 @@ export function registerSyncRoutes(
           );
 
     const requestId = resolveRequestId(c);
+    setNoStoreHeaders(c);
     return c.json(
       {
         data: toSyncPullResponseDataDto(result),
@@ -351,6 +353,7 @@ export function registerSyncRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setNoStoreHeaders(c);
     return c.json(
       {
         data: toSyncStatusDto(status),
@@ -385,6 +388,7 @@ export function registerSyncRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setNoStoreHeaders(c);
     return c.json(
       {
         data: page.items.map(toSyncConflictDto),

@@ -63,8 +63,8 @@ export function buildCorsMiddleware(allowedOrigins: readonly string[]): Middlewa
   return cors({
     origin: (origin) => (allowSet.has(origin) ? origin : null),
     credentials: true,
-    allowHeaders: ["Content-Type", "X-CSRF-Token", "X-Deletion-Resume-Token"],
-    exposeHeaders: ["X-Request-Id", "X-Export-Job-Id", "Retry-After"],
+    allowHeaders: ["Content-Type", "X-CSRF-Token", "X-Deletion-Resume-Token", "If-None-Match"],
+    exposeHeaders: ["X-Request-Id", "X-Export-Job-Id", "Retry-After", "ETag"],
     allowMethods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   });
 }

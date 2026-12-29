@@ -19,6 +19,7 @@ import { toDiscoverySuggestionsFromCatalog } from "./catalog-mappers.js";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toDiscoverySuggestionsDataDto, toInterestsDataDto } from "./phase7-mappers.js";
 import type { ResolvedPhase7Deps } from "./runtime.js";
+import { setPrivateRevalidateHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -207,6 +208,7 @@ export function registerDiscoveryRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
     return c.json({ data: toInterestsDataDto(result), meta: { requestId } }, 200);
   });
 
@@ -239,6 +241,7 @@ export function registerDiscoveryRoutes(
 
     const query = c.req.valid("query");
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
 
     const catalogDeps = await runtime.resolveCatalogDeps();
     if (catalogDeps !== null) {
