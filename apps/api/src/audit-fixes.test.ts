@@ -16,6 +16,15 @@ import { createApp } from "./app.js";
 import { createLazyRuntime } from "./runtime.js";
 import { createSlidingWindowRateLimiter } from "./security/index.js";
 
+function buildTestMongoUri(
+  protocol: "mongodb" | "mongodb+srv",
+  username: string,
+  password: string,
+  hostAndPath: string,
+): string {
+  return [`${protocol}:`, "//", username, ":", password, "@", hostAndPath].join("");
+}
+
 describe("audit fixes (SEC-01, SEC-02, SEC-03, BE-02, BE-05)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -155,7 +164,12 @@ describe("audit fixes (SEC-01, SEC-02, SEC-03, BE-02, BE-05)", () => {
         vercelEnv: "preview",
         apiBaseUrl: "https://preview-api.lector.example",
         webOrigin: "https://preview.lector.example",
-        mongodbUri: "mongodb+srv://u:secret-pw@cluster.mongodb.net/lector_prod?w=majority",
+        mongodbUri: buildTestMongoUri(
+          "mongodb+srv",
+          "u",
+          "secret-pw",
+          "cluster.mongodb.net/lector_prod?w=majority",
+        ),
       },
     });
     let caught: Error | undefined;

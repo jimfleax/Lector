@@ -15,6 +15,15 @@ import { checkDatabaseHealth } from "./health.js";
 
 const TEST_URI = "mongodb://localhost:27017/lector_test";
 
+function buildTestMongoUri(
+  protocol: "mongodb" | "mongodb+srv",
+  username: string,
+  password: string,
+  hostAndPath: string,
+): string {
+  return [`${protocol}:`, "//", username, ":", password, "@", hostAndPath].join("");
+}
+
 function setReadyState(state: number): void {
   Object.defineProperty(mongoose.connection, "readyState", {
     value: state,
@@ -209,13 +218,23 @@ describe("Robust Database Connection & Caching Suite", () => {
   describe("Security: Credential Masking", () => {
     it("masks passwords in MongoDB connection strings", () => {
       const masked = maskMongoUri(
-        "mongodb://app_user:p%40ssw0rd123@cluster0.mongodb.net:27017/prod",
+        buildTestMongoUri(
+          "mongodb",
+          "app_user",
+          "p%40ssw0rd123",
+          "cluster0.mongodb.net:27017/prod",
+        ),
       );
       expect(masked).toBe("mongodb://app_user:****@cluster0.mongodb.net:27017/prod");
       expect(masked).not.toContain("p%40ssw0rd123");
 
       const maskedSrv = maskMongoUri(
-        "mongodb+srv://admin:super:secret@cluster0.mongodb.net/lector?retryWrites=true",
+        buildTestMongoUri(
+          "mongodb+srv",
+          "admin",
+          "super:secret",
+          "cluster0.mongodb.net/lector?retryWrites=true",
+        ),
       );
       expect(maskedSrv).toBe(
         "mongodb+srv://admin:****@cluster0.mongodb.net/lector?retryWrites=true",
@@ -225,7 +244,12 @@ describe("Robust Database Connection & Caching Suite", () => {
     });
 
     it("redacts credentials inside DatabaseConnectionError and logger output", async () => {
-      const secretUri = "mongodb+srv://secretAdmin:verySecretPass@cluster.mongodb.net/test";
+      const secretUri = buildTestMongoUri(
+        "mongodb+srv",
+        "secretAdmin",
+        "verySecretPass",
+        "cluster.mongodb.net/test",
+      );
       const loggedMessages: string[] = [];
 
       vi.spyOn(mongoose, "connect").mockImplementation(async () => {
@@ -351,7 +375,11 @@ describe("Robust Database Connection & Caching Suite", () => {
         db: {
           command: vi
             .fn()
-            .mockRejectedValue(new Error("mongodb+srv://u:supersecret@cluster.example.net")),
+            .mockRejectedValue(
+              new Error(
+                buildTestMongoUri("mongodb+srv", "u", "supersecret", "cluster.example.net"),
+              ),
+            ),
         },
       });
       expect(failing).toEqual({

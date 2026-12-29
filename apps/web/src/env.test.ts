@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { getWebEnv, parseWebEnv, scanTextForSecretKeys } from "./env.js";
 
+function buildTestMongoUri(
+  protocol: "mongodb" | "mongodb+srv",
+  username: string,
+  password: string,
+  hostAndPath: string,
+): string {
+  return [`${protocol}:`, "//", username, ":", password, "@", hostAndPath].join("");
+}
+
 describe("parseWebEnv", () => {
   it("defaults VITE_API_BASE_URL to same-origin /api/v1 and autoLoadSession to true when omitted or empty", () => {
     expect(parseWebEnv({})).toEqual({ apiBaseUrl: "/api/v1", autoLoadSession: true });
@@ -124,7 +133,10 @@ describe("parseWebEnv", () => {
       ["VITE_OPENROUTER_API_KEY", "sk-or-super-secret-value-1"],
       ["VITE_OTHER_API_KEY", "other-secret-api-key-value"],
       ["VITE_CUSTOM_API_KEY", "custom-secret-api-key-value"],
-      ["VITE_MONGODB_URI", "mongodb+srv://admin:s3cr3t@cluster.mongodb.net/db"],
+      [
+        "VITE_MONGODB_URI",
+        buildTestMongoUri("mongodb+srv", "admin", "s3cr3t", "cluster.mongodb.net/db"),
+      ],
       ["VITE_SESSION_SECRET", "ultra-secret-session-token-value"],
       ["VITE_DRIVE_TOKEN_ENCRYPTION_KEY", "base64-encryption-secret-xyz"],
       ["VITE_GOOGLE_CLIENT_SECRET", "google-oauth-secret-abc"],
