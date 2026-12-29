@@ -50,6 +50,7 @@ export interface UseActivityResult {
   readonly nextCursor: string | null;
   readonly goals: ReadingGoal | null;
   readonly loading: boolean;
+  readonly refreshing?: boolean;
   readonly savingGoals: boolean;
   readonly errorMessage: string | null;
   refresh(queryOverride?: Partial<ReadingActivityQuery>): Promise<void>;
@@ -69,6 +70,7 @@ export function useActivity(
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [goals, setGoals] = useState<ReadingGoal | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [savingGoals, setSavingGoals] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const hasLoadedRef = useRef(false);
@@ -80,9 +82,12 @@ export function useActivity(
 
   const refresh = useCallback(
     async (queryOverride?: Partial<ReadingActivityQuery>) => {
-      const isSilent = hasLoadedRef.current;
-      if (!isSilent) {
+      const isInitialLoad = !hasLoadedRef.current;
+      if (isInitialLoad) {
         setLoading(true);
+        setErrorMessage(null);
+      } else {
+        setRefreshing(true);
         setErrorMessage(null);
       }
       try {
@@ -105,12 +110,12 @@ export function useActivity(
           setGoals(currentGoals);
         }
       } catch (error) {
-        if (!isSilent) {
-          setErrorMessage(toSafeActivityErrorMessage(error));
-        }
+        setErrorMessage(toSafeActivityErrorMessage(error));
       } finally {
-        if (!isSilent) {
+        if (isInitialLoad) {
           setLoading(false);
+        } else {
+          setRefreshing(false);
         }
       }
     },
@@ -170,6 +175,7 @@ export function useActivity(
     nextCursor,
     goals,
     loading,
+    refreshing,
     savingGoals,
     errorMessage,
     refresh,

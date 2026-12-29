@@ -30,6 +30,7 @@ export interface UseVocabularyResult {
   readonly bookId?: string | undefined;
   readonly nextCursor: string | null;
   readonly loading: boolean;
+  readonly refreshing?: boolean;
   readonly busy: boolean;
   readonly errorMessage: string | null;
   readonly conflict: boolean;
@@ -155,6 +156,7 @@ export function useVocabulary(
   const [bookId, setBookId] = useState<string | undefined>(initialBookId);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -178,9 +180,13 @@ export function useVocabulary(
         reviewStatus: "reviewStatus" in overrides ? overrides.reviewStatus : reviewStatus,
         bookId: "bookId" in overrides ? overrides.bookId : bookId,
       };
-      const isSilent = Object.keys(overrides).length === 0 && hasLoadedRef.current;
-      if (!isSilent) {
+      const isInitialLoad = !hasLoadedRef.current || Object.keys(overrides).length > 0;
+      if (isInitialLoad) {
         setLoading(true);
+        setErrorMessage(null);
+        setConflict(false);
+      } else {
+        setRefreshing(true);
         setErrorMessage(null);
         setConflict(false);
       }
@@ -197,12 +203,12 @@ export function useVocabulary(
           setNextCursor(page.nextCursor);
         }
       } catch (error) {
-        if (!isSilent) {
-          recordError(error);
-        }
+        recordError(error);
       } finally {
-        if (!isSilent) {
+        if (isInitialLoad) {
           setLoading(false);
+        } else {
+          setRefreshing(false);
         }
       }
     },
@@ -303,6 +309,7 @@ export function useVocabulary(
     bookId,
     nextCursor,
     loading,
+    refreshing,
     busy,
     errorMessage,
     conflict,

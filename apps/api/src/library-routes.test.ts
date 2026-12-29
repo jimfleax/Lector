@@ -5,6 +5,7 @@ import {
   type CollectionMembershipRepository,
   type CollectionRepository,
   ConflictError,
+  DuplicateBookError,
   type ExternalIdentityRepository,
   type GoogleIdTokenVerifier,
   type ReadingProgressRepository,
@@ -897,6 +898,11 @@ describe("library, preferences, collections, and progress routes (T2-11)", () =>
       status: 409,
       code: "CONFLICT",
       message: "Resource state conflict.",
+    });
+    expect(mapErrorToHttp(new DuplicateBookError(), "library")).toEqual({
+      status: 409,
+      code: "CONFLICT",
+      message: "A book with identical file content already exists in your library.",
     });
 
     const { testApp } = makeTestApp();

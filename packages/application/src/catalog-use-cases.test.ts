@@ -155,6 +155,15 @@ function makeInMemoryDeps(initialEntries: readonly CatalogEntry[] = []) {
       if (book && book.ownerId === ownerId) return book;
       return null;
     }),
+    findByContentFingerprint: vi.fn(async (ownerId: string, contentFingerprint: string) => {
+      const normalized = contentFingerprint.toLowerCase();
+      for (const book of books.values()) {
+        if (book.ownerId === ownerId && book.contentFingerprint?.toLowerCase() === normalized) {
+          return book;
+        }
+      }
+      return null;
+    }),
     create: vi.fn(async (book: BookRecord) => {
       books.set(book.publicId, book);
       return book;
@@ -652,5 +661,33 @@ describe("importCatalogBook", () => {
     expect(userBBook.alreadyImported).toBe(false);
     expect(userBBook.book.ownerId).toBe("user-b");
     expect(userBBook.book.publicId).not.toBe(userABook.book.publicId);
+  });
+
+  it("deduplicates catalog import against an existing library book with identical SHA-256 hash", async () => {
+    const env = makeInMemoryDeps([makeEntry()]);
+    const existingBook: BookRecord = {
+      publicId: "existing-upload-id",
+      ownerId: "user-a",
+      title: "Pride and Prejudice (uploaded)",
+      authors: ["Jane Austen"],
+      format: "epub",
+      contentFingerprint: baseInput.sha256.toLowerCase(),
+      sources: [{ kind: "web_upload", importedAt: new Date("2026-01-01T00:00:00.000Z") }],
+      status: "want_to_read",
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+      schemaVersion: 1,
+    };
+    await env.deps.books.create(existingBook);
+
+    const res = await importCatalogBook(env.deps, "user-a", {
+      ...baseInput,
+      operationId: "op-dup-hash",
+      sha256: baseInput.sha256.toUpperCase(),
+    });
+    expect(res.alreadyImported).toBe(true);
+    expect(res.replayed).toBe(false);
+    expect(res.book.publicId).toBe("existing-upload-id");
+    expect(env.deps.books.create).toHaveBeenCalledTimes(1);
   });
 });

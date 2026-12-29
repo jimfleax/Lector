@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type SafeStorageAdapter,
+  DuplicateDesktopBookError,
   buildGoogleDesktopAuthUrl,
   createDesktopCredentialStore,
   deleteLibraryBook,
@@ -116,6 +117,36 @@ describe("library-fs", () => {
     expect(() => readLibraryBookBytes(libDir, "../index.json")).toThrow(/bookId/i);
     expect(() => deleteLibraryBook(libDir, "../../etc/passwd")).toThrow(/bookId/i);
     expect(() => readLibraryBookBytes(libDir, "not-a-uuid")).toThrow(/bookId/i);
+  });
+
+  it("rejects duplicate file imports by size and SHA-256 hash without writing extra files", () => {
+    const srcDir = makeTempDir("lector-src-");
+    const libDir = makeTempDir("lector-lib-");
+
+    const fileA = join(srcDir, "original.txt");
+    const fileB = join(srcDir, "renamed-copy.txt");
+    const sameSizeDiff = join(srcDir, "same-size-diff.txt");
+    writeFileSync(fileA, "Exact same content!");
+    writeFileSync(fileB, "Exact same content!");
+    writeFileSync(sameSizeDiff, "Exact same contenz!");
+
+    const first = importBookFromPath(libDir, fileA);
+    expect(listLibraryBooks(libDir)).toHaveLength(1);
+
+    // Same bytes under a different filename must be rejected without mutating library.
+    expect(() => importBookFromPath(libDir, fileB)).toThrow(DuplicateDesktopBookError);
+    expect(listLibraryBooks(libDir)).toHaveLength(1);
+
+    // Same byte length but different content MUST be allowed.
+    const second = importBookFromPath(libDir, sameSizeDiff);
+    expect(second.bookId).not.toBe(first.bookId);
+    expect(listLibraryBooks(libDir)).toHaveLength(2);
+
+    // After deletion, re-importing the original file succeeds.
+    expect(deleteLibraryBook(libDir, first.bookId)).toBe(true);
+    const reimported = importBookFromPath(libDir, fileB);
+    expect(reimported.sha256).toBe(first.sha256);
+    expect(listLibraryBooks(libDir)).toHaveLength(2);
   });
 });
 

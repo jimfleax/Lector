@@ -187,4 +187,15 @@ describe("OpfsBinaryStore (temp -> validate -> promote + eviction safety)", () =
     expect(await store.requestPersistentStorage()).toBe(true);
     idb.close();
   });
+
+  it("computes identical SHA-256 hex for full buffers and subview slices", async () => {
+    const full = bytes("prefix:hello-world:suffix");
+    const subview = full.subarray(7, 18); // "hello-world"
+    const standalone = bytes("hello-world");
+
+    const subHash = await computeSha256Hex(subview);
+    const standaloneHash = await computeSha256Hex(standalone);
+    expect(subHash).toBe(standaloneHash);
+    expect(subHash).toBe("b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9");
+  });
 });

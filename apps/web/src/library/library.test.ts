@@ -7,7 +7,9 @@ import { LibraryView } from "./LibraryView.js";
 import { LibraryApiError, createLibraryApiClient } from "./api.js";
 import { createSessionFileStore } from "./session-file-store.js";
 import {
+  DuplicateImportError,
   buildCreateBookPayload,
+  buildFingerprintIndex,
   deriveTitleFromFileName,
   runBookImportPipeline,
   toSafeImportErrorMessage,
@@ -295,6 +297,40 @@ describe("runBookImportPipeline & safe error surfacing", () => {
     });
     expect(payload.format).toBe("pdf");
     expect(payload.contentFingerprint).toBe(SHA256_SAMPLE);
+  });
+
+  it("blocks duplicate file imports by SHA-256 hash before calling API or saving locally", async () => {
+    const fileA = new File(["Identical ebook content"], "first.txt", { type: "text/plain" });
+    const fileB = new File(["Identical ebook content"], "renamed_copy.txt", { type: "text/plain" });
+    const existingBook = makeBook({ title: "First Book" });
+    const createBook = vi.fn(async (payload) =>
+      makeBook({
+        title: payload.title,
+        contentFingerprint: payload.contentFingerprint,
+      }),
+    );
+    const api = { createBook } as unknown as ReturnType<typeof createLibraryApiClient>;
+    const fileStore = createSessionFileStore();
+
+    const first = await runBookImportPipeline(fileA, api, fileStore);
+    expect(createBook).toHaveBeenCalledTimes(1);
+
+    const index = buildFingerprintIndex([
+      { ...existingBook, contentFingerprint: first.validated.contentFingerprint.toUpperCase() },
+    ]);
+
+    await expect(
+      runBookImportPipeline(fileB, api, fileStore, undefined, { fingerprintIndex: index }),
+    ).rejects.toBeInstanceOf(DuplicateImportError);
+    expect(createBook).toHaveBeenCalledTimes(1);
+    expect(fileStore.size).toBe(1);
+
+    expect(toSafeImportErrorMessage(new DuplicateImportError(existingBook))).toContain(
+      "already in your library",
+    );
+    expect(
+      toSafeImportErrorMessage(new LibraryApiError(409, "CONFLICT", "dup")),
+    ).toBe("This file is already in your library.");
   });
 });
 

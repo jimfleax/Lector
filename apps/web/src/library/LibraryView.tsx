@@ -190,11 +190,11 @@ export function LibraryView(props: LibraryViewProps) {
             <Button
               type="button"
               variant="secondary"
-              disabled={library.loading || library.busy}
+              disabled={library.loading || library.refreshing || library.busy}
               onClick={() => void library.refresh()}
             >
               <RefreshCw
-                className={`size-4 shrink-0 ${library.loading ? "animate-spin" : ""}`}
+                className={`size-4 shrink-0 ${library.loading || library.refreshing ? "animate-spin" : ""}`}
                 strokeWidth={1.75}
                 aria-hidden="true"
               />

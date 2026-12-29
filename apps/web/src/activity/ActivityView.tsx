@@ -333,11 +333,14 @@ export function ActivityView(props: ActivityViewProps) {
           <Button
             variant="secondary"
             size="sm"
-            disabled={loading}
+            disabled={loading || activity.refreshing}
             onClick={() => void activity.refresh()}
             className="shrink-0 self-start sm:self-end"
           >
-            <RefreshCw className={loading ? "animate-spin" : undefined} aria-hidden="true" />
+            <RefreshCw
+              className={loading || activity.refreshing ? "animate-spin" : undefined}
+              aria-hidden="true"
+            />
             Refresh
           </Button>
         </header>

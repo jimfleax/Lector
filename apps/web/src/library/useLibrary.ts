@@ -4,13 +4,42 @@ import {
   type ValidatedImportResult,
   validateImportFile,
 } from "@lector/reader-core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type LibraryApiClient, LibraryApiError } from "./api.js";
 import type { PersistentFileStore } from "./persistent-file-store.js";
 import type { SessionFileStore } from "./session-file-store.js";
 import { isPersistentFileStore } from "./useBookTransfers.js";
 
+export class DuplicateImportError extends Error {
+  readonly existingBook?: BookRecord | undefined;
+
+  constructor(existingBook?: BookRecord) {
+    super(
+      existingBook
+        ? `This file is already in your library as "${existingBook.title}".`
+        : "This file is already in your library.",
+    );
+    this.name = "DuplicateImportError";
+    this.existingBook = existingBook;
+  }
+}
+
+export function buildFingerprintIndex(
+  books: readonly BookRecord[],
+): ReadonlyMap<string, BookRecord> {
+  const index = new Map<string, BookRecord>();
+  for (const book of books) {
+    if (book.contentFingerprint !== undefined) {
+      index.set(book.contentFingerprint.toLowerCase(), book);
+    }
+  }
+  return index;
+}
+
 export function toSafeImportErrorMessage(error: unknown): string {
+  if (error instanceof DuplicateImportError) {
+    return error.message;
+  }
   if (error instanceof ImportValidationError) {
     switch (error.code) {
       case "EMPTY_FILE":
@@ -52,6 +81,8 @@ export function toSafeImportErrorMessage(error: unknown): string {
         return "The requested item was not found.";
       case "VALIDATION_ERROR":
         return "Invalid book or collection data. Please check your input.";
+      case "CONFLICT":
+        return "This file is already in your library.";
       default:
         return "Unable to complete the library request. Please try again.";
     }
@@ -83,7 +114,7 @@ export function buildCreateBookPayload(validated: ValidatedImportResult): Create
     format: validated.format,
     originalFileName: validated.fileName.slice(0, 255),
     fileSizeBytes: validated.byteLength,
-    contentFingerprint: validated.contentFingerprint,
+    contentFingerprint: validated.contentFingerprint.toLowerCase(),
     sources: [
       {
         kind: "web_upload",
@@ -97,6 +128,11 @@ export function buildCreateBookPayload(validated: ValidatedImportResult): Create
 export interface ImportBookPipelineResult {
   readonly book: BookRecord;
   readonly validated: ValidatedImportResult;
+}
+
+export interface RunBookImportPipelineOptions {
+  readonly existingBooks?: readonly BookRecord[] | undefined;
+  readonly fingerprintIndex?: ReadonlyMap<string, BookRecord> | undefined;
 }
 
 export async function validateBrowserFile(file: File): Promise<ValidatedImportResult> {
@@ -115,8 +151,18 @@ export async function runBookImportPipeline(
   api: LibraryApiClient,
   fileStore: SessionFileStore | PersistentFileStore,
   validateFn: (input: File) => Promise<ValidatedImportResult> = validateBrowserFile,
+  options: RunBookImportPipelineOptions = {},
 ): Promise<ImportBookPipelineResult> {
   const validated = await validateFn(file);
+  const normalizedFingerprint = validated.contentFingerprint.toLowerCase();
+  const index =
+    options.fingerprintIndex ??
+    (options.existingBooks ? buildFingerprintIndex(options.existingBooks) : undefined);
+  const existing = index?.get(normalizedFingerprint);
+  if (existing !== undefined) {
+    throw new DuplicateImportError(existing);
+  }
+
   const payload = buildCreateBookPayload(validated);
   const book = await api.createBook(payload);
   if (isPersistentFileStore(fileStore)) {
@@ -146,6 +192,7 @@ export interface UseLibraryResult {
   readonly activeCollectionId: string | null;
   readonly activeBook: BookRecord | null;
   readonly loading: boolean;
+  readonly refreshing?: boolean;
   readonly busy: boolean;
   readonly errorMessage: string | null;
   setActiveCollectionId(collectionId: string | null): void;
@@ -176,8 +223,12 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const inFlightFingerprintsRef = useRef<Set<string>>(new Set());
+
+  const fingerprintIndex = useMemo(() => buildFingerprintIndex(books), [books]);
   const hasLoadedRef = useRef(false);
   const lastBooksSignatureRef = useRef<string | null>(null);
   const lastCollectionsSignatureRef = useRef<string | null>(null);
@@ -193,9 +244,13 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
     ) => {
       const targetCollectionId =
         overrideCollectionId !== undefined ? overrideCollectionId : activeCollectionId;
-      const isSilent = refreshOptions?.silent === true || hasLoadedRef.current;
-      if (!isSilent) {
+      const isSilent = refreshOptions?.silent === true;
+      const isInitialLoad = !hasLoadedRef.current && !isSilent;
+      if (isInitialLoad) {
         setLoading(true);
+        setErrorMessage(null);
+      } else if (!isSilent) {
+        setRefreshing(true);
         setErrorMessage(null);
       }
       try {
@@ -224,12 +279,14 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           setErrorMessage(null);
         }
       } catch (error) {
-        if (!refreshOptions?.silent) {
+        if (!isSilent) {
           setErrorMessage(toSafeImportErrorMessage(error));
         }
       } finally {
-        if (!isSilent) {
+        if (isInitialLoad) {
           setLoading(false);
+        } else if (!isSilent) {
+          setRefreshing(false);
         }
       }
     },
@@ -259,8 +316,27 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
     async (file: File): Promise<BookRecord | null> => {
       setBusy(true);
       setErrorMessage(null);
+      let lockedFingerprint: string | null = null;
       try {
-        const { book } = await runBookImportPipeline(file, api, fileStore);
+        const validated = await validateBrowserFile(file);
+        const normalizedFingerprint = validated.contentFingerprint.toLowerCase();
+        const existing = fingerprintIndex.get(normalizedFingerprint);
+        if (existing !== undefined) {
+          throw new DuplicateImportError(existing);
+        }
+        if (inFlightFingerprintsRef.current.has(normalizedFingerprint)) {
+          throw new DuplicateImportError();
+        }
+        inFlightFingerprintsRef.current.add(normalizedFingerprint);
+        lockedFingerprint = normalizedFingerprint;
+
+        const { book } = await runBookImportPipeline(
+          file,
+          api,
+          fileStore,
+          async () => validated,
+          { fingerprintIndex },
+        );
         lastBooksSignatureRef.current = null;
         setBooks((prev) => [book, ...prev.filter((item) => item.publicId !== book.publicId)]);
         onLocalStorageChanged?.();
@@ -270,10 +346,13 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         setErrorMessage(toSafeImportErrorMessage(error));
         return null;
       } finally {
+        if (lockedFingerprint !== null) {
+          inFlightFingerprintsRef.current.delete(lockedFingerprint);
+        }
         setBusy(false);
       }
     },
-    [api, fileStore, onBookImported, onLocalStorageChanged],
+    [api, fileStore, fingerprintIndex, onBookImported, onLocalStorageChanged],
   );
 
   const deleteBook = useCallback(
@@ -338,6 +417,19 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           );
           return false;
         }
+        const normalizedFingerprint = validated.contentFingerprint.toLowerCase();
+        if (
+          target?.contentFingerprint !== undefined &&
+          target.contentFingerprint.toLowerCase() !== normalizedFingerprint
+        ) {
+          setErrorMessage("Selected file does not match this book's original content.");
+          return false;
+        }
+        const duplicate = fingerprintIndex.get(normalizedFingerprint);
+        if (duplicate !== undefined && duplicate.publicId !== bookId) {
+          setErrorMessage(new DuplicateImportError(duplicate).message);
+          return false;
+        }
         if (isPersistentFileStore(fileStore)) {
           await fileStore.saveFile(bookId, file);
         } else {
@@ -355,7 +447,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         setBusy(false);
       }
     },
-    [books, fileStore, onBookImported, onLocalStorageChanged],
+    [books, fileStore, fingerprintIndex, onBookImported, onLocalStorageChanged],
   );
 
   const hasSessionFile = useCallback((bookId: string) => fileStore.has(bookId), [fileStore]);
@@ -367,6 +459,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
     activeCollectionId,
     activeBook,
     loading,
+    refreshing,
     busy,
     errorMessage,
     setActiveCollectionId,

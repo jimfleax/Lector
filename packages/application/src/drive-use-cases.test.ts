@@ -245,6 +245,19 @@ class FakeBookRepo implements BookRepository, DriveBookSourceRepository {
     return book;
   }
 
+  async findByContentFingerprint(
+    ownerId: PublicId,
+    contentFingerprint: string,
+  ): Promise<BookRecord | null> {
+    const normalized = contentFingerprint.toLowerCase();
+    for (const book of this.books.values()) {
+      if (book.ownerId === ownerId && book.contentFingerprint?.toLowerCase() === normalized) {
+        return book;
+      }
+    }
+    return null;
+  }
+
   async create(book: BookRecord): Promise<BookRecord> {
     this.books.set(book.publicId, book);
     return book;
@@ -938,5 +951,47 @@ describe("drive use cases", () => {
     expect(after?.sources.some((s) => s.kind === "web_upload")).toBe(true);
     // Picker-imported book remains untouched
     expect(await bookRepo.findByPublicId("user-a", imported.publicId)).not.toBeNull();
+  });
+
+  it("rejects Drive import when sha256Checksum matches an existing book in the library", async () => {
+    const { deps, driveProvider, bookRepo } = makeDeps();
+    const actor = makeActor("user-a");
+    const begin = await beginDriveConnect(deps, actor);
+    await completeDriveConnect(deps, actor, { code: "c", state: begin.state });
+
+    const hash = "ab".repeat(32);
+    await bookRepo.create({
+      publicId: "existing-book-1",
+      ownerId: actor.userId,
+      title: "Already Uploaded",
+      authors: [],
+      format: "epub",
+      contentFingerprint: hash,
+      sources: [{ kind: "web_upload", importedAt: new Date("2026-07-01T09:00:00.000Z") }],
+      status: "want_to_read",
+      createdAt: new Date("2026-07-01T09:00:00.000Z"),
+      updatedAt: new Date("2026-07-01T09:00:00.000Z"),
+      schemaVersion: 1,
+    });
+
+    vi.spyOn(driveProvider, "getFileMetadata").mockResolvedValueOnce({
+      id: "drive-dup-file",
+      name: "duplicate.epub",
+      mimeType: "application/epub+zip",
+      sizeBytes: 1234,
+      sha256Checksum: hash.toUpperCase(),
+      trashed: false,
+    });
+
+    await expect(
+      importDriveFile(deps, actor, {
+        driveFileId: "drive-dup-file",
+        fileName: "duplicate.epub",
+        mimeType: "application/epub+zip",
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      statusCode: 409,
+    });
   });
 });

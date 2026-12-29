@@ -112,6 +112,18 @@ class InMemoryBookRepo implements BookRepository {
   async findByPublicId(ownerId: PublicId, bookId: PublicId): Promise<BookRecord | null> {
     return this.items.get(this.key(ownerId, bookId)) ?? null;
   }
+  async findByContentFingerprint(
+    ownerId: PublicId,
+    contentFingerprint: string,
+  ): Promise<BookRecord | null> {
+    const normalized = contentFingerprint.toLowerCase();
+    for (const book of this.items.values()) {
+      if (book.ownerId === ownerId && book.contentFingerprint?.toLowerCase() === normalized) {
+        return book;
+      }
+    }
+    return null;
+  }
   async create(book: BookRecord): Promise<BookRecord> {
     this.items.set(this.key(book.ownerId, book.publicId), book);
     return book;
@@ -1126,5 +1138,48 @@ describe("sync-use-cases", () => {
     await expect(getSyncStatus(deps, { actor: suspendedActor })).rejects.toBeInstanceOf(
       ForbiddenError,
     );
+  });
+
+  it("rejects synced book create with duplicate contentFingerprint", async () => {
+    const { deps, books } = createHarness();
+    const userA = makeActor("user-a", "sess-a");
+    const hash = "cd".repeat(32);
+
+    const first = await pushSyncOperations(deps, {
+      actor: userA,
+      operations: [
+        {
+          operationId: "op-book-1",
+          deviceId: "dev-a",
+          sequence: 1,
+          entityType: "book",
+          entityPublicId: "book-hash-1",
+          operationType: "create",
+          payload: { title: "First Copy", format: "epub", contentFingerprint: hash.toUpperCase() },
+          createdAt: "2026-06-01T12:00:00.000Z",
+        },
+      ],
+    });
+    expect(first.results[0]?.status).toBe("applied");
+    expect((await books.findByPublicId("user-a", "book-hash-1"))?.contentFingerprint).toBe(hash);
+
+    const dup = await pushSyncOperations(deps, {
+      actor: userA,
+      operations: [
+        {
+          operationId: "op-book-2",
+          deviceId: "dev-a",
+          sequence: 2,
+          entityType: "book",
+          entityPublicId: "book-hash-2",
+          operationType: "create",
+          payload: { title: "Second Copy", format: "epub", contentFingerprint: hash },
+          createdAt: "2026-06-01T12:01:00.000Z",
+        },
+      ],
+    });
+    expect(dup.results[0]?.status).toBe("rejected");
+    expect(dup.results[0]?.reason).toBe("DUPLICATE_CONTENT");
+    expect(await books.findByPublicId("user-a", "book-hash-2")).toBeNull();
   });
 });

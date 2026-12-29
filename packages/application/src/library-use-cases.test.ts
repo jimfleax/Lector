@@ -8,7 +8,13 @@ import type {
 } from "@lector/domain";
 import { describe, expect, it } from "vitest";
 import type { Actor } from "./authz.js";
-import { ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "./errors.js";
+import {
+  DuplicateBookError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+} from "./errors.js";
 import type {
   BookPreferencesRepository,
   BookPreferencesUpdatePatch,
@@ -120,6 +126,19 @@ class InMemoryBookRepository implements BookRepository {
 
   async findByPublicId(ownerId: PublicId, bookId: PublicId): Promise<BookRecord | null> {
     return this.items.get(this.key(ownerId, bookId)) ?? null;
+  }
+
+  async findByContentFingerprint(
+    ownerId: PublicId,
+    contentFingerprint: string,
+  ): Promise<BookRecord | null> {
+    const normalized = contentFingerprint.toLowerCase();
+    for (const book of this.items.values()) {
+      if (book.ownerId === ownerId && book.contentFingerprint?.toLowerCase() === normalized) {
+        return book;
+      }
+    }
+    return null;
   }
 
   async create(book: BookRecord): Promise<BookRecord> {
@@ -425,6 +444,69 @@ describe("library use cases", () => {
     await expect(listBooks({ books: h.books }, { actor: alice, limit: 101 })).rejects.toThrow(
       ValidationError,
     );
+  });
+
+  it("rejects duplicate books with matching contentFingerprint (case-insensitive) and allows re-import after delete", async () => {
+    const h = createHarness();
+    const alice = makeActor("alice");
+    const bob = makeActor("bob");
+    const deps = { books: h.books, clock: h.clock, idGenerator: h.idGenerator, logger: h.logger };
+    const hash = "A1b2".repeat(16);
+
+    const first = await createBook(deps, {
+      actor: alice,
+      title: "Original",
+      format: "epub",
+      contentFingerprint: hash,
+    });
+    expect(first.contentFingerprint).toBe(hash.toLowerCase());
+
+    await expect(
+      createBook(deps, {
+        actor: alice,
+        title: "Renamed Copy",
+        format: "epub",
+        contentFingerprint: hash.toUpperCase(),
+      }),
+    ).rejects.toBeInstanceOf(DuplicateBookError);
+
+    // Different owner can store the same file hash.
+    const bobBook = await createBook(deps, {
+      actor: bob,
+      title: "Bob Copy",
+      format: "epub",
+      contentFingerprint: hash.toLowerCase(),
+    });
+    expect(bobBook.ownerId).toBe("bob");
+
+    // Invalid fingerprint is rejected.
+    await expect(
+      createBook(deps, {
+        actor: alice,
+        title: "Bad Hash",
+        format: "epub",
+        contentFingerprint: "not-a-sha256",
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // After deletion, Alice can re-import the same file.
+    await deleteBook(
+      {
+        books: h.books,
+        memberships: h.memberships,
+        progress: h.progress,
+        preferences: h.preferences,
+        logger: h.logger,
+      },
+      { actor: alice, bookId: first.publicId },
+    );
+    const reimported = await createBook(deps, {
+      actor: alice,
+      title: "Re-imported",
+      format: "epub",
+      contentFingerprint: hash.toLowerCase(),
+    });
+    expect(reimported.contentFingerprint).toBe(hash.toLowerCase());
   });
 
   it("returns NotFoundError on cross-user book access (zero data leak)", async () => {

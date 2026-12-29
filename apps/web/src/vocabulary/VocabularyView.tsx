@@ -92,10 +92,12 @@ export function VocabularyView(props: VocabularyViewProps) {
           <Button
             variant="secondary"
             size="sm"
-            disabled={vocabulary.loading || vocabulary.busy}
+            disabled={vocabulary.loading || vocabulary.refreshing || vocabulary.busy}
             onClick={() => void vocabulary.refresh()}
           >
-            <RefreshCw className={vocabulary.loading ? "animate-spin" : undefined} />
+            <RefreshCw
+              className={vocabulary.loading || vocabulary.refreshing ? "animate-spin" : undefined}
+            />
             Refresh
           </Button>
         </header>

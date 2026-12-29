@@ -30,6 +30,7 @@ export interface UseAnnotationsResult {
   readonly filters: AnnotationFilters;
   readonly nextCursor: string | null;
   readonly loading: boolean;
+  readonly refreshing?: boolean;
   readonly loadingMore: boolean;
   readonly busy: boolean;
   readonly errorMessage: string | null;
@@ -196,6 +197,7 @@ export function useAnnotations(
   }));
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -231,9 +233,12 @@ export function useAnnotations(
         setFiltersState(overrideFilters);
         filtersRef.current = overrideFilters;
       }
-      const isSilent = overrideFilters === undefined && hasLoadedAnnotationsRef.current;
-      if (!isSilent) {
+      const isInitialLoad = overrideFilters !== undefined || !hasLoadedAnnotationsRef.current;
+      if (isInitialLoad) {
         setLoading(true);
+        setErrorMessage(null);
+      } else {
+        setRefreshing(true);
         setErrorMessage(null);
       }
       const result = await performFetchAnnotations(api, targetFilters);
@@ -248,11 +253,13 @@ export function useAnnotations(
           setItems(result.items);
           setNextCursor(result.nextCursor);
         }
-      } else if (!isSilent) {
+      } else {
         setErrorMessage(result.errorMessage);
       }
-      if (!isSilent) {
+      if (isInitialLoad) {
         setLoading(false);
+      } else {
+        setRefreshing(false);
       }
     },
     [api],
@@ -347,6 +354,7 @@ export function useAnnotations(
     filters,
     nextCursor,
     loading,
+    refreshing,
     loadingMore,
     busy,
     errorMessage,

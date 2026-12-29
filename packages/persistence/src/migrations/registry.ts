@@ -6,6 +6,7 @@ import { migration0005DriveCredentialsIndexes } from "./0005_drive_credentials_i
 import { migration0006AiIndexes } from "./0006_ai_indexes.js";
 import { migration0007Phase7Indexes } from "./0007_phase7_indexes.js";
 import { migration0008OpenCatalogIndexes } from "./0008_open_catalog_indexes.js";
+import { migration0009BookContentFingerprintIndex } from "./0009_book_content_fingerprint_index.js";
 import type { MigrationDefinition } from "./types.js";
 
 export const MIGRATIONS: readonly MigrationDefinition[] = [
@@ -17,4 +18,5 @@ export const MIGRATIONS: readonly MigrationDefinition[] = [
   migration0006AiIndexes,
   migration0007Phase7Indexes,
   migration0008OpenCatalogIndexes,
+  migration0009BookContentFingerprintIndex,
 ];

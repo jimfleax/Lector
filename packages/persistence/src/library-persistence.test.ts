@@ -15,6 +15,7 @@ import {
   runMigrations,
 } from "./migrations/index.js";
 import {
+  BookModel,
   bookPreferencesSchema,
   bookSchema,
   collectionMembershipSchema,
@@ -352,6 +353,48 @@ describe.skipIf(!mongoUri)("library persistence integration (real MongoDB)", () 
     const col = makeCollection({ ownerId, publicId: "dup-col" });
     await collections.create(col);
     await expect(collections.create(col)).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("enforces unique contentFingerprint per owner via partial index and allows re-import after soft delete", async () => {
+    const ownerA = randomUUID();
+    const ownerB = randomUUID();
+    const hash = "f0".repeat(32);
+
+    const first = await books.create(
+      makeBook({ ownerId: ownerA, publicId: "fp-1", contentFingerprint: hash.toUpperCase() }),
+    );
+    expect(first.contentFingerprint).toBe(hash);
+    expect((await books.findByContentFingerprint(ownerA, hash.toUpperCase()))?.publicId).toBe(
+      "fp-1",
+    );
+
+    // Duplicate hash for same owner with different publicId must be rejected atomically.
+    await expect(
+      books.create(makeBook({ ownerId: ownerA, publicId: "fp-2", contentFingerprint: hash })),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    // Same hash for a different owner is allowed.
+    await expect(
+      books.create(makeBook({ ownerId: ownerB, publicId: "fp-b", contentFingerprint: hash })),
+    ).resolves.toMatchObject({ ownerId: ownerB, contentFingerprint: hash });
+
+    // Multiple books without contentFingerprint are allowed (partial index).
+    await expect(
+      books.create(makeBook({ ownerId: ownerA, publicId: "no-fp-1" })),
+    ).resolves.toBeDefined();
+    await expect(
+      books.create(makeBook({ ownerId: ownerA, publicId: "no-fp-2" })),
+    ).resolves.toBeDefined();
+
+    // Soft-deleted book does not block re-importing the same content hash.
+    await BookModel.updateOne(
+      { ownerId: ownerA, publicId: "fp-1" },
+      { $set: { deletedAt: new Date("2026-12-28T00:00:00.000Z") } },
+    ).exec();
+    expect(await books.findByContentFingerprint(ownerA, hash)).toBeNull();
+    await expect(
+      books.create(makeBook({ ownerId: ownerA, publicId: "fp-3", contentFingerprint: hash })),
+    ).resolves.toMatchObject({ publicId: "fp-3", contentFingerprint: hash });
   });
 
   it("cascades deleteBook to preferences, memberships, and progress", async () => {

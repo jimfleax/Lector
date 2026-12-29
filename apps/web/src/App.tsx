@@ -75,6 +75,9 @@ import { ConflictResolutionPanel } from "./sync/ConflictResolutionPanel.js";
 import { LogoutWarningDialog } from "./sync/LogoutWarningDialog.js";
 import { OfflineStoragePanel } from "./sync/OfflineStoragePanel.js";
 import { type SyncApiClient, createSyncApiClient } from "./sync/api.js";
+import { createOfflineActivityApi } from "./sync/offline-activity-api.js";
+import { createOfflineAdapter } from "./sync/offline-adapter.js";
+import { createOfflineLibraryApi } from "./sync/offline-library-api.js";
 import {
   createOfflineAnnotationsApi,
   createOfflineVocabularyApi,
@@ -1228,29 +1231,36 @@ function AppInner({
   );
   refreshPendingCountRef.current = sync.refreshPendingCount;
 
-  const effectiveAnnotationsApi = useMemo(() => {
+  const offlineAdapter = useMemo(() => {
     if (!getIdbStore || !resolvedAutoLoadSync) {
-      return annotationsApi;
+      return null;
     }
-    return createOfflineAnnotationsApi(annotationsApi, {
+    return createOfflineAdapter({
       getStore: async () => await getIdbStore().catch(() => null),
       onEnqueued: () => {
         void refreshPendingCountRef.current?.();
       },
     });
-  }, [annotationsApi, getIdbStore, resolvedAutoLoadSync]);
+  }, [getIdbStore, resolvedAutoLoadSync]);
 
-  const effectiveVocabularyApi = useMemo(() => {
-    if (!getIdbStore || !resolvedAutoLoadSync) {
-      return vocabularyApi;
-    }
-    return createOfflineVocabularyApi(vocabularyApi, {
-      getStore: async () => await getIdbStore().catch(() => null),
-      onEnqueued: () => {
-        void refreshPendingCountRef.current?.();
-      },
-    });
-  }, [getIdbStore, resolvedAutoLoadSync, vocabularyApi]);
+  const effectiveLibraryApi = useMemo(
+    () => (offlineAdapter ? createOfflineLibraryApi(libraryApi, offlineAdapter) : libraryApi),
+    [libraryApi, offlineAdapter],
+  );
+  const effectiveAnnotationsApi = useMemo(
+    () =>
+      offlineAdapter ? createOfflineAnnotationsApi(annotationsApi, offlineAdapter) : annotationsApi,
+    [annotationsApi, offlineAdapter],
+  );
+  const effectiveVocabularyApi = useMemo(
+    () =>
+      offlineAdapter ? createOfflineVocabularyApi(vocabularyApi, offlineAdapter) : vocabularyApi,
+    [offlineAdapter, vocabularyApi],
+  );
+  const effectiveActivityApi = useMemo(
+    () => (offlineAdapter ? createOfflineActivityApi(activityApi, offlineAdapter) : activityApi),
+    [activityApi, offlineAdapter],
+  );
 
   const drive = useDrive({
     driveApi,
@@ -1677,10 +1687,10 @@ function AppInner({
               missingBookId={missingBookId}
               onResolvePendingBook={handleResolvePendingBook}
               onDismissMissingBook={handleDismissMissingBook}
-              libraryApi={libraryApi}
+              libraryApi={effectiveLibraryApi}
               annotationsApi={effectiveAnnotationsApi}
               vocabularyApi={effectiveVocabularyApi}
-              activityApi={activityApi}
+              activityApi={effectiveActivityApi}
               syncApi={syncApi}
               sync={sync}
               driveApi={driveApi}

@@ -98,10 +98,13 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
             type="button"
             variant="secondary"
             size="sm"
-            disabled={annotations.loading || annotations.busy}
+            disabled={annotations.loading || annotations.refreshing || annotations.busy}
             onClick={() => void annotations.load()}
           >
-            <RefreshCw aria-hidden="true" className="size-3.5" />
+            <RefreshCw
+              aria-hidden="true"
+              className={`size-3.5 ${annotations.loading || annotations.refreshing ? "animate-spin" : ""}`}
+            />
             Refresh
           </Button>
         </header>
