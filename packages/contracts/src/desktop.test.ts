@@ -10,6 +10,13 @@ import {
   DesktopCredentialStorageModeSchema,
   DesktopDeleteBookRequestSchema,
   DesktopGoogleExchangeRequestSchema,
+  DesktopHandoffCodeSchema,
+  DesktopHandoffEnvelopeSchema,
+  DesktopHandoffExchangeDataSchema,
+  DesktopHandoffExchangeEnvelopeSchema,
+  DesktopHandoffExchangeRequestSchema,
+  DesktopHandoffRequestSchema,
+  DesktopHandoffResponseDataSchema,
   DesktopImportBookBytesRequestSchema,
   DesktopImportBookRequestSchema,
   DesktopIpcErrorSchema,
@@ -18,6 +25,7 @@ import {
   DesktopOAuthStartResultSchema,
   DesktopOpenFolderRequestSchema,
   DesktopReadBookRequestSchema,
+  DesktopRuntimeConfigSchema,
   DesktopWindowStateSchema,
   createDesktopIpcResultSchema,
 } from "./index.js";
@@ -53,7 +61,7 @@ describe("desktop contracts", () => {
 
   it("freezes DESKTOP_IPC_EVENTS allowlist", () => {
     expect(Object.isFrozen(DESKTOP_IPC_EVENTS)).toBe(true);
-    expect(DESKTOP_IPC_EVENTS).toEqual(["window:maximizedChanged"]);
+    expect(DESKTOP_IPC_EVENTS).toEqual(["window:maximizedChanged", "auth:sessionChanged"]);
   });
 
   it("validates DesktopAppInfoSchema with signingStatus unsigned_alpha and rejects unknown fields", () => {
@@ -384,5 +392,221 @@ describe("desktop contracts", () => {
     expect(DesktopWindowStateSchema.safeParse({ isMaximized: false }).success).toBe(true);
     expect(DesktopWindowStateSchema.safeParse({ isMaximized: "yes" }).success).toBe(false);
     expect(DesktopWindowStateSchema.safeParse({ isMaximized: true, extra: 1 }).success).toBe(false);
+  });
+
+  it("validates DesktopHandoffCodeSchema bounds and safe base64url chars", () => {
+    expect(DesktopHandoffCodeSchema.safeParse("aB09-_".repeat(4)).success).toBe(true);
+    expect(DesktopHandoffCodeSchema.safeParse("a".repeat(16)).success).toBe(true);
+    expect(DesktopHandoffCodeSchema.safeParse("a".repeat(256)).success).toBe(true);
+    expect(DesktopHandoffCodeSchema.safeParse("a".repeat(15)).success).toBe(false);
+    expect(DesktopHandoffCodeSchema.safeParse("a".repeat(257)).success).toBe(false);
+    expect(DesktopHandoffCodeSchema.safeParse("invalid+code/with=pad!").success).toBe(false);
+  });
+
+  it("validates DesktopHandoffRequestSchema strictly with S256 PKCE and loopback URI", () => {
+    const valid = {
+      redirectUri: "http://127.0.0.1:43210/callback",
+      state: "state-token-1234",
+      codeChallenge: "c".repeat(43),
+      codeChallengeMethod: "S256" as const,
+      deviceName: "  Linux Desktop  ",
+    };
+
+    const parsed = DesktopHandoffRequestSchema.parse(valid);
+    expect(parsed.deviceName).toBe("Linux Desktop");
+
+    expect(
+      DesktopHandoffRequestSchema.safeParse({
+        ...valid,
+        redirectUri: "http://[::1]:54321/callback",
+        codeChallenge: "A_b-9".repeat(25).slice(0, 128),
+      }).success,
+    ).toBe(true);
+
+    // Reject plain PKCE method
+    expect(
+      DesktopHandoffRequestSchema.safeParse({ ...valid, codeChallengeMethod: "plain" }).success,
+    ).toBe(false);
+
+    // Reject short/invalid codeChallenge
+    expect(
+      DesktopHandoffRequestSchema.safeParse({ ...valid, codeChallenge: "c".repeat(42) }).success,
+    ).toBe(false);
+    expect(
+      DesktopHandoffRequestSchema.safeParse({ ...valid, codeChallenge: `${"c".repeat(42)}+` })
+        .success,
+    ).toBe(false);
+
+    // Reject short state
+    expect(DesktopHandoffRequestSchema.safeParse({ ...valid, state: "short-state" }).success).toBe(
+      false,
+    );
+
+    // Reject non-loopback or insecure redirect URIs
+    for (const badUri of [
+      "https://evil.com/callback",
+      "http://localhost:1234/callback",
+      "http://0.0.0.0:1234/callback",
+      "https://127.0.0.1:1234/callback",
+      "http://127.0.0.1/callback",
+      "http://127.0.0.1:1234/callback#frag",
+      "http://user:pass@127.0.0.1:1234/callback",
+    ]) {
+      expect(DesktopHandoffRequestSchema.safeParse({ ...valid, redirectUri: badUri }).success).toBe(
+        false,
+      );
+    }
+
+    // Reject unknown fields
+    expect(DesktopHandoffRequestSchema.safeParse({ ...valid, extra: true }).success).toBe(false);
+  });
+
+  it("validates DesktopHandoffResponseDataSchema and DesktopHandoffEnvelopeSchema", () => {
+    const data = {
+      code: "h".repeat(32),
+      expiresAt: "2026-12-30T12:02:00.000Z",
+      redirectUrl: "http://127.0.0.1:43210/callback?code=abc&state=state-token-1234",
+    };
+
+    expect(DesktopHandoffResponseDataSchema.safeParse(data).success).toBe(true);
+    expect(
+      DesktopHandoffResponseDataSchema.safeParse({
+        ...data,
+        redirectUrl: "https://evil.com/callback",
+      }).success,
+    ).toBe(false);
+    expect(DesktopHandoffResponseDataSchema.safeParse({ ...data, extra: 1 }).success).toBe(false);
+
+    expect(
+      DesktopHandoffEnvelopeSchema.safeParse({
+        data,
+        meta: { requestId: VALID_UUID },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("validates DesktopHandoffExchangeRequestSchema strictly", () => {
+    const valid = {
+      code: "h".repeat(32),
+      codeVerifier: VALID_VERIFIER_43,
+      redirectUri: "http://127.0.0.1:43210/callback",
+      state: "state-token-1234",
+      deviceName: "Workstation",
+    };
+
+    expect(DesktopHandoffExchangeRequestSchema.safeParse(valid).success).toBe(true);
+    expect(
+      DesktopHandoffExchangeRequestSchema.safeParse({
+        ...valid,
+        codeVerifier: "v".repeat(42),
+      }).success,
+    ).toBe(false);
+    expect(
+      DesktopHandoffExchangeRequestSchema.safeParse({
+        ...valid,
+        codeVerifier: "v".repeat(129),
+      }).success,
+    ).toBe(false);
+    expect(
+      DesktopHandoffExchangeRequestSchema.safeParse({
+        ...valid,
+        redirectUri: "https://evil.example/callback",
+      }).success,
+    ).toBe(false);
+    expect(
+      DesktopHandoffExchangeRequestSchema.safeParse({
+        ...valid,
+        state: "short",
+      }).success,
+    ).toBe(false);
+    expect(DesktopHandoffExchangeRequestSchema.safeParse({ ...valid, extra: true }).success).toBe(
+      false,
+    );
+  });
+
+  it("validates DesktopHandoffExchangeDataSchema and DesktopHandoffExchangeEnvelopeSchema", () => {
+    const data = {
+      authenticated: true as const,
+      user: {
+        id: VALID_UUID,
+        status: "active" as const,
+        displayName: "Reader",
+        email: "reader@example.com",
+        interests: [],
+        preferences: { theme: "dark" as const, privacy: { analytics: false } },
+        eligibility: {
+          adultAttestedAt: "2026-12-27T09:00:00.000Z",
+          alphaPolicyVersion: "2026-12-01",
+        },
+        onboardingComplete: true,
+        createdAt: "2026-12-27T09:00:00.000Z",
+        updatedAt: "2026-12-27T09:00:00.000Z",
+      },
+      session: {
+        sessionId: VALID_UUID,
+        platform: "desktop" as const,
+        issuedAt: "2026-12-30T12:00:00.000Z",
+        expiresAt: "2027-01-29T12:00:00.000Z",
+      },
+      csrfToken: "csrf-token-value",
+      sessionToken: "raw-session-token",
+    };
+
+    expect(DesktopHandoffExchangeDataSchema.safeParse(data).success).toBe(true);
+    const { sessionToken: _omit, ...withoutSessionToken } = data;
+    expect(DesktopHandoffExchangeDataSchema.safeParse(withoutSessionToken).success).toBe(true);
+    expect(DesktopHandoffExchangeDataSchema.safeParse({ ...data, extra: true }).success).toBe(
+      false,
+    );
+    expect(
+      DesktopHandoffExchangeEnvelopeSchema.safeParse({
+        data,
+        meta: { requestId: VALID_UUID },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("validates DesktopRuntimeConfigSchema accepting https and loopback http origins only", () => {
+    expect(DesktopRuntimeConfigSchema.safeParse({}).success).toBe(true);
+    expect(
+      DesktopRuntimeConfigSchema.safeParse({
+        webOrigin: "https://lector.example.com",
+        apiOrigin: "https://api.lector.example.com",
+      }).success,
+    ).toBe(true);
+    expect(
+      DesktopRuntimeConfigSchema.safeParse({
+        webOrigin: "http://127.0.0.1:5173",
+        apiOrigin: "http://[::1]:4000",
+      }).success,
+    ).toBe(true);
+    expect(
+      DesktopRuntimeConfigSchema.safeParse({
+        webOrigin: "http://localhost:5173",
+      }).success,
+    ).toBe(true);
+
+    // Reject non-loopback http origins, paths, queries, hashes, trailing slashes, credentials
+    for (const badOrigin of [
+      "http://example.com",
+      "http://192.168.1.10:3000",
+      "https://example.com/",
+      "https://example.com/path",
+      "https://example.com?a=1",
+      "https://example.com#hash",
+      "https://user:pass@example.com",
+      "ftp://example.com",
+      "not-a-url",
+    ]) {
+      expect(DesktopRuntimeConfigSchema.safeParse({ webOrigin: badOrigin }).success).toBe(false);
+      expect(DesktopRuntimeConfigSchema.safeParse({ apiOrigin: badOrigin }).success).toBe(false);
+    }
+
+    expect(
+      DesktopRuntimeConfigSchema.safeParse({
+        webOrigin: "https://lector.example.com",
+        extra: true,
+      }).success,
+    ).toBe(false);
   });
 });

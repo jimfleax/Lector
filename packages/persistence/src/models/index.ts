@@ -61,6 +61,11 @@ export {
   type DeletionStepDoc,
 } from "./deletion-job.model.js";
 export {
+  DesktopAuthHandoffModel,
+  desktopAuthHandoffSchema,
+  type DesktopAuthHandoffDoc,
+} from "./desktop-auth-handoff.model.js";
+export {
   DriveCredentialModel,
   driveCredentialSchema,
   type DriveCredentialDoc,

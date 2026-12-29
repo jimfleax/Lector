@@ -34,6 +34,12 @@ export {
   type DeletionJobUpdatePatch,
 } from "./deletion-job.repository.js";
 export {
+  createDesktopAuthHandoffRepository,
+  type DesktopAuthHandoffModelLike,
+  type DesktopAuthHandoffRecord,
+  type DesktopAuthHandoffRepository,
+} from "./desktop-auth-handoff.repository.js";
+export {
   MongoDriveCredentialRepository,
   toDriveCredentialRecord,
   type UpdateDriveCredentialStatusInput,

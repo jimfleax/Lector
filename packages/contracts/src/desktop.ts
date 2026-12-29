@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { PublicIdSchema } from "./envelope.js";
+import { AuthenticatedSessionDataSchema } from "./auth.js";
+import { PublicIdSchema, createDataEnvelopeSchema } from "./envelope.js";
 
 /**
  * Frozen IPC channel allowlist for the Electron main <-> renderer bridge.
@@ -29,7 +30,10 @@ export type DesktopIpcChannel = (typeof DESKTOP_IPC_CHANNELS)[number];
 /**
  * Frozen IPC event allowlist pushed from Electron main -> renderer.
  */
-export const DESKTOP_IPC_EVENTS = Object.freeze(["window:maximizedChanged"] as const);
+export const DESKTOP_IPC_EVENTS = Object.freeze([
+  "window:maximizedChanged",
+  "auth:sessionChanged",
+] as const);
 
 export type DesktopIpcEvent = (typeof DESKTOP_IPC_EVENTS)[number];
 
@@ -81,6 +85,40 @@ function isStrictLoopbackRedirectUri(value: string): boolean {
   }
 
   return true;
+}
+
+const BASE64URL_REGEX = /^[A-Za-z0-9_-]+$/;
+
+function isLoopbackOriginHostname(hostname: string): boolean {
+  return hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "localhost";
+}
+
+function isStrictRuntimeOrigin(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+
+  if (
+    url.protocol !== "https:" &&
+    !(url.protocol === "http:" && isLoopbackOriginHostname(url.hostname))
+  ) {
+    return false;
+  }
+
+  if (
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname !== "/" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    return false;
+  }
+
+  return value === url.origin;
 }
 
 export const DesktopAppInfoSchema = z
@@ -264,6 +302,88 @@ export const DesktopGoogleExchangeRequestSchema = z
   .strict();
 
 export type DesktopGoogleExchangeRequest = z.infer<typeof DesktopGoogleExchangeRequestSchema>;
+
+const DesktopLoopbackRedirectUriSchema = z
+  .string()
+  .min(1)
+  .max(2048)
+  .refine(isStrictLoopbackRedirectUri, {
+    message:
+      "redirectUri must be an http://127.0.0.1:<port>/... or http://[::1]:<port>/... loopback URI",
+  });
+
+const DesktopRuntimeOriginSchema = z.string().min(1).max(2048).refine(isStrictRuntimeOrigin, {
+  message: "origin must be an https:// origin or loopback http:// origin with no path/query/hash",
+});
+
+export const DesktopHandoffCodeSchema = z.string().min(16).max(256).regex(BASE64URL_REGEX, {
+  message: "handoff code must contain only base64url-safe characters",
+});
+
+export type DesktopHandoffCode = z.infer<typeof DesktopHandoffCodeSchema>;
+
+export const DesktopHandoffRequestSchema = z
+  .object({
+    redirectUri: DesktopLoopbackRedirectUriSchema,
+    state: z.string().min(16).max(512),
+    codeChallenge: z.string().min(43).max(128).regex(BASE64URL_REGEX, {
+      message: "codeChallenge must be a base64url-encoded SHA-256 digest",
+    }),
+    codeChallengeMethod: z.literal("S256"),
+    deviceName: z.string().trim().min(1).max(128).optional(),
+  })
+  .strict();
+
+export type DesktopHandoffRequest = z.infer<typeof DesktopHandoffRequestSchema>;
+
+export const DesktopHandoffResponseDataSchema = z
+  .object({
+    code: DesktopHandoffCodeSchema,
+    expiresAt: z.string().datetime(),
+    redirectUrl: DesktopLoopbackRedirectUriSchema,
+  })
+  .strict();
+
+export type DesktopHandoffResponseData = z.infer<typeof DesktopHandoffResponseDataSchema>;
+
+export const DesktopHandoffEnvelopeSchema = createDataEnvelopeSchema(
+  DesktopHandoffResponseDataSchema,
+);
+
+export type DesktopHandoffEnvelope = z.infer<typeof DesktopHandoffEnvelopeSchema>;
+
+export const DesktopHandoffExchangeRequestSchema = z
+  .object({
+    code: DesktopHandoffCodeSchema,
+    codeVerifier: z.string().min(43).max(128),
+    redirectUri: DesktopLoopbackRedirectUriSchema,
+    state: z.string().min(16).max(512),
+    deviceName: z.string().trim().min(1).max(128).optional(),
+  })
+  .strict();
+
+export type DesktopHandoffExchangeRequest = z.infer<typeof DesktopHandoffExchangeRequestSchema>;
+
+export const DesktopHandoffExchangeDataSchema = AuthenticatedSessionDataSchema.extend({
+  sessionToken: z.string().min(1).max(2048).optional(),
+}).strict();
+
+export type DesktopHandoffExchangeData = z.infer<typeof DesktopHandoffExchangeDataSchema>;
+
+export const DesktopHandoffExchangeEnvelopeSchema = createDataEnvelopeSchema(
+  DesktopHandoffExchangeDataSchema,
+);
+
+export type DesktopHandoffExchangeEnvelope = z.infer<typeof DesktopHandoffExchangeEnvelopeSchema>;
+
+export const DesktopRuntimeConfigSchema = z
+  .object({
+    webOrigin: DesktopRuntimeOriginSchema.optional(),
+    apiOrigin: DesktopRuntimeOriginSchema.optional(),
+  })
+  .strict();
+
+export type DesktopRuntimeConfig = z.infer<typeof DesktopRuntimeConfigSchema>;
 
 export const DesktopIpcErrorSchema = z
   .object({
