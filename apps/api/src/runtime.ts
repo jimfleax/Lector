@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   AiCircuitBreaker,
   AiUnavailableError,
+  NotFoundError,
   type AccountDeletionExecutorPort,
   type AiAllowlistProvider,
   type AiCacheRepository,
@@ -71,6 +72,7 @@ import {
   AnnotationModel,
   BookModel,
   CollectionModel,
+  DesktopAuthHandoffModel,
   MongoAiCacheRepository,
   MongoAiUsageRepository,
   MongoAnnotationRepository,
@@ -102,6 +104,7 @@ import {
   UserModel,
   VocabularyEntryModel,
   connectDatabase,
+  createDesktopAuthHandoffRepository,
   findBookByOwnerAndCatalogId,
   listOwnedBooksForMatching,
   listOwnedCatalogIds,
@@ -117,6 +120,7 @@ import {
   type AnnotationDoc,
   type BookDoc,
   type CollectionDoc,
+  type DesktopAuthHandoffRepository,
   type ReadingGoalDoc,
   type ReadingProgressDoc,
   type ReadingSessionDoc,
@@ -200,6 +204,7 @@ export interface CreateAppDeps {
   readonly verifier?: GoogleIdTokenVerifier | undefined;
   readonly desktopVerifier?: GoogleIdTokenVerifier | undefined;
   readonly desktopCodeExchanger?: DesktopCodeExchanger | undefined;
+  readonly desktopAuthHandoffRepo?: DesktopAuthHandoffRepository | undefined;
   readonly userRepo?: UserRepository | undefined;
   readonly identityRepo?: ExternalIdentityRepository | undefined;
   readonly sessionRepo?: SessionRepository | undefined;
@@ -272,6 +277,10 @@ export interface ResolvedDesktopGoogleAuthDeps extends ResolvedGoogleAuthDeps {
   readonly clientId: string;
   readonly clientSecret?: string | undefined;
   readonly codeExchanger: DesktopCodeExchanger;
+}
+
+export interface ResolvedDesktopHandoffDeps extends ResolvedAuthDeps {
+  readonly handoffs: DesktopAuthHandoffRepository;
 }
 
 export interface ResolvedLibraryDeps {
@@ -1674,6 +1683,7 @@ export interface LazyRuntime {
   readonly resolveAuthDeps: () => Promise<ResolvedAuthDeps | null>;
   readonly resolveGoogleAuthDeps: () => Promise<ResolvedGoogleAuthDeps | null>;
   readonly resolveDesktopGoogleAuthDeps: () => Promise<ResolvedDesktopGoogleAuthDeps | null>;
+  readonly resolveDesktopHandoffDeps: () => Promise<ResolvedDesktopHandoffDeps | null>;
   readonly resolveLibraryDeps: () => Promise<ResolvedLibraryDeps | null>;
   readonly resolvePhase3Deps: () => Promise<ResolvedPhase3Deps | null>;
   readonly resolveSyncDeps: () => Promise<ResolvedSyncDeps | null>;
@@ -1729,6 +1739,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   let cachedMongoUserRepo: UserRepository | undefined;
   let cachedMongoIdentityRepo: ExternalIdentityRepository | undefined;
   let cachedMongoSessionRepo: SessionRepository | undefined;
+  let cachedMongoDesktopAuthHandoffRepo: DesktopAuthHandoffRepository | undefined;
   let cachedMongoBookRepo: BookRepository | undefined;
   let cachedMongoBookPreferencesRepo: BookPreferencesRepository | undefined;
   let cachedMongoCollectionRepo: CollectionRepository | undefined;
@@ -2042,6 +2053,76 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
       clientId: config.googleDesktopClientId,
       clientSecret: config.googleDesktopClientSecret,
       codeExchanger: deps.desktopCodeExchanger ?? exchangeGoogleDesktopAuthCode,
+    };
+  };
+
+  const getDesktopAuthHandoffRepo = (): DesktopAuthHandoffRepository => {
+    if (deps.desktopAuthHandoffRepo !== undefined) {
+      return deps.desktopAuthHandoffRepo;
+    }
+    if (cachedMongoDesktopAuthHandoffRepo === undefined) {
+      const inner = createDesktopAuthHandoffRepository(DesktopAuthHandoffModel);
+      cachedMongoDesktopAuthHandoffRepo = {
+        async create(record) {
+          const userDoc = await UserModel.findOne({ publicId: record.userId }, { _id: 1 })
+            .lean<Pick<UserDoc, "_id">>()
+            .exec();
+          if (userDoc === null) {
+            throw new NotFoundError("Referenced user not found");
+          }
+          const created = await inner.create({
+            ...record,
+            userId: userDoc._id.toString(),
+          });
+          return {
+            ...created,
+            userId: record.userId,
+          };
+        },
+        async consumeByCodeHash(codeHash) {
+          const doc = await inner.consumeByCodeHash(codeHash);
+          if (doc === null) {
+            return null;
+          }
+          const userDoc = await UserModel.findById(doc.userId, { publicId: 1 })
+            .lean<Pick<UserDoc, "publicId">>()
+            .exec();
+          if (userDoc === null) {
+            return null;
+          }
+          return {
+            ...doc,
+            userId: userDoc.publicId,
+          };
+        },
+      };
+    }
+    return cachedMongoDesktopAuthHandoffRepo;
+  };
+
+  const resolveDesktopHandoffDeps = async (): Promise<ResolvedDesktopHandoffDeps | null> => {
+    const config = getConfig();
+    const sessionTokens = getTokenService(config);
+    if (sessionTokens === null) {
+      return null;
+    }
+
+    const needsMongo =
+      deps.userRepo === undefined ||
+      deps.sessionRepo === undefined ||
+      deps.desktopAuthHandoffRepo === undefined;
+    if (needsMongo) {
+      if (config.mongodbUri === undefined) {
+        return null;
+      }
+      await ensureDbConnected(config.mongodbUri);
+    }
+
+    return {
+      users: getUserRepo(),
+      sessions: getSessionRepo(),
+      sessionTokens,
+      handoffs: getDesktopAuthHandoffRepo(),
     };
   };
 
@@ -2574,6 +2655,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     resolveAuthDeps,
     resolveGoogleAuthDeps,
     resolveDesktopGoogleAuthDeps,
+    resolveDesktopHandoffDeps,
     resolveLibraryDeps,
     resolvePhase3Deps,
     resolveSyncDeps,

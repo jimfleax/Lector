@@ -1,13 +1,20 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { type OpenAPIHono, createRoute } from "@hono/zod-openapi";
-import { signInWithGoogle } from "@lector/application";
+import { SESSION_TTL_MS, signInWithGoogle } from "@lector/application";
 import {
   AuthenticatedSessionEnvelopeSchema,
   DesktopGoogleExchangeRequestSchema,
+  DesktopHandoffEnvelopeSchema,
+  DesktopHandoffExchangeEnvelopeSchema,
+  DesktopHandoffExchangeRequestSchema,
+  DesktopHandoffRequestSchema,
   ErrorEnvelopeSchema,
 } from "@lector/contracts";
 import type { Context } from "hono";
+import type { LibraryRouteHelpers } from "./library-routes.js";
 import { toSessionSummary, toUserProfile } from "./mappers.js";
-import { type LazyRuntime, shouldUseSecureCookies } from "./runtime.js";
+import { shouldUseSecureCookies } from "./runtime.js";
+import { setNoStoreHeaders } from "./security/cache-headers.js";
 import { DesktopOAuthExchangeError } from "./security/desktop-oauth.js";
 import { buildCsrfCookie, buildSessionCookie, generateOpaqueToken } from "./security/index.js";
 
@@ -17,9 +24,25 @@ type AppVariables = {
 
 type AppContext = Context<{ Variables: AppVariables }>;
 
-export interface DesktopAuthRouteHelpers {
-  readonly runtime: LazyRuntime;
-  readonly resolveRequestId: (c: AppContext) => string;
+export type DesktopAuthRouteHelpers = LibraryRouteHelpers;
+
+const HANDOFF_TTL_MS = 120_000;
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function sha256Base64Url(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("base64url");
+}
+
+function safeEqualStrings(left: string, right: string): boolean {
+  const leftBuf = Buffer.from(left, "utf8");
+  const rightBuf = Buffer.from(right, "utf8");
+  if (leftBuf.length !== rightBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(leftBuf, rightBuf);
 }
 
 const errorContent = {
@@ -61,11 +84,86 @@ const desktopGoogleExchangeRoute = createRoute({
   },
 });
 
+const desktopHandoffRoute = createRoute({
+  method: "post",
+  path: "/api/v1/auth/desktop/handoff",
+  tags: ["Auth"],
+  summary: "Create a short-lived single-use website-to-desktop PKCE handoff code",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: DesktopHandoffRequestSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Single-use handoff code created",
+      content: {
+        "application/json": {
+          schema: DesktopHandoffEnvelopeSchema,
+        },
+      },
+    },
+    400: { description: "Validation error", content: errorContent },
+    401: { description: "Authentication required", content: errorContent },
+    403: { description: "CSRF rejected", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+const desktopHandoffExchangeRoute = createRoute({
+  method: "post",
+  path: "/api/v1/auth/desktop/exchange",
+  tags: ["Auth"],
+  summary: "Exchange a single-use website-to-desktop PKCE handoff code for a Lector session",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: DesktopHandoffExchangeRequestSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Authenticated desktop session created",
+      content: {
+        "application/json": {
+          schema: DesktopHandoffExchangeEnvelopeSchema,
+        },
+      },
+    },
+    400: { description: "Validation error", content: errorContent },
+    401: { description: "Invalid or expired handoff code", content: errorContent },
+    403: { description: "Account unavailable", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+function invalidHandoffResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
+  return c.json(
+    {
+      error: {
+        code: "UNAUTHENTICATED" as const,
+        message: "Invalid or expired desktop handoff code.",
+        requestId: resolveRequestId(c),
+      },
+    },
+    401,
+  );
+}
+
 export function registerDesktopAuthRoutes(
   instance: OpenAPIHono<{ Variables: AppVariables }>,
   helpers: DesktopAuthRouteHelpers,
 ): void {
-  const { runtime, resolveRequestId } = helpers;
+  const { runtime, resolveRequestId, requireActiveSession, checkDoubleSubmitCsrf } = helpers;
 
   // Desktop PKCE exchange is protected by single-use authorization code +
   // S256 code_verifier + random state bound to a strict loopback redirect URI.
@@ -171,6 +269,172 @@ export function registerDesktopAuthRoutes(
           user: toUserProfile(result.user),
           session: toSessionSummary(result.session),
           csrfToken,
+        },
+        meta: { requestId },
+      },
+      200,
+    );
+  });
+
+  instance.openapi(desktopHandoffRoute, async (c) => {
+    setNoStoreHeaders(c);
+    const sessionCheck = await requireActiveSession(c);
+    if (!sessionCheck.ok) {
+      return sessionCheck.response as never;
+    }
+
+    const csrfResult = checkDoubleSubmitCsrf(
+      c,
+      sessionCheck.config.webOrigin,
+      sessionCheck.isSecure,
+      sessionCheck.cookies,
+    );
+    if (!csrfResult.ok) {
+      return helpers.csrfRejectedResponse(c) as never;
+    }
+
+    const handoffDeps = await runtime.resolveDesktopHandoffDeps();
+    if (handoffDeps === null) {
+      const requestId = resolveRequestId(c);
+      return c.json(
+        {
+          error: {
+            code: "CONFIG_UNAVAILABLE" as const,
+            message: "Desktop handoff authentication service is not configured.",
+            requestId,
+          },
+        },
+        503,
+      );
+    }
+
+    const body = c.req.valid("json");
+    const now = runtime.clock.now();
+    const expiresAt = new Date(now.getTime() + HANDOFF_TTL_MS);
+    const code = randomBytes(32).toString("base64url");
+    const codeHash = sha256Hex(code);
+
+    await handoffDeps.handoffs.create({
+      codeHash,
+      userId: sessionCheck.active.user.publicId,
+      redirectUri: body.redirectUri,
+      state: body.state,
+      codeChallenge: body.codeChallenge,
+      ...(body.deviceName !== undefined ? { deviceName: body.deviceName } : {}),
+      expiresAt,
+      createdAt: now,
+    });
+
+    const redirectUrl = new URL(body.redirectUri);
+    redirectUrl.searchParams.set("code", code);
+    redirectUrl.searchParams.set("state", body.state);
+
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: {
+          code,
+          expiresAt: expiresAt.toISOString(),
+          redirectUrl: redirectUrl.toString(),
+        },
+        meta: { requestId },
+      },
+      201,
+    );
+  });
+
+  // Pre-auth endpoint protected by single-use CSPRNG code + S256 PKCE +
+  // constant-time state verification + strict loopback redirectUri binding.
+  instance.openapi(desktopHandoffExchangeRoute, async (c) => {
+    setNoStoreHeaders(c);
+    const handoffDeps = await runtime.resolveDesktopHandoffDeps();
+    if (handoffDeps === null) {
+      const requestId = resolveRequestId(c);
+      return c.json(
+        {
+          error: {
+            code: "CONFIG_UNAVAILABLE" as const,
+            message: "Desktop handoff authentication service is not configured.",
+            requestId,
+          },
+        },
+        503,
+      );
+    }
+
+    const body = c.req.valid("json");
+    const record = await handoffDeps.handoffs.consumeByCodeHash(sha256Hex(body.code));
+    if (record === null) {
+      return invalidHandoffResponse(c, resolveRequestId);
+    }
+
+    const now = runtime.clock.now();
+    if (record.expiresAt.getTime() <= now.getTime()) {
+      return invalidHandoffResponse(c, resolveRequestId);
+    }
+
+    if (record.redirectUri !== body.redirectUri) {
+      return invalidHandoffResponse(c, resolveRequestId);
+    }
+
+    if (!safeEqualStrings(body.state, record.state)) {
+      return invalidHandoffResponse(c, resolveRequestId);
+    }
+
+    const computedChallenge = sha256Base64Url(body.codeVerifier);
+    if (!safeEqualStrings(computedChallenge, record.codeChallenge)) {
+      return invalidHandoffResponse(c, resolveRequestId);
+    }
+
+    const user = await handoffDeps.users.findByPublicId(record.userId);
+    if (user === null || user.status !== "active") {
+      const requestId = resolveRequestId(c);
+      return c.json(
+        {
+          error: {
+            code: "ACCOUNT_UNAVAILABLE" as const,
+            message: "Account is not active.",
+            requestId,
+          },
+        },
+        403,
+      );
+    }
+
+    const rawToken = handoffDeps.sessionTokens.generateRawToken();
+    const deviceLabel = (body.deviceName ?? record.deviceName)?.slice(0, 64);
+    const session = await handoffDeps.sessions.create({
+      publicId: runtime.idGenerator.generate(),
+      tokenHash: handoffDeps.sessionTokens.hashToken(rawToken),
+      userId: user.publicId,
+      platform: "desktop",
+      sessionVersion: 1,
+      ...(deviceLabel !== undefined ? { deviceLabel } : {}),
+      issuedAt: now,
+      lastUsedAt: now,
+      expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+    });
+
+    const config = runtime.getConfig();
+    const isSecure = shouldUseSecureCookies(config);
+    const csrfToken = generateOpaqueToken();
+    c.header("Set-Cookie", buildSessionCookie(rawToken, { isSecure }), { append: true });
+    c.header("Set-Cookie", buildCsrfCookie(csrfToken, { isSecure }), { append: true });
+
+    runtime.logger.info("auth.desktop_handoff.exchanged", {
+      userId: user.publicId,
+      sessionId: session.publicId,
+    });
+
+    const requestId = resolveRequestId(c);
+    return c.json(
+      {
+        data: {
+          authenticated: true as const,
+          user: toUserProfile(user),
+          session: toSessionSummary(session),
+          csrfToken,
+          sessionToken: rawToken,
         },
         meta: { requestId },
       },
