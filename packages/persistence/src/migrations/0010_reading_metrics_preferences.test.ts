@@ -23,7 +23,10 @@ function setPath(doc: Doc, path: string, value: unknown): void {
   let current: Doc = doc;
   for (let i = 0; i < parts.length - 1; i += 1) {
     const part = parts[i] as string;
-    const next = current[part];
+    if (part === "__proto__" || part === "constructor" || part === "prototype") {
+      throw new Error(`Unsafe path segment '${part}'`);
+    }
+    const next = Object.hasOwn(current, part) ? current[part] : undefined;
     if (next === null || typeof next !== "object") {
       throw new Error(
         `Cannot create field '${parts[i + 1]}' in element {${part}: ${String(next)}}`,
@@ -31,7 +34,11 @@ function setPath(doc: Doc, path: string, value: unknown): void {
     }
     current = next as Doc;
   }
-  current[parts[parts.length - 1] as string] = value;
+  const leaf = parts[parts.length - 1] as string;
+  if (leaf === "__proto__" || leaf === "constructor" || leaf === "prototype") {
+    throw new Error(`Unsafe path segment '${leaf}'`);
+  }
+  current[leaf] = value;
 }
 
 function unsetPath(doc: Doc, path: string): void {
@@ -39,13 +46,20 @@ function unsetPath(doc: Doc, path: string): void {
   let current: Doc = doc;
   for (let i = 0; i < parts.length - 1; i += 1) {
     const part = parts[i] as string;
-    const next = current[part];
+    if (part === "__proto__" || part === "constructor" || part === "prototype") {
+      throw new Error(`Unsafe path segment '${part}'`);
+    }
+    const next = Object.hasOwn(current, part) ? current[part] : undefined;
     if (next === null || typeof next !== "object") {
       return;
     }
     current = next as Doc;
   }
-  delete current[parts[parts.length - 1] as string];
+  const leaf = parts[parts.length - 1] as string;
+  if (leaf === "__proto__" || leaf === "constructor" || leaf === "prototype") {
+    throw new Error(`Unsafe path segment '${leaf}'`);
+  }
+  delete current[leaf];
 }
 
 function isBsonType(value: unknown, type: unknown): boolean {
@@ -126,7 +140,11 @@ function createFakeMongoDb(seed: Record<string, Doc[]>): {
   }
   const db = {
     collection(name: string) {
-      const docs = (store[name] ??= []);
+      let docs = store[name];
+      if (!docs) {
+        docs = [];
+        store[name] = docs;
+      }
       return {
         async updateMany(filter: Doc, update: Doc) {
           let modifiedCount = 0;
@@ -262,5 +280,27 @@ describe("migration 0010_reading_metrics_preferences", () => {
     await migration0010ReadingMetricsPreferences.up(db);
     await expect(migration0010ReadingMetricsPreferences.verify(db)).resolves.toBeUndefined();
     expect(store).toEqual(snapshot);
+  });
+
+  it("rejects unsafe prototype-pollution path keys in fake mongo updates", async () => {
+    const { db } = createFakeMongoDb({ users: [{ publicId: "u-1", preferences: {} }] });
+    const col = db.collection("users") as unknown as {
+      updateMany: (filter: Doc, update: Doc) => Promise<{ modifiedCount: number }>;
+    };
+
+    for (const unsafePath of [
+      "__proto__.polluted",
+      "preferences.__proto__",
+      "constructor.prototype.polluted",
+      "prototype.polluted",
+    ]) {
+      await expect(
+        col.updateMany({ publicId: "u-1" }, { $set: { [unsafePath]: true } }),
+      ).rejects.toThrow(/Unsafe path segment/);
+      await expect(
+        col.updateMany({ publicId: "u-1" }, { $unset: { [unsafePath]: "" } }),
+      ).rejects.toThrow(/Unsafe path segment/);
+    }
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });

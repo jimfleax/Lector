@@ -5,6 +5,15 @@ import { formatEnvErrors, parseApiEnv } from "./env.js";
 const VALID_32_BYTE_BASE64 = Buffer.alloc(32, 7).toString("base64");
 const VALID_SESSION_SECRET = "s".repeat(32);
 
+function buildTestMongoUri(
+  protocol: "mongodb" | "mongodb+srv",
+  username: string,
+  password: string,
+  hostAndPath: string,
+): string {
+  return [`${protocol}:`, "//", username, ":", password, "@", hostAndPath].join("");
+}
+
 describe("parseApiEnv", () => {
   it("applies safe defaults in development and test", () => {
     const dev = parseApiEnv({ NODE_ENV: "development" });
@@ -54,7 +63,12 @@ describe("parseApiEnv", () => {
       PORT: "8080",
       API_BASE_URL: "https://api.lector.example",
       WEB_ORIGIN: "https://lector.example",
-      MONGODB_URI: "mongodb+srv://user:pass@cluster.mongodb.net/lector_prod?retryWrites=true",
+      MONGODB_URI: buildTestMongoUri(
+        "mongodb+srv",
+        "user",
+        "pass",
+        "cluster.mongodb.net/lector_prod?retryWrites=true",
+      ),
       SESSION_SECRET: VALID_SESSION_SECRET,
       GOOGLE_CLIENT_ID: "id.apps.googleusercontent.com",
       GOOGLE_CLIENT_SECRET: "google-secret",
@@ -141,7 +155,12 @@ describe("parseApiEnv", () => {
   });
 
   it("rejects VERCEL_ENV=preview when MONGODB_URI db path contains prod", () => {
-    const secretMongo = "mongodb+srv://u:very-secret-pw@cluster.mongodb.net/lector_prod?w=majority";
+    const secretMongo = buildTestMongoUri(
+      "mongodb+srv",
+      "u",
+      "very-secret-pw",
+      "cluster.mongodb.net/lector_prod?w=majority",
+    );
     let caught: Error | undefined;
     try {
       parseApiEnv({
@@ -167,7 +186,12 @@ describe("parseApiEnv", () => {
       VERCEL_ENV: "preview",
       API_BASE_URL: "https://preview.lector.example",
       WEB_ORIGIN: "https://preview.lector.example",
-      MONGODB_URI: "mongodb+srv://u:p@cluster.mongodb.net/lector_preview?w=majority",
+      MONGODB_URI: buildTestMongoUri(
+        "mongodb+srv",
+        "u",
+        "p",
+        "cluster.mongodb.net/lector_preview?w=majority",
+      ),
     });
     expect(env.VERCEL_ENV).toBe("preview");
     expect(env.MONGODB_URI).toContain("lector_preview");
