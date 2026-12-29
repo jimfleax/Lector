@@ -376,7 +376,7 @@ export function ActivityView(props: ActivityViewProps) {
       id: "activity-refresh",
       label: "Refresh",
       icon: <RefreshCw className="size-4" strokeWidth={1.9} />,
-      disabled: loading || activity.refreshing,
+      disabled: Boolean(loading || activity.refreshing),
       onSelect: () => {
         void activity.refresh();
       },
