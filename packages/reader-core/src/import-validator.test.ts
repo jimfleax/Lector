@@ -187,4 +187,37 @@ describe("validateImportFile — additional security & edge checks", () => {
       validateImportFile({ fileName: "xxe-opf.epub", bytes: epub }),
     ).rejects.toMatchObject({ code: "UNSAFE_XML_ENTITY" });
   });
+
+  it("decodes HTML metadata entities in a single pass without double-unescaping (CS#14)", async () => {
+    const html = strToU8(
+      `<!doctype html><html><head><title>A &amp;amp; B &amp;lt;script&amp;gt; &amp;#60;b&amp;#62; &amp;#x3c;i&amp;#x3e; &lt;em&gt; &#39;ok&#39; &apos;y&apos; &quot;q&quot; &#x2014; &nbsp;</title></head><body><p>Hi</p></body></html>`,
+    );
+    const result = await validateImportFile({ fileName: "entities.html", bytes: html });
+    expect(result.metadata?.title).toBe(
+      `A &amp; B &lt;script&gt; &#60;b&#62; &#x3c;i&#x3e; <em> 'ok' 'y' "q" — &nbsp;`,
+    );
+  });
+
+  it("decodes EPUB OPF metadata entities in a single pass (CS#14)", async () => {
+    const epub = buildMinimalEpub({
+      "OEBPS/content.opf": strToU8(
+        `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:test:epub</dc:identifier>
+    <dc:title>Book &amp;lt;Title&amp;gt; &amp;amp; More</dc:title>
+    <dc:creator>Jane &amp;amp; John</dc:creator>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>`,
+      ),
+    });
+    const result = await validateImportFile({ fileName: "entities.epub", bytes: epub });
+    expect(result.metadata?.title).toBe("Book &lt;Title&gt; &amp; More");
+    expect(result.metadata?.authors).toEqual(["Jane &amp; John"]);
+  });
 });

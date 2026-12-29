@@ -85,35 +85,163 @@ function decodeUtf8(bytes: Uint8Array): string {
   return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }
 
+const NAMED_XML_ENTITIES = new Map<string, string>([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+]);
+
+const XML_ENTITY_RE = /&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([0-9a-fA-F]+));/g;
+
 function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_m, code) => {
-      const n = Number(code);
+  return value.replace(XML_ENTITY_RE, (match, named?: string, dec?: string, hex?: string) => {
+    if (named !== undefined) {
+      return NAMED_XML_ENTITIES.get(named) ?? match;
+    }
+    if (dec !== undefined) {
+      const n = Number(dec);
       return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
-    })
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+    }
+    if (hex !== undefined) {
       const n = Number.parseInt(hex, 16);
       return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
-    });
+    }
+    return match;
+  });
+}
+
+function isAsciiAlpha(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
+
+function isXmlWordChar(code: number): boolean {
+  return isAsciiAlpha(code) || isAsciiDigit(code) || code === 0x5f;
+}
+
+function isAttrNameStart(code: number): boolean {
+  return isAsciiAlpha(code) || code === 0x5f || code === 0x3a;
+}
+
+function isAttrNameChar(code: number): boolean {
+  return isAttrNameStart(code) || isAsciiDigit(code) || code === 0x2e || code === 0x2d;
+}
+
+function isWhitespaceCode(code: number): boolean {
+  return (
+    code === 0x20 ||
+    code === 0x09 ||
+    code === 0x0a ||
+    code === 0x0d ||
+    code === 0x0c ||
+    code === 0x0b
+  );
+}
+
+function skipAsciiWhitespace(text: string, start: number): number {
+  let i = start;
+  while (i < text.length && isWhitespaceCode(text.charCodeAt(i))) {
+    i += 1;
+  }
+  return i;
+}
+
+function startsWithSvgRoot(head: string): boolean {
+  let pos = skipAsciiWhitespace(head, 0);
+
+  // Optional XML declaration: <?xml ... ?>
+  if (head.slice(pos, pos + 5).toLowerCase() === "<?xml") {
+    const hasWordBoundary = pos + 5 < head.length && !isXmlWordChar(head.charCodeAt(pos + 5));
+    if (hasWordBoundary) {
+      const declEnd = head.indexOf("?>", pos + 5);
+      if (declEnd < 0) {
+        return false;
+      }
+      pos = skipAsciiWhitespace(head, declEnd + 2);
+    }
+  }
+
+  // Zero or more XML comments: <!-- ... -->
+  while (head.startsWith("<!--", pos)) {
+    const commentEnd = head.indexOf("-->", pos + 4);
+    if (commentEnd < 0) {
+      return false;
+    }
+    pos = skipAsciiWhitespace(head, commentEnd + 3);
+  }
+
+  if (head.slice(pos, pos + 4).toLowerCase() !== "<svg") {
+    return false;
+  }
+  return pos + 4 >= head.length || !isXmlWordChar(head.charCodeAt(pos + 4));
 }
 
 function parseAttributes(tagText: string): Map<string, string> {
   const attrs = new Map<string, string>();
-  const re = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  let match: RegExpExecArray | null = re.exec(tagText);
-  while (match !== null) {
-    const rawKey = match[1]?.toLowerCase();
-    const rawVal = match[2] ?? match[3] ?? "";
+  const len = tagText.length;
+  let i = 0;
+  let noMoreDouble = false;
+  let noMoreSingle = false;
+
+  while (i < len) {
+    if (!isAttrNameStart(tagText.charCodeAt(i))) {
+      i += 1;
+      continue;
+    }
+
+    const nameStart = i;
+    i += 1;
+    while (i < len && isAttrNameChar(tagText.charCodeAt(i))) {
+      i += 1;
+    }
+    const nameEnd = i;
+
+    i = skipAsciiWhitespace(tagText, i);
+    if (i >= len || tagText.charCodeAt(i) !== 0x3d) {
+      continue;
+    }
+
+    i = skipAsciiWhitespace(tagText, i + 1);
+    if (i >= len) {
+      break;
+    }
+
+    const quote = tagText[i];
+    if (quote !== '"' && quote !== "'") {
+      continue;
+    }
+
+    const valStart = i + 1;
+    const noMore = quote === '"' ? noMoreDouble : noMoreSingle;
+    if (noMore) {
+      i = valStart;
+      continue;
+    }
+
+    const valEnd = tagText.indexOf(quote, valStart);
+    if (valEnd < 0) {
+      if (quote === '"') {
+        noMoreDouble = true;
+      } else {
+        noMoreSingle = true;
+      }
+      i = valStart;
+      continue;
+    }
+
+    const rawKey = tagText.slice(nameStart, nameEnd).toLowerCase();
+    const rawVal = tagText.slice(valStart, valEnd);
     if (rawKey) {
       attrs.set(rawKey, decodeXmlEntities(rawVal).trim());
     }
-    match = re.exec(tagText);
+    i = valEnd + 1;
   }
+
   return attrs;
 }
 
@@ -404,7 +532,7 @@ export function detectValidatedImageMimeType(bytes: Uint8Array): string | null {
 
   // SVG: allow only clean XML/SVG without script/event/foreignObject/external refs
   const head = decodeUtf8(bytes.subarray(0, Math.min(bytes.byteLength, 2048))).trimStart();
-  if (/^(?:<\?xml\b[\s\S]*?\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg\b/i.test(head)) {
+  if (startsWithSvgRoot(head)) {
     const fullText = decodeUtf8(bytes);
     if (UNSAFE_XML_ENTITY_RE.test(fullText) || UNSAFE_SVG_RE.test(fullText)) {
       return null;
