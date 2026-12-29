@@ -83,15 +83,12 @@ jobs:
             os: windows-latest
             builder_args: --win zip
             artifact_name: lector-desktop-windows
-          - platform: macos-arm64
+          - platform: macos
             os: macos-latest
-            builder_args: --mac zip --arm64
-            artifact_name: lector-desktop-macos-arm64
-          - platform: macos-x64
-            os: macos-latest
-            builder_args: --mac zip --x64
-            artifact_name: lector-desktop-macos-x64
+            builder_args: --mac zip --arm64 --x64
+            artifact_name: lector-desktop-macos
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
@@ -247,10 +244,10 @@ jobs:
 
           function classify(name) {
             if (/\.AppImage$/i.test(name)) return { platform: "Linux", arch: "x86_64", format: "AppImage" };
-            if (/\.tar\.gz$/i.test(name)) return { platform: "Linux", arch: "x86_64", format: "tar.gz" };
-            if (/-win\.zip$/i.test(name)) return { platform: "Windows", arch: "x64", format: "zip" };
-            if (/-arm64-mac\.zip$/i.test(name)) return { platform: "macOS", arch: "arm64", format: "zip" };
-            if (/-mac\.zip$/i.test(name)) return { platform: "macOS", arch: "x64", format: "zip" };
+            if (/\.tar\.gz$/i.test(name)) return { platform: "Linux", arch: "x64", format: "tar.gz" };
+            if (/-win-x64\.zip$|-win\.zip$/i.test(name)) return { platform: "Windows", arch: "x64", format: "zip" };
+            if (/-mac-arm64\.zip$|-arm64-mac\.zip$/i.test(name)) return { platform: "macOS", arch: "arm64", format: "zip" };
+            if (/-mac-x64\.zip$|-mac\.zip$/i.test(name)) return { platform: "macOS", arch: "x64", format: "zip" };
             return { platform: "Desktop", arch: "unknown", format: path.extname(name).replace(/^\./, "") };
           }
 
