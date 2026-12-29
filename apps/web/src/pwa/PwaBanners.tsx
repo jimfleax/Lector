@@ -1,0 +1,96 @@
+import { useEffect, useState } from "react";
+import { Button } from "../components/ui/button.js";
+import { getDesktopBridge } from "../desktop-bridge.js";
+import { applySwUpdate, registerServiceWorker, shouldRegisterSw } from "./register-sw.js";
+import { useInstallPrompt } from "./useInstallPrompt.js";
+
+export function PwaBanners() {
+  const isDesktop = getDesktopBridge() !== null;
+  const [updateReg, setUpdateReg] = useState<ServiceWorkerRegistration | null>(null);
+  const { isInstallable, isInstalled, isDismissed, promptInstall, dismiss } = useInstallPrompt(
+    !isDesktop,
+  );
+
+  useEffect(() => {
+    const canRegister = shouldRegisterSw({
+      isProd: import.meta.env.PROD,
+      isDesktop,
+      hasServiceWorker: typeof navigator !== "undefined" && "serviceWorker" in navigator,
+    });
+    if (!canRegister) {
+      return;
+    }
+    return registerServiceWorker({
+      onUpdateAvailable: (registration) => {
+        setUpdateReg(registration);
+      },
+    });
+  }, [isDesktop]);
+
+  const showInstallBanner = isInstallable && !isInstalled && !isDismissed && updateReg === null;
+
+  if (!updateReg && !showInstallBanner) {
+    return null;
+  }
+
+  return (
+    <div className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 flex justify-center sm:inset-x-auto sm:right-4 sm:justify-end">
+      {updateReg ? (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--popover)] px-4 py-3 text-[var(--foreground)] shadow-lg"
+        >
+          <span className="text-[0.875rem] font-medium">Update available</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="touch-hit"
+              onClick={() => setUpdateReg(null)}
+            >
+              Later
+            </Button>
+            <Button
+              size="sm"
+              className="touch-hit"
+              onClick={() => {
+                applySwUpdate(updateReg);
+              }}
+            >
+              Refresh
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--popover)] px-4 py-3 text-[var(--foreground)] shadow-lg"
+        >
+          <span className="text-[0.875rem] font-medium">Install Lector</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="touch-hit"
+              onClick={dismiss}
+              aria-label="Dismiss install prompt"
+            >
+              Later
+            </Button>
+            <Button
+              size="sm"
+              className="touch-hit"
+              onClick={() => {
+                void promptInstall();
+              }}
+            >
+              Install
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

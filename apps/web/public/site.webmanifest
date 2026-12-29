@@ -1,6 +1,10 @@
 {
+  "id": "/",
   "name": "Lector",
   "short_name": "Lector",
+  "description": "Cross-platform ebook reader and reading ecosystem for organizing your library, reading offline, annotating passages, and learning vocabulary.",
+  "categories": ["books", "education", "productivity"],
+  "prefer_related_applications": false,
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
