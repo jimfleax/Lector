@@ -64,6 +64,7 @@ import {
 } from "./library/useBookTransfers.js";
 import { useLibrary } from "./library/useLibrary.js";
 import { ReaderShell } from "./reader/ReaderShell.js";
+import { PwaBanners } from "./pwa/PwaBanners.js";
 import { clearAccountLocalProgress } from "./reader/progress-store.js";
 import { type ReviewsApiClient, createReviewsApiClient } from "./reviews/reviews-api.js";
 import { type AppTab, type LegalRoute, navigateBack, navigateToRouteState } from "./router.js";
@@ -1816,6 +1817,7 @@ function AppInner({
             onCancel={handleCancelLogout}
             onConfirm={handleConfirmLogout}
           />
+          <PwaBanners />
         </AppShell>
       </ErrorBoundary>
     </MotionConfig>
