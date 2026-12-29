@@ -476,7 +476,8 @@ export async function registerFontFaceInDocument(
     const loaded = await face.load();
     doc.fonts.add(loaded);
     return safeFamily;
-  } catch {
+  } catch (error) {
+    console.warn(`Failed to register font face "${safeFamily}"`, error);
     return null;
   } finally {
     if (objectUrl && hasObjectUrl) {

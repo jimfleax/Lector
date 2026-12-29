@@ -500,6 +500,8 @@ export function useReaderController(
   const [metricsIndex, setMetricsIndex] = useState<BookMetricsIndex | null>(null);
   const [positionMetrics, setPositionMetrics] = useState<PositionMetrics | null>(null);
   const speedEstimatorRef = useRef<ReadingSpeedEstimator | null>(null);
+  const speedEstimatorKeyRef = useRef<string | null>(null);
+  const estimatorKey = `${accountId ?? ""}:${book.publicId}`;
   const createEstimatorForBook = useCallback(() => {
     const snapshot = readBookReadingSpeed(book.publicId, accountId);
     const localGlobal = readGlobalReadingSpeedWpm(accountId);
@@ -511,15 +513,20 @@ export function useReaderController(
   }, [accountId, book.publicId]);
   if (speedEstimatorRef.current === null) {
     speedEstimatorRef.current = createEstimatorForBook();
+    speedEstimatorKeyRef.current = estimatorKey;
   }
   const [readingSpeed, setReadingSpeed] = useState<ReadingSpeedState>(() =>
     (speedEstimatorRef.current as ReadingSpeedEstimator).getState(),
   );
   useEffect(() => {
+    if (speedEstimatorKeyRef.current === estimatorKey && speedEstimatorRef.current !== null) {
+      return;
+    }
     const nextEstimator = createEstimatorForBook();
     speedEstimatorRef.current = nextEstimator;
+    speedEstimatorKeyRef.current = estimatorKey;
     setReadingSpeed(nextEstimator.getState());
-  }, [createEstimatorForBook]);
+  }, [createEstimatorForBook, estimatorKey]);
   const [toc, setToc] = useState<readonly TocItem[]>([]);
   const [selection, setSelection] = useState<ReaderSelection | null>(null);
   const [activeDecorationClick, setActiveDecorationClick] = useState<ReaderDecorationClick | null>(
@@ -620,11 +627,14 @@ export function useReaderController(
       setDownloadProgress({ loadedBytes: 0, totalBytes: book.fileSizeBytes ?? null, fraction: 0 });
       try {
         resolvedFile = await onDownloadFromDriveRef.current(book, controller.signal, (progress) => {
-          if (!controller.signal.aborted) {
+          if (!controller.signal.aborted && seq === openSeqRef.current) {
             setDownloadProgress(progress);
           }
         });
       } catch (err) {
+        if (seq !== openSeqRef.current) {
+          return;
+        }
         if (controller.signal.aborted) {
           setDownloadProgress(null);
           setStatus("missing_file");
@@ -643,7 +653,12 @@ export function useReaderController(
         if (downloadAbortRef.current === controller) {
           downloadAbortRef.current = null;
         }
-        setDownloadProgress(null);
+        if (seq === openSeqRef.current) {
+          setDownloadProgress(null);
+        }
+      }
+      if (seq !== openSeqRef.current) {
+        return;
       }
       if (controller.signal.aborted) {
         setStatus("missing_file");
@@ -750,7 +765,10 @@ export function useReaderController(
 
       if (isNavigableEngine(engine)) {
         const nextToc = await engine.getToc().catch(() => []);
-        if (seq !== openSeqRef.current) return;
+        if (seq !== openSeqRef.current) {
+          void engine.close().catch(() => {});
+          return;
+        }
         setToc(nextToc);
       } else {
         setToc([]);
@@ -774,7 +792,7 @@ export function useReaderController(
         // when the live fetch resolves (timestamp-guarded so newer turns aren't clobbered).
         if (!liveOutcome.ok && !isBrowserOffline()) {
           void liveFetchPromise.then((late) => {
-            if (!late.ok) {
+            if (!late.ok || seq !== openSeqRef.current) {
               return;
             }
             const reconciledLate = reconcileServerProgress(book.publicId, late.record, accountId);
@@ -830,6 +848,9 @@ export function useReaderController(
       }
       onBookOpenedRef.current?.(book);
     } catch (error) {
+      if (seq !== openSeqRef.current) {
+        return;
+      }
       isRestoringProgressRef.current = false;
       setStatus("error");
       setErrorMessage(toSafeImportErrorMessage(error));

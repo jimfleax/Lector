@@ -97,7 +97,7 @@ import {
   buildFontBinaryKey,
   getCachedFontBlob,
 } from "./font-catalog-service.js";
-import { type ReaderThemeId, getReaderThemeCssVars } from "./reader-themes.js";
+import { type ReaderThemeId, getReaderThemeCssVars, resolveReaderTheme } from "./reader-themes.js";
 import { useFullscreen } from "./useFullscreen.js";
 import {
   type ReaderActivityEvent,
@@ -656,7 +656,9 @@ export function ReaderShell(props: ReaderShellProps) {
     [prefs],
   );
 
-  const lastSyncedThemeRef = useRef<ReaderThemeId | null>(null);
+  const lastSyncedThemeRef = useRef<ReaderThemeId | null>(
+    controller.presentation.theme ? resolveReaderTheme(controller.presentation.theme).id : null,
+  );
   useEffect(() => {
     if (lastSyncedThemeRef.current === prefs.theme) {
       return;
@@ -665,7 +667,9 @@ export function ReaderShell(props: ReaderShellProps) {
     void controller.applyPresentation({ theme: prefs.theme });
   }, [controller, prefs.theme]);
 
-  const lastSyncedColumnCountRef = useRef<1 | 2 | null>(null);
+  const lastSyncedColumnCountRef = useRef<1 | 2 | null>(
+    controller.presentation.columnCount ?? null,
+  );
   useEffect(() => {
     if (lastSyncedColumnCountRef.current === prefs.columnCount) {
       return;
