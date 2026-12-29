@@ -12,13 +12,23 @@ const rendererEntry = resolve(desktopRoot, "dist/renderer/index.html");
 const preloadEntry = resolve(desktopRoot, "dist/preload/index.cjs");
 
 const ALLOWED_BRIDGE_KEYS = [
+  "closeWindow",
   "deleteBook",
   "getAppInfo",
   "getAuthStorageStatus",
+  "getLibraryInfo",
   "getSessionStatus",
   "importBook",
+  "importBookBytes",
+  "isElectron",
+  "isMaximized",
   "listBooks",
+  "maximizeWindow",
+  "minimizeWindow",
+  "onMaximizedChange",
+  "openFolder",
   "readBook",
+  "reloadWindow",
   "signOut",
   "startOAuth",
 ];
@@ -118,6 +128,14 @@ async function runSmoke() {
     assert.equal(booksResult?.ok, true, "listBooks() must return ok: true offline");
     assert.ok(Array.isArray(booksResult?.data), "listBooks().data must be an array");
 
+    const libraryInfoResult = await win.evaluate(() => window.lectorDesktop.getLibraryInfo());
+    assert.equal(libraryInfoResult?.ok, true, "getLibraryInfo() must return ok: true");
+    assert.equal(typeof libraryInfoResult?.data?.bookCount, "number");
+
+    const maximizedResult = await win.evaluate(() => window.lectorDesktop.isMaximized());
+    assert.equal(maximizedResult?.ok, true, "isMaximized() must return ok: true");
+    assert.equal(typeof maximizedResult?.data?.isMaximized, "boolean");
+
     console.log(
       JSON.stringify({
         ok: true,
@@ -126,6 +144,7 @@ async function runSmoke() {
         signingStatus: appInfoResult.data.signingStatus,
         storageMode: storageResult.data.mode,
         bookCount: booksResult.data.length,
+        isMaximized: maximizedResult.data.isMaximized,
       }),
     );
   } finally {

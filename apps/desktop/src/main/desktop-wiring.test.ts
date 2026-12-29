@@ -28,12 +28,14 @@ function createMockSafeStorage(options: {
 
 function setupWiredIpc(options: {
   libraryDir: string;
+  userDataDir?: string;
   credFile: string;
   safeStorage: SafeStorageAdapter;
   platform?: NodeJS.Platform;
   googleDesktopClientId?: string;
   apiOrigin?: string;
   openExternalUrl?: (url: string) => Promise<void> | void;
+  openFolderPath?: (dirPath: string) => Promise<string>;
   oauthTimeoutMs?: number;
   onOAuthCallback?: (params: {
     code: string;
@@ -41,6 +43,13 @@ function setupWiredIpc(options: {
     redirectUri: string;
     state: string;
   }) => Promise<void>;
+  windowControls?: {
+    minimize: () => void;
+    toggleMaximize: () => boolean;
+    close: () => void;
+    reload: () => void;
+    isMaximized: () => boolean;
+  };
 }) {
   const registered = new Map<
     string,
@@ -60,6 +69,7 @@ function setupWiredIpc(options: {
 
   const handlers = createDesktopMainHandlers({
     libraryDir: options.libraryDir,
+    userDataDir: options.userDataDir ?? options.libraryDir,
     credentialStore,
     getAppInfo: () => ({
       appName: "Lector",
@@ -74,8 +84,10 @@ function setupWiredIpc(options: {
     googleDesktopClientId: options.googleDesktopClientId,
     apiOrigin: options.apiOrigin,
     openExternalUrl: options.openExternalUrl,
+    openFolderPath: options.openFolderPath,
     oauthTimeoutMs: options.oauthTimeoutMs,
     onOAuthCallback: options.onOAuthCallback,
+    windowControls: options.windowControls,
   });
 
   registerDesktopIpcHandlers(ipcMain, {
@@ -164,6 +176,7 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
         originalFilename: "my-novel.txt",
         format: "txt",
         content: txtContent,
+        encoding: "utf8",
       },
     });
 
@@ -509,5 +522,143 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
       },
     });
     expect(openExternalUrl).not.toHaveBeenCalled();
+  });
+
+  it("imports binary epub/pdf via importBytes and reads back real base64 bytes (no placeholder)", async () => {
+    const epubBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0xff, 0xfe]);
+    const pdfBytes = Buffer.from("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n", "latin1");
+
+    const { invoke } = setupWiredIpc({
+      libraryDir,
+      userDataDir: tempDir,
+      credFile,
+      safeStorage: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+    });
+
+    const epubRes = (await invoke("library:importBytes", {
+      originalFilename: "novel.epub",
+      contentBase64: epubBytes.toString("base64"),
+      title: "My Novel",
+    })) as { ok: true; data: { bookId: string; format: string; sizeBytes: number } };
+    expect(epubRes.ok).toBe(true);
+    expect(epubRes.data.format).toBe("epub");
+    expect(epubRes.data.sizeBytes).toBe(epubBytes.length);
+
+    const pdfRes = (await invoke("library:importBytes", {
+      originalFilename: "paper.pdf",
+      contentBase64: pdfBytes.toString("base64"),
+    })) as { ok: true; data: { bookId: string; format: string } };
+    expect(pdfRes.ok).toBe(true);
+    expect(pdfRes.data.format).toBe("pdf");
+
+    const readEpub = (await invoke("library:readBook", { bookId: epubRes.data.bookId })) as {
+      ok: true;
+      data: {
+        bookId: string;
+        originalFilename: string;
+        format: string;
+        content: string;
+        encoding: string;
+        contentBase64: string;
+      };
+    };
+    expect(readEpub).toEqual({
+      ok: true,
+      data: {
+        bookId: epubRes.data.bookId,
+        originalFilename: "novel.epub",
+        format: "epub",
+        content: "",
+        encoding: "base64",
+        contentBase64: epubBytes.toString("base64"),
+      },
+    });
+
+    const readPdf = (await invoke("library:readBook", { bookId: pdfRes.data.bookId })) as {
+      ok: true;
+      data: { content: string; encoding: string; contentBase64: string };
+    };
+    expect(readPdf.ok).toBe(true);
+    expect(readPdf.data.encoding).toBe("base64");
+    expect(readPdf.data.content).toBe("");
+    expect(Buffer.from(readPdf.data.contentBase64, "base64")).toEqual(pdfBytes);
+
+    const infoRes = (await invoke("library:getInfo")) as {
+      ok: true;
+      data: {
+        libraryDir: string;
+        userDataDir: string;
+        bookCount: number;
+        totalBytes: number;
+        userDataBytes: number;
+        byFormat: Record<string, { count: number; bytes: number }>;
+      };
+    };
+    expect(infoRes.ok).toBe(true);
+    expect(infoRes.data.libraryDir).toBe(libraryDir);
+    expect(infoRes.data.userDataDir).toBe(tempDir);
+    expect(infoRes.data.bookCount).toBe(2);
+    expect(infoRes.data.totalBytes).toBe(epubBytes.length + pdfBytes.length);
+    expect(infoRes.data.byFormat.epub).toEqual({ count: 1, bytes: epubBytes.length });
+    expect(infoRes.data.byFormat.pdf).toEqual({ count: 1, bytes: pdfBytes.length });
+  });
+
+  it("restricts library:openFolder strictly to libraryDir or userDataDir", async () => {
+    const openedPaths: string[] = [];
+    const { invoke } = setupWiredIpc({
+      libraryDir,
+      userDataDir: tempDir,
+      credFile,
+      safeStorage: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+      openFolderPath: async (dirPath) => {
+        openedPaths.push(dirPath);
+        return "";
+      },
+    });
+
+    const libRes = await invoke("library:openFolder", { target: "library" });
+    expect(libRes).toEqual({ ok: true, data: { opened: true } });
+
+    const dataRes = await invoke("library:openFolder", { target: "userData" });
+    expect(dataRes).toEqual({ ok: true, data: { opened: true } });
+
+    expect(openedPaths).toEqual([libraryDir, tempDir]);
+
+    const badRes = await invoke("library:openFolder", { target: "../../etc" });
+    expect(badRes).toMatchObject({ ok: false, error: { code: "INVALID_PAYLOAD" } });
+    expect(openedPaths).toHaveLength(2);
+  });
+
+  it("wires window control IPC handlers cleanly", async () => {
+    let maximized = false;
+    const windowControls = {
+      minimize: vi.fn(),
+      toggleMaximize: vi.fn(() => {
+        maximized = !maximized;
+        return maximized;
+      }),
+      close: vi.fn(),
+      reload: vi.fn(),
+      isMaximized: vi.fn(() => maximized),
+    };
+
+    const { invoke } = setupWiredIpc({
+      libraryDir,
+      credFile,
+      safeStorage: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+      windowControls,
+    });
+
+    expect(await invoke("window:isMaximized")).toEqual({ ok: true, data: { isMaximized: false } });
+    expect(await invoke("window:maximize")).toEqual({ ok: true, data: { isMaximized: true } });
+    expect(await invoke("window:isMaximized")).toEqual({ ok: true, data: { isMaximized: true } });
+    expect(await invoke("window:minimize")).toEqual({ ok: true, data: { ok: true } });
+    expect(await invoke("window:reload")).toEqual({ ok: true, data: { ok: true } });
+    expect(await invoke("window:close")).toEqual({ ok: true, data: { ok: true } });
+
+    expect(windowControls.minimize).toHaveBeenCalledTimes(1);
+    expect(windowControls.toggleMaximize).toHaveBeenCalledTimes(1);
+    expect(windowControls.reload).toHaveBeenCalledTimes(1);
+    expect(windowControls.close).toHaveBeenCalledTimes(1);
   });
 });

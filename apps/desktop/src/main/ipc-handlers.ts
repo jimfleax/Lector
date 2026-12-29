@@ -1,23 +1,28 @@
 import {
   type DesktopAppInfo,
   type DesktopAuthStorageStatus,
+  DESKTOP_IPC_CHANNELS,
   DesktopDeleteBookRequestSchema,
   type DesktopIpcChannel,
+  DesktopImportBookBytesRequestSchema,
   DesktopImportBookRequestSchema,
   type DesktopLibraryBook,
+  type DesktopLibraryInfo,
   type DesktopOAuthStartResult,
+  DesktopOpenFolderRequestSchema,
   DesktopReadBookRequestSchema,
+  type DesktopWindowState,
 } from "@lector/contracts";
 import {
   buildGoogleDesktopAuthUrl,
-  DESKTOP_IPC_CHANNELS,
   type DesktopCredentialStore,
   deleteLibraryBook,
   type ExternalBrowserOpener,
   generateOAuthState,
   generatePkcePair,
+  getLibraryInfo,
+  importBookFromBytes,
   importBookFromPath,
-  isAllowedIpcChannel,
   listLibraryBooks,
   readLibraryBookBytes,
   startLoopbackOAuthServer,
@@ -32,22 +37,45 @@ export interface DesktopBookContent {
   originalFilename: string;
   format: "txt" | "epub" | "pdf" | "html";
   content: string;
+  encoding?: "utf8" | "base64";
+  contentBase64?: string;
 }
 
 export interface DesktopSessionStatus {
   signedIn: boolean;
 }
 
+export interface DesktopWindowControls {
+  minimize: () => void;
+  toggleMaximize: () => boolean;
+  close: () => void;
+  reload: () => void;
+  isMaximized: () => boolean;
+}
+
 export interface DesktopIpcHandlers {
   getAppInfo: () => Promise<DesktopAppInfo>;
   listBooks: () => Promise<DesktopLibraryBook[]>;
   importBook: (request: { sourcePath?: string | undefined }) => Promise<DesktopLibraryBook | null>;
+  importBookBytes: (request: {
+    originalFilename: string;
+    contentBase64: string;
+    title?: string | undefined;
+    author?: string | undefined;
+  }) => Promise<DesktopLibraryBook>;
   readBook: (request: { bookId: string }) => Promise<DesktopBookContent>;
   deleteBook: (request: { bookId: string }) => Promise<{ deleted: boolean }>;
+  getLibraryInfo: () => Promise<DesktopLibraryInfo>;
+  openFolder: (request: { target: "library" | "userData" }) => Promise<{ opened: boolean }>;
   getAuthStorageStatus: () => Promise<DesktopAuthStorageStatus>;
   startOAuth: () => Promise<DesktopOAuthStartResult>;
   getSessionStatus: () => Promise<DesktopSessionStatus>;
   signOut: () => Promise<{ signedOut: boolean }>;
+  minimizeWindow: () => Promise<{ ok: true }>;
+  maximizeWindow: () => Promise<DesktopWindowState>;
+  closeWindow: () => Promise<{ ok: true }>;
+  reloadWindow: () => Promise<{ ok: true }>;
+  isMaximized: () => Promise<DesktopWindowState>;
 }
 
 export interface IpcInvokeEventLike {
@@ -87,12 +115,15 @@ function isAuthorizedFrame(event: IpcInvokeEventLike, allowedOrigin: string): bo
 
 export interface CreateDesktopMainHandlersOptions {
   libraryDir: string;
+  userDataDir?: string | undefined;
   credentialStore: DesktopCredentialStore;
   getAppInfo: () => DesktopAppInfo | Promise<DesktopAppInfo>;
   pickBookPath?: (() => Promise<string | null>) | undefined;
   googleDesktopClientId?: string | undefined;
   apiOrigin?: string | undefined;
   openExternalUrl?: ExternalBrowserOpener | undefined;
+  openFolderPath?: ((dirPath: string) => Promise<string>) | undefined;
+  windowControls?: DesktopWindowControls | undefined;
   oauthTimeoutMs?: number | undefined;
   onOAuthCallback?:
     | ((params: {
@@ -277,12 +308,15 @@ export function createDesktopMainHandlers(
 ): DesktopIpcHandlers {
   const {
     libraryDir,
+    userDataDir = libraryDir,
     credentialStore,
     getAppInfo,
     pickBookPath,
     googleDesktopClientId,
     apiOrigin,
     openExternalUrl,
+    openFolderPath,
+    windowControls,
     oauthTimeoutMs,
     onOAuthCallback,
   } = options;
@@ -300,6 +334,15 @@ export function createDesktopMainHandlers(
       }
       return importBookFromPath(libraryDir, pickedPath);
     },
+    importBookBytes: async (request) => {
+      const bytes = Buffer.from(request.contentBase64, "base64");
+      return importBookFromBytes(libraryDir, {
+        originalFilename: request.originalFilename,
+        bytes,
+        ...(request.title !== undefined ? { title: request.title } : {}),
+        ...(request.author !== undefined ? { author: request.author } : {}),
+      });
+    },
     readBook: async (request) => {
       const books = listLibraryBooks(libraryDir);
       const record = books.find((entry) => entry.bookId === request.bookId);
@@ -307,20 +350,39 @@ export function createDesktopMainHandlers(
         throw new Error("Book not found");
       }
       const bytes = readLibraryBookBytes(libraryDir, request.bookId);
-      const content =
-        record.format === "txt" || record.format === "html"
-          ? bytes.toString("utf8")
-          : `[${record.format.toUpperCase()} preview unavailable in unsigned alpha shell]`;
+      if (record.format === "txt" || record.format === "html") {
+        return {
+          bookId: record.bookId,
+          originalFilename: record.originalFilename,
+          format: record.format,
+          content: bytes.toString("utf8"),
+          encoding: "utf8",
+        };
+      }
       return {
         bookId: record.bookId,
         originalFilename: record.originalFilename,
         format: record.format,
-        content,
+        content: "",
+        encoding: "base64",
+        contentBase64: bytes.toString("base64"),
       };
     },
     deleteBook: async (request) => ({
       deleted: deleteLibraryBook(libraryDir, request.bookId),
     }),
+    getLibraryInfo: async () => getLibraryInfo(libraryDir, userDataDir),
+    openFolder: async (request) => {
+      if (!openFolderPath) {
+        throw new Error("openFolderPath not configured");
+      }
+      const targetPath = request.target === "userData" ? userDataDir : libraryDir;
+      const errMsg = await openFolderPath(targetPath);
+      if (errMsg !== "") {
+        throw new Error("Failed to open folder");
+      }
+      return { opened: true };
+    },
     getAuthStorageStatus: async () => credentialStore.getStorageStatus(),
     startOAuth: async () => {
       const clientId = googleDesktopClientId?.trim();
@@ -381,6 +443,24 @@ export function createDesktopMainHandlers(
       credentialStore.deleteToken(CSRF_CREDENTIAL_KEY);
       return { signedOut: true };
     },
+    minimizeWindow: async () => {
+      windowControls?.minimize();
+      return { ok: true };
+    },
+    maximizeWindow: async () => ({
+      isMaximized: windowControls ? windowControls.toggleMaximize() : false,
+    }),
+    closeWindow: async () => {
+      windowControls?.close();
+      return { ok: true };
+    },
+    reloadWindow: async () => {
+      windowControls?.reload();
+      return { ok: true };
+    },
+    isMaximized: async () => ({
+      isMaximized: windowControls ? windowControls.isMaximized() : false,
+    }),
   };
 }
 
@@ -403,6 +483,13 @@ export function registerDesktopIpcHandlers(
       }
       return okResult(await handlers.importBook(parsed.data));
     },
+    "library:importBytes": async (payload) => {
+      const parsed = DesktopImportBookBytesRequestSchema.safeParse(payload);
+      if (!parsed.success) {
+        return errorResult("INVALID_PAYLOAD", "Invalid import book bytes request");
+      }
+      return okResult(await handlers.importBookBytes(parsed.data));
+    },
     "library:readBook": async (payload) => {
       const parsed = DesktopReadBookRequestSchema.safeParse(payload);
       if (!parsed.success) {
@@ -417,14 +504,28 @@ export function registerDesktopIpcHandlers(
       }
       return okResult(await handlers.deleteBook(parsed.data));
     },
+    "library:getInfo": async () => okResult(await handlers.getLibraryInfo()),
+    "library:openFolder": async (payload) => {
+      const parsed = DesktopOpenFolderRequestSchema.safeParse(payload ?? {});
+      if (!parsed.success) {
+        return errorResult("INVALID_PAYLOAD", "Invalid open folder request");
+      }
+      return okResult(await handlers.openFolder(parsed.data));
+    },
     "auth:getStorageStatus": async () => okResult(await handlers.getAuthStorageStatus()),
     "auth:startOAuth": async () => okResult(await handlers.startOAuth()),
     "auth:getSessionStatus": async () => okResult(await handlers.getSessionStatus()),
     "auth:signOut": async () => okResult(await handlers.signOut()),
+    "window:minimize": async () => okResult(await handlers.minimizeWindow()),
+    "window:maximize": async () => okResult(await handlers.maximizeWindow()),
+    "window:close": async () => okResult(await handlers.closeWindow()),
+    "window:reload": async () => okResult(await handlers.reloadWindow()),
+    "window:isMaximized": async () => okResult(await handlers.isMaximized()),
   };
 
+  const allowedChannels = new Set<string>(DESKTOP_IPC_CHANNELS);
   for (const channel of DESKTOP_IPC_CHANNELS) {
-    if (!isAllowedIpcChannel(channel)) {
+    if (!allowedChannels.has(channel)) {
       continue;
     }
     ipcMain.handle(channel, async (event, payload) => {
