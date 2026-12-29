@@ -1,5 +1,6 @@
 appId: dev.lector.desktop
 productName: Lector
+artifactName: "Lector-${version}-${os}-${arch}.${ext}"
 forceCodeSigning: false
 files:
   - "dist/**"
@@ -7,6 +8,9 @@ files:
 directories:
   output: dist-pack
 linux:
+  executableName: lector
+  category: Education
+  syncDesktopName: true
   icon: ../../apps/web/public/icons/android-chrome-512x512.png
   target:
     - AppImage
