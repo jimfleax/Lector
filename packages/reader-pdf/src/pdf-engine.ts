@@ -39,7 +39,7 @@ import {
 
 export const DEFAULT_MAX_PAGE_COUNT = 5000;
 export const DEFAULT_MAX_CANVAS_DIMENSION = 4096;
-export const DEFAULT_MAX_CANVAS_AREA = 16_777_216;
+export const DEFAULT_MAX_CANVAS_AREA = 12_582_912;
 export const MIN_ZOOM_SCALE = 0.25;
 export const MAX_ZOOM_SCALE = 5.0;
 
@@ -73,6 +73,7 @@ export interface PdfRenderTaskLike {
 export interface PdfCanvasLike {
   width: number;
   height: number;
+  style?: { width: string; height: string } | undefined;
   getContext(contextId: "2d"): unknown;
 }
 
@@ -247,6 +248,14 @@ function validateZoomMode(zoom: PdfZoomMode): PdfZoomMode {
   return { mode: zoom.mode };
 }
 
+function isRenderingCancelledError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "RenderingCancelledException"
+  );
+}
+
 function clampPage(page: number, numPages: number): number {
   if (numPages <= 0) return 1;
   const rounded = Math.round(page);
@@ -275,6 +284,8 @@ export class PdfReaderEngine
   private metricsIndex: BookMetricsIndex | null = null;
   private loadingTask: PdfLoadingTaskLike | null = null;
   private activeRenderTask: PdfRenderTaskLike | null = null;
+  private openGeneration = 0;
+  private renderGeneration = 0;
   private numPages = 0;
   private currentPage = 1;
   private zoom: PdfZoomMode;
@@ -350,10 +361,15 @@ export class PdfReaderEngine
   }
 
   async open(source: ReadableBinarySource): Promise<void> {
-    await this.close();
+    const generation = ++this.openGeneration;
+    await this.closeResources();
 
     const data = await source.readAll();
+    if (generation !== this.openGeneration) return;
+
     const pdfjs = await this.pdfjsLoader();
+    if (generation !== this.openGeneration) return;
+
     if (pdfjs.GlobalWorkerOptions) {
       pdfjs.GlobalWorkerOptions.workerSrc = this.workerSrc;
     }
@@ -372,15 +388,29 @@ export class PdfReaderEngine
     try {
       doc = await loadingTask.promise;
     } catch (error) {
-      await this.close();
-      throw error;
+      if (generation === this.openGeneration) {
+        await this.closeResources();
+        throw error;
+      }
+      await loadingTask.destroy?.().catch(() => {});
+      return;
+    }
+
+    if (generation !== this.openGeneration) {
+      await doc.destroy?.().catch(() => {});
+      await loadingTask.destroy?.().catch(() => {});
+      return;
     }
 
     if (!Number.isInteger(doc.numPages) || doc.numPages <= 0 || doc.numPages > this.maxPageCount) {
       if (typeof doc.destroy === "function") {
         await doc.destroy().catch(() => {});
       }
-      await this.close();
+      if (generation === this.openGeneration) {
+        await this.closeResources();
+      } else {
+        await loadingTask.destroy?.().catch(() => {});
+      }
       throw new RangeError(
         `PDF page count (${doc.numPages}) outside safety bound [1, ${this.maxPageCount}].`,
       );
@@ -396,9 +426,12 @@ export class PdfReaderEngine
     this.currentPage = 1;
     this.currentSelection = null;
 
-    this.toc = await this.extractOutlineSafely(doc);
+    const toc = await this.extractOutlineSafely(doc);
+    if (generation !== this.openGeneration) return;
     const hasTextOnFirstPage = await this.inspectPageHasText(doc, 1);
+    if (generation !== this.openGeneration) return;
 
+    this.toc = toc;
     this.currentCapabilities = {
       reflowable: false,
       pagination: true,
@@ -414,6 +447,11 @@ export class PdfReaderEngine
   }
 
   async close(): Promise<void> {
+    this.openGeneration++;
+    await this.closeResources();
+  }
+
+  private async closeResources(): Promise<void> {
     this.cancelRender();
     const doc = this.doc;
     const task = this.loadingTask;
@@ -512,29 +550,37 @@ export class PdfReaderEngine
     const doc = this.requireDoc();
     const clampedPage = clampPage(pageNumber, this.numPages);
     const page = await doc.getPage(clampedPage);
-    const effectiveScale = scale ?? (this.zoom.mode === "custom" ? this.zoom.scale : 1);
-    const viewport = page.getViewport({ scale: effectiveScale });
-    const rawBox = viewport.viewBox ?? page.view;
-    const cropBox = viewBoxToCropBox(rawBox);
-    const rotation = normalizeRotation(viewport.rotation ?? page.rotate ?? 0);
-    return {
-      cropBox,
-      rotation,
-      scale: effectiveScale,
-    };
+    try {
+      const effectiveScale = scale ?? (this.zoom.mode === "custom" ? this.zoom.scale : 1);
+      const viewport = page.getViewport({ scale: effectiveScale });
+      const rawBox = viewport.viewBox ?? page.view;
+      const cropBox = viewBoxToCropBox(rawBox);
+      const rotation = normalizeRotation(viewport.rotation ?? page.rotate ?? 0);
+      return {
+        cropBox,
+        rotation,
+        scale: effectiveScale,
+      };
+    } finally {
+      page.cleanup?.();
+    }
   }
 
   async getPageText(pageNumber = this.currentPage): Promise<string> {
     const doc = this.requireDoc();
     const clampedPage = clampPage(pageNumber, this.numPages);
     const page = await doc.getPage(clampedPage);
-    const content = await page.getTextContent();
-    return content.items
-      .filter(isTextItemWithStr)
-      .map((item) => item.str)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
+    try {
+      const content = await page.getTextContent();
+      return content.items
+        .filter(isTextItemWithStr)
+        .map((item) => item.str)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+    } finally {
+      page.cleanup?.();
+    }
   }
 
   async pageHasTextLayer(pageNumber = this.currentPage): Promise<boolean> {
@@ -543,6 +589,7 @@ export class PdfReaderEngine
   }
 
   cancelRender(): void {
+    this.renderGeneration++;
     const active = this.activeRenderTask;
     this.activeRenderTask = null;
     if (active) {
@@ -561,43 +608,153 @@ export class PdfReaderEngine
   ): Promise<void> {
     const doc = this.requireDoc();
     this.cancelRender();
+    const generation = this.renderGeneration;
 
     const clampedPage = clampPage(pageNumber, this.numPages);
     const page = await doc.getPage(clampedPage);
-    if (!page.render) {
-      throw new Error("PDF page does not expose a display-layer render() method.");
-    }
-
-    const baseViewport = page.getViewport({ scale: 1 });
-    let targetScale = this.computeTargetScale(baseViewport, container);
-    let viewport = page.getViewport({ scale: targetScale });
-
-    // Clamp canvas dimensions and total area to prevent OOM DoS on crafted pages.
-    const maxDimScale = Math.min(
-      1,
-      this.maxCanvasDimension / Math.max(1, viewport.width),
-      this.maxCanvasDimension / Math.max(1, viewport.height),
-    );
-    const area = Math.max(1, viewport.width * viewport.height);
-    const maxAreaScale = Math.min(1, Math.sqrt(this.maxCanvasArea / area));
-    const safetyFactor = Math.min(maxDimScale, maxAreaScale);
-    if (safetyFactor < 1) {
-      targetScale = Math.max(MIN_ZOOM_SCALE / 4, targetScale * safetyFactor);
-      viewport = page.getViewport({ scale: targetScale });
-    }
-
-    canvas.width = Math.max(1, Math.ceil(viewport.width));
-    canvas.height = Math.max(1, Math.ceil(viewport.height));
-    const canvasContext = canvas.getContext("2d");
-
-    const task = page.render({ canvasContext, canvas, viewport });
-    this.activeRenderTask = task;
     try {
-      await task.promise;
-    } finally {
-      if (this.activeRenderTask === task) {
-        this.activeRenderTask = null;
+      if (generation !== this.renderGeneration || !this.doc) {
+        return;
       }
+      if (!page.render) {
+        throw new Error("PDF page does not expose a display-layer render() method.");
+      }
+
+      const targetContext = canvas.getContext("2d") as {
+        drawImage?: (image: unknown, dx: number, dy: number) => void;
+      } | null;
+      if (!targetContext) {
+        throw new Error("Failed to acquire 2D canvas context for PDF rendering.");
+      }
+
+      const baseViewport = page.getViewport({ scale: 1 });
+      let targetScale = this.computeTargetScale(baseViewport, container);
+      let viewport = page.getViewport({ scale: targetScale });
+
+      // Clamp CSS viewport dimensions and total area to prevent OOM DoS on crafted pages.
+      const maxDimScale = Math.min(
+        1,
+        this.maxCanvasDimension / Math.max(1, viewport.width),
+        this.maxCanvasDimension / Math.max(1, viewport.height),
+      );
+      const cssArea = Math.max(1, viewport.width * viewport.height);
+      const maxAreaScale = Math.min(1, Math.sqrt(this.maxCanvasArea / cssArea));
+      const safetyFactor = Math.min(maxDimScale, maxAreaScale);
+      if (safetyFactor < 1) {
+        targetScale = Math.max(MIN_ZOOM_SCALE / 4, targetScale * safetyFactor);
+        viewport = page.getViewport({ scale: targetScale });
+      }
+
+      const cssWidth = Math.max(1, Math.ceil(viewport.width));
+      const cssHeight = Math.max(1, Math.ceil(viewport.height));
+
+      const maybeDpr = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
+      const rawDpr = typeof maybeDpr === "number" && Number.isFinite(maybeDpr) ? maybeDpr : 1;
+      const desiredDpr = Math.min(Math.max(rawDpr || 1, 1), 3);
+      const maxDprDim = Math.min(
+        this.maxCanvasDimension / cssWidth,
+        this.maxCanvasDimension / cssHeight,
+      );
+      const maxDprArea = Math.sqrt(this.maxCanvasArea / (cssWidth * cssHeight));
+      const effectiveDpr = Math.min(desiredDpr, Math.max(1, Math.min(maxDprDim, maxDprArea)));
+      const backingWidth =
+        effectiveDpr < desiredDpr
+          ? Math.max(1, Math.floor(cssWidth * effectiveDpr))
+          : Math.min(
+              this.maxCanvasDimension,
+              Math.max(1, Math.ceil(viewport.width * effectiveDpr)),
+            );
+      const backingHeight =
+        effectiveDpr < desiredDpr
+          ? Math.max(1, Math.floor(cssHeight * effectiveDpr))
+          : Math.min(
+              this.maxCanvasDimension,
+              Math.max(1, Math.ceil(viewport.height * effectiveDpr)),
+            );
+
+      // Render into an offscreen canvas when available to avoid flashing blank pixels mid-render.
+      let offscreenCanvas: PdfCanvasLike | null = null;
+      let renderCanvas: PdfCanvasLike = canvas;
+      let renderContext: unknown = targetContext;
+
+      const docObj = (
+        globalThis as {
+          document?: { createElement?: (tag: string) => PdfCanvasLike };
+        }
+      ).document;
+      if (
+        typeof docObj?.createElement === "function" &&
+        typeof targetContext.drawImage === "function"
+      ) {
+        const candidate = docObj.createElement("canvas");
+        candidate.width = backingWidth;
+        candidate.height = backingHeight;
+        const candidateCtx = candidate.getContext("2d");
+        if (candidateCtx) {
+          offscreenCanvas = candidate;
+          renderCanvas = candidate;
+          renderContext = candidateCtx;
+        }
+      }
+
+      if (!offscreenCanvas) {
+        canvas.width = backingWidth;
+        canvas.height = backingHeight;
+        if (canvas.style) {
+          canvas.style.width = `${cssWidth}px`;
+          canvas.style.height = `${cssHeight}px`;
+        }
+      }
+
+      // Cancel any task started right before this one (defensive race guard).
+      const previousTask = this.activeRenderTask;
+      if (previousTask) {
+        this.activeRenderTask = null;
+        try {
+          previousTask.cancel();
+        } catch {
+          // Ignore cancellation errors from already-settled render tasks.
+        }
+      }
+
+      const task = page.render({
+        canvasContext: renderContext,
+        canvas: renderCanvas,
+        viewport,
+        transform: [effectiveDpr, 0, 0, effectiveDpr, 0, 0],
+      });
+      this.activeRenderTask = task;
+      try {
+        await task.promise;
+      } catch (error) {
+        if (
+          isRenderingCancelledError(error) &&
+          (generation !== this.renderGeneration || this.activeRenderTask !== task)
+        ) {
+          return;
+        }
+        throw error;
+      } finally {
+        if (this.activeRenderTask === task) {
+          this.activeRenderTask = null;
+        }
+      }
+
+      if (generation !== this.renderGeneration || !this.doc) {
+        return;
+      }
+
+      if (offscreenCanvas && typeof targetContext.drawImage === "function") {
+        canvas.width = backingWidth;
+        canvas.height = backingHeight;
+        if (canvas.style) {
+          canvas.style.width = `${cssWidth}px`;
+          canvas.style.height = `${cssHeight}px`;
+        }
+        targetContext.drawImage(offscreenCanvas, 0, 0);
+      }
+    } finally {
+      page.cleanup?.();
     }
   }
 
@@ -622,8 +779,9 @@ export class PdfReaderEngine
   }
 
   private async inspectPageHasText(doc: PdfDocumentLike, pageNumber: number): Promise<boolean> {
+    let page: PdfPageLike | null = null;
     try {
-      const page = await doc.getPage(pageNumber);
+      page = await doc.getPage(pageNumber);
       const content = await page.getTextContent();
       for (const item of content.items) {
         if (isTextItemWithStr(item) && item.str.trim().length > 0) {
@@ -633,6 +791,8 @@ export class PdfReaderEngine
       return false;
     } catch {
       return false;
+    } finally {
+      page?.cleanup?.();
     }
   }
 

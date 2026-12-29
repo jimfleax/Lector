@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { ReadableBinarySource } from "@lector/reader-core";
 import { describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_MAX_CANVAS_AREA,
   type NormalizedRect,
   type PdfCropBox,
   type PdfPageGeometry,
@@ -447,5 +448,378 @@ describe("PdfReaderEngine (real pdfjs-dist corpus)", () => {
 
     await engine.close();
     expect(engine.getMetricsIndex()).toBeNull();
+  });
+});
+
+describe("PdfReaderEngine render hardening & lifecycle guards", () => {
+  const dummySource: ReadableBinarySource = {
+    fileName: "sample.pdf",
+    byteLength: 5,
+    mimeType: "application/pdf",
+    async readAll() {
+      return new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
+    },
+  };
+
+  it("lowers DEFAULT_MAX_CANVAS_AREA to 12 MiP headroom", () => {
+    expect(DEFAULT_MAX_CANVAS_AREA).toBe(12_582_912);
+  });
+
+  it("scales backing canvas by clamped devicePixelRatio and respects maxCanvasArea", async () => {
+    const prevDpr = Object.getOwnPropertyDescriptor(globalThis, "devicePixelRatio");
+    const renderCalls: Array<Record<string, unknown>> = [];
+    const pdfjs: PdfjsModuleLike = {
+      getDocument() {
+        return {
+          promise: Promise.resolve({
+            numPages: 1,
+            async getPage() {
+              return {
+                getViewport({ scale }: { scale: number }) {
+                  return { width: 500 * scale, height: 500 * scale, scale, rotation: 0 };
+                },
+                async getTextContent() {
+                  return { items: [] };
+                },
+                render(params: Record<string, unknown>) {
+                  renderCalls.push(params);
+                  return { promise: Promise.resolve(), cancel: vi.fn() };
+                },
+                cleanup: vi.fn(),
+              };
+            },
+            async getOutline() {
+              return null;
+            },
+          }),
+        };
+      },
+    };
+
+    try {
+      // DPR = 5 should clamp to 3
+      Object.defineProperty(globalThis, "devicePixelRatio", {
+        value: 5,
+        configurable: true,
+        writable: true,
+      });
+      const engine = new PdfReaderEngine({
+        workerSrc: "/assets/pdf.worker.mjs",
+        pdfjsLoader: async () => pdfjs,
+      });
+      await engine.open(dummySource);
+      const canvas = {
+        width: 0,
+        height: 0,
+        style: { width: "", height: "" },
+        getContext: () => ({}),
+      };
+      await engine.renderPageToCanvas(1, canvas);
+      expect(canvas.width).toBe(1500);
+      expect(canvas.height).toBe(1500);
+      expect(canvas.style.width).toBe("500px");
+      expect(canvas.style.height).toBe("500px");
+      expect(renderCalls[0]?.transform).toEqual([3, 0, 0, 3, 0, 0]);
+      await engine.close();
+
+      // Tight maxCanvasArea = 1_000_000 forces effectiveDpr down from 3 to 2 (500*500*4 = 1_000_000)
+      const cappedEngine = new PdfReaderEngine({
+        workerSrc: "/assets/pdf.worker.mjs",
+        pdfjsLoader: async () => pdfjs,
+        maxCanvasArea: 1_000_000,
+      });
+      await cappedEngine.open(dummySource);
+      const cappedCanvas = {
+        width: 0,
+        height: 0,
+        style: { width: "", height: "" },
+        getContext: () => ({}),
+      };
+      await cappedEngine.renderPageToCanvas(1, cappedCanvas);
+      expect(cappedCanvas.width * cappedCanvas.height).toBeLessThanOrEqual(1_000_000);
+      expect(cappedCanvas.width).toBe(1000);
+      expect(cappedCanvas.height).toBe(1000);
+      expect(renderCalls[1]?.transform).toEqual([2, 0, 0, 2, 0, 0]);
+      await cappedEngine.close();
+    } finally {
+      if (prevDpr) {
+        Object.defineProperty(globalThis, "devicePixelRatio", prevDpr);
+      } else {
+        delete (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
+      }
+    }
+  });
+
+  it("throws when canvas 2D context is null", async () => {
+    const fake = makeFakePdfjs({ numPages: 1 });
+    const engine = new PdfReaderEngine({
+      workerSrc: "/assets/pdf.worker.mjs",
+      pdfjsLoader: async () => fake.pdfjs,
+    });
+    await engine.open(dummySource);
+    const nullCtxCanvas = { width: 0, height: 0, getContext: () => null };
+    await expect(engine.renderPageToCanvas(1, nullCtxCanvas)).rejects.toThrow(/2D canvas context/i);
+    await engine.close();
+  });
+
+  it("cancels superseded render and swallows RenderingCancelledException", async () => {
+    const rejects: Array<(err: Error) => void> = [];
+    const resolves: Array<() => void> = [];
+    const cancels: Array<ReturnType<typeof vi.fn>> = [];
+
+    const pdfjs: PdfjsModuleLike = {
+      getDocument() {
+        return {
+          promise: Promise.resolve({
+            numPages: 2,
+            async getPage() {
+              return {
+                getViewport({ scale }: { scale: number }) {
+                  return { width: 100 * scale, height: 100 * scale, scale, rotation: 0 };
+                },
+                async getTextContent() {
+                  return { items: [] };
+                },
+                render() {
+                  const cancel = vi.fn(() => {
+                    const err = new Error("Rendering cancelled");
+                    err.name = "RenderingCancelledException";
+                    rejects[cancels.indexOf(cancel)]?.(err);
+                  });
+                  cancels.push(cancel);
+                  return {
+                    promise: new Promise<void>((res, rej) => {
+                      resolves.push(res);
+                      rejects.push(rej);
+                    }),
+                    cancel,
+                  };
+                },
+              };
+            },
+            async getOutline() {
+              return null;
+            },
+          }),
+        };
+      },
+    };
+
+    const engine = new PdfReaderEngine({
+      workerSrc: "/assets/pdf.worker.mjs",
+      pdfjsLoader: async () => pdfjs,
+    });
+    await engine.open(dummySource);
+    const canvas = { width: 0, height: 0, getContext: () => ({}) };
+
+    const first = engine.renderPageToCanvas(1, canvas);
+    await Promise.resolve();
+    const second = engine.renderPageToCanvas(2, canvas);
+    await Promise.resolve();
+    await Promise.resolve();
+    resolves[1]?.();
+
+    await expect(first).resolves.toBeUndefined();
+    await expect(second).resolves.toBeUndefined();
+    expect(cancels[0]).toHaveBeenCalled();
+    await engine.close();
+  });
+
+  it("calls page.cleanup() after render, geometry, text, and text-layer inspection", async () => {
+    const cleanup = vi.fn();
+    const pdfjs: PdfjsModuleLike = {
+      getDocument() {
+        return {
+          promise: Promise.resolve({
+            numPages: 1,
+            async getPage() {
+              return {
+                getViewport({ scale }: { scale: number }) {
+                  return { width: 100 * scale, height: 100 * scale, scale, rotation: 0 };
+                },
+                async getTextContent() {
+                  return { items: [{ str: "hi" }] };
+                },
+                render() {
+                  return { promise: Promise.resolve(), cancel: vi.fn() };
+                },
+                cleanup,
+              };
+            },
+            async getOutline() {
+              return null;
+            },
+          }),
+        };
+      },
+    };
+
+    const engine = new PdfReaderEngine({
+      workerSrc: "/assets/pdf.worker.mjs",
+      pdfjsLoader: async () => pdfjs,
+    });
+    await engine.open(dummySource);
+    // open() calls inspectPageHasText once
+    expect(cleanup).toHaveBeenCalledTimes(1);
+
+    await engine.getPageGeometry(1);
+    await engine.getPageText(1);
+    await engine.pageHasTextLayer(1);
+    await engine.renderPageToCanvas(1, { width: 0, height: 0, getContext: () => ({}) });
+    expect(cleanup).toHaveBeenCalledTimes(5);
+    await engine.close();
+  });
+
+  it("renders into an offscreen canvas and blits to target when document.createElement exists", async () => {
+    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const offscreenCtx = { tag: "offscreen" };
+    const offscreenCanvas = { width: 0, height: 0, getContext: vi.fn(() => offscreenCtx) };
+    const drawImage = vi.fn();
+    let seenRenderCanvas: unknown = null;
+
+    const pdfjs: PdfjsModuleLike = {
+      getDocument() {
+        return {
+          promise: Promise.resolve({
+            numPages: 1,
+            async getPage() {
+              return {
+                getViewport({ scale }: { scale: number }) {
+                  return { width: 200 * scale, height: 100 * scale, scale, rotation: 0 };
+                },
+                async getTextContent() {
+                  return { items: [] };
+                },
+                render(params: Record<string, unknown>) {
+                  seenRenderCanvas = params.canvas;
+                  return { promise: Promise.resolve(), cancel: vi.fn() };
+                },
+              };
+            },
+            async getOutline() {
+              return null;
+            },
+          }),
+        };
+      },
+    };
+
+    try {
+      Object.defineProperty(globalThis, "document", {
+        value: { createElement: vi.fn(() => offscreenCanvas) },
+        configurable: true,
+        writable: true,
+      });
+      const engine = new PdfReaderEngine({
+        workerSrc: "/assets/pdf.worker.mjs",
+        pdfjsLoader: async () => pdfjs,
+      });
+      await engine.open(dummySource);
+      const targetCanvas = {
+        width: 0,
+        height: 0,
+        style: { width: "", height: "" },
+        getContext: () => ({ drawImage }),
+      };
+      await engine.renderPageToCanvas(1, targetCanvas);
+      expect(seenRenderCanvas).toBe(offscreenCanvas);
+      expect(drawImage).toHaveBeenCalledWith(offscreenCanvas, 0, 0);
+      expect(targetCanvas.width).toBe(200);
+      expect(targetCanvas.height).toBe(100);
+      await engine.close();
+    } finally {
+      if (prevDoc) {
+        Object.defineProperty(globalThis, "document", prevDoc);
+      } else {
+        delete (globalThis as { document?: unknown }).document;
+      }
+    }
+  });
+
+  it("guards open() with openGeneration and destroys stale loadingTask/doc on close or supersede", async () => {
+    let resolveRead1!: (data: Uint8Array) => void;
+    const source1: ReadableBinarySource = {
+      fileName: "first.pdf",
+      byteLength: 5,
+      mimeType: "application/pdf",
+      readAll: () =>
+        new Promise<Uint8Array>((res) => {
+          resolveRead1 = res;
+        }),
+    };
+
+    const destroyTask1 = vi.fn(async () => {});
+    const destroyDoc1 = vi.fn(async () => {});
+    let resolveDoc1!: (doc: { numPages: number; destroy: () => Promise<void> }) => void;
+    let markDoc1Started!: () => void;
+    const doc1Started = new Promise<void>((res) => {
+      markDoc1Started = res;
+    });
+    let callCount = 0;
+
+    const pdfjs: PdfjsModuleLike = {
+      getDocument() {
+        callCount++;
+        if (callCount === 1) {
+          markDoc1Started();
+          return {
+            promise: new Promise((res) => {
+              resolveDoc1 = res as typeof resolveDoc1;
+            }),
+            destroy: destroyTask1,
+          };
+        }
+        return {
+          promise: Promise.resolve({
+            numPages: 3,
+            async getPage() {
+              return {
+                getViewport: ({ scale }: { scale: number }) => ({
+                  width: 100 * scale,
+                  height: 100 * scale,
+                  scale,
+                  rotation: 0,
+                }),
+                async getTextContent() {
+                  return { items: [] };
+                },
+              };
+            },
+            async getOutline() {
+              return null;
+            },
+          }),
+          destroy: vi.fn(async () => {}),
+        };
+      },
+    };
+
+    const engine = new PdfReaderEngine({
+      workerSrc: "/assets/pdf.worker.mjs",
+      pdfjsLoader: async () => pdfjs,
+    });
+    const events: string[] = [];
+    engine.subscribe((e) => events.push(e.type));
+
+    // Case 1: close() during readAll prevents getDocument from being called
+    const pendingOpen1 = engine.open(source1);
+    await engine.close();
+    resolveRead1(new Uint8Array([1, 2, 3]));
+    await pendingOpen1;
+    expect(callCount).toBe(0);
+    expect(events).toEqual([]);
+
+    // Case 2: supersede during loadingTask.promise destroys stale doc/task
+    const openA = engine.open(dummySource);
+    await doc1Started;
+    const openB = engine.open(dummySource);
+    resolveDoc1({ numPages: 1, destroy: destroyDoc1 });
+    await Promise.all([openA, openB]);
+
+    expect(destroyDoc1).toHaveBeenCalled();
+    expect(destroyTask1).toHaveBeenCalled();
+    expect(engine.getPageCount()).toBe(3);
+    expect(events.filter((e) => e === "ready")).toHaveLength(1);
+    await engine.close();
   });
 });
