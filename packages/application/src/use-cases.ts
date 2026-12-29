@@ -428,6 +428,10 @@ export async function updateMyProfile(
             input.preferences.readingSpeedWpm !== undefined
               ? input.preferences.readingSpeedWpm
               : existing.preferences.readingSpeedWpm,
+          driveAutoUpload:
+            input.preferences.driveAutoUpload !== undefined
+              ? input.preferences.driveAutoUpload
+              : existing.preferences.driveAutoUpload,
         }
       : undefined;
 

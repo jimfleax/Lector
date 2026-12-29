@@ -28,6 +28,7 @@ function mapPreferences(doc: UserPreferencesDoc | undefined): UserPreferences {
     offlineRetentionDays?: UserPreferences["offlineRetentionDays"];
     progressMetric?: UserPreferences["progressMetric"];
     readingSpeedWpm?: number;
+    driveAutoUpload?: boolean;
   } = {};
   if (doc.theme !== undefined) {
     prefs.theme = doc.theme;
@@ -54,6 +55,9 @@ function mapPreferences(doc: UserPreferencesDoc | undefined): UserPreferences {
   }
   if (isValidReadingSpeedWpm(doc.readingSpeedWpm)) {
     prefs.readingSpeedWpm = Math.round(doc.readingSpeedWpm);
+  }
+  if (typeof doc.driveAutoUpload === "boolean") {
+    prefs.driveAutoUpload = doc.driveAutoUpload;
   }
   return prefs;
 }

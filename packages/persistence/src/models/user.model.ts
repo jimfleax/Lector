@@ -9,6 +9,7 @@ export interface UserPreferencesDoc {
   offlineRetentionDays?: 3 | 7 | 14 | 30;
   progressMetric?: ProgressDisplayMetric;
   readingSpeedWpm?: number;
+  driveAutoUpload?: boolean;
 }
 
 export interface UserEligibilityDoc {
@@ -43,6 +44,7 @@ const userPreferencesSchema = new Schema<UserPreferencesDoc>(
       enum: ["percentage", "location", "time-left-in-chapter", "time-left-in-book", "page"],
     },
     readingSpeedWpm: { type: Number, min: 60, max: 900 },
+    driveAutoUpload: { type: Boolean, required: false },
   },
   { _id: false },
 );

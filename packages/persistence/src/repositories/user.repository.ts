@@ -75,6 +75,9 @@ export class MongoUserRepository implements UserRepository {
       if (patch.preferences.readingSpeedWpm !== undefined) {
         setFields["preferences.readingSpeedWpm"] = patch.preferences.readingSpeedWpm;
       }
+      if (patch.preferences.driveAutoUpload !== undefined) {
+        setFields["preferences.driveAutoUpload"] = patch.preferences.driveAutoUpload;
+      }
     }
     if (patch.eligibility !== undefined) {
       if (patch.eligibility.adultAttestedAt !== undefined) {

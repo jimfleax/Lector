@@ -100,6 +100,7 @@ describe("identity domain types", () => {
         language: undefined,
         defaultReaderSettings: undefined,
         privacy: undefined,
+        driveAutoUpload: undefined,
       },
       eligibility: {
         adultAttestedAt: undefined,
@@ -109,6 +110,16 @@ describe("identity domain types", () => {
 
     expect(session.deviceLabel).toBeUndefined();
     expect(user.email).toBeUndefined();
+  });
+
+  it("supports optional driveAutoUpload preference", () => {
+    const enabled = makeUser({ preferences: { driveAutoUpload: true } });
+    const disabled = makeUser({ preferences: { driveAutoUpload: false } });
+    const omitted = makeUser({ preferences: {} });
+
+    expect(enabled.preferences.driveAutoUpload).toBe(true);
+    expect(disabled.preferences.driveAutoUpload).toBe(false);
+    expect(omitted.preferences.driveAutoUpload).toBeUndefined();
   });
 });
 
