@@ -22,7 +22,8 @@ export function isStandaloneDisplayMode(): boolean {
   const matchesStandalone =
     typeof window.matchMedia === "function" &&
     window.matchMedia("(display-mode: standalone)").matches;
-  const iosStandalone = (window.navigator as NavigatorWithStandalone).standalone === true;
+  const iosStandalone =
+    (window.navigator as NavigatorWithStandalone | undefined)?.standalone === true;
   return matchesStandalone || iosStandalone;
 }
 
