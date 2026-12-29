@@ -618,6 +618,50 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
     expect(infoRes.data.byFormat.pdf).toEqual({ count: 1, bytes: pdfBytes.length });
   });
 
+  it("passes explicit bookId through library:importBytes idempotently and rejects invalid bookId", async () => {
+    const explicitId = "550e8400-e29b-41d4-a716-446655440077";
+    const bytes = Buffer.from("synced content");
+
+    const { invoke } = setupWiredIpc({
+      libraryDir,
+      userDataDir: tempDir,
+      credFile,
+      safeStorage: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+    });
+
+    const first = (await invoke("library:importBytes", {
+      bookId: explicitId,
+      originalFilename: "synced.txt",
+      contentBase64: bytes.toString("base64"),
+      title: "Synced",
+    })) as { ok: true; data: { bookId: string; originalFilename: string } };
+    expect(first.ok).toBe(true);
+    expect(first.data.bookId).toBe(explicitId);
+
+    const second = (await invoke("library:importBytes", {
+      bookId: explicitId,
+      originalFilename: "synced.txt",
+      contentBase64: bytes.toString("base64"),
+      title: "Synced",
+    })) as { ok: true; data: { bookId: string } };
+    expect(second.ok).toBe(true);
+    expect(second.data).toEqual(first.data);
+
+    const readRes = (await invoke("library:readBook", { bookId: explicitId })) as {
+      ok: true;
+      data: { bookId: string; content: string };
+    };
+    expect(readRes.ok).toBe(true);
+    expect(readRes.data.content).toBe("synced content");
+
+    const invalidRes = await invoke("library:importBytes", {
+      bookId: "not-a-uuid",
+      originalFilename: "bad.txt",
+      contentBase64: bytes.toString("base64"),
+    });
+    expect(invalidRes).toMatchObject({ ok: false, error: { code: "INVALID_PAYLOAD" } });
+  });
+
   it("restricts library:openFolder strictly to libraryDir or userDataDir", async () => {
     const openedPaths: string[] = [];
     const { invoke } = setupWiredIpc({

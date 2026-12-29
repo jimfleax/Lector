@@ -51,6 +51,7 @@ export interface ImportBookOptions {
 }
 
 export interface ImportBookBytesInput {
+  bookId?: string;
   originalFilename: string;
   bytes: Uint8Array;
   title?: string;
@@ -262,12 +263,29 @@ function writeBookBytesAtomically(
     throw new Error(`File size ${bytes.byteLength} exceeds maxBytes limit of ${maxBytes}`);
   }
 
+  const hasExplicitBookId = options.bookId !== undefined;
   const bookId = options.bookId ?? randomUUID();
   assertValidBookId(bookId);
 
   const expectedHash = sha256Hex(bytes);
 
   const manifest = readManifest(libraryDir);
+  if (hasExplicitBookId) {
+    const existingById = manifest.books.find((book) => book.bookId === bookId);
+    if (existingById && ALLOWED_FORMATS.has(existingById.format)) {
+      const existingPath = assertInsideLibraryDir(
+        libraryDir,
+        join(libraryDir, `${existingById.bookId}.${existingById.format}`),
+      );
+      if (existsSync(existingPath)) {
+        const existingStat = lstatSync(existingPath);
+        if (!existingStat.isSymbolicLink() && existingStat.isFile()) {
+          return existingById;
+        }
+      }
+    }
+  }
+
   const duplicate = findDuplicateBook(manifest.books, bytes.byteLength, expectedHash, bookId);
   if (duplicate !== null) {
     throw new DuplicateDesktopBookError(duplicate);
@@ -372,6 +390,7 @@ export function importBookFromBytes(
 
   return writeBookBytesAtomically(libraryDir, input.bytes, safeFilename, format, {
     ...options,
+    ...(input.bookId !== undefined ? { bookId: input.bookId } : {}),
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.author !== undefined ? { author: input.author } : {}),
   });

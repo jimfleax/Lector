@@ -209,6 +209,43 @@ describe("library-fs", () => {
     ).toThrow(/extension/i);
   });
 
+  it("supports explicit idempotent bookId in importBookFromBytes and rejects invalid bookId", () => {
+    const libDir = makeTempDir("lector-explicit-id-");
+    const explicitId = "550e8400-e29b-41d4-a716-446655440099";
+    const content = Buffer.from("Cloud synced book bytes");
+
+    const first = importBookFromBytes(libDir, {
+      bookId: explicitId,
+      originalFilename: "cloud-book.txt",
+      bytes: content,
+      title: "Cloud Book",
+    });
+
+    expect(first.bookId).toBe(explicitId);
+    expect(existsSync(join(libDir, `${explicitId}.txt`))).toBe(true);
+    expect(readLibraryBookBytes(libDir, explicitId)).toEqual(content);
+
+    // Re-importing same explicit bookId returns existing record idempotently
+    const second = importBookFromBytes(libDir, {
+      bookId: explicitId,
+      originalFilename: "cloud-book-renamed.txt",
+      bytes: content,
+      title: "Ignored Rename",
+    });
+
+    expect(second).toEqual(first);
+    expect(listLibraryBooks(libDir)).toHaveLength(1);
+
+    // Invalid non-UUID bookId rejected
+    expect(() =>
+      importBookFromBytes(libDir, {
+        bookId: "not-a-uuid",
+        originalFilename: "bad-id.txt",
+        bytes: Buffer.from("bad"),
+      }),
+    ).toThrow(/bookId/i);
+  });
+
   it("calculates directory size safely with getDirectorySizeBytes skipping symlinks and ENOENT", () => {
     expect(getDirectorySizeBytes(join(tmpdir(), "lector-nonexistent-dir-99999"))).toBe(0);
 
