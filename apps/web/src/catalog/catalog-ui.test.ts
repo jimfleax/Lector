@@ -497,7 +497,9 @@ describe("CatalogBookCard", () => {
     expect(html).toContain("Generated on demand");
     expect(html).toContain("CC BY 4.0");
     expect(html).toContain("In library");
-    expect(html).toContain("<select");
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('data-slot="select-trigger"');
+    expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
   });
 
   it("renders same-origin proxied cover image for safe https coverUrl and monogram fallback otherwise", () => {
@@ -571,6 +573,8 @@ describe("CatalogSuggestions & CatalogSearchPanel", () => {
 
     expect(html).toContain("openlibrary_ia timed out — showing other sources");
     expect(html).toContain("Public domain only");
+    expect(html).toContain('data-slot="checkbox"');
+    expect(html).toContain('role="checkbox"');
     expect(html).toContain("Pride and Prejudice");
   });
 });

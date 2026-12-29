@@ -1,10 +1,12 @@
 import {
   type PdfZoomMode,
+  type ProgressDisplayMetric,
   type ReaderCapabilities,
   type ReaderColumnCount,
   type ReaderLayoutMode,
   type ReaderPresentationSettings,
   type ReaderTheme,
+  type ReadingSpeedState,
   getColumnLayoutScale,
   getEffectiveColumnCount,
 } from "@lector/reader-core";
@@ -18,9 +20,17 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.js";
 import { Separator } from "@/components/ui/separator.js";
 import { Slider } from "@/components/ui/slider.js";
 import { Switch } from "@/components/ui/switch.js";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
 import { cn } from "@/lib/utils.js";
 import {
   READER_THEMES,
@@ -40,6 +50,11 @@ export interface ReaderDisplayPopoverProps {
   readonly pinPrefs: ReaderPinPrefs;
   readonly autoLookup?: boolean | undefined;
   readonly onChangeAutoLookup?: ((enabled: boolean) => void) | undefined;
+  readonly progressMetric?: ProgressDisplayMetric | undefined;
+  readonly availableProgressMetrics?: readonly ProgressDisplayMetric[] | undefined;
+  readonly onChangeProgressMetric?: ((metric: ProgressDisplayMetric) => void) | undefined;
+  readonly readingSpeed?: ReadingSpeedState | undefined;
+  readonly onResetReadingSpeed?: (() => void) | undefined;
   readonly onChangePresentation: (settings: ReaderPresentationSettings) => void;
   readonly onChangeZoom: (zoom: PdfZoomMode) => void;
   readonly onChangeTheme: (theme: ReaderThemeId) => void;
@@ -60,9 +75,6 @@ const VALUE_CLASS = "font-sans text-[0.75rem] font-medium tabular-nums text-[var
 const SEGMENT_BUTTON_CLASS =
   "inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]";
 
-const ACTIVE_SEGMENT_CLASS =
-  "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]";
-
 const INACTIVE_SEGMENT_CLASS =
   "text-[var(--reader-muted)] hover:bg-[var(--reader-canvas)]/60 hover:text-[var(--reader-ink)]";
 
@@ -75,6 +87,25 @@ const ZOOM_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: stri
   { value: "1.5", label: "150%" },
   { value: "2", label: "200%" },
 ];
+
+const PROGRESS_METRIC_LABELS: Readonly<Record<ProgressDisplayMetric, string>> = {
+  percentage: "Percentage",
+  location: "Location",
+  "time-left-in-chapter": "Chapter time",
+  "time-left-in-book": "Book time",
+  page: "Page",
+};
+
+function formatSpeedStatusSummary(speed: ReadingSpeedState): string {
+  switch (speed.status) {
+    case "calibrated":
+      return `${speed.effectiveWpm} WPM · Calibrated`;
+    case "estimating":
+      return `${speed.effectiveWpm} WPM · Estimating`;
+    case "learning":
+      return `~${speed.effectiveWpm} WPM · Learning speed`;
+  }
+}
 
 export type ReaderDisplayPanelBodyProps = Omit<
   ReaderDisplayPopoverProps,
@@ -90,6 +121,11 @@ export function ReaderDisplayPanelBody({
   pinPrefs,
   autoLookup = true,
   onChangeAutoLookup,
+  progressMetric = "percentage",
+  availableProgressMetrics,
+  onChangeProgressMetric,
+  readingSpeed,
+  onResetReadingSpeed,
   onChangePresentation,
   onChangeZoom,
   onChangeTheme,
@@ -125,21 +161,29 @@ export function ReaderDisplayPanelBody({
       {controls.showThemeControl ? (
         <section aria-label="Theme" className="flex flex-col gap-2">
           <span className={SECTION_LABEL_CLASS}>Theme</span>
-          <div className="grid grid-cols-2 gap-1.5">
+          <ToggleGroup
+            type="single"
+            aria-label="Theme"
+            value={activePalette.id}
+            onValueChange={(value) => {
+              if (value) {
+                onChangeTheme(value as ReaderThemeId);
+              }
+            }}
+            className="grid w-full grid-cols-2 gap-1.5 bg-transparent p-0"
+          >
             {READER_THEME_IDS.map((themeId) => {
               const palette = READER_THEMES[themeId];
               const isSelected = activePalette.id === themeId;
               return (
-                <button
+                <ToggleGroupItem
                   key={themeId}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => onChangeTheme(themeId)}
+                  value={themeId}
                   className={cn(
-                    "flex cursor-pointer items-center gap-2 rounded-[10px] border p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
+                    "flex h-auto w-full items-center justify-start gap-2 rounded-[10px] border p-2 text-left transition-colors focus-visible:outline-[var(--reader-accent)]",
                     isSelected
-                      ? "border-[var(--reader-accent)] bg-[var(--reader-accent-soft)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
-                      : "border-[var(--reader-border)] bg-transparent hover:bg-[var(--reader-surface)]",
+                      ? "border-[var(--reader-accent)] bg-[var(--reader-accent-soft)] ring-1 ring-inset ring-[var(--reader-accent-ring)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
+                      : "border-[var(--reader-border)] bg-transparent text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]",
                   )}
                 >
                   <span
@@ -165,76 +209,92 @@ export function ReaderDisplayPanelBody({
                       {palette.contrast}
                     </span>
                   </span>
-                </button>
+                </ToggleGroupItem>
               );
             })}
-          </div>
+          </ToggleGroup>
         </section>
       ) : null}
 
       {controls.showLayoutToggle ? (
         <section aria-label="Layout" className="flex flex-col gap-2">
           <span className={SECTION_LABEL_CLASS}>Layout</span>
-          <div className="flex gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1">
-            <button
-              type="button"
-              aria-pressed={layout === "paginated"}
-              onClick={() => onChangePresentation({ layout: "paginated" })}
+          <ToggleGroup
+            type="single"
+            aria-label="Layout"
+            value={layout}
+            onValueChange={(value) => {
+              if (value) {
+                onChangePresentation({ layout: value as ReaderLayoutMode });
+              }
+            }}
+            className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+          >
+            <ToggleGroupItem
+              value="paginated"
               className={cn(
                 SEGMENT_BUTTON_CLASS,
-                layout === "paginated" ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
+                "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
+                INACTIVE_SEGMENT_CLASS,
               )}
             >
               <BookOpen className="size-3.5" strokeWidth={1.75} />
               Paginated
-            </button>
-            <button
-              type="button"
-              aria-pressed={layout === "scroll"}
-              onClick={() => onChangePresentation({ layout: "scroll" })}
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="scroll"
               className={cn(
                 SEGMENT_BUTTON_CLASS,
-                layout === "scroll" ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
+                "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
+                INACTIVE_SEGMENT_CLASS,
               )}
             >
               <ScrollText className="size-3.5" strokeWidth={1.75} />
               Scroll
-            </button>
-          </div>
+            </ToggleGroupItem>
+          </ToggleGroup>
         </section>
       ) : null}
 
       {showColumnControl ? (
         <section aria-label="Columns" className="flex flex-col gap-2">
           <span className={SECTION_LABEL_CLASS}>Columns</span>
-          <div className="flex gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1">
-            <button
-              type="button"
+          <ToggleGroup
+            type="single"
+            aria-label="Columns"
+            value={String(columnCount)}
+            onValueChange={(value) => {
+              if (value === "1" || value === "2") {
+                onChangePresentation({ columnCount: Number(value) as ReaderColumnCount });
+              }
+            }}
+            className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+          >
+            <ToggleGroupItem
+              value="1"
               aria-label="One column"
-              aria-pressed={columnCount === 1}
-              onClick={() => onChangePresentation({ columnCount: 1 })}
               className={cn(
                 SEGMENT_BUTTON_CLASS,
-                columnCount === 1 ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
+                "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
+                INACTIVE_SEGMENT_CLASS,
               )}
             >
               <RectangleVertical className="size-3.5" strokeWidth={1.75} />
               One
-            </button>
-            <button
-              type="button"
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="2"
               aria-label="Two columns"
-              aria-pressed={columnCount === 2}
-              onClick={() => onChangePresentation({ columnCount: 2 })}
               className={cn(
                 SEGMENT_BUTTON_CLASS,
-                columnCount === 2 ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
+                "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
+                INACTIVE_SEGMENT_CLASS,
               )}
             >
               <Columns2 className="size-3.5" strokeWidth={1.75} />
               Two
-            </button>
-          </div>
+            </ToggleGroupItem>
+          </ToggleGroup>
           <p className="m-0 text-[0.6875rem] leading-snug text-[var(--reader-muted)]">
             Margins, measure, and line height adapt to {columnCount === 1 ? "single" : "two"}-column
             view.
@@ -343,32 +403,40 @@ export function ReaderDisplayPanelBody({
 
           <div className="flex flex-col gap-1.5">
             <span className="text-[0.75rem] text-[var(--reader-muted)]">Text align</span>
-            <div className="flex gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1">
-              <button
-                type="button"
-                aria-pressed={textAlign === "left"}
-                onClick={() => onChangePresentation({ textAlign: "left" })}
+            <ToggleGroup
+              type="single"
+              aria-label="Text align"
+              value={textAlign}
+              onValueChange={(value) => {
+                if (value === "left" || value === "justify") {
+                  onChangePresentation({ textAlign: value });
+                }
+              }}
+              className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+            >
+              <ToggleGroupItem
+                value="left"
                 className={cn(
                   SEGMENT_BUTTON_CLASS,
-                  textAlign === "left" ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
+                  "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
+                  INACTIVE_SEGMENT_CLASS,
                 )}
               >
                 <AlignLeft className="size-3.5" strokeWidth={1.75} />
                 Left
-              </button>
-              <button
-                type="button"
-                aria-pressed={textAlign === "justify"}
-                onClick={() => onChangePresentation({ textAlign: "justify" })}
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="justify"
                 className={cn(
                   SEGMENT_BUTTON_CLASS,
-                  textAlign === "justify" ? ACTIVE_SEGMENT_CLASS : INACTIVE_SEGMENT_CLASS,
+                  "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
+                  INACTIVE_SEGMENT_CLASS,
                 )}
               >
                 <AlignJustify className="size-3.5" strokeWidth={1.75} />
                 Justify
-              </button>
-            </div>
+              </ToggleGroupItem>
+            </ToggleGroup>
           </div>
         </section>
       ) : null}
@@ -376,11 +444,9 @@ export function ReaderDisplayPanelBody({
       {controls.showZoomControls ? (
         <section aria-label="PDF zoom" className="flex flex-col gap-2">
           <span className={SECTION_LABEL_CLASS}>Zoom</span>
-          <select
-            aria-label="Zoom"
+          <Select
             value={zoomValue}
-            onChange={(event) => {
-              const value = event.target.value;
+            onValueChange={(value) => {
               if (value === "fit-width" || value === "fit-page") {
                 onChangeZoom({ mode: value });
               } else {
@@ -390,14 +456,23 @@ export function ReaderDisplayPanelBody({
                 }
               }
             }}
-            className="h-9 w-full rounded-[10px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2.5 font-sans text-[0.8125rem] tabular-nums text-[var(--reader-ink)] outline-none focus-visible:border-[var(--reader-accent)]"
           >
-            {ZOOM_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              aria-label="Zoom"
+              className="h-9 w-full rounded-[10px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2.5 text-[0.8125rem] tabular-nums text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:border-[var(--reader-accent)]"
+            >
+              <SelectValue>
+                {ZOOM_OPTIONS.find((option) => option.value === zoomValue)?.label ?? zoomValue}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]">
+              {ZOOM_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </section>
       ) : null}
 
@@ -422,6 +497,52 @@ export function ReaderDisplayPanelBody({
           </section>
         </>
       )}
+
+      {onChangeProgressMetric &&
+        availableProgressMetrics &&
+        availableProgressMetrics.length > 0 && (
+          <>
+            <Separator className="bg-[var(--reader-border)]" />
+            <section aria-label="Progress display" className="flex flex-col gap-2">
+              <span className={SECTION_LABEL_CLASS}>Progress display</span>
+              <ToggleGroup
+                type="single"
+                aria-label="Progress display"
+                value={progressMetric}
+                onValueChange={(value) => {
+                  if (value) {
+                    onChangeProgressMetric(value as ProgressDisplayMetric);
+                  }
+                }}
+                className="grid w-full grid-cols-2 gap-1.5 bg-transparent p-0"
+              >
+                {availableProgressMetrics.map((metric) => (
+                  <ToggleGroupItem
+                    key={metric}
+                    value={metric}
+                    className="h-8 w-full rounded-[9px] bg-[var(--reader-surface)]/70 px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
+                  >
+                    {PROGRESS_METRIC_LABELS[metric]}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              {readingSpeed && (
+                <div className="mt-1 flex items-center justify-between gap-2 text-[0.6875rem] text-[var(--reader-muted)]">
+                  <span className="tabular-nums">{formatSpeedStatusSummary(readingSpeed)}</span>
+                  {onResetReadingSpeed && (
+                    <button
+                      type="button"
+                      onClick={onResetReadingSpeed}
+                      className="cursor-pointer rounded-[6px] px-1.5 py-0.5 font-sans text-[0.6875rem] font-medium text-[var(--reader-muted)] underline-offset-2 transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
+                    >
+                      Reset speed
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          </>
+        )}
 
       <Separator className="bg-[var(--reader-border)]" />
 

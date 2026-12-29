@@ -196,9 +196,9 @@ describe("SaveVocabForm", () => {
     expect(html).toContain("She ordered a café lait at dawn.");
     expect(html).toContain("fr");
     expect(html).toContain("Morning drink");
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('data-slot="select-trigger"');
     expect(html).toContain("new");
-    expect(html).toContain("learning");
-    expect(html).toContain("saved");
     expect(html).not.toMatch(/flashcard|spaced|srs|quiz/i);
   });
 
@@ -306,6 +306,9 @@ describe("VocabularyView", () => {
     expect(html).toContain("Lucid");
     expect(html).toContain("Clear and easy to understand.");
     expect(html).toContain('value="ephem"');
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('data-slot="select-trigger"');
+    expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
     expect(html).toContain("new");
     expect(html).toContain("learning");
     expect(html).toContain("saved");
@@ -361,7 +364,8 @@ describe("VocabularyView", () => {
     expect(html).toContain('aria-label="Saved vocabulary terms"');
     expect(html).toContain('id="vocab-search"');
     expect(html).toContain('id="vocab-filter-status"');
-    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('data-slot="toggle-group"');
+    expect(html).toContain('aria-checked="true"');
     expect(html).toContain("max-w-[1200px]");
     expect(html).toContain("font-serif");
     expect(html).toContain("tabular-nums");

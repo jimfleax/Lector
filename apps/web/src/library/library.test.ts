@@ -412,8 +412,9 @@ describe("LibraryView", () => {
     expect(html).toContain('aria-label="Books"');
     expect(html).toContain('id="lector-import-file"');
     expect(html).toContain('id="lector-new-collection"');
-    expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain('data-slot="toggle-group"');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('aria-checked="false"');
     expect(html).toContain("lector-book-poster");
     expect(html).toContain("bg-[var(--surface-soft)]");
     expect(html).toContain("tabular-nums");

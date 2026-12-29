@@ -8,6 +8,9 @@
  * Zero node:* imports.
  */
 import {
+  type BookMetricsIndex,
+  type MetricsCapableReaderEngine,
+  type PositionMetrics,
   type ReadableBinarySource,
   type ReaderAnchor,
   type ReaderCapabilities,
@@ -18,6 +21,11 @@ import {
   type SelectableReaderEngine,
   type SelectionViewportRect,
   DEFAULT_SELECTION_CONTEXT_CHARS,
+  buildBookMetricsIndex,
+  calculateLocationFromByteOffset,
+  computeUtf8ByteLength,
+  computeUtf8ByteOffset,
+  countWords,
   extractSurroundingContext,
   resolveReaderTheme,
   sanitizeFontFamily,
@@ -103,7 +111,7 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
   return `body { margin: 0; ${rules.join("; ")}; }`;
 }
 
-export class HtmlReaderEngine implements SelectableReaderEngine {
+export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableReaderEngine {
   readonly format = "html" as const;
   readonly capabilities: ReaderCapabilities = HTML_CAPABILITIES;
 
@@ -114,6 +122,7 @@ export class HtmlReaderEngine implements SelectableReaderEngine {
 
   private sanitizedHtml = "";
   private plainText: string | null = null;
+  private metricsIndex: BookMetricsIndex | null = null;
   private iframeConfig: SandboxedIframeConfig | null = null;
   private currentStart = 0;
   private currentEnd = 0;
@@ -139,6 +148,13 @@ export class HtmlReaderEngine implements SelectableReaderEngine {
       this.sanitizedHtml = sanitized.html;
       this.lastSanitizerUsed = sanitized.sanitizerUsed;
       this.plainText = extractPlainText(sanitized.html);
+      this.metricsIndex = buildBookMetricsIndex([
+        {
+          id: "html-body",
+          byteLength: computeUtf8ByteLength(this.plainText),
+          wordCount: countWords(this.plainText),
+        },
+      ]);
       this.currentStart = 0;
       this.currentEnd = 0;
       this.currentSelector = undefined;
@@ -160,6 +176,7 @@ export class HtmlReaderEngine implements SelectableReaderEngine {
   async close(): Promise<void> {
     this.sanitizedHtml = "";
     this.plainText = null;
+    this.metricsIndex = null;
     this.iframeConfig = null;
     this.currentStart = 0;
     this.currentEnd = 0;
@@ -289,6 +306,46 @@ export class HtmlReaderEngine implements SelectableReaderEngine {
 
   getSanitizerUsed(): "dompurify" | "fallback" | null {
     return this.lastSanitizerUsed;
+  }
+
+  getMetricsIndex(): BookMetricsIndex | null {
+    return this.metricsIndex;
+  }
+
+  getPositionMetrics(locator: ReaderLocator): PositionMetrics | null {
+    if (!this.metricsIndex || this.plainText === null || locator.native.kind !== "html") {
+      return null;
+    }
+    const startOffset = clampOffset(locator.native.startOffset, this.plainText.length);
+    const byteOffset = computeUtf8ByteOffset(this.plainText, startOffset);
+    const wordOffset =
+      this.plainText.length <= 500_000
+        ? countWords(this.plainText.slice(0, startOffset))
+        : Math.round(
+            this.metricsIndex.totalWords *
+              (this.plainText.length > 0 ? startOffset / this.plainText.length : 0),
+          );
+    const totalBytes = this.metricsIndex.totalBytes;
+    const totalLocations = this.metricsIndex.totalLocations;
+    const location = Math.min(totalLocations, calculateLocationFromByteOffset(byteOffset));
+    const clampedWords = Math.min(this.metricsIndex.totalWords, wordOffset);
+    const remaining = Math.max(0, this.metricsIndex.totalWords - clampedWords);
+
+    return {
+      sectionIndex: 0,
+      byteOffset,
+      totalBytes,
+      byteProgression: totalBytes > 0 ? Math.max(0, Math.min(1, byteOffset / totalBytes)) : 0,
+      location,
+      totalLocations,
+      wordOffset: clampedWords,
+      bookWordsTotal: this.metricsIndex.totalWords,
+      bookWordsRemaining: remaining,
+      chapterIndex: 0,
+      chapterWordsTotal: this.metricsIndex.totalWords,
+      chapterWordsRemaining: remaining,
+      hasWordCounts: this.metricsIndex.hasWordCounts,
+    };
   }
 
   subscribe(listener: (event: ReaderEvent) => void): () => void {

@@ -382,4 +382,45 @@ describe("HtmlReaderEngine", () => {
     expect(engine.getIframeConfig()?.sandbox).toBe("");
     await engine.close();
   });
+
+  it("exposes Kindle location and word metrics for TXT and HTML engines", async () => {
+    const txtContent = `${"hello world ".repeat(50)}café end`;
+    const txtBytes = new TextEncoder().encode(txtContent);
+    const txtEngine = new TxtReaderEngine();
+    await txtEngine.open(makeSource("sample.txt", txtBytes, "text/plain"));
+
+    const txtIndex = txtEngine.getMetricsIndex();
+    expect(txtIndex).not.toBeNull();
+    expect(txtIndex?.totalBytes).toBe(txtBytes.byteLength);
+    expect(txtIndex?.totalLocations).toBe(Math.floor((txtBytes.byteLength * 2) / 300) + 1);
+    expect(txtIndex?.totalWords).toBe(102);
+
+    await txtEngine.goTo({
+      format: "txt",
+      version: 1,
+      payload: { kind: "txt", startOffset: 300, endOffset: 305 },
+    });
+    const txtLoc = await txtEngine.getCurrentLocation();
+    const txtMetrics = txtLoc ? txtEngine.getPositionMetrics(txtLoc) : null;
+    expect(txtMetrics?.location).toBe(3); // byte 300 -> floor(600/300)+1 = 3
+    expect(txtMetrics?.bookWordsRemaining).toBeLessThan(102);
+    expect(txtMetrics?.bookWordsRemaining).toBeGreaterThan(0);
+    await txtEngine.close();
+    expect(txtEngine.getMetricsIndex()).toBeNull();
+
+    const htmlContent = `<p>${"alpha beta gamma ".repeat(40)}</p>`;
+    const htmlBytes = new TextEncoder().encode(htmlContent);
+    const htmlEngine = new HtmlReaderEngine();
+    await htmlEngine.open(makeSource("sample.html", htmlBytes, "text/html"));
+    const htmlIndex = htmlEngine.getMetricsIndex();
+    expect(htmlIndex).not.toBeNull();
+    expect(htmlIndex?.totalWords).toBe(120);
+    expect(htmlIndex?.totalLocations).toBeGreaterThanOrEqual(1);
+    const htmlLoc = await htmlEngine.getCurrentLocation();
+    const htmlMetrics = htmlLoc ? htmlEngine.getPositionMetrics(htmlLoc) : null;
+    expect(htmlMetrics?.location).toBe(1);
+    expect(htmlMetrics?.bookWordsRemaining).toBe(120);
+    await htmlEngine.close();
+    expect(htmlEngine.getMetricsIndex()).toBeNull();
+  });
 });

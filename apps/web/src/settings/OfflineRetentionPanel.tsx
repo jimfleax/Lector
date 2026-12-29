@@ -1,6 +1,7 @@
 import type { OfflineRetentionDays } from "@lector/contracts";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group.js";
 
 const RETENTION_OPTIONS: ReadonlyArray<{
   readonly value: OfflineRetentionDays;
@@ -56,31 +57,23 @@ export function OfflineRetentionPanel(props: OfflineRetentionPanelProps) {
           <legend className="mb-2.5 font-sans text-[0.875rem] font-medium text-[var(--foreground)]">
             Free up space by removing unopened books after
           </legend>
-          <div className="flex flex-wrap gap-2">
-            {RETENTION_OPTIONS.map((option) => {
-              const selected = draft === option.value;
-              return (
-                <label
-                  key={option.value}
-                  className={`inline-flex cursor-pointer items-center justify-center rounded-[12px] px-4 py-2 font-sans text-[0.875rem] font-medium transition-colors select-none focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ns-accent)] ${
-                    selected
-                      ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                      : "bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
-                  } ${saving ? "cursor-default opacity-50" : ""}`}
-                >
-                  <input
-                    type="radio"
-                    name="offlineRetentionDays"
-                    value={option.value}
-                    checked={selected}
-                    onChange={() => setDraft(option.value)}
-                    className="sr-only"
-                  />
-                  <span>{option.label}</span>
-                </label>
-              );
-            })}
-          </div>
+          <RadioGroup
+            name="offlineRetentionDays"
+            value={String(draft)}
+            disabled={saving}
+            onValueChange={(value) => {
+              const parsed = Number(value) as OfflineRetentionDays;
+              if (RETENTION_OPTIONS.some((option) => option.value === parsed)) {
+                setDraft(parsed);
+              }
+            }}
+          >
+            {RETENTION_OPTIONS.map((option) => (
+              <RadioGroupItem key={option.value} value={String(option.value)}>
+                {option.label}
+              </RadioGroupItem>
+            ))}
+          </RadioGroup>
         </fieldset>
 
         {error && (

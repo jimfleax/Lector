@@ -1,5 +1,7 @@
 import { ChevronLeft, ChevronRight, CircleHelp } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Progress } from "@/components/ui/progress.js";
+import { Slider } from "@/components/ui/slider.js";
 import {
   Tooltip,
   TooltipContent,
@@ -11,6 +13,9 @@ import { cn } from "@/lib/utils.js";
 export interface ReaderBottomBarProps {
   readonly progress: number;
   readonly chapterLabel?: string | undefined;
+  readonly displayLabel?: string | undefined;
+  readonly displayTitle?: string | undefined;
+  readonly onCycleMetric?: (() => void) | undefined;
   readonly showPagination?: boolean | undefined;
   readonly onPrevPage?: (() => void) | undefined;
   readonly onNextPage?: (() => void) | undefined;
@@ -31,6 +36,9 @@ function clampProgress(value: number): number {
 export function ReaderBottomBar({
   progress,
   chapterLabel,
+  displayLabel,
+  displayTitle,
+  onCycleMetric,
   showPagination = false,
   onPrevPage,
   onNextPage,
@@ -42,6 +50,7 @@ export function ReaderBottomBar({
 }: ReaderBottomBarProps) {
   const clamped = clampProgress(progress);
   const percent = Math.round(clamped * 100);
+  const metricText = displayLabel ?? `${percent}%`;
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -91,49 +100,55 @@ export function ReaderBottomBar({
 
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             {onSeekProgress ? (
-              <div className="relative flex h-1.5 flex-1 items-center overflow-hidden rounded-full bg-[var(--reader-surface)]">
-                <div
-                  className="h-full rounded-full bg-[var(--reader-accent)] transition-[width] duration-150"
-                  style={{ width: `${percent}%` }}
-                />
-                <input
-                  type="range"
-                  aria-label="Reading progress"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={percent}
-                  onChange={(event) => {
-                    const next = Number(event.target.value);
-                    if (Number.isFinite(next)) {
-                      onSeekProgress(clampProgress(next / 100));
-                    }
-                  }}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                />
-              </div>
-            ) : (
-              <div
-                role="progressbar"
+              <Slider
                 aria-label="Reading progress"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={percent}
-                className="relative flex h-1.5 flex-1 items-center overflow-hidden rounded-full bg-[var(--reader-surface)]"
-              >
-                <div
-                  className="h-full rounded-full bg-[var(--reader-accent)] transition-[width] duration-150"
-                  style={{ width: `${percent}%` }}
-                />
-              </div>
+                min={0}
+                max={100}
+                step={1}
+                value={[percent]}
+                onValueChange={([next]) => {
+                  if (typeof next === "number" && Number.isFinite(next)) {
+                    onSeekProgress(clampProgress(next / 100));
+                  }
+                }}
+                className="flex-1"
+              />
+            ) : (
+              <Progress
+                aria-label="Reading progress"
+                value={percent}
+                max={100}
+                className="h-1.5 flex-1 bg-[var(--reader-surface)]"
+                indicatorClassName="bg-[var(--reader-accent)]"
+              />
             )}
 
-            <span
-              aria-live="polite"
-              className="shrink-0 font-medium tabular-nums text-[var(--reader-ink)]"
-            >
-              {percent}%
-            </span>
+            {onCycleMetric ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Switch progress display"
+                    aria-live="polite"
+                    title={displayTitle ?? "Click to switch progress display"}
+                    onClick={onCycleMetric}
+                    className="shrink-0 cursor-pointer rounded-[7px] px-1.5 py-0.5 font-medium tabular-nums text-[var(--reader-ink)] transition-colors hover:bg-[var(--reader-surface)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
+                  >
+                    {metricText}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  {displayTitle ?? "Click to switch progress display"}
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <span
+                aria-live="polite"
+                className="shrink-0 font-medium tabular-nums text-[var(--reader-ink)]"
+              >
+                {metricText}
+              </span>
+            )}
           </div>
         </div>
 

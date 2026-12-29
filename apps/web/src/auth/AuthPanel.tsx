@@ -3,6 +3,13 @@ import { Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppLink } from "../AppLink.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select.js";
 import { getWebEnv } from "../env.js";
 import { type AuthApiClient, AuthApiError, createAuthApiClient } from "./api-client.js";
 
@@ -682,22 +689,22 @@ export function AuthPanel({
         >
           Theme preference
         </label>
-        <select
-          id="lector-theme-preference"
+        <Select
           value={currentTheme}
           disabled={busy}
-          onChange={(event) => void handleThemeChange(event.target.value as ThemePreference)}
-          className="rounded-lg border px-3 py-2 text-[0.875rem]"
-          style={{
-            borderColor: "rgba(57, 95, 162, 0.24)",
-            backgroundColor: "#ffffff",
-            color: "#182235",
-          }}
+          onValueChange={(value) => void handleThemeChange(value as ThemePreference)}
         >
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
+          <SelectTrigger id="lector-theme-preference" className="w-[10rem]">
+            <SelectValue>
+              {currentTheme === "light" ? "Light" : currentTheme === "dark" ? "Dark" : "System"}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="system">System</SelectItem>
+            <SelectItem value="light">Light</SelectItem>
+            <SelectItem value="dark">Dark</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       <p style={noteStyle}>

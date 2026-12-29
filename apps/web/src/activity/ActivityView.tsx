@@ -6,8 +6,18 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { CountUp, Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
+import { Progress } from "../components/ui/progress.js";
 import { Separator } from "../components/ui/separator.js";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../components/ui/table.js";
 import { Skeleton } from "../components/ui/skeleton.js";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
 import type { ActivityApiClient } from "./api.js";
 import { type UseActivityResult, useActivity } from "./useActivity.js";
 
@@ -140,35 +150,24 @@ function DailyBucketsChart({ buckets }: DailyBucketsChartProps) {
           </p>
         </div>
 
-        <fieldset
+        <ToggleGroup
+          type="single"
           aria-label="Chart metric"
-          className="m-0 inline-flex items-center gap-1 rounded-[12px] border-0 bg-[var(--background)] p-1"
+          value={metric}
+          onValueChange={(value) => {
+            if (value === "minutes" || value === "pages") {
+              setMetric(value);
+            }
+          }}
+          className="bg-[var(--background)]"
         >
-          <button
-            type="button"
-            aria-pressed={metric === "minutes"}
-            onClick={() => setMetric("minutes")}
-            className={`rounded-[8px] border-0 px-3 py-1 font-sans text-[0.75rem] font-medium transition-colors ${
-              metric === "minutes"
-                ? "bg-[var(--sidebar-active)] text-[var(--sidebar-active-fg)]"
-                : "bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            }`}
-          >
+          <ToggleGroupItem value="minutes" className="rounded-[8px] px-3 py-1 text-[0.75rem]">
             Minutes
-          </button>
-          <button
-            type="button"
-            aria-pressed={metric === "pages"}
-            onClick={() => setMetric("pages")}
-            className={`rounded-[8px] border-0 px-3 py-1 font-sans text-[0.75rem] font-medium transition-colors ${
-              metric === "pages"
-                ? "bg-[var(--sidebar-active)] text-[var(--sidebar-active-fg)]"
-                : "bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            }`}
-          >
+          </ToggleGroupItem>
+          <ToggleGroupItem value="pages" className="rounded-[8px] px-3 py-1 text-[0.75rem]">
             Pages
-          </button>
-        </fieldset>
+          </ToggleGroupItem>
+        </ToggleGroup>
       </div>
 
       {isClient ? (
@@ -250,18 +249,13 @@ function GoalProgressRow({ label, unit, item }: GoalProgressItemProps) {
           {item.met && <Badge variant="success">Met</Badge>}
         </div>
       </div>
-      <div
-        className="h-1.5 w-full overflow-hidden rounded-full"
-        style={{ backgroundColor: "var(--dot-inactive)" }}
-      >
-        <div
-          className="h-full rounded-full transition-[width] duration-300"
-          style={{
-            width: `${pct}%`,
-            backgroundColor: item.met ? "var(--success)" : "var(--ns-accent)",
-          }}
-        />
-      </div>
+      <Progress
+        aria-label={label}
+        value={pct}
+        max={100}
+        className="h-1.5"
+        indicatorClassName={item.met ? "bg-[var(--success)]" : "bg-[var(--ns-accent)]"}
+      />
     </div>
   );
 }
@@ -522,49 +516,44 @@ export function ActivityView(props: ActivityViewProps) {
                     <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
                       By Format
                     </h3>
-                    <div className="overflow-x-auto">
-                      <table className="w-full border-collapse font-sans text-[0.875rem]">
-                        <thead>
-                          <tr className="border-b border-[var(--border)] text-left text-[0.75rem] font-medium text-[var(--muted-foreground)]">
-                            <th scope="col" className="pb-2.5 pr-4 font-medium">
-                              Format
-                            </th>
-                            <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                              Active Time
-                            </th>
-                            <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                              Sessions
-                            </th>
-                            <th scope="col" className="pb-2.5 pl-4 text-right font-medium">
-                              Pages
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {summary.formatBreakdown?.map((item) => (
-                            <tr
-                              key={item.format}
-                              className="border-b border-[var(--border)] last:border-b-0 transition-colors hover:bg-[var(--surface-hover)]"
-                            >
-                              <td className="py-3 pr-4">
-                                <Badge variant="neutral" className="uppercase tracking-wide">
-                                  {item.format}
-                                </Badge>
-                              </td>
-                              <td className="py-3 px-4 text-right text-[var(--foreground)] tabular-nums">
-                                {formatDurationMs(item.durationMs)}
-                              </td>
-                              <td className="py-3 px-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                                {item.sessionCount}
-                              </td>
-                              <td className="py-3 pl-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                                {item.pagesRead}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="hover:bg-transparent">
+                          <TableHead scope="col" className="pb-2.5 pl-0 pr-4">
+                            Format
+                          </TableHead>
+                          <TableHead scope="col" className="px-4 pb-2.5 text-right">
+                            Active Time
+                          </TableHead>
+                          <TableHead scope="col" className="px-4 pb-2.5 text-right">
+                            Sessions
+                          </TableHead>
+                          <TableHead scope="col" className="pb-2.5 pl-4 pr-0 text-right">
+                            Pages
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {summary.formatBreakdown?.map((item) => (
+                          <TableRow key={item.format}>
+                            <TableCell className="py-3 pl-0 pr-4">
+                              <Badge variant="neutral" className="uppercase tracking-wide">
+                                {item.format}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-right tabular-nums">
+                              {formatDurationMs(item.durationMs)}
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-right text-[var(--muted-foreground)] tabular-nums">
+                              {item.sessionCount}
+                            </TableCell>
+                            <TableCell className="py-3 pl-4 pr-0 text-right text-[var(--muted-foreground)] tabular-nums">
+                              {item.pagesRead}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
                   </section>
                 </StaggerItem>
               )}
@@ -578,58 +567,53 @@ export function ActivityView(props: ActivityViewProps) {
                     <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
                       By Book
                     </h3>
-                    <div className="overflow-x-auto">
-                      <table className="w-full border-collapse font-sans text-[0.875rem]">
-                        <thead>
-                          <tr className="border-b border-[var(--border)] text-left text-[0.75rem] font-medium text-[var(--muted-foreground)]">
-                            <th scope="col" className="pb-2.5 pr-4 font-medium">
-                              Book
-                            </th>
-                            <th scope="col" className="pb-2.5 px-4 font-medium">
-                              Format
-                            </th>
-                            <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                              Active Time
-                            </th>
-                            <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                              Sessions
-                            </th>
-                            <th scope="col" className="pb-2.5 pl-4 text-right font-medium">
-                              Pages
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {summary.bookBreakdown?.map((item) => (
-                            <tr
-                              key={item.bookId}
-                              className="border-b border-[var(--border)] last:border-b-0 transition-colors hover:bg-[var(--surface-hover)]"
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="hover:bg-transparent">
+                          <TableHead scope="col" className="pb-2.5 pl-0 pr-4">
+                            Book
+                          </TableHead>
+                          <TableHead scope="col" className="px-4 pb-2.5">
+                            Format
+                          </TableHead>
+                          <TableHead scope="col" className="px-4 pb-2.5 text-right">
+                            Active Time
+                          </TableHead>
+                          <TableHead scope="col" className="px-4 pb-2.5 text-right">
+                            Sessions
+                          </TableHead>
+                          <TableHead scope="col" className="pb-2.5 pl-4 pr-0 text-right">
+                            Pages
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {summary.bookBreakdown?.map((item) => (
+                          <TableRow key={item.bookId}>
+                            <TableCell
+                              className="py-3 pl-0 pr-4 text-[1rem]"
+                              style={{ fontFamily: "var(--font-display)" }}
                             >
-                              <td
-                                className="py-3 pr-4 text-[1rem] text-[var(--foreground)]"
-                                style={{ fontFamily: "var(--font-display)" }}
-                              >
-                                {item.title}
-                              </td>
-                              <td className="py-3 px-4">
-                                <Badge variant="neutral" className="uppercase tracking-wide">
-                                  {item.format}
-                                </Badge>
-                              </td>
-                              <td className="py-3 px-4 text-right text-[var(--foreground)] tabular-nums">
-                                {formatDurationMs(item.durationMs)}
-                              </td>
-                              <td className="py-3 px-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                                {item.sessionCount}
-                              </td>
-                              <td className="py-3 pl-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                                {item.pagesRead}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                              {item.title}
+                            </TableCell>
+                            <TableCell className="px-4 py-3">
+                              <Badge variant="neutral" className="uppercase tracking-wide">
+                                {item.format}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-right tabular-nums">
+                              {formatDurationMs(item.durationMs)}
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-right text-[var(--muted-foreground)] tabular-nums">
+                              {item.sessionCount}
+                            </TableCell>
+                            <TableCell className="py-3 pl-4 pr-0 text-right text-[var(--muted-foreground)] tabular-nums">
+                              {item.pagesRead}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
                   </section>
                 </StaggerItem>
               )}
@@ -645,53 +629,46 @@ export function ActivityView(props: ActivityViewProps) {
                 <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
                   Daily Activity
                 </h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse font-sans text-[0.875rem]">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] text-left text-[0.75rem] font-medium text-[var(--muted-foreground)]">
-                        <th scope="col" className="pb-2.5 pr-4 font-medium">
-                          Date
-                        </th>
-                        <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                          Active Time
-                        </th>
-                        <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                          Sessions
-                        </th>
-                        <th scope="col" className="pb-2.5 px-4 text-right font-medium">
-                          Pages
-                        </th>
-                        <th scope="col" className="pb-2.5 pl-4 text-right font-medium">
-                          Progress
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {summary.dailyBuckets.map((bucket) => (
-                        <tr
-                          key={bucket.date}
-                          className="border-b border-[var(--border)] last:border-b-0 transition-colors hover:bg-[var(--surface-hover)]"
-                        >
-                          <td className="py-3 pr-4 text-[var(--foreground)] tabular-nums">
-                            {bucket.date}
-                          </td>
-                          <td className="py-3 px-4 text-right text-[var(--foreground)] tabular-nums">
-                            {formatDurationMs(bucket.durationMs)}
-                          </td>
-                          <td className="py-3 px-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                            {bucket.sessionCount}
-                          </td>
-                          <td className="py-3 px-4 text-right text-[var(--muted-foreground)] tabular-nums">
-                            {bucket.pagesRead}
-                          </td>
-                          <td className="py-3 pl-4 text-right text-[var(--ns-accent)] tabular-nums">
-                            {formatPercent(bucket.progressDelta)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead scope="col" className="pb-2.5 pl-0 pr-4">
+                        Date
+                      </TableHead>
+                      <TableHead scope="col" className="px-4 pb-2.5 text-right">
+                        Active Time
+                      </TableHead>
+                      <TableHead scope="col" className="px-4 pb-2.5 text-right">
+                        Sessions
+                      </TableHead>
+                      <TableHead scope="col" className="px-4 pb-2.5 text-right">
+                        Pages
+                      </TableHead>
+                      <TableHead scope="col" className="pb-2.5 pl-4 pr-0 text-right">
+                        Progress
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {summary.dailyBuckets.map((bucket) => (
+                      <TableRow key={bucket.date}>
+                        <TableCell className="py-3 pl-0 pr-4 tabular-nums">{bucket.date}</TableCell>
+                        <TableCell className="px-4 py-3 text-right tabular-nums">
+                          {formatDurationMs(bucket.durationMs)}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-right text-[var(--muted-foreground)] tabular-nums">
+                          {bucket.sessionCount}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-right text-[var(--muted-foreground)] tabular-nums">
+                          {bucket.pagesRead}
+                        </TableCell>
+                        <TableCell className="py-3 pl-4 pr-0 text-right text-[var(--ns-accent)] tabular-nums">
+                          {formatPercent(bucket.progressDelta)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </section>
             </StaggerItem>
           )}

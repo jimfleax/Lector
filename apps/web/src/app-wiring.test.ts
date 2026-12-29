@@ -1216,7 +1216,9 @@ describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)
 
     expect(html).toContain('aria-label="Annotations review"');
     expect(html).toContain("All books");
-    expect(html).toContain("The Guide");
+    expect(html).toContain('id="review-filter-book"');
+    expect(html).toContain('role="combobox"');
+    expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
   });
 
   it("keeps forbidden alpha/18+/India labels out of signed-out and workspace chrome", () => {

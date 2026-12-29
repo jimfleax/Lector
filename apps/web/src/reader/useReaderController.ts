@@ -1,8 +1,11 @@
 import type { BookRecord, ReadingProgress, UpsertReadingProgressRequest } from "@lector/contracts";
 import {
+  type BookMetricsIndex,
   type DecoratableReaderEngine,
+  type MetricsCapableReaderEngine,
   type NavigableReaderEngine,
   type PdfZoomMode,
+  type PositionMetrics,
   type ReaderAnchor,
   type ReaderCapabilities,
   type ReaderDecoration,
@@ -11,11 +14,14 @@ import {
   type ReaderLocator,
   type ReaderPresentationSettings,
   type ReaderSelection,
+  type ReadingSpeedEstimator,
+  type ReadingSpeedState,
   type TocItem,
   ONE_COLUMN_LAYOUT_SCALE,
   TWO_COLUMN_LAYOUT_SCALE,
   type ZoomableReaderEngine,
   adaptPresentationForColumnChange,
+  createReadingSpeedEstimator,
 } from "@lector/reader-core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LibraryApiClient } from "../library/api.js";
@@ -34,6 +40,13 @@ import {
   toUpsertProgressPayload,
   writeLocalProgress,
 } from "./progress-store.js";
+import {
+  clearBookReadingSpeed,
+  readBookReadingSpeed,
+  readGlobalReadingSpeedWpm,
+  writeBookReadingSpeed,
+  writeGlobalReadingSpeedWpm,
+} from "./reading-speed-store.js";
 import {
   type CreateEngineForFormatOptions,
   createEngineForFormat,
@@ -111,10 +124,31 @@ export interface BindReaderEngineEventsOptions {
   readonly onDecorationClick?: ((click: ReaderDecorationClick | null) => void) | undefined;
   readonly onError: (message: string) => void;
   readonly onActivityEvent?: (event: ReaderActivityEvent) => void;
+  readonly onMetricsChange?: ((metrics: PositionMetrics | null) => void) | undefined;
+  readonly onReadingSpeedPosition?:
+    | ((metrics: PositionMetrics, timestampMs: number) => void)
+    | undefined;
   readonly shouldSyncProgress?: () => boolean;
 }
 
 const LIVE_PROGRESS_TIMEOUT_MS = 3000;
+
+function isMetricsCapableEngine(engine: ReaderEngine): engine is MetricsCapableReaderEngine {
+  return (
+    "getMetricsIndex" in engine &&
+    typeof (engine as MetricsCapableReaderEngine).getMetricsIndex === "function"
+  );
+}
+
+function resolveEnginePositionMetrics(
+  engine: ReaderEngine,
+  locator: ReaderLocator,
+): PositionMetrics | null {
+  if (!isMetricsCapableEngine(engine) || typeof engine.getPositionMetrics !== "function") {
+    return null;
+  }
+  return engine.getPositionMetrics(locator);
+}
 
 export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): () => void {
   const {
@@ -129,6 +163,8 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
     onDecorationClick,
     onError,
     onActivityEvent,
+    onMetricsChange,
+    onReadingSpeedPosition,
     shouldSyncProgress,
   } = options;
 
@@ -141,10 +177,17 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
         onCapabilitiesChange(event.capabilities);
         break;
       case "locationchange": {
-        const timestamp = new Date().toISOString();
+        const nowMs = Date.now();
+        const timestamp = new Date(nowMs).toISOString();
         onLocatorChange(event.locator);
         onProgressChange(event.locator.progression);
-        if (!shouldSyncProgress || shouldSyncProgress()) {
+        const metrics = resolveEnginePositionMetrics(engine, event.locator);
+        onMetricsChange?.(metrics);
+        const isLive = !shouldSyncProgress || shouldSyncProgress();
+        if (isLive) {
+          if (metrics?.hasWordCounts) {
+            onReadingSpeedPosition?.(metrics, nowMs);
+          }
           const payload: UpsertReadingProgressRequest = {
             progress: event.locator.progression,
             anchor: toContractAnchor(event.locator.native),
@@ -342,6 +385,10 @@ export interface UseReaderControllerResult {
   readonly controls: ReaderControlVisibility;
   readonly locator: ReaderLocator | null;
   readonly progress: number;
+  readonly metricsIndex?: BookMetricsIndex | null | undefined;
+  readonly positionMetrics?: PositionMetrics | null | undefined;
+  readonly readingSpeed?: ReadingSpeedState | undefined;
+  readonly resetReadingSpeed?: (() => void) | undefined;
   readonly toc: readonly TocItem[];
   readonly selection: ReaderSelection | null;
   readonly activeDecorationClick?: ReaderDecorationClick | null | undefined;
@@ -433,6 +480,28 @@ export function useReaderController(
   const [progress, setProgress] = useState(
     () => readLocalProgress(book.publicId, accountId)?.progress ?? 0,
   );
+  const [metricsIndex, setMetricsIndex] = useState<BookMetricsIndex | null>(null);
+  const [positionMetrics, setPositionMetrics] = useState<PositionMetrics | null>(null);
+  const speedEstimatorRef = useRef<ReadingSpeedEstimator | null>(null);
+  const createEstimatorForBook = useCallback(() => {
+    const snapshot = readBookReadingSpeed(book.publicId, accountId);
+    const globalBaselineWpm = readGlobalReadingSpeedWpm(accountId);
+    return createReadingSpeedEstimator({
+      ...(snapshot ? { snapshot } : {}),
+      ...(globalBaselineWpm !== null ? { globalBaselineWpm } : {}),
+    });
+  }, [accountId, book.publicId]);
+  if (speedEstimatorRef.current === null) {
+    speedEstimatorRef.current = createEstimatorForBook();
+  }
+  const [readingSpeed, setReadingSpeed] = useState<ReadingSpeedState>(() =>
+    (speedEstimatorRef.current as ReadingSpeedEstimator).getState(),
+  );
+  useEffect(() => {
+    const nextEstimator = createEstimatorForBook();
+    speedEstimatorRef.current = nextEstimator;
+    setReadingSpeed(nextEstimator.getState());
+  }, [createEstimatorForBook]);
   const [toc, setToc] = useState<readonly TocItem[]>([]);
   const [selection, setSelection] = useState<ReaderSelection | null>(null);
   const [activeDecorationClick, setActiveDecorationClick] = useState<ReaderDecorationClick | null>(
@@ -605,6 +674,28 @@ export function useReaderController(
       onSelectionChange: setSelection,
       onDecorationClick: setActiveDecorationClick,
       onError: setErrorMessage,
+      onMetricsChange: setPositionMetrics,
+      onReadingSpeedPosition: (metrics, timestampMs) => {
+        const estimator = speedEstimatorRef.current;
+        if (!estimator) return;
+        const result = estimator.recordPosition({
+          timestampMs,
+          wordOffset: metrics.wordOffset,
+          sectionIndex: metrics.sectionIndex,
+        });
+        if (!result.accepted) return;
+        const nextState = estimator.getState();
+        writeBookReadingSpeed(book.publicId, estimator.toSnapshot(), accountId);
+        if (nextState.status === "calibrated") {
+          const prevGlobal = readGlobalReadingSpeedWpm(accountId);
+          const nextGlobal =
+            prevGlobal !== null
+              ? Math.round(prevGlobal * 0.7 + nextState.effectiveWpm * 0.3)
+              : nextState.effectiveWpm;
+          writeGlobalReadingSpeedWpm(nextGlobal, accountId);
+        }
+        setReadingSpeed(nextState);
+      },
       shouldSyncProgress: () => !isRestoringProgressRef.current,
       onActivityEvent: (event) => {
         onActivityEventRef.current?.(event);
@@ -634,6 +725,7 @@ export function useReaderController(
         return;
       }
       setCapabilities(engine.capabilities);
+      setMetricsIndex(isMetricsCapableEngine(engine) ? engine.getMetricsIndex() : null);
 
       if (isNavigableEngine(engine)) {
         const nextToc = await engine.getToc().catch(() => []);
@@ -699,6 +791,16 @@ export function useReaderController(
 
       const current = await engine.getCurrentLocation();
       setLocator(current);
+      const initialMetrics = current ? resolveEnginePositionMetrics(engine, current) : null;
+      setPositionMetrics(initialMetrics);
+      if (initialMetrics?.hasWordCounts && speedEstimatorRef.current) {
+        speedEstimatorRef.current.pause();
+        speedEstimatorRef.current.recordPosition({
+          timestampMs: Date.now(),
+          wordOffset: initialMetrics.wordOffset,
+          sectionIndex: initialMetrics.sectionIndex,
+        });
+      }
       setProgress(progressToRestore ?? current?.progression ?? 0);
       isRestoringProgressRef.current = false;
       setStatus("ready");
@@ -711,16 +813,7 @@ export function useReaderController(
       setStatus("error");
       setErrorMessage(toSafeImportErrorMessage(error));
     }
-  }, [
-    accountId,
-    api,
-    book,
-    close,
-    debounceMs,
-    engineFactory,
-    fileStore,
-    pdfWorkerSrc,
-  ]);
+  }, [accountId, api, book, close, debounceMs, engineFactory, fileStore, pdfWorkerSrc]);
 
   // When Google Drive finishes loading asynchronously and the book has no local copy,
   // automatically re-run open() so it downloads and opens seamlessly.
@@ -734,10 +827,7 @@ export function useReaderController(
       return;
     }
     const currentStatus = statusRef.current;
-    if (
-      currentStatus === "waiting_for_drive" &&
-      !driveLoading
-    ) {
+    if (currentStatus === "waiting_for_drive" && !driveLoading) {
       void open();
     } else if (
       driveConnected &&
@@ -754,6 +844,7 @@ export function useReaderController(
     };
     const handleVisibilityChange = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        speedEstimatorRef.current?.pause();
         handleFlush();
       }
     };
@@ -802,6 +893,7 @@ export function useReaderController(
     if (!engine) {
       return;
     }
+    speedEstimatorRef.current?.notifyJump();
     try {
       await engine.goTo(anchor);
     } catch (error) {
@@ -831,6 +923,7 @@ export function useReaderController(
     if (!engine) {
       return;
     }
+    speedEstimatorRef.current?.notifyReflow();
     try {
       await engine.applyPresentation(nextSettings);
     } catch (error) {
@@ -956,6 +1049,15 @@ export function useReaderController(
     [],
   );
 
+  const resetReadingSpeed = useCallback(() => {
+    clearBookReadingSpeed(book.publicId, accountId);
+    const estimator = speedEstimatorRef.current;
+    if (estimator) {
+      estimator.reset();
+      setReadingSpeed(estimator.getState());
+    }
+  }, [accountId, book.publicId]);
+
   return {
     status,
     missingFile: status === "missing_file" || status === "download_error",
@@ -964,6 +1066,10 @@ export function useReaderController(
     controls: deriveControlVisibility(capabilities),
     locator,
     progress,
+    metricsIndex,
+    positionMetrics,
+    readingSpeed,
+    resetReadingSpeed,
     toc,
     selection,
     activeDecorationClick,

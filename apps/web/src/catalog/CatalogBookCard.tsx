@@ -3,6 +3,13 @@ import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
 import { BookPoster } from "../home/BookPoster.js";
 import { cn } from "../lib/utils.js";
@@ -98,26 +105,28 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
 
       <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:flex-col sm:items-end">
         {book.assets.length > 1 ? (
-          <label className="flex items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
+          <div className="flex items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
             <span>Format</span>
-            <select
+            <Select
               value={selectedFormat ?? activeAsset?.format ?? ""}
-              onChange={(event) => setSelectedFormat(event.target.value as BookFormat)}
+              onValueChange={(value) => setSelectedFormat(value as BookFormat)}
               disabled={importing || alreadyInLibrary}
-              className={cn(
-                "h-8 rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-2.5",
-                "font-sans text-[0.8125rem] text-[var(--foreground)] tabular-nums",
-                "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
-                "disabled:cursor-not-allowed disabled:opacity-50",
-              )}
             >
-              {book.assets.map((asset) => (
-                <option key={asset.assetId} value={asset.format}>
-                  {asset.format.toUpperCase()}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger
+                aria-label="Format"
+                className="h-8 w-[5.5rem] rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {book.assets.map((asset) => (
+                  <SelectItem key={asset.assetId} value={asset.format}>
+                    {asset.format.toUpperCase()}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         ) : null}
 
         <Button

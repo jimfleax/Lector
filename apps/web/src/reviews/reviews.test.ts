@@ -124,9 +124,10 @@ describe("BookReviewCard", () => {
 
     expect(html).toContain("Private — only visible to you");
     expect(html).toContain("Save review");
-    expect(html).toContain("<select");
-    expect(html).toContain('value="1"');
-    expect(html).toContain('value="5"');
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('data-slot="select-trigger"');
+    expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
+    expect(html).toContain("5 / 5");
     expect(html).toContain("<textarea");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;");

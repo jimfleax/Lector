@@ -811,7 +811,7 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await expect(page.locator('img[src^="http"]')).toHaveCount(0);
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.locator('input[name="personalizedHome"]').uncheck();
+    await page.getByRole("switch", { name: /Personalized home screen/i }).uncheck();
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect.poll(() => state.privacy.personalizedHome).toBe(false);
 
@@ -834,7 +834,8 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await page.getByRole("button", { name: "Open" }).click();
 
     await expect(page.getByText("Private — only visible to you")).toBeVisible();
-    await page.locator('select[name="rating"]').selectOption("4");
+    await page.getByRole("combobox", { name: "Rating" }).click();
+    await page.getByRole("option", { name: "4 / 5" }).click();
     await page.locator('textarea[name="note"]').fill(xssNote);
     await page.getByRole("button", { name: "Save review" }).click();
     await expect.poll(() => state.review?.rating).toBe(4);
@@ -843,7 +844,7 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await page.getByRole("button", { name: "Back to library" }).click();
     await page.getByRole("button", { name: "Open" }).click();
     await page.getByRole("button", { name: "Load review" }).click();
-    await expect(page.locator('select[name="rating"]')).toHaveValue("4");
+    await expect(page.getByRole("combobox", { name: "Rating" })).toContainText("4 / 5");
     await expect(page.locator('textarea[name="note"]')).toHaveValue(xssNote);
 
     const xssFlag = await page.evaluate(() => (window as unknown as { __xss?: unknown }).__xss);
@@ -918,8 +919,10 @@ test.describe("Phase 7 vertical slices E2E", () => {
     ).toBeVisible();
     await expect(page.getByText(BACKUP_DISCLOSURE)).toBeVisible();
 
-    await page.locator('input[name="confirmAccountDeletion"]').check();
-    await expect(page.locator('input[name="confirmDeleteManagedDriveFiles"]')).not.toBeChecked();
+    await page.getByRole("checkbox", { name: /permanently deletes my Lector account/i }).check();
+    await expect(
+      page.getByRole("checkbox", { name: /Also remove book copies/i }),
+    ).not.toBeChecked();
     await page.getByRole("button", { name: "Delete my account" }).click();
 
     await expect(page.getByText("Disconnect Google Drive", { exact: true })).toBeVisible();
@@ -942,8 +945,8 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await signInAndAttest(page);
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.locator('input[name="confirmAccountDeletion"]').check();
-    await page.locator('input[name="confirmDeleteManagedDriveFiles"]').check();
+    await page.getByRole("checkbox", { name: /permanently deletes my Lector account/i }).check();
+    await page.getByRole("checkbox", { name: /Also remove book copies/i }).check();
     await page.getByRole("button", { name: "Delete my account" }).click();
 
     await expect.poll(() => state.startDeletionRequests.length).toBe(1);
@@ -958,10 +961,10 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await signInAndAttest(page);
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.locator('input[name="personalizedHome"]').uncheck();
-    await page.locator('input[name="includeAiHistoryInExport"]').check();
-    await page.locator('input[name="minimalDiagnosticsOnly"]').uncheck();
-    await page.locator('input[name="shareAnonymousCrashReports"]').check();
+    await page.getByRole("switch", { name: /Personalized home screen/i }).uncheck();
+    await page.getByRole("switch", { name: /Include AI lookup history/i }).check();
+    await page.getByRole("switch", { name: /Essential checks only/i }).uncheck();
+    await page.getByRole("switch", { name: /Share anonymous crash reports/i }).check();
     await page.getByRole("button", { name: "Save changes" }).click();
 
     await expect.poll(() => state.privacyRequests.length).toBe(1);

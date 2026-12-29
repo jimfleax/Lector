@@ -474,8 +474,11 @@ describe("ActivityView & GoalsEditor", () => {
     );
 
     expect(html).toContain('data-testid="daily-activity-chart"');
+    expect(html).toContain('data-slot="toggle-group"');
     expect(html).toContain('aria-label="Daily activity"');
     expect(html).toContain('aria-label="Recent sessions"');
+    expect(html).toContain('data-slot="table"');
+    expect(html).toContain('data-slot="progress"');
     expect(html).toContain("tabular-nums");
     expect(html).toContain("30 min");
     expect(html).not.toContain("<img");

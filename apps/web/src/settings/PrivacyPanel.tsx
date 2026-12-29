@@ -1,6 +1,7 @@
 import type { PrivacySettings, UpdatePrivacySettingsRequest } from "@lector/contracts";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import { Switch } from "@/components/ui/switch.js";
 
 export interface PrivacyPanelProps {
   readonly settings: PrivacySettings;
@@ -74,38 +75,37 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
         <fieldset disabled={saving} className="m-0 border-0 p-0">
           <legend className="sr-only">Privacy preferences</legend>
           <ul className="m-0 flex list-none flex-col divide-y divide-[var(--border)] p-0">
-            {PRIVACY_FIELDS.map((field) => (
-              <li key={field.key} className="py-4 first:pt-1 last:pb-1">
-                <label className="group flex cursor-pointer items-start justify-between gap-6">
-                  <span className="flex flex-col gap-1">
-                    <strong className="font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
-                      {field.label}
-                    </strong>
-                    <span className="font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
-                      {field.description}
-                    </span>
-                  </span>
-                  <span className="relative mt-0.5 inline-flex shrink-0 items-center">
-                    <input
-                      type="checkbox"
+            {PRIVACY_FIELDS.map((field) => {
+              const id = `privacy-${field.key}`;
+              return (
+                <li key={field.key} className="py-4 first:pt-1 last:pb-1">
+                  <div className="flex items-start justify-between gap-6">
+                    <label htmlFor={id} className="flex flex-1 cursor-pointer flex-col gap-1">
+                      <strong className="font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
+                        {field.label}
+                      </strong>
+                      <span className="font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
+                        {field.description}
+                      </span>
+                    </label>
+                    <Switch
+                      id={id}
                       name={field.key}
+                      data-field={field.key}
                       checked={draft[field.key]}
-                      onChange={(event) =>
+                      disabled={saving}
+                      onCheckedChange={(checked) =>
                         setDraft((current) => ({
                           ...current,
-                          [field.key]: event.target.checked,
+                          [field.key]: checked,
                         }))
                       }
-                      className="peer sr-only"
+                      className="mt-0.5 shrink-0"
                     />
-                    <span
-                      aria-hidden="true"
-                      className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-[var(--dot-inactive)] transition-colors duration-150 after:absolute after:left-[3px] after:size-[18px] after:rounded-full after:bg-white after:shadow-xs after:transition-transform after:duration-150 after:content-[''] peer-checked:bg-[var(--primary)] peer-checked:after:translate-x-5 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ns-accent)] peer-disabled:opacity-50 dark:after:bg-[var(--foreground)] dark:peer-checked:after:bg-[var(--primary-foreground)]"
-                    />
-                  </span>
-                </label>
-              </li>
-            ))}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </fieldset>
 

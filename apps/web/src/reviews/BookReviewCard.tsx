@@ -6,6 +6,13 @@ import {
 } from "@lector/contracts";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "../components/ui/button.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select.js";
 import { Textarea } from "../components/ui/textarea.js";
 
 export interface BookReviewCardProps {
@@ -87,20 +94,27 @@ export function BookReviewCard(props: BookReviewCardProps) {
             className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
           >
             <span>Rating</span>
-            <select
-              id={`review-rating-${bookId}`}
+            <Select
               name="rating"
-              value={rating}
+              value={String(rating)}
               disabled={saving}
-              onChange={(event) => setRating(Number(event.target.value))}
-              className="h-8 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 font-sans text-[0.8125rem] tabular-nums text-[var(--foreground)] outline-none focus-visible:border-[var(--ns-accent)]/50 focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/20"
+              onValueChange={(value) => setRating(Number(value))}
             >
-              {RATING_OPTIONS.map((value) => (
-                <option key={value} value={value}>
-                  {value} / 5
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                id={`review-rating-${bookId}`}
+                aria-label="Rating"
+                className="h-8 w-[5.5rem] rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums"
+              >
+                <SelectValue>{rating} / 5</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {RATING_OPTIONS.map((value) => (
+                  <SelectItem key={value} value={String(value)}>
+                    {value} / 5
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
         </div>
 

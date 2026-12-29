@@ -217,6 +217,7 @@ describe("FontPickerPopover SSR", () => {
       }),
     );
     expect(html).toContain('aria-label="Search fonts"');
+    expect(html).toContain('data-slot="toggle-group"');
     expect(html).toContain('role="listbox"');
     expect(html).toContain('role="status"');
     expect(html).toContain("Offline mode");

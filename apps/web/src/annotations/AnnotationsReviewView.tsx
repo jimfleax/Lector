@@ -10,8 +10,16 @@ import {
 import { type FormEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import { Checkbox } from "../components/ui/checkbox.js";
 import { Input } from "../components/ui/input.js";
 import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
 import type { AnnotationFilters, UseAnnotationsResult } from "./useAnnotations.js";
@@ -27,9 +35,6 @@ export interface AnnotationsReviewViewProps {
   readonly onJumpToAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
   readonly onRepairAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
 }
-
-const SELECT_CLASS_NAME =
-  "flex h-9.5 w-full min-w-0 rounded-[12px] border border-transparent bg-[var(--background)] px-3 py-2 font-sans text-[0.875rem] text-[var(--foreground)] outline-none transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--surface-hover)] focus-visible:border-[var(--ns-accent)]/40 focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/25";
 
 export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
   const { annotations, books, onJumpToAnchor, onRepairAnchor } = props;
@@ -122,21 +127,28 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                 Book
               </label>
               {books !== undefined && books.length > 0 ? (
-                <select
-                  id="review-filter-book"
-                  value={filters.bookId ?? ""}
-                  onChange={(event) =>
-                    applyFilterPatch({ bookId: event.target.value || undefined })
+                <Select
+                  value={filters.bookId ?? "__all__"}
+                  onValueChange={(value) =>
+                    applyFilterPatch({ bookId: value === "__all__" ? undefined : value })
                   }
-                  className={SELECT_CLASS_NAME}
                 >
-                  <option value="">All books</option>
-                  {books.map((book) => (
-                    <option key={book.publicId} value={book.publicId}>
-                      {book.title}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="review-filter-book" className="bg-[var(--background)]">
+                    <SelectValue placeholder="All books">
+                      {filters.bookId
+                        ? (bookTitleById.get(filters.bookId) ?? filters.bookId)
+                        : "All books"}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">All books</SelectItem>
+                    {books.map((book) => (
+                      <SelectItem key={book.publicId} value={book.publicId}>
+                        {book.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               ) : (
                 <Input
                   id="review-filter-book"
@@ -161,22 +173,32 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
               >
                 Type
               </label>
-              <select
-                id="review-filter-type"
-                value={filters.type ?? ""}
-                onChange={(event) => {
-                  const value = event.target.value;
+              <Select
+                value={filters.type ?? "__all__"}
+                onValueChange={(value) =>
                   applyFilterPatch({
-                    type: value === "" ? undefined : (value as AnnotationType),
-                  });
-                }}
-                className={SELECT_CLASS_NAME}
+                    type: value === "__all__" ? undefined : (value as AnnotationType),
+                  })
+                }
               >
-                <option value="">All types</option>
-                <option value="highlight">Highlight</option>
-                <option value="note">Note</option>
-                <option value="bookmark">Bookmark</option>
-              </select>
+                <SelectTrigger id="review-filter-type" className="bg-[var(--background)]">
+                  <SelectValue placeholder="All types">
+                    {filters.type === "highlight"
+                      ? "Highlight"
+                      : filters.type === "note"
+                        ? "Note"
+                        : filters.type === "bookmark"
+                          ? "Bookmark"
+                          : "All types"}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">All types</SelectItem>
+                  <SelectItem value="highlight">Highlight</SelectItem>
+                  <SelectItem value="note">Note</SelectItem>
+                  <SelectItem value="bookmark">Bookmark</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-1">
@@ -198,19 +220,20 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex cursor-pointer items-center gap-2 font-sans text-[0.8125rem] text-[var(--foreground)] select-none">
-              <input
-                type="checkbox"
+            <div className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--foreground)] select-none">
+              <Checkbox
+                id="review-unresolved-only"
                 checked={filters.anchorState === "unresolved"}
-                onChange={(event) =>
+                onCheckedChange={(checked) =>
                   applyFilterPatch({
-                    anchorState: event.target.checked ? "unresolved" : undefined,
+                    anchorState: checked === true ? "unresolved" : undefined,
                   })
                 }
-                className="size-4 accent-[var(--ns-accent)]"
               />
-              Unresolved only
-            </label>
+              <label htmlFor="review-unresolved-only" className="cursor-pointer">
+                Unresolved only
+              </label>
+            </div>
 
             <Button type="submit" size="sm" disabled={annotations.loading}>
               Apply

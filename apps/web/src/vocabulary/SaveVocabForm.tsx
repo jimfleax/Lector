@@ -18,6 +18,13 @@ import { type FormEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select.js";
 import { Textarea } from "../components/ui/textarea.js";
 
 export interface SaveVocabFormProps {
@@ -190,19 +197,26 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
             >
               Status
             </label>
-            <select
-              id="vocab-status"
+            <Select
               name="reviewStatus"
               value={reviewStatus}
-              onChange={(event) => setReviewStatus(event.target.value as VocabReviewStatus)}
-              className="h-9.5 w-full cursor-pointer rounded-[12px] border border-transparent bg-[var(--background)] px-3.5 font-sans text-[0.875rem] font-medium text-[var(--foreground)] capitalize outline-none transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--surface-hover)] focus-visible:border-[var(--ns-accent)]/40 focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/25 dark:bg-[var(--background)]/60"
+              disabled={busy}
+              onValueChange={(value) => setReviewStatus(value as VocabReviewStatus)}
             >
-              {VOCAB_REVIEW_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {status}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                id="vocab-status"
+                className="bg-[var(--background)] font-medium capitalize dark:bg-[var(--background)]/60"
+              >
+                <SelectValue>{reviewStatus}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {VOCAB_REVIEW_STATUSES.map((status) => (
+                  <SelectItem key={status} value={status} className="capitalize">
+                    {status}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 

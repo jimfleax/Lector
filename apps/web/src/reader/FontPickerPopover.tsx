@@ -13,6 +13,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet.js";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
 import { cn } from "@/lib/utils.js";
 import { BUNDLED_DEFAULT_FONT, type FontCatalogEntry } from "./font-catalog-service.js";
 import {
@@ -98,31 +99,27 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
             />
           </div>
 
-          <fieldset
+          <ToggleGroup
+            type="single"
             aria-label="Font categories"
-            className="m-0 flex flex-wrap items-center gap-1 border-0 p-0"
+            value={fonts.category}
+            onValueChange={(value) => {
+              if (value) {
+                fonts.setCategory(value as FontCategoryFilter);
+              }
+            }}
+            className="gap-1 bg-transparent p-0"
           >
-            {CATEGORY_OPTIONS.map((option) => {
-              const active = fonts.category === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => fonts.setCategory(option.id)}
-                  className={cn(
-                    "cursor-pointer rounded-full border-0 px-2.5 py-1 font-sans text-[0.7rem] font-medium transition-colors",
-                    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
-                    active
-                      ? "bg-[var(--sidebar-active)] text-[var(--sidebar-active-fg)]"
-                      : "bg-[var(--surface-soft)] text-[var(--muted-foreground)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]",
-                  )}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </fieldset>
+            {CATEGORY_OPTIONS.map((option) => (
+              <ToggleGroupItem
+                key={option.id}
+                value={option.id}
+                className="rounded-full bg-[var(--surface-soft)] px-2.5 py-1 text-[0.7rem]"
+              >
+                {option.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
 
           {fonts.dyslexiaSuggestions.length > 0 && fonts.query.trim().length === 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -235,27 +232,28 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
             </div>
 
             <div className="flex items-center gap-1.5">
-              <fieldset
+              <ToggleGroup
+                type="single"
                 aria-label="Preview size"
-                className="m-0 flex items-center gap-1 rounded-[9px] border-0 bg-[var(--reader-canvas,var(--background))] p-0.5"
+                value={String(previewSize)}
+                onValueChange={(value) => {
+                  const parsed = Number(value);
+                  if (parsed === 16 || parsed === 18 || parsed === 22) {
+                    setPreviewSize(parsed);
+                  }
+                }}
+                className="rounded-[9px] bg-[var(--reader-canvas,var(--background))] p-0.5"
               >
                 {PREVIEW_SIZES.map((size) => (
-                  <button
+                  <ToggleGroupItem
                     key={size}
-                    type="button"
-                    aria-pressed={previewSize === size}
-                    onClick={() => setPreviewSize(size)}
-                    className={cn(
-                      "cursor-pointer rounded-[7px] border-0 px-2 py-0.5 font-sans text-[0.75rem] font-medium tabular-nums transition-colors",
-                      previewSize === size
-                        ? "bg-[var(--sidebar-active)] text-[var(--sidebar-active-fg)]"
-                        : "bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
-                    )}
+                    value={String(size)}
+                    className="rounded-[7px] px-2 py-0.5 text-[0.75rem] tabular-nums"
                   >
                     {size}
-                  </button>
+                  </ToggleGroupItem>
                 ))}
-              </fieldset>
+              </ToggleGroup>
 
               <button
                 type="button"

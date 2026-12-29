@@ -53,6 +53,7 @@ export interface EpubSpineItem {
   readonly mediaType: string;
   readonly sanitizedHtml: string;
   readonly plainText: string;
+  readonly rawByteLength: number;
   readonly sanitizerUsed: "dompurify" | "fallback";
 }
 
@@ -726,6 +727,7 @@ export async function loadValidatedEpubArchive(
       mediaType: item.mediaType || "application/xhtml+xml",
       sanitizedHtml,
       plainText: stripTags(sanitizedHtml),
+      rawByteLength: itemBytes.byteLength,
       sanitizerUsed,
     });
   }

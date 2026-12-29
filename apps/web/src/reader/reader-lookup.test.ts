@@ -86,6 +86,10 @@ describe("ReaderLookupSidebar", () => {
     );
 
     expect(html).toContain('aria-label="Lookup sidebar"');
+    expect(html).toContain('data-slot="toggle-group"');
+    expect(html).toContain('data-slot="tabs"');
+    expect(html).toContain('data-slot="tabs-list"');
+    expect(html).toContain('data-slot="tabs-trigger"');
     expect(html).toContain("Auto-lookup on select");
     expect(html).toContain("ephemeral");
     expect(html).toContain("Definition");

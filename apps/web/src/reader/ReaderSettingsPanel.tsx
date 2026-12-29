@@ -5,6 +5,15 @@ import type {
   ReaderPresentationSettings,
   ReaderTheme,
 } from "@lector/reader-core";
+import { Input } from "@/components/ui/input.js";
+import { Label } from "@/components/ui/label.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.js";
 import { deriveControlVisibility } from "./useReaderController.js";
 
 export interface ReaderSettingsPanelProps {
@@ -15,8 +24,11 @@ export interface ReaderSettingsPanelProps {
   readonly onChangeZoom: (zoom: PdfZoomMode) => void;
 }
 
-const CONTROL_FIELD_CLASS =
-  "h-8 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 font-sans text-[0.8125rem] tabular-nums text-[var(--foreground)] outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-[var(--ns-accent)]/50 focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/20";
+const COMPACT_TRIGGER_CLASS =
+  "h-8 w-auto min-w-[6.5rem] rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums";
+
+const COMPACT_INPUT_CLASS =
+  "h-8 w-16 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums";
 
 export function ReaderSettingsPanel({
   capabilities,
@@ -46,50 +58,57 @@ export function ReaderSettingsPanel({
       </legend>
 
       {controls.showLayoutToggle && (
-        <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+        <div className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
           <span>Layout</span>
-          <select
-            aria-label="Layout"
-            className={CONTROL_FIELD_CLASS}
+          <Select
             value={presentation.layout ?? "paginated"}
-            onChange={(event) =>
-              onChangePresentation({ layout: event.target.value as ReaderLayoutMode })
-            }
+            onValueChange={(value) => onChangePresentation({ layout: value as ReaderLayoutMode })}
           >
-            <option value="paginated">Paginated</option>
-            <option value="scroll">Scroll</option>
-          </select>
-        </label>
+            <SelectTrigger aria-label="Layout" className={COMPACT_TRIGGER_CLASS}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="paginated">Paginated</SelectItem>
+              <SelectItem value="scroll">Scroll</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       )}
 
       {controls.showThemeControl && (
-        <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+        <div className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
           <span>Theme</span>
-          <select
-            aria-label="Theme"
-            className={CONTROL_FIELD_CLASS}
+          <Select
             value={presentation.theme ?? "light"}
-            onChange={(event) => onChangePresentation({ theme: event.target.value as ReaderTheme })}
+            onValueChange={(value) => onChangePresentation({ theme: value as ReaderTheme })}
           >
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-            <option value="sepia">Sepia</option>
-          </select>
-        </label>
+            <SelectTrigger aria-label="Theme" className={COMPACT_TRIGGER_CLASS}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="system">System</SelectItem>
+              <SelectItem value="light">Light</SelectItem>
+              <SelectItem value="dark">Dark</SelectItem>
+              <SelectItem value="sepia">Sepia</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       )}
 
       {controls.showFontControls && (
         <>
-          <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
-            <span>Font size</span>
-            <input
+          <div className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+            <Label htmlFor="reader-settings-font-size" className="font-normal text-inherit">
+              Font size
+            </Label>
+            <Input
+              id="reader-settings-font-size"
               aria-label="Font size"
               type="number"
               min={10}
               max={40}
               step={1}
-              className={`${CONTROL_FIELD_CLASS} w-16`}
+              className={COMPACT_INPUT_CLASS}
               value={presentation.fontSize ?? 16}
               onChange={(event) => {
                 const value = Number(event.target.value);
@@ -98,17 +117,20 @@ export function ReaderSettingsPanel({
                 }
               }}
             />
-          </label>
+          </div>
 
-          <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
-            <span>Line height</span>
-            <input
+          <div className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+            <Label htmlFor="reader-settings-line-height" className="font-normal text-inherit">
+              Line height
+            </Label>
+            <Input
+              id="reader-settings-line-height"
               aria-label="Line height"
               type="number"
               min={1}
               max={3}
               step={0.1}
-              className={`${CONTROL_FIELD_CLASS} w-16`}
+              className={COMPACT_INPUT_CLASS}
               value={presentation.lineHeight ?? 1.5}
               onChange={(event) => {
                 const value = Number(event.target.value);
@@ -117,17 +139,20 @@ export function ReaderSettingsPanel({
                 }
               }}
             />
-          </label>
+          </div>
 
-          <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
-            <span>Margins</span>
-            <input
+          <div className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+            <Label htmlFor="reader-settings-margins" className="font-normal text-inherit">
+              Margins
+            </Label>
+            <Input
+              id="reader-settings-margins"
               aria-label="Margins"
               type="number"
               min={0}
               max={96}
               step={4}
-              className={`${CONTROL_FIELD_CLASS} w-16`}
+              className={COMPACT_INPUT_CLASS}
               value={presentation.margins ?? 16}
               onChange={(event) => {
                 const value = Number(event.target.value);
@@ -136,19 +161,16 @@ export function ReaderSettingsPanel({
                 }
               }}
             />
-          </label>
+          </div>
         </>
       )}
 
       {controls.showZoomControls && (
-        <label className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+        <div className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
           <span>Zoom</span>
-          <select
-            aria-label="Zoom"
-            className={CONTROL_FIELD_CLASS}
+          <Select
             value={zoom.mode === "custom" ? String(zoom.scale) : zoom.mode}
-            onChange={(event) => {
-              const value = event.target.value;
+            onValueChange={(value) => {
               if (value === "fit-width" || value === "fit-page") {
                 onChangeZoom({ mode: value });
               } else {
@@ -159,15 +181,20 @@ export function ReaderSettingsPanel({
               }
             }}
           >
-            <option value="fit-width">Fit width</option>
-            <option value="fit-page">Fit page</option>
-            <option value="0.75">75%</option>
-            <option value="1">100%</option>
-            <option value="1.25">125%</option>
-            <option value="1.5">150%</option>
-            <option value="2">200%</option>
-          </select>
-        </label>
+            <SelectTrigger aria-label="Zoom" className={COMPACT_TRIGGER_CLASS}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="fit-width">Fit width</SelectItem>
+              <SelectItem value="fit-page">Fit page</SelectItem>
+              <SelectItem value="0.75">75%</SelectItem>
+              <SelectItem value="1">100%</SelectItem>
+              <SelectItem value="1.25">125%</SelectItem>
+              <SelectItem value="1.5">150%</SelectItem>
+              <SelectItem value="2">200%</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       )}
     </fieldset>
   );

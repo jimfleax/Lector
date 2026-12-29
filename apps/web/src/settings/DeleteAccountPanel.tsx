@@ -2,6 +2,7 @@ import type { DeletionStatusData, StartDeletionRequest } from "@lector/contracts
 import { type FormEvent, useState } from "react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 
 export interface DeleteAccountPanelProps {
   readonly status?: DeletionStatusData | null;
@@ -137,29 +138,33 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
       <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5">
         <fieldset disabled={busy} className="m-0 flex flex-col gap-3 border-0 p-0">
           <legend className="sr-only">Confirm account deletion</legend>
-          <label className="flex cursor-pointer items-start gap-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
-            <input
-              type="checkbox"
+          <div className="flex items-start gap-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
+            <Checkbox
+              id="confirm-account-deletion"
               name="confirmAccountDeletion"
               checked={confirmAccountDeletion}
-              onChange={(event) => setConfirmAccountDeletion(event.target.checked)}
-              className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--destructive)]"
+              disabled={busy}
+              onCheckedChange={(checked) => setConfirmAccountDeletion(checked === true)}
+              className="mt-1 border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
             />
-            <span>I understand this permanently deletes my Lector account and reading data.</span>
-          </label>
-          <label className="flex cursor-pointer items-start gap-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
-            <input
-              type="checkbox"
+            <label htmlFor="confirm-account-deletion" className="cursor-pointer">
+              I understand this permanently deletes my Lector account and reading data.
+            </label>
+          </div>
+          <div className="flex items-start gap-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
+            <Checkbox
+              id="confirm-delete-drive-files"
               name="confirmDeleteManagedDriveFiles"
               checked={confirmDeleteManagedDriveFiles}
-              onChange={(event) => setConfirmDeleteManagedDriveFiles(event.target.checked)}
-              className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--destructive)]"
+              disabled={busy}
+              onCheckedChange={(checked) => setConfirmDeleteManagedDriveFiles(checked === true)}
+              className="mt-1 border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
             />
-            <span>
+            <label htmlFor="confirm-delete-drive-files" className="cursor-pointer">
               Also remove book copies that Lector saved to my Google Drive (other files in my Drive
               are never touched)
-            </span>
-          </label>
+            </label>
+          </div>
         </fieldset>
 
         {error && (

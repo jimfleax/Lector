@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { AiConsentDialog } from "./AiConsentDialog.js";
+import { AiConsentDialog, AiConsentDialogBody } from "./AiConsentDialog.js";
 import { AiResultPanel } from "./AiResultPanel.js";
 import { AiUnavailableBanner } from "./AiUnavailableBanner.js";
 import { AiApiError, createAiApiClient, parseRetryAfterSeconds } from "./api.js";
@@ -392,27 +392,37 @@ describe("AI UI components", () => {
     expect(html).toContain("Close");
   });
 
-  it("AiConsentDialog renders disclosureWarnings, privacy notice, and Cancel/Send actions", () => {
-    const html = renderToStaticMarkup(
-      createElement(AiConsentDialog, {
-        pendingConsent: {
-          draft: { task: "define", selectedText: "ephemeral" },
-          requestId: REQ_ID,
-          consentVersion: AI_CONSENT_VERSION,
-          snippetPreview: "ephemeral",
-          isTruncated: false,
-          retentionDisclosure: "Snippets are processed externally.",
-          disclosureWarnings: ["Unpaid free tiers may retain snippets to improve services."],
-        },
+  it("AiConsentDialog renders disclosureWarnings, privacy notice, and Cancel/Send actions via Radix Dialog", () => {
+    const pendingConsent = {
+      draft: { task: "define" as const, selectedText: "ephemeral" },
+      requestId: REQ_ID,
+      consentVersion: AI_CONSENT_VERSION,
+      snippetPreview: "ephemeral",
+      isTruncated: false,
+      retentionDisclosure: "Snippets are processed externally.",
+      disclosureWarnings: ["Unpaid free tiers may retain snippets to improve services."],
+    };
+    const bodyHtml = renderToStaticMarkup(
+      createElement(AiConsentDialogBody, {
+        pendingConsent,
         onConfirm: () => {},
         onCancel: () => {},
       }),
     );
 
-    expect(html).toContain("Only this selected snippet is sent, never the full book.");
-    expect(html).toContain("Unpaid free tiers may retain snippets to improve services.");
-    expect(html).toContain("Cancel");
-    expect(html).toContain("Send to AI");
+    expect(bodyHtml).toContain("Only this selected snippet is sent, never the full book.");
+    expect(bodyHtml).toContain("Unpaid free tiers may retain snippets to improve services.");
+    expect(bodyHtml).toContain("Cancel");
+    expect(bodyHtml).toContain("Send to AI");
+
+    const dialogHtml = renderToStaticMarkup(
+      createElement(AiConsentDialog, {
+        pendingConsent,
+        onConfirm: () => {},
+        onCancel: () => {},
+      }),
+    );
+    expect(dialogHtml).not.toContain("<dialog");
   });
 
   it("AiUnavailableBanner renders non-blocking status role with Retry and Dismiss", () => {

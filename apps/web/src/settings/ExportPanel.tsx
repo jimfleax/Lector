@@ -1,6 +1,14 @@
 import type { ExportJob } from "@lector/contracts";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table.js";
 
 export interface ExportPanelProps {
   readonly jobs: readonly ExportJob[];
@@ -100,36 +108,31 @@ export function ExportPanel(props: ExportPanelProps) {
             You haven&apos;t downloaded a copy of your data yet.
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-[14px] bg-[var(--background)]/70">
-            <table className="w-full border-collapse text-left font-sans text-[0.875rem] tabular-nums">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-[0.75rem] font-medium text-[var(--muted-foreground)]">
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Date</th>
-                  <th className="px-4 py-3 text-right font-medium">Size</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
+          <div className="rounded-[14px] bg-[var(--background)]/70">
+            <Table className="text-left tabular-nums">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="px-4 py-3">Status</TableHead>
+                  <TableHead className="px-4 py-3">Date</TableHead>
+                  <TableHead className="px-4 py-3 text-right">Size</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {jobs.map((job) => (
-                  <tr
-                    key={job.publicId}
-                    className="transition-colors hover:bg-[var(--surface-hover)]/60"
-                  >
-                    <td className="px-4 py-3">
+                  <TableRow key={job.publicId} className="hover:bg-[var(--surface-hover)]/60">
+                    <TableCell className="px-4 py-3">
                       <Badge variant={getExportStateVariant(job.state)}>
                         {getExportStateLabel(job.state)}
                       </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-[var(--foreground)]">
-                      {formatExportDate(job.createdAt)}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-[var(--muted-foreground)]">
+                    </TableCell>
+                    <TableCell className="px-4 py-3">{formatExportDate(job.createdAt)}</TableCell>
+                    <TableCell className="px-4 py-3 text-right tabular-nums text-[var(--muted-foreground)]">
                       {formatBytes(job.byteSize)}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </div>

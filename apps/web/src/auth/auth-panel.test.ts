@@ -154,9 +154,9 @@ describe("AuthPanel SSR rendering", () => {
     );
     expect(html).toContain("Meera Reader");
     expect(html).toContain("Sign out");
-    expect(html).toContain("<select");
-    expect(html).toMatch(/light/i);
-    expect(html).toMatch(/dark/i);
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('data-slot="select-trigger"');
+    expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
     expect(html).toMatch(/system/i);
     expect(html).toMatch(/Google Drive/i);
   });

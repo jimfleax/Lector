@@ -8,22 +8,27 @@
  * - Enforces page-count and canvas-dimension safety bounds.
  * - Zero `node:*`, electron, mongoose, hono, or persistence imports.
  */
-import type {
-  NavigableReaderEngine,
-  PdfAnchorPayload,
-  PdfZoomMode,
-  ReadableBinarySource,
-  ReaderAnchor,
-  ReaderCapabilities,
-  ReaderEngine,
-  ReaderEvent,
-  ReaderLocator,
-  ReaderPresentationSettings,
-  ReaderSelection,
-  SelectableReaderEngine,
-  SelectionViewportRect,
-  TocItem,
-  ZoomableReaderEngine,
+import {
+  type BookMetricsIndex,
+  type MetricsCapableReaderEngine,
+  type NavigableReaderEngine,
+  type PdfAnchorPayload,
+  type PdfZoomMode,
+  type PositionMetrics,
+  type ReadableBinarySource,
+  type ReaderAnchor,
+  type ReaderCapabilities,
+  type ReaderEngine,
+  type ReaderEvent,
+  type ReaderLocator,
+  type ReaderPresentationSettings,
+  type ReaderSelection,
+  type SelectableReaderEngine,
+  type SelectionViewportRect,
+  type TocItem,
+  type ZoomableReaderEngine,
+  buildBookMetricsIndex,
+  resolvePositionMetrics,
 } from "@lector/reader-core";
 import {
   type NormalizedRect,
@@ -251,7 +256,12 @@ function clampPage(page: number, numPages: number): number {
 }
 
 export class PdfReaderEngine
-  implements ReaderEngine, SelectableReaderEngine, NavigableReaderEngine, ZoomableReaderEngine
+  implements
+    ReaderEngine,
+    SelectableReaderEngine,
+    NavigableReaderEngine,
+    ZoomableReaderEngine,
+    MetricsCapableReaderEngine
 {
   readonly format = "pdf" as const;
 
@@ -262,6 +272,7 @@ export class PdfReaderEngine
   private readonly maxCanvasArea: number;
 
   private doc: PdfDocumentLike | null = null;
+  private metricsIndex: BookMetricsIndex | null = null;
   private loadingTask: PdfLoadingTaskLike | null = null;
   private activeRenderTask: PdfRenderTaskLike | null = null;
   private numPages = 0;
@@ -313,6 +324,24 @@ export class PdfReaderEngine
     return this.presentation;
   }
 
+  getMetricsIndex(): BookMetricsIndex | null {
+    return this.metricsIndex;
+  }
+
+  getPositionMetrics(locator: ReaderLocator): PositionMetrics | null {
+    if (!this.metricsIndex || locator.native.kind !== "pdf") {
+      return null;
+    }
+    const page = clampPage(locator.native.page, this.numPages);
+    const localProgression =
+      this.numPages <= 1 ? 1 : Math.min(1, Math.max(0, (page - 1) / (this.numPages - 1)));
+    return resolvePositionMetrics(this.metricsIndex, {
+      sectionIndex: 0,
+      localProgression,
+      page,
+    });
+  }
+
   subscribe(listener: (event: ReaderEvent) => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -359,6 +388,11 @@ export class PdfReaderEngine
 
     this.doc = doc;
     this.numPages = doc.numPages;
+    this.metricsIndex = buildBookMetricsIndex(
+      [{ id: "pdf-document", byteLength: data.byteLength, wordCount: 0 }],
+      undefined,
+      { totalPages: doc.numPages },
+    );
     this.currentPage = 1;
     this.currentSelection = null;
 
@@ -384,6 +418,7 @@ export class PdfReaderEngine
     const doc = this.doc;
     const task = this.loadingTask;
     this.doc = null;
+    this.metricsIndex = null;
     this.loadingTask = null;
     this.numPages = 0;
     this.currentPage = 1;

@@ -21,8 +21,17 @@ import {
 import type { PendingAiConsent } from "@/ai/useAi.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.js";
 import { Separator } from "@/components/ui/separator.js";
 import { Switch } from "@/components/ui/switch.js";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
 import { cn } from "@/lib/utils.js";
 
 export type ReaderSidebarTab = "lookup" | "annotations" | "review";
@@ -211,33 +220,27 @@ export function ReaderLookupPanelBody({ lookup }: { readonly lookup: ReaderLooku
             {truncateSelectionQuote(lookup.selectedText, 240)}
           </blockquote>
 
-          <div
-            role="tablist"
-            aria-label="Lookup mode"
-            className="flex gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+          <Tabs
+            value={lookup.activeTask}
+            onValueChange={(value) => lookup.onSelectTask(value as AiTask)}
+            className="gap-0"
           >
-            {LOOKUP_TASKS.map((task) => {
-              const selected = lookup.activeTask === task.id;
-              return (
-                <button
+            <TabsList
+              aria-label="Lookup mode"
+              className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+            >
+              {LOOKUP_TASKS.map((task) => (
+                <TabsTrigger
                   key={task.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
+                  value={task.id}
                   disabled={lookup.loading}
-                  onClick={() => lookup.onSelectTask(task.id)}
-                  className={cn(
-                    "flex-1 cursor-pointer rounded-[8px] border-0 px-2 py-1.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)] disabled:opacity-50",
-                    selected
-                      ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
-                      : "bg-transparent text-[var(--reader-muted)] hover:text-[var(--reader-ink)]",
-                  )}
+                  className="flex-1 rounded-[8px] px-2 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none data-[state=active]:ring-1 data-[state=active]:ring-inset data-[state=active]:ring-[var(--reader-accent-ring)] dark:data-[state=active]:bg-[var(--reader-accent-soft)]"
                 >
                   {task.label}
-                </button>
-              );
-            })}
-          </div>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
           {lookup.activeTask === "translate" && (
             <div className="flex items-center justify-between gap-2">
@@ -247,19 +250,26 @@ export function ReaderLookupPanelBody({ lookup }: { readonly lookup: ReaderLooku
               >
                 Translate to
               </label>
-              <select
-                id="sidebar-translate-lang"
+              <Select
                 value={lookup.translateLanguage}
                 disabled={lookup.loading}
-                onChange={(event) => lookup.onChangeTranslateLanguage(event.target.value)}
-                className="h-8 rounded-[9px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2.5 text-[0.8125rem] text-[var(--reader-ink)] outline-none focus-visible:border-[var(--reader-accent)]"
+                onValueChange={lookup.onChangeTranslateLanguage}
               >
-                {TRANSLATE_LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.code} value={opt.code}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id="sidebar-translate-lang"
+                  aria-label="Translate to"
+                  className="h-8 w-auto min-w-[8rem] rounded-[9px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2.5 text-[0.8125rem] text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:border-[var(--reader-accent)]"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]">
+                  {TRANSLATE_LANGUAGE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.code} value={opt.code}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
         </div>
@@ -524,56 +534,45 @@ export function ReaderLookupSidebar({
       )}
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--reader-border)] px-3 py-2.5">
-        <nav aria-label="Sidebar panels" className="flex min-w-0 items-center gap-1">
+        <ToggleGroup
+          type="single"
+          aria-label="Sidebar panels"
+          value={activeTab}
+          onValueChange={(value) => {
+            if (value) {
+              onChangeTab(value as ReaderSidebarTab);
+            }
+          }}
+          className="min-w-0 gap-1 bg-transparent p-0"
+        >
           {showLookupTab && (
-            <button
-              type="button"
-              aria-pressed={activeTab === "lookup"}
-              onClick={() => onChangeTab("lookup")}
-              className={cn(
-                "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border-0 px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
-                activeTab === "lookup"
-                  ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
-                  : "bg-transparent text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]",
-              )}
+            <ToggleGroupItem
+              value="lookup"
+              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
             >
               <Sparkles className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Lookup</span>
-            </button>
+            </ToggleGroupItem>
           )}
           {showAnnotationsTab && (
-            <button
-              type="button"
-              aria-pressed={activeTab === "annotations"}
-              onClick={() => onChangeTab("annotations")}
-              className={cn(
-                "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border-0 px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
-                activeTab === "annotations"
-                  ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
-                  : "bg-transparent text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]",
-              )}
+            <ToggleGroupItem
+              value="annotations"
+              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
             >
               <Highlighter className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Notes</span>
-            </button>
+            </ToggleGroupItem>
           )}
           {showReviewTab && (
-            <button
-              type="button"
-              aria-pressed={activeTab === "review"}
-              onClick={() => onChangeTab("review")}
-              className={cn(
-                "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border-0 px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
-                activeTab === "review"
-                  ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] ring-1 ring-inset ring-[var(--reader-accent-ring)]"
-                  : "bg-transparent text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]",
-              )}
+            <ToggleGroupItem
+              value="review"
+              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
             >
               <Star className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Review</span>
-            </button>
+            </ToggleGroupItem>
           )}
-        </nav>
+        </ToggleGroup>
 
         <Button
           type="button"

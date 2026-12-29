@@ -4,9 +4,13 @@
  * RULE: Zero electron, mongoose, hono, persistence, or node:* imports.
  */
 import {
+  type BookMetricChapter,
+  type BookMetricsIndex,
   type DecoratableReaderEngine,
   type EpubAnchorPayload,
+  type MetricsCapableReaderEngine,
   type NavigableReaderEngine,
+  type PositionMetrics,
   type ReadableBinarySource,
   type ReaderAnchor,
   type ReaderCapabilities,
@@ -21,12 +25,15 @@ import {
   type TocItem,
   adaptPresentationForColumnChange,
   applyHighlightMarksToRoot,
+  buildBookMetricsIndex,
+  countWords,
   DEFAULT_SELECTION_CONTEXT_CHARS,
   extractSelectionContextFromDomText,
   extractSurroundingContext,
   getColumnLayoutScale,
   getEffectiveColumnCount,
   normalizeViewportRect,
+  resolvePositionMetrics,
   resolveReaderTheme,
   sanitizeFontFamily,
 } from "@lector/reader-core";
@@ -346,12 +353,19 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
 }
 
 export class FoliateEpubEngine
-  implements SelectableReaderEngine, NavigableReaderEngine, DecoratableReaderEngine
+  implements
+    SelectableReaderEngine,
+    NavigableReaderEngine,
+    DecoratableReaderEngine,
+    MetricsCapableReaderEngine
 {
   readonly format = "epub" as const;
 
   private _capabilities: ReaderCapabilities = { ...epubCapabilities };
   private archive: ValidatedEpubArchive | null = null;
+  private metricsIndex: BookMetricsIndex | null = null;
+  private currentSpineIndex = 0;
+  private currentLocalProgression = 0;
   private currentLocation: ReaderLocator | null = null;
   private currentSelection: ReaderSelection | null = null;
   private decorations: readonly ReaderDecoration[] = [];
@@ -411,6 +425,72 @@ export class FoliateEpubEngine
     }
   }
 
+  private buildMetricsIndexFromArchive(archive: ValidatedEpubArchive): BookMetricsIndex {
+    const sections = archive.spine.map((item) => ({
+      id: item.idref,
+      href: item.href,
+      byteLength: item.rawByteLength,
+      wordCount: countWords(item.plainText),
+    }));
+    const spineIndexByHref = new Map<string, number>();
+    for (let i = 0; i < archive.spine.length; i += 1) {
+      const item = archive.spine[i];
+      if (item) {
+        spineIndexByHref.set(item.href.toLowerCase(), i);
+      }
+    }
+    const chapters: BookMetricChapter[] = [];
+    for (const entry of archive.toc) {
+      const { path } = splitHrefAndFragment(entry.href);
+      const sectionIndex = spineIndexByHref.get(path.toLowerCase());
+      if (sectionIndex !== undefined) {
+        chapters.push({
+          id: entry.id,
+          label: entry.label,
+          startSectionIndex: sectionIndex,
+        });
+      }
+    }
+    return buildBookMetricsIndex(sections, chapters);
+  }
+
+  getMetricsIndex(): BookMetricsIndex | null {
+    return this.metricsIndex;
+  }
+
+  getPositionMetrics(locator: ReaderLocator): PositionMetrics | null {
+    if (!this.metricsIndex || !this.archive || locator.native.kind !== "epub") {
+      return null;
+    }
+    if (locator === this.currentLocation) {
+      return resolvePositionMetrics(this.metricsIndex, {
+        sectionIndex: this.currentSpineIndex,
+        localProgression: this.currentLocalProgression,
+      });
+    }
+    const spineCount = this.archive.spine.length;
+    let sectionIndex = -1;
+    if (locator.native.href) {
+      const { path } = splitHrefAndFragment(locator.native.href);
+      sectionIndex = this.archive.spine.findIndex(
+        (item) => item.href.toLowerCase() === path.toLowerCase(),
+      );
+    }
+    if (sectionIndex < 0) {
+      const scaled = clampUnit(locator.progression) * spineCount;
+      sectionIndex = Math.max(0, Math.min(spineCount - 1, Math.floor(scaled)));
+      return resolvePositionMetrics(this.metricsIndex, {
+        sectionIndex,
+        localProgression: clampUnit(scaled - sectionIndex),
+      });
+    }
+    const derivedLocal = clampUnit(locator.progression * spineCount - sectionIndex);
+    return resolvePositionMetrics(this.metricsIndex, {
+      sectionIndex,
+      localProgression: derivedLocal,
+    });
+  }
+
   private buildLocator(spineIndex: number, spineProgression = 0, cfi?: string): ReaderLocator {
     if (!this.archive) {
       throw new Error("EPUB archive is not open");
@@ -422,6 +502,8 @@ export class FoliateEpubEngine
     }
     const total = this.archive.spine.length;
     const localProg = clampUnit(spineProgression);
+    this.currentSpineIndex = clampedIdx;
+    this.currentLocalProgression = localProg;
     const globalProg = clampUnit((clampedIdx + localProg) / total);
     const quoteOffset = Math.floor(localProg * Math.max(0, item.plainText.length - 1));
     const quote = extractTextQuote(item.plainText, quoteOffset);
@@ -458,6 +540,9 @@ export class FoliateEpubEngine
         return;
       }
       this.archive = archive;
+      this.metricsIndex = this.buildMetricsIndexFromArchive(archive);
+      this.currentSpineIndex = 0;
+      this.currentLocalProgression = 0;
       this.currentSelection = null;
       this.decorations = [];
 
@@ -954,6 +1039,9 @@ export class FoliateEpubEngine
       this.archive.revokeAll();
       this.archive = null;
     }
+    this.metricsIndex = null;
+    this.currentSpineIndex = 0;
+    this.currentLocalProgression = 0;
     this.currentLocation = null;
     this.currentSelection = null;
     this.decorations = [];

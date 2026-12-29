@@ -14,16 +14,20 @@ import {
   resolveReaderTheme,
 } from "./reader-themes.js";
 import {
+  DEFAULT_PROGRESS_DISPLAY_METRIC,
   DEFAULT_READER_COLUMN_COUNT,
   DEFAULT_READER_PIN_PREFS,
+  PROGRESS_METRIC_STORAGE_KEY,
   READER_COLUMN_COUNT_STORAGE_KEY,
   READER_MODE_PREFS_STORAGE_KEY,
   READER_THEME_STORAGE_KEY,
   readStoredColumnCount,
   readStoredPinPrefs,
+  readStoredProgressMetric,
   readStoredTheme,
   writeStoredColumnCount,
   writeStoredPinPrefs,
+  writeStoredProgressMetric,
   writeStoredTheme,
 } from "./useReaderPreferences.js";
 import { READER_SHORTCUT_SPECS, classifyReaderKeyEvent } from "./useReaderShortcuts.js";
@@ -104,6 +108,15 @@ describe("useReaderPreferences storage helpers", () => {
     expect(readStoredColumnCount(storage)).toBe(1);
     map.set(READER_COLUMN_COUNT_STORAGE_KEY, "invalid");
     expect(readStoredColumnCount(storage)).toBe(DEFAULT_READER_COLUMN_COUNT);
+
+    expect(readStoredProgressMetric(storage)).toBe(DEFAULT_PROGRESS_DISPLAY_METRIC);
+    writeStoredProgressMetric("location", storage);
+    expect(map.get(PROGRESS_METRIC_STORAGE_KEY)).toBe("location");
+    expect(readStoredProgressMetric(storage)).toBe("location");
+    writeStoredProgressMetric("time-left-in-chapter", storage);
+    expect(readStoredProgressMetric(storage)).toBe("time-left-in-chapter");
+    map.set(PROGRESS_METRIC_STORAGE_KEY, "unknown-metric");
+    expect(readStoredProgressMetric(storage)).toBe(DEFAULT_PROGRESS_DISPLAY_METRIC);
   });
 
   it("falls back cleanly when storage throws", () => {
@@ -245,6 +258,75 @@ describe("reader chrome SSR rendering", () => {
     expect(html).toContain("tabular-nums");
     expect(html).toContain("43%");
     expect(html).toContain('aria-label="Keyboard shortcuts"');
+    expect(html).toContain('data-slot="slider"');
+    expect(html).toContain('role="slider"');
+    expect(html).not.toContain('type="range"');
+
+    const readOnlyHtml = renderToStaticMarkup(
+      createElement(ReaderBottomBar, {
+        progress: 0.426,
+      }),
+    );
+    expect(readOnlyHtml).toContain('data-slot="progress"');
+    expect(readOnlyHtml).toContain('role="progressbar"');
+    expect(readOnlyHtml).toContain('aria-valuenow="43"');
+  });
+
+  it("renders ReaderBottomBar interactive metric cycling button with custom displayLabel", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReaderBottomBar, {
+        progress: 0.426,
+        displayLabel: "Loc 1,240 of 3,420",
+        displayTitle: "Click to switch progress metric",
+        onCycleMetric: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("<button");
+    expect(html).toContain("Loc 1,240 of 3,420");
+    expect(html).toContain('aria-label="Switch progress display"');
+    expect(html).toContain('aria-live="polite"');
+  });
+
+  it("renders Progress display selector and reading speed reset control in ReaderDisplayPanelBody", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: { fontSize: 18, layout: "paginated" },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        progressMetric: "time-left-in-chapter",
+        availableProgressMetrics: [
+          "percentage",
+          "location",
+          "time-left-in-chapter",
+          "time-left-in-book",
+        ],
+        onChangeProgressMetric: vi.fn(),
+        readingSpeed: {
+          effectiveWpm: 264,
+          status: "calibrated",
+          sampleCount: 8,
+          hasGlobalBaseline: true,
+        },
+        onResetReadingSpeed: vi.fn(),
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("Progress display");
+    expect(html).toContain('data-slot="toggle-group"');
+    expect(html).toContain("Percentage");
+    expect(html).toContain("Location");
+    expect(html).toContain("Chapter time");
+    expect(html).toContain("Book time");
+    expect(html).toContain("264 WPM");
+    expect(html).toContain("Calibrated");
+    expect(html).toContain("Reset speed");
   });
 
   it("renders ReaderDisplayPopover trigger and capability-gated ReaderDisplayPanelBody", () => {

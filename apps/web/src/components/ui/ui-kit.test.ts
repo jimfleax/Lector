@@ -1,8 +1,22 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogOverlay,
+  AlertDialogPortal,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "./alert-dialog.js";
 import { Badge, badgeVariants } from "./badge.js";
 import { Button, buttonVariants } from "./button.js";
+import { Checkbox } from "./checkbox.js";
 import {
   Dialog,
   DialogClose,
@@ -16,7 +30,10 @@ import {
   DialogTrigger,
 } from "./dialog.js";
 import { Input } from "./input.js";
+import { Label } from "./label.js";
 import { CountUp, Reveal, StaggerItem, StaggerList } from "./motion-primitives.js";
+import { Progress } from "./progress.js";
+import { RadioGroup, RadioGroupItem } from "./radio-group.js";
 import {
   Select,
   SelectContent,
@@ -31,8 +48,19 @@ import { Separator } from "./separator.js";
 import { Skeleton } from "./skeleton.js";
 import { Slider } from "./slider.js";
 import { Switch } from "./switch.js";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./table.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs.js";
 import { Textarea } from "./textarea.js";
+import { ToggleGroup, ToggleGroupItem } from "./toggle-group.js";
 
 describe("Neo-Swiss UI kit", () => {
   describe("Button", () => {
@@ -186,6 +214,131 @@ describe("Neo-Swiss UI kit", () => {
       expect(tabsHtml).toContain('data-slot="tabs"');
       expect(tabsHtml).toContain("Overview");
       expect(tabsHtml).toContain("Summary");
+    });
+  });
+
+  describe("Table and Progress primitives", () => {
+    it("renders semantic Table structure with data-slot attributes", () => {
+      const html = renderToStaticMarkup(
+        createElement(
+          Table,
+          null,
+          createElement(TableCaption, null, "Downloads"),
+          createElement(
+            TableHeader,
+            null,
+            createElement(
+              TableRow,
+              null,
+              createElement(TableHead, null, "Status"),
+              createElement(TableHead, { className: "text-right" }, "Size"),
+            ),
+          ),
+          createElement(
+            TableBody,
+            null,
+            createElement(
+              TableRow,
+              null,
+              createElement(TableCell, null, "Ready"),
+              createElement(TableCell, { className: "text-right" }, "2.0 KB"),
+            ),
+          ),
+          createElement(
+            TableFooter,
+            null,
+            createElement(TableRow, null, createElement(TableCell, null, "1 file")),
+          ),
+        ),
+      );
+      expect(html).toContain('data-slot="table-container"');
+      expect(html).toContain('data-slot="table"');
+      expect(html).toContain('data-slot="table-header"');
+      expect(html).toContain('data-slot="table-body"');
+      expect(html).toContain('data-slot="table-footer"');
+      expect(html).toContain('data-slot="table-row"');
+      expect(html).toContain('data-slot="table-head"');
+      expect(html).toContain('data-slot="table-cell"');
+      expect(html).toContain('data-slot="table-caption"');
+      expect(html).toContain("Ready");
+      expect(html).toContain("2.0 KB");
+    });
+
+    it("renders Progress with clamped value and accessible progressbar role", () => {
+      const midHtml = renderToStaticMarkup(
+        createElement(Progress, { value: 42, "aria-label": "Reading progress" }),
+      );
+      expect(midHtml).toContain('data-slot="progress"');
+      expect(midHtml).toContain('role="progressbar"');
+      expect(midHtml).toContain('aria-valuenow="42"');
+      expect(midHtml).toContain('aria-valuemin="0"');
+      expect(midHtml).toContain('aria-valuemax="100"');
+      expect(midHtml).toContain('aria-label="Reading progress"');
+      expect(midHtml).toContain('data-slot="progress-indicator"');
+
+      const clampedHighHtml = renderToStaticMarkup(createElement(Progress, { value: 150 }));
+      expect(clampedHighHtml).toContain('aria-valuenow="100"');
+
+      const clampedLowHtml = renderToStaticMarkup(createElement(Progress, { value: -10 }));
+      expect(clampedLowHtml).toContain('aria-valuenow="0"');
+    });
+  });
+
+  describe("AlertDialog, Checkbox, RadioGroup, Label, and ToggleGroup primitives", () => {
+    it("exports AlertDialog parts and renders accessible Checkbox, RadioGroup, Label, and ToggleGroup", () => {
+      for (const component of [
+        AlertDialog,
+        AlertDialogTrigger,
+        AlertDialogPortal,
+        AlertDialogOverlay,
+        AlertDialogContent,
+        AlertDialogHeader,
+        AlertDialogFooter,
+        AlertDialogTitle,
+        AlertDialogDescription,
+        AlertDialogAction,
+        AlertDialogCancel,
+      ]) {
+        expect(component).toBeDefined();
+      }
+
+      const checkboxHtml = renderToStaticMarkup(
+        createElement(Checkbox, { "aria-label": "Accept", checked: true }),
+      );
+      expect(checkboxHtml).toContain('data-slot="checkbox"');
+      expect(checkboxHtml).toContain('role="checkbox"');
+      expect(checkboxHtml).toContain('aria-checked="true"');
+
+      const radioHtml = renderToStaticMarkup(
+        createElement(
+          RadioGroup,
+          { value: "7", "aria-label": "Retention" },
+          createElement(RadioGroupItem, { value: "3", "aria-label": "3 days" }),
+          createElement(RadioGroupItem, { value: "7", "aria-label": "7 days" }),
+        ),
+      );
+      expect(radioHtml).toContain('data-slot="radio-group"');
+      expect(radioHtml).toContain('role="radiogroup"');
+      expect(radioHtml).toContain('data-slot="radio-group-item"');
+      expect(radioHtml).toContain('role="radio"');
+      expect(radioHtml).toContain('aria-checked="true"');
+
+      const labelHtml = renderToStaticMarkup(createElement(Label, { htmlFor: "f1" }, "Book"));
+      expect(labelHtml).toContain('data-slot="label"');
+      expect(labelHtml).toContain('for="f1"');
+
+      const toggleHtml = renderToStaticMarkup(
+        createElement(
+          ToggleGroup,
+          { type: "single", value: "minutes", "aria-label": "Metric" },
+          createElement(ToggleGroupItem, { value: "minutes" }, "Minutes"),
+          createElement(ToggleGroupItem, { value: "pages" }, "Pages"),
+        ),
+      );
+      expect(toggleHtml).toContain('data-slot="toggle-group"');
+      expect(toggleHtml).toContain('data-slot="toggle-group-item"');
+      expect(toggleHtml).toContain('aria-checked="true"');
+      expect(toggleHtml).toContain("Minutes");
     });
   });
 });

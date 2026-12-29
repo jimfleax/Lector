@@ -8,9 +8,12 @@ import type {
 } from "@lector/contracts";
 import {
   DEFAULT_SELECTION_CONTEXT_CHARS,
+  type ProgressDisplayMetric,
   type ReaderDecoration,
   type SelectionViewportRect,
   extractSelectionContextFromDomText,
+  formatProgressMetric,
+  getNextProgressMetric,
   normalizeViewportRect,
 } from "@lector/reader-core";
 import { ChevronLeft, ChevronRight, Keyboard, Minimize2, MoreHorizontal, Star } from "lucide-react";
@@ -51,6 +54,7 @@ import {
 } from "../components/ui/dropdown-menu.js";
 import { SplashLoadingBar } from "../SplashScreen.js";
 import { Input } from "../components/ui/input.js";
+import { Progress } from "../components/ui/progress.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../components/ui/sheet.js";
 import { Textarea } from "../components/ui/textarea.js";
 import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
@@ -1557,6 +1561,53 @@ export function ReaderShell(props: ReaderShellProps) {
     return controller.toc[0]?.label;
   }, [controller.locator, controller.toc]);
 
+  const availableProgressMetrics = useMemo<readonly ProgressDisplayMetric[]>(() => {
+    const metrics: ProgressDisplayMetric[] = ["percentage"];
+    const pm = controller.positionMetrics;
+    const idx = controller.metricsIndex;
+    if ((pm && pm.totalLocations > 0) || (idx && idx.totalLocations > 0)) {
+      metrics.push("location");
+    }
+    if (pm?.hasWordCounts || idx?.hasWordCounts) {
+      metrics.push("time-left-in-chapter", "time-left-in-book");
+    }
+    if (
+      (pm?.totalPages !== undefined && pm.totalPages > 0) ||
+      (idx?.totalPages !== undefined && idx.totalPages > 0)
+    ) {
+      metrics.push("page");
+    }
+    return metrics;
+  }, [controller.metricsIndex, controller.positionMetrics]);
+
+  const formattedProgressMetric = useMemo(() => {
+    const pm = controller.positionMetrics;
+    const speed = controller.readingSpeed;
+    return formatProgressMetric(prefs.progressMetric, {
+      progress: controller.progress,
+      location: pm?.location,
+      totalLocations: pm?.totalLocations ?? controller.metricsIndex?.totalLocations,
+      chapterWordsRemaining: pm?.chapterWordsRemaining,
+      bookWordsRemaining: pm?.bookWordsRemaining,
+      wpm: speed?.effectiveWpm,
+      speedStatus: speed?.status,
+      page: pm?.page,
+      totalPages: pm?.totalPages ?? controller.metricsIndex?.totalPages,
+    });
+  }, [
+    controller.metricsIndex?.totalLocations,
+    controller.metricsIndex?.totalPages,
+    controller.positionMetrics,
+    controller.progress,
+    controller.readingSpeed,
+    prefs.progressMetric,
+  ]);
+
+  const handleCycleProgressMetric = useCallback(() => {
+    const next = getNextProgressMetric(prefs.progressMetric, availableProgressMetrics);
+    prefs.setProgressMetric(next);
+  }, [availableProgressMetrics, prefs]);
+
   const showTopBar = !prefs.readerMode || prefs.pinPrefs.pinTopBar;
   const showBottomBar = !prefs.readerMode || prefs.pinPrefs.pinBottomBar;
   const showEdgeNav =
@@ -1724,6 +1775,15 @@ export function ReaderShell(props: ReaderShellProps) {
       pinPrefs={prefs.pinPrefs}
       autoLookup={hasAiIntegration ? prefs.autoLookup : undefined}
       onChangeAutoLookup={hasAiIntegration ? prefs.setAutoLookup : undefined}
+      progressMetric={prefs.progressMetric}
+      availableProgressMetrics={availableProgressMetrics}
+      onChangeProgressMetric={prefs.setProgressMetric}
+      readingSpeed={
+        controller.metricsIndex?.hasWordCounts || controller.positionMetrics?.hasWordCounts
+          ? controller.readingSpeed
+          : undefined
+      }
+      onResetReadingSpeed={controller.resetReadingSpeed}
       onChangePresentation={(settings) => {
         if (settings.columnCount === 1 || settings.columnCount === 2) {
           prefs.setColumnCount(settings.columnCount);
@@ -1907,31 +1967,18 @@ export function ReaderShell(props: ReaderShellProps) {
                     </span>
                   )}
               </div>
-              <div
-                role="progressbar"
+              <Progress
                 aria-label="Cloud download progress"
-                aria-valuenow={
+                value={
                   controller.downloadProgress?.fraction !== null &&
                   controller.downloadProgress?.fraction !== undefined
                     ? Math.round(controller.downloadProgress.fraction * 100)
-                    : 0
+                    : 15
                 }
-                aria-valuemin={0}
-                aria-valuemax={100}
-                className="h-2 w-full overflow-hidden rounded-full bg-[var(--reader-border)]"
-              >
-                <div
-                  className="h-full rounded-full bg-[var(--reader-accent)] transition-[width] duration-150"
-                  style={{
-                    width: `${
-                      controller.downloadProgress?.fraction !== null &&
-                      controller.downloadProgress?.fraction !== undefined
-                        ? Math.round(controller.downloadProgress.fraction * 100)
-                        : 15
-                    }%`,
-                  }}
-                />
-              </div>
+                max={100}
+                className="bg-[var(--reader-border)]"
+                indicatorClassName="bg-[var(--reader-accent)]"
+              />
               <div>
                 <Button variant="secondary" size="sm" onClick={() => controller.cancelDownload()}>
                   Cancel download
@@ -2218,6 +2265,17 @@ export function ReaderShell(props: ReaderShellProps) {
           <ReaderBottomBar
             progress={controller.progress}
             chapterLabel={currentChapterLabel}
+            displayLabel={formattedProgressMetric.label}
+            displayTitle={
+              availableProgressMetrics.length > 1
+                ? formattedProgressMetric.detail
+                  ? `${formattedProgressMetric.detail} · Click to switch progress display`
+                  : "Click to switch progress display"
+                : formattedProgressMetric.detail
+            }
+            onCycleMetric={
+              availableProgressMetrics.length > 1 ? handleCycleProgressMetric : undefined
+            }
             showPagination={controller.controls.showPagination && !controller.missingFile}
             onPrevPage={() => void controller.stepPage(-1)}
             onNextPage={() => void controller.stepPage(1)}

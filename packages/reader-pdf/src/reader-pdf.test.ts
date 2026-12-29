@@ -412,4 +412,40 @@ describe("PdfReaderEngine (real pdfjs-dist corpus)", () => {
     expect(engine.getPageCount()).toBe(0);
     await engine.close();
   });
+
+  it("exposes page counts and byte-based Kindle location fallback without blocking open", async () => {
+    const fake = makeFakePdfjs({ numPages: 5 });
+    const engine = new PdfReaderEngine({
+      workerSrc: "/assets/pdf.worker.mjs",
+      pdfjsLoader: async () => fake.pdfjs,
+    });
+    const fakeBytes = new Uint8Array(15_000);
+    await engine.open({
+      fileName: "book.pdf",
+      byteLength: fakeBytes.byteLength,
+      mimeType: "application/pdf",
+      async readAll() {
+        return fakeBytes;
+      },
+    });
+
+    const index = engine.getMetricsIndex();
+    expect(index).not.toBeNull();
+    expect(index?.totalPages).toBe(5);
+    expect(index?.totalBytes).toBe(15_000);
+    expect(index?.totalLocations).toBe(101);
+    expect(index?.hasWordCounts).toBe(false);
+
+    await engine.goTo({ format: "pdf", version: 1, payload: { kind: "pdf", page: 3 } });
+    const loc = await engine.getCurrentLocation();
+    const metrics = loc ? engine.getPositionMetrics(loc) : null;
+    expect(metrics?.page).toBe(3);
+    expect(metrics?.totalPages).toBe(5);
+    // Page 3 of 5 -> progression (3-1)/(5-1) = 0.5 -> byte 7500 -> loc 51
+    expect(metrics?.location).toBe(51);
+    expect(metrics?.totalLocations).toBe(101);
+
+    await engine.close();
+    expect(engine.getMetricsIndex()).toBeNull();
+  });
 });

@@ -611,7 +611,7 @@ test.describe("Open Catalog trusted API E2E", () => {
     await expect(strip).toContainText("Public Domain (US)");
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.locator('input[name="personalizedHome"]').uncheck();
+    await page.getByRole("switch", { name: /Personalized home screen/i }).uncheck();
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect.poll(() => state.privacy.personalizedHome).toBe(false);
 

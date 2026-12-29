@@ -4,6 +4,7 @@
  * RULE: Zero electron, mongoose, hono, persistence, or node:* imports.
  */
 import type { BookFormat } from "@lector/domain";
+import type { BookMetricsIndex, PositionMetrics } from "./reading-metrics.js";
 
 /** Quote-based fallback anchor for engine-swap resilience (Phase 3+). */
 export interface TextQuoteAnchor {
@@ -210,4 +211,10 @@ export interface ReaderDecoration {
 
 export interface DecoratableReaderEngine extends ReaderEngine {
   applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void>;
+}
+
+/** Optional capability for engines that expose reflow-invariant location & word metrics. */
+export interface MetricsCapableReaderEngine extends ReaderEngine {
+  getMetricsIndex(): BookMetricsIndex | null;
+  getPositionMetrics?(locator: ReaderLocator): PositionMetrics | null;
 }

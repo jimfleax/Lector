@@ -6,7 +6,15 @@ import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
 import { Reveal } from "../components/ui/motion-primitives.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select.js";
 import { Textarea } from "../components/ui/textarea.js";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
 import type { VocabularyApiClient } from "./api.js";
 import { type UseVocabularyResult, useVocabulary } from "./useVocabulary.js";
 
@@ -131,19 +139,28 @@ export function VocabularyView(props: VocabularyViewProps) {
               <label htmlFor="vocab-filter-status" className="sr-only">
                 Status
               </label>
-              <select
-                id="vocab-filter-status"
-                value={vocabulary.reviewStatus ?? ""}
-                onChange={(event) => handleFilterStatusChange(event.target.value)}
-                className="h-9.5 cursor-pointer rounded-[12px] border border-transparent bg-[var(--surface-soft)] px-3.5 font-sans text-[0.875rem] font-medium text-[var(--foreground)] capitalize outline-none transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--surface-hover)] focus-visible:border-[var(--ns-accent)]/40 focus-visible:bg-[var(--background)] focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/25"
+              <Select
+                value={vocabulary.reviewStatus ?? "__all__"}
+                onValueChange={(value) =>
+                  handleFilterStatusChange(value === "__all__" ? "" : value)
+                }
               >
-                <option value="">All</option>
-                {VOCAB_REVIEW_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id="vocab-filter-status"
+                  aria-label="Status"
+                  className="w-[8.5rem] font-medium capitalize"
+                >
+                  <SelectValue placeholder="All" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">All</SelectItem>
+                  {VOCAB_REVIEW_STATUSES.map((status) => (
+                    <SelectItem key={status} value={status} className="capitalize">
+                      {status}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
               <Button
                 type="submit"
@@ -301,28 +318,24 @@ export function VocabularyView(props: VocabularyViewProps) {
                     )}
 
                     <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <fieldset className="m-0 flex flex-wrap items-center gap-1 rounded-[12px] border-0 bg-[var(--background)]/70 p-1 dark:bg-[var(--background)]/40">
-                        <legend className="sr-only">Status for {entry.term}</legend>
-                        {VOCAB_REVIEW_STATUSES.map((status) => {
-                          const isActive = entry.reviewStatus === status;
-                          return (
-                            <button
-                              key={status}
-                              type="button"
-                              aria-pressed={isActive}
-                              disabled={vocabulary.busy}
-                              onClick={() => handleToggleStatus(entry, status)}
-                              className={
-                                isActive
-                                  ? "rounded-[9px] bg-[var(--sidebar-active)] px-3 py-1 font-sans text-[0.8125rem] font-medium text-[var(--sidebar-active-fg)] capitalize transition-colors disabled:pointer-events-none disabled:opacity-50"
-                                  : "rounded-[9px] bg-transparent px-3 py-1 font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)] capitalize transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] disabled:pointer-events-none disabled:opacity-50"
-                              }
-                            >
-                              {status}
-                            </button>
-                          );
-                        })}
-                      </fieldset>
+                      <ToggleGroup
+                        type="single"
+                        aria-label={`Status for ${entry.term}`}
+                        value={entry.reviewStatus}
+                        disabled={vocabulary.busy}
+                        onValueChange={(value) => {
+                          if (value) {
+                            handleToggleStatus(entry, value as VocabReviewStatus);
+                          }
+                        }}
+                        className="bg-[var(--background)]/70 dark:bg-[var(--background)]/40"
+                      >
+                        {VOCAB_REVIEW_STATUSES.map((status) => (
+                          <ToggleGroupItem key={status} value={status} className="capitalize">
+                            {status}
+                          </ToggleGroupItem>
+                        ))}
+                      </ToggleGroup>
 
                       <Button
                         size="sm"

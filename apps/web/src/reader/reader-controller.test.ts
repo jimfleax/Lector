@@ -187,6 +187,9 @@ describe("capability-driven control gating", () => {
 
     expect(html).toContain("Font size");
     expect(html).toContain("Theme");
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('data-slot="input"');
+    expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
     expect(html).not.toContain("Zoom");
     expect(html).not.toContain("Layout");
   });
@@ -515,5 +518,69 @@ describe("ReaderShell v2 Reading Studio chrome", () => {
     expect(html).toContain("--reader-accent:");
     expect(html).toContain("42%");
     expect(html).not.toMatch(/<img\b/i);
+  });
+
+  it("forwards position metrics and reading-speed samples from metrics-capable engines", () => {
+    const listeners = new Set<(event: ReaderEvent) => void>();
+    const sampleMetrics = {
+      sectionIndex: 1,
+      byteOffset: 1500,
+      totalBytes: 4500,
+      byteProgression: 1 / 3,
+      location: 11,
+      totalLocations: 31,
+      wordOffset: 250,
+      bookWordsTotal: 750,
+      bookWordsRemaining: 500,
+      chapterIndex: 0,
+      chapterLabel: "Chapter I",
+      chapterWordsTotal: 400,
+      chapterWordsRemaining: 150,
+      hasWordCounts: true,
+    };
+    const engine = {
+      format: "epub" as const,
+      capabilities: epubCapabilities,
+      open: async () => {},
+      close: async () => {},
+      goTo: async () => {},
+      getCurrentLocation: async () => null,
+      getProgress: async () => null,
+      applyPresentation: async () => {},
+      getMetricsIndex: () => null,
+      getPositionMetrics: vi.fn().mockReturnValue(sampleMetrics),
+      subscribe: (listener: (event: ReaderEvent) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const onMetricsChange = vi.fn();
+    const onReadingSpeedPosition = vi.fn();
+    const unbind = bindReaderEngineEvents({
+      bookId: BOOK_ID,
+      engine,
+      scheduler: { schedule: vi.fn(), flush: async () => {}, cancel: () => {} },
+      onCapabilitiesChange: vi.fn(),
+      onLocatorChange: vi.fn(),
+      onProgressChange: vi.fn(),
+      onSelectionChange: vi.fn(),
+      onError: vi.fn(),
+      onMetricsChange,
+      onReadingSpeedPosition,
+    });
+
+    const locator = {
+      format: "epub" as const,
+      engine: "foliate-js",
+      native: { kind: "epub" as const, href: "ch1.xhtml", progression: 0.33 },
+      progression: 0.33,
+    };
+    for (const listener of listeners) {
+      listener({ type: "locationchange", locator });
+    }
+    expect(engine.getPositionMetrics).toHaveBeenCalledWith(locator);
+    expect(onMetricsChange).toHaveBeenCalledWith(sampleMetrics);
+    expect(onReadingSpeedPosition).toHaveBeenCalledWith(sampleMetrics, expect.any(Number));
+    unbind();
   });
 });

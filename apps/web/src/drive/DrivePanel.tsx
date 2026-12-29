@@ -2,6 +2,7 @@ import type { BookRecord, BookSource } from "@lector/contracts";
 import { useState } from "react";
 import { Badge, type BadgeProps } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { Reveal, StaggerItem, StaggerList } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
 import {
@@ -485,15 +486,22 @@ export function DrivePanel(props: DrivePanelProps) {
                           aria-label={`Confirm deletion of ${book.title}`}
                           className="m-0 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border-0 bg-[var(--destructive-soft)] px-3.5 py-3"
                         >
-                          <label className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-[var(--destructive)]">
-                            <input
-                              type="checkbox"
+                          <div className="flex items-center gap-2 text-[0.8125rem] text-[var(--destructive)]">
+                            <Checkbox
+                              id={`drive-confirm-delete-${driveFileId}`}
                               checked={confirmDeleteChecked}
-                              className="size-4 accent-[var(--destructive)]"
-                              onChange={(event) => setConfirmDeleteChecked(event.target.checked)}
+                              onCheckedChange={(checked) =>
+                                setConfirmDeleteChecked(checked === true)
+                              }
+                              className="border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
                             />
-                            I confirm deleting this Lector-managed Drive file
-                          </label>
+                            <label
+                              htmlFor={`drive-confirm-delete-${driveFileId}`}
+                              className="cursor-pointer"
+                            >
+                              I confirm deleting this Lector-managed Drive file
+                            </label>
+                          </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <Button
                               type="button"

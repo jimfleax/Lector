@@ -1016,12 +1016,14 @@ test.describe("Phase 3 annotations, vocabulary, activity, goals, home, and reloa
     await expect(review).toContainText("Unresolved — Repair");
 
     // Filter by type: highlight
-    await page.locator("#review-filter-type").selectOption("highlight");
+    await page.locator("#review-filter-type").click();
+    await page.getByRole("option", { name: "Highlight" }).click();
     await expect(review).toContainText("shifted passage");
     await expect(review).not.toContainText("Initial reading note");
 
     // Reset type filter and test search filter
-    await page.locator("#review-filter-type").selectOption("");
+    await page.locator("#review-filter-type").click();
+    await page.getByRole("option", { name: "All types" }).click();
     await page.locator("#review-filter-search").fill("Initial");
     await review.getByRole("button", { name: "Apply" }).click();
     await expect(review).toContainText("Initial reading note");

@@ -6,7 +6,9 @@ import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
 import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
+import { Progress } from "../components/ui/progress.js";
 import { Skeleton } from "../components/ui/skeleton.js";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
 import { BookPoster } from "../home/BookPoster.js";
 import { DottedProgressBar } from "../home/DottedProgressBar.js";
 import type { LibraryApiClient } from "./api.js";
@@ -261,41 +263,35 @@ export function LibraryView(props: LibraryViewProps) {
           className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between"
         >
           {library.collections.length > 0 && (
-            <div className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-[12px] bg-[var(--surface-soft)] p-1">
-              <button
-                type="button"
-                aria-pressed={library.activeCollectionId === null}
-                onClick={() => handleSelectCollection(null)}
-                className={`inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border-0 px-3 py-1.5 font-sans text-[0.8125rem] font-medium transition-[background-color,color,box-shadow] duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] ${
-                  library.activeCollectionId === null
-                    ? "bg-[var(--background)] text-[var(--foreground)] shadow-xs dark:bg-[var(--surface-hover)]"
-                    : "bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                }`}
+            <ToggleGroup
+              type="single"
+              aria-label="Filter by collection"
+              value={library.activeCollectionId ?? "__all__"}
+              onValueChange={(value) => {
+                if (value) {
+                  handleSelectCollection(value === "__all__" ? null : value);
+                }
+              }}
+            >
+              <ToggleGroupItem
+                value="__all__"
+                className="py-1.5 data-[state=on]:bg-[var(--background)] data-[state=on]:text-[var(--foreground)] data-[state=on]:shadow-xs dark:data-[state=on]:bg-[var(--surface-hover)]"
               >
                 <span>All books</span>
-              </button>
-              {library.collections.map((collection) => {
-                const isActive = library.activeCollectionId === collection.publicId;
-                return (
-                  <button
-                    key={collection.publicId}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => handleSelectCollection(collection.publicId)}
-                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border-0 px-3 py-1.5 font-sans text-[0.8125rem] font-medium transition-[background-color,color,box-shadow] duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] ${
-                      isActive
-                        ? "bg-[var(--background)] text-[var(--foreground)] shadow-xs dark:bg-[var(--surface-hover)]"
-                        : "bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                    }`}
-                  >
-                    <span>{collection.name}</span>
-                    <span className="text-[0.75rem] text-[var(--muted-foreground)] tabular-nums">
-                      {collection.bookCount}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+              </ToggleGroupItem>
+              {library.collections.map((collection) => (
+                <ToggleGroupItem
+                  key={collection.publicId}
+                  value={collection.publicId}
+                  className="py-1.5 data-[state=on]:bg-[var(--background)] data-[state=on]:text-[var(--foreground)] data-[state=on]:shadow-xs dark:data-[state=on]:bg-[var(--surface-hover)]"
+                >
+                  <span>{collection.name}</span>
+                  <span className="text-[0.75rem] text-[var(--muted-foreground)] tabular-nums">
+                    {collection.bookCount}
+                  </span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
           )}
 
           <form
@@ -439,19 +435,12 @@ export function LibraryView(props: LibraryViewProps) {
 
                             {isUploading && (
                               <div className="mt-2 flex max-w-[320px] items-center gap-2">
-                                <div
-                                  role="progressbar"
+                                <Progress
                                   aria-label={`Uploading ${book.title} to Google Drive`}
-                                  aria-valuenow={uploadPercent ?? 0}
-                                  aria-valuemin={0}
-                                  aria-valuemax={100}
-                                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--dot-inactive)]"
-                                >
-                                  <div
-                                    className="h-full rounded-full bg-[var(--ns-accent)] transition-[width] duration-150"
-                                    style={{ width: `${uploadPercent ?? 15}%` }}
-                                  />
-                                </div>
+                                  value={uploadPercent ?? 15}
+                                  max={100}
+                                  className="h-1.5 flex-1"
+                                />
                                 {onCancelTransfer && (
                                   <button
                                     type="button"

@@ -1,6 +1,7 @@
 import type { EvictionReason, OfflineBinaryStatus, StorageQuotaInfo } from "@lector/platform-web";
 import { Badge, type BadgeProps } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import { Progress } from "../components/ui/progress.js";
 import { Separator } from "../components/ui/separator.js";
 import { cn } from "../lib/utils.js";
 
@@ -140,22 +141,12 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
         </div>
 
         {usagePercent !== null && (
-          <div
-            role="progressbar"
+          <Progress
             aria-label="Storage quota used"
-            aria-valuenow={usagePercent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="h-2 w-full overflow-hidden rounded-full bg-[var(--dot-inactive)]"
-          >
-            <div
-              className={cn(
-                "h-full rounded-full transition-[width] duration-300",
-                quota?.lowStorage ? "bg-[var(--warning)]" : "bg-[var(--ns-accent)]",
-              )}
-              style={{ width: `${usagePercent}%` }}
-            />
-          </div>
+            value={usagePercent}
+            max={100}
+            indicatorClassName={quota?.lowStorage ? "bg-[var(--warning)]" : "bg-[var(--ns-accent)]"}
+          />
         )}
       </div>
 

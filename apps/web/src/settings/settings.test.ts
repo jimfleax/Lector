@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { DeleteAccountPanel } from "./DeleteAccountPanel.js";
 import { ExportPanel } from "./ExportPanel.js";
+import { OfflineRetentionPanel } from "./OfflineRetentionPanel.js";
 import { PrivacyPanel } from "./PrivacyPanel.js";
 import { SettingsView } from "./SettingsView.js";
 import {
@@ -189,6 +190,8 @@ describe("Settings components", () => {
     expect(html).toContain('name="includeAiHistoryInExport"');
     expect(html).toContain('name="minimalDiagnosticsOnly"');
     expect(html).toContain('name="shareAnonymousCrashReports"');
+    expect(html).toContain('data-slot="switch"');
+    expect(html).toContain('role="switch"');
     expect(html).toContain("Personalized home screen");
     expect(html).toContain("Include AI lookup history in downloads");
     expect(html).toContain("Essential checks only");
@@ -204,6 +207,7 @@ describe("Settings components", () => {
       }),
     );
 
+    expect(html).toContain('data-slot="table"');
     expect(html).toContain("Your actual book files are not included.");
     expect(html).toContain("Download my data");
     expect(html).toContain("Ready");
@@ -227,6 +231,8 @@ describe("Settings components", () => {
 
     expect(html).toContain('name="confirmAccountDeletion"');
     expect(html).toContain('name="confirmDeleteManagedDriveFiles"');
+    expect(html).toContain('data-slot="checkbox"');
+    expect(html).toContain('role="checkbox"');
     expect(html).toContain(
       "Also remove book copies that Lector saved to my Google Drive (other files in my Drive are never touched)",
     );
@@ -305,6 +311,20 @@ describe("Settings components", () => {
     expect(html).toContain("bg-[var(--destructive-soft)]");
     expect(html).toContain('data-slot="separator"');
     expect(html).not.toContain("<img");
-    expect(html).toContain("peer-checked:");
+    expect(html).toContain('data-slot="switch"');
+  });
+
+  it("renders OfflineRetentionPanel using Radix RadioGroup", () => {
+    const html = renderToStaticMarkup(
+      createElement(OfflineRetentionPanel, {
+        retentionDays: 7,
+        onSave: () => undefined,
+      }),
+    );
+    expect(html).toContain('data-slot="radio-group"');
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toContain('role="radio"');
+    expect(html).toContain("7 days");
+    expect(html).not.toMatch(/<input(?![^>]*aria-hidden="true")[^>]*type="radio"/);
   });
 });

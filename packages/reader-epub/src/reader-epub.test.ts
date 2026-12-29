@@ -467,4 +467,31 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
       await engine.close();
     }
   });
+
+  it("exposes raw spine byte lengths, Kindle locations, and word-based chapter metrics", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub3-reflow-nested-toc.epub"));
+    const archive = engine.getArchive();
+    expect(archive).not.toBeNull();
+    for (const item of archive?.spine ?? []) {
+      expect(item.rawByteLength).toBeGreaterThan(0);
+    }
+
+    const index = engine.getMetricsIndex();
+    expect(index).not.toBeNull();
+    expect(index?.totalBytes).toBeGreaterThan(0);
+    expect(index?.totalLocations).toBeGreaterThanOrEqual(1);
+    expect(index?.totalWords).toBeGreaterThan(0);
+    expect(index?.hasWordCounts).toBe(true);
+
+    const startLoc = await engine.getCurrentLocation();
+    expect(startLoc).not.toBeNull();
+    const startMetrics = startLoc ? engine.getPositionMetrics(startLoc) : null;
+    expect(startMetrics?.location).toBe(1);
+    expect(startMetrics?.totalLocations).toBe(index?.totalLocations);
+    expect(startMetrics?.bookWordsRemaining).toBe(index?.totalWords);
+
+    await engine.close();
+    expect(engine.getMetricsIndex()).toBeNull();
+  });
 });

@@ -8,7 +8,10 @@
  * Zero node:* imports.
  */
 import {
+  type BookMetricsIndex,
   type DecoratableReaderEngine,
+  type MetricsCapableReaderEngine,
+  type PositionMetrics,
   type ReadableBinarySource,
   type ReaderAnchor,
   type ReaderCapabilities,
@@ -21,6 +24,11 @@ import {
   type SelectionViewportRect,
   DEFAULT_SELECTION_CONTEXT_CHARS,
   applyHighlightMarksToRoot,
+  buildBookMetricsIndex,
+  calculateLocationFromByteOffset,
+  computeUtf8ByteLength,
+  computeUtf8ByteOffset,
+  countWords,
   extractSurroundingContext,
   normalizeViewportRect,
   resolveReaderTheme,
@@ -140,7 +148,9 @@ function themeColors(theme: ReaderPresentationSettings["theme"]): { bg: string; 
   return { bg: palette.canvas, fg: palette.ink };
 }
 
-export class TxtReaderEngine implements SelectableReaderEngine, DecoratableReaderEngine {
+export class TxtReaderEngine
+  implements SelectableReaderEngine, DecoratableReaderEngine, MetricsCapableReaderEngine
+{
   readonly format = "txt" as const;
   readonly capabilities: ReaderCapabilities = TXT_CAPABILITIES;
 
@@ -150,6 +160,7 @@ export class TxtReaderEngine implements SelectableReaderEngine, DecoratableReade
   private readonly listeners = new Set<(event: ReaderEvent) => void>();
 
   private text: string | null = null;
+  private metricsIndex: BookMetricsIndex | null = null;
   private chunks: readonly TxtChunk[] = [];
   private currentStart = 0;
   private currentEnd = 0;
@@ -170,6 +181,13 @@ export class TxtReaderEngine implements SelectableReaderEngine, DecoratableReade
       const bytes = await source.readAll();
       const decoded = decodeTextBytes(bytes);
       this.text = decoded.text;
+      this.metricsIndex = buildBookMetricsIndex([
+        {
+          id: "txt-body",
+          byteLength: computeUtf8ByteLength(decoded.text),
+          wordCount: countWords(decoded.text),
+        },
+      ]);
       this.chunks = splitIntoChunks(decoded.text, this.chunkSize);
       this.currentStart = 0;
       this.currentEnd = Math.min(decoded.text.length, 1);
@@ -193,6 +211,7 @@ export class TxtReaderEngine implements SelectableReaderEngine, DecoratableReade
     this.selectionListenerCleanup?.();
     this.selectionListenerCleanup = null;
     this.text = null;
+    this.metricsIndex = null;
     this.chunks = [];
     this.currentStart = 0;
     this.currentEnd = 0;
@@ -468,6 +487,46 @@ export class TxtReaderEngine implements SelectableReaderEngine, DecoratableReade
 
   getFullTextLength(): number {
     return this.text?.length ?? 0;
+  }
+
+  getMetricsIndex(): BookMetricsIndex | null {
+    return this.metricsIndex;
+  }
+
+  getPositionMetrics(locator: ReaderLocator): PositionMetrics | null {
+    if (!this.metricsIndex || this.text === null || locator.native.kind !== "txt") {
+      return null;
+    }
+    const startOffset = clampOffset(locator.native.startOffset, this.text.length);
+    const byteOffset = computeUtf8ByteOffset(this.text, startOffset);
+    const wordOffset =
+      this.text.length <= 500_000
+        ? countWords(this.text.slice(0, startOffset))
+        : Math.round(
+            this.metricsIndex.totalWords *
+              (this.text.length > 0 ? startOffset / this.text.length : 0),
+          );
+    const totalBytes = this.metricsIndex.totalBytes;
+    const totalLocations = this.metricsIndex.totalLocations;
+    const location = Math.min(totalLocations, calculateLocationFromByteOffset(byteOffset));
+    const clampedWords = Math.min(this.metricsIndex.totalWords, wordOffset);
+    const remaining = Math.max(0, this.metricsIndex.totalWords - clampedWords);
+
+    return {
+      sectionIndex: 0,
+      byteOffset,
+      totalBytes,
+      byteProgression: totalBytes > 0 ? Math.max(0, Math.min(1, byteOffset / totalBytes)) : 0,
+      location,
+      totalLocations,
+      wordOffset: clampedWords,
+      bookWordsTotal: this.metricsIndex.totalWords,
+      bookWordsRemaining: remaining,
+      chapterIndex: 0,
+      chapterWordsTotal: this.metricsIndex.totalWords,
+      chapterWordsRemaining: remaining,
+      hasWordCounts: this.metricsIndex.hasWordCounts,
+    };
   }
 
   subscribe(listener: (event: ReaderEvent) => void): () => void {

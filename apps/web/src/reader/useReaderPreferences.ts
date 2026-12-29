@@ -1,17 +1,23 @@
-import type {
-  PdfZoomMode,
-  ReaderColumnCount,
-  ReaderPresentationSettings,
+import {
+  DEFAULT_PROGRESS_DISPLAY_METRIC,
+  type PdfZoomMode,
+  type ProgressDisplayMetric,
+  type ReaderColumnCount,
+  type ReaderPresentationSettings,
+  isProgressDisplayMetric,
 } from "@lector/reader-core";
 import { useCallback, useEffect, useState } from "react";
 import { readStoredAutoLookup, writeStoredAutoLookup } from "@/ai/auto-lookup.js";
 import { READER_THEMES, type ReaderThemeId } from "./reader-themes.js";
+
+export { DEFAULT_PROGRESS_DISPLAY_METRIC } from "@lector/reader-core";
 
 export const READER_MODE_PREFS_STORAGE_KEY = "lector:reader-mode-prefs:v1";
 export const READER_THEME_STORAGE_KEY = "lector:reader-theme:v1";
 export const READER_COLUMN_COUNT_STORAGE_KEY = "lector:reader-column-count:v1";
 export const READER_PRESENTATION_STORAGE_KEY = "lector:reader-presentation:v1";
 export const READER_ZOOM_STORAGE_KEY = "lector:reader-zoom:v1";
+export const PROGRESS_METRIC_STORAGE_KEY = "lector:progress-metric:v1";
 export const DEFAULT_READER_COLUMN_COUNT: ReaderColumnCount = 2;
 
 export interface ReaderPinPrefs {
@@ -297,6 +303,34 @@ export function writeStoredZoom(
   }
 }
 
+export function readStoredProgressMetric(
+  storage: Storage | null = getSafeStorage(),
+): ProgressDisplayMetric {
+  if (!storage) {
+    return DEFAULT_PROGRESS_DISPLAY_METRIC;
+  }
+  try {
+    const raw = storage.getItem(PROGRESS_METRIC_STORAGE_KEY);
+    return isProgressDisplayMetric(raw) ? raw : DEFAULT_PROGRESS_DISPLAY_METRIC;
+  } catch {
+    return DEFAULT_PROGRESS_DISPLAY_METRIC;
+  }
+}
+
+export function writeStoredProgressMetric(
+  metric: ProgressDisplayMetric,
+  storage: Storage | null = getSafeStorage(),
+): void {
+  if (!storage || !isProgressDisplayMetric(metric)) {
+    return;
+  }
+  try {
+    storage.setItem(PROGRESS_METRIC_STORAGE_KEY, metric);
+  } catch {
+    // Ignore quota/private-mode storage failures cleanly.
+  }
+}
+
 export interface UseReaderPreferencesResult {
   readonly readerMode: boolean;
   readonly toggleReaderMode: () => void;
@@ -307,6 +341,8 @@ export interface UseReaderPreferencesResult {
   readonly setTheme: (theme: ReaderThemeId) => void;
   readonly columnCount: ReaderColumnCount;
   readonly setColumnCount: (columnCount: ReaderColumnCount) => void;
+  readonly progressMetric: ProgressDisplayMetric;
+  readonly setProgressMetric: (metric: ProgressDisplayMetric) => void;
   readonly autoLookup: boolean;
   readonly setAutoLookup: (enabled: boolean) => void;
   readonly prefersDark: boolean;
@@ -319,6 +355,9 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
   const [theme, setThemeState] = useState<ReaderThemeId>(() => readStoredTheme(readPrefersDark()));
   const [columnCount, setColumnCountState] = useState<ReaderColumnCount>(() =>
     readStoredColumnCount(),
+  );
+  const [progressMetric, setProgressMetricState] = useState<ProgressDisplayMetric>(() =>
+    readStoredProgressMetric(),
   );
   const [autoLookup, setAutoLookupState] = useState<boolean>(() => readStoredAutoLookup());
 
@@ -371,6 +410,14 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     writeStoredColumnCount(nextColumnCount);
   }, []);
 
+  const setProgressMetric = useCallback((nextMetric: ProgressDisplayMetric) => {
+    if (!isProgressDisplayMetric(nextMetric)) {
+      return;
+    }
+    setProgressMetricState(nextMetric);
+    writeStoredProgressMetric(nextMetric);
+  }, []);
+
   const setAutoLookup = useCallback((enabled: boolean) => {
     setAutoLookupState(enabled);
     writeStoredAutoLookup(enabled);
@@ -386,6 +433,8 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     setTheme,
     columnCount,
     setColumnCount,
+    progressMetric,
+    setProgressMetric,
     autoLookup,
     setAutoLookup,
     prefersDark,

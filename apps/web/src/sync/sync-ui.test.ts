@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ConflictResolutionPanel } from "./ConflictResolutionPanel.js";
-import { LogoutWarningDialog } from "./LogoutWarningDialog.js";
+import { LogoutWarningDialog, LogoutWarningDialogBody } from "./LogoutWarningDialog.js";
 import { OfflineStoragePanel } from "./OfflineStoragePanel.js";
 import { SyncStatusBar } from "./SyncStatusBar.js";
 import { SyncApiError, createSyncApiClient } from "./api.js";
@@ -437,6 +437,7 @@ describe("Sync UI components", () => {
     );
 
     expect(html).toContain('aria-label="Offline storage"');
+    expect(html).toContain('data-slot="progress"');
     expect(html).toContain('role="progressbar"');
     expect(html).toContain("10%");
     expect(html).toContain("tabular-nums");
@@ -448,7 +449,7 @@ describe("Sync UI components", () => {
     expect(html).toContain("progress");
   });
 
-  it("renders LogoutWarningDialog only when open and pendingCount > 0", () => {
+  it("renders LogoutWarningDialog only when open and pendingCount > 0 via Radix AlertDialog", () => {
     const closedHtml = renderToStaticMarkup(
       createElement(LogoutWarningDialog, {
         open: false,
@@ -467,12 +468,18 @@ describe("Sync UI components", () => {
         onConfirm: () => {},
       }),
     );
-    expect(openHtml).toContain('role="alertdialog"');
-    expect(openHtml).toContain('aria-modal="true"');
-    expect(openHtml).toContain('id="logout-warning-title"');
-    expect(openHtml).toContain("2");
-    expect(openHtml).toContain("Cancel");
-    expect(openHtml).toContain("Sign out anyway");
+    expect(openHtml).not.toContain("fixed inset-0");
+
+    const bodyHtml = renderToStaticMarkup(
+      createElement(LogoutWarningDialogBody, {
+        pendingCount: 2,
+        onCancel: () => {},
+        onConfirm: () => {},
+      }),
+    );
+    expect(bodyHtml).toContain("2");
+    expect(bodyHtml).toContain("Cancel");
+    expect(bodyHtml).toContain("Sign out anyway");
   });
 });
 

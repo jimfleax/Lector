@@ -1,10 +1,17 @@
 import type { BookFormat, CatalogBookDto, CatalogSourceStatus } from "@lector/contracts";
 import { type FormEvent, useId, useState } from "react";
 import { Button } from "../components/ui/button.js";
+import { Checkbox } from "../components/ui/checkbox.js";
 import { Input } from "../components/ui/input.js";
 import { StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select.js";
 import { Skeleton } from "../components/ui/skeleton.js";
-import { cn } from "../lib/utils.js";
 import { CatalogBookCard } from "./CatalogBookCard.js";
 import type { CatalogSearchParams } from "./catalog-api.js";
 import { formatCatalogSourcesStatus } from "./useCatalog.js";
@@ -18,14 +25,6 @@ export interface CatalogSearchPanelProps {
   readonly onSearch: (query: CatalogSearchParams) => void;
   readonly onAddToLibrary: (book: CatalogBookDto, preferredFormat?: BookFormat) => void;
 }
-
-const selectClassName = cn(
-  "h-9.5 w-full rounded-[12px] border border-transparent bg-[var(--surface-soft)] px-3",
-  "font-sans text-[0.875rem] text-[var(--foreground)] outline-none",
-  "transition-[background-color,border-color,box-shadow] duration-150",
-  "hover:bg-[var(--surface-hover)]",
-  "focus-visible:border-[var(--ns-accent)]/40 focus-visible:bg-[var(--background)] focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/25",
-);
 
 export function CatalogSearchPanel({
   items,
@@ -100,35 +99,40 @@ export function CatalogSearchPanel({
             />
           </label>
 
-          <label className="flex flex-col gap-1.5 font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]">
+          <div className="flex flex-col gap-1.5 font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]">
             <span>Format</span>
-            <select
-              value={formats}
-              onChange={(event) => setFormats(event.target.value)}
-              className={selectClassName}
+            <Select
+              value={formats === "" ? "__all__" : formats}
+              onValueChange={(value) => setFormats(value === "__all__" ? "" : value)}
             >
-              <option value="">Any</option>
-              <option value="epub">EPUB</option>
-              <option value="pdf">PDF</option>
-              <option value="txt">TXT</option>
-              <option value="html">HTML</option>
-            </select>
-          </label>
+              <SelectTrigger aria-label="Format">
+                <SelectValue placeholder="Any" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">Any</SelectItem>
+                <SelectItem value="epub">EPUB</SelectItem>
+                <SelectItem value="pdf">PDF</SelectItem>
+                <SelectItem value="txt">TXT</SelectItem>
+                <SelectItem value="html">HTML</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
 
           <Button type="submit" disabled={loading} className="w-full lg:w-auto">
             Search
           </Button>
         </div>
 
-        <label className="inline-flex w-fit cursor-pointer items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)] select-none">
-          <input
-            type="checkbox"
+        <div className="inline-flex w-fit items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)] select-none">
+          <Checkbox
+            id="catalog-public-domain-only"
             checked={publicDomainOnly}
-            onChange={(event) => setPublicDomainOnly(event.target.checked)}
-            className="size-4 accent-[var(--ns-accent)]"
+            onCheckedChange={(checked) => setPublicDomainOnly(checked === true)}
           />
-          <span>Public domain only</span>
-        </label>
+          <label htmlFor="catalog-public-domain-only" className="cursor-pointer">
+            Public domain only
+          </label>
+        </div>
       </form>
 
       {statusBanner ? (

@@ -354,7 +354,8 @@ describe("DrivePanel", () => {
     );
     expect(managedConfirmHtml).toContain("Managed Uploaded Book");
     expect(managedConfirmHtml).toContain('aria-label="Confirm deletion of Managed Uploaded Book"');
-    expect(managedConfirmHtml).toContain('type="checkbox"');
+    expect(managedConfirmHtml).toContain('data-slot="checkbox"');
+    expect(managedConfirmHtml).toContain('role="checkbox"');
     expect(managedConfirmHtml).toMatch(/<button[^>]*disabled=""[^>]*>Confirm delete<\/button>/);
     expect(managedConfirmHtml).toContain("Cancel");
 
