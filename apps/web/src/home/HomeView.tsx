@@ -7,10 +7,15 @@ import type {
   ReadingGoal,
   VocabularyEntry,
 } from "@lector/contracts";
-import { ArrowRight, ArrowUpRight, Library } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BookOpen, Copy, Library } from "lucide-react";
 import { motion } from "motion/react";
 import { CatalogBookCard } from "../catalog/CatalogBookCard.js";
 import { resolveSuggestionCoverUrl } from "../catalog/cover-url.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
 import { BookPoster } from "./BookPoster.js";
@@ -81,6 +86,7 @@ export function HomeView(props: HomeViewProps) {
     onAddCatalogBook,
   } = props;
 
+  const { openContextMenu } = useContextMenu();
   const sortedBooks = sortBooksForHome(books);
   const visibleBooks = sortedBooks.slice(0, MAX_HOME_BOOKS);
   const shelfScale = computeShelfLengthScale(visibleBooks);
@@ -154,7 +160,12 @@ export function HomeView(props: HomeViewProps) {
               >
                 <span className="min-w-0">
                   Continue reading{" "}
-                  <em className="lector-squiggle-title font-normal italic">{lastReadBook.title}</em>
+                  <em
+                    className="lector-squiggle-title select-text font-normal italic"
+                    data-selectable="true"
+                  >
+                    {lastReadBook.title}
+                  </em>
                   ?
                 </span>
                 <ArrowRight
@@ -245,8 +256,40 @@ export function HomeView(props: HomeViewProps) {
               const progress =
                 bookProgressById?.[book.publicId] ??
                 (lastReadBook?.publicId === book.publicId ? lastReadProgress : null);
+              const titleAndAuthor =
+                book.authors.length > 0 ? `${book.title} — ${book.authors.join(", ")}` : book.title;
+              const menuItems: ContextMenuItemDef[] = [
+                {
+                  kind: "action",
+                  id: `home-open-${book.publicId}`,
+                  label: "Open",
+                  icon: <BookOpen className="size-4" strokeWidth={1.75} />,
+                  onSelect: () => onOpenBook(book),
+                },
+                {
+                  kind: "action",
+                  id: `home-copy-${book.publicId}`,
+                  label: "Copy title & author",
+                  icon: <Copy className="size-4" strokeWidth={1.75} />,
+                  onSelect: () => {
+                    void copyTextToClipboard(titleAndAuthor);
+                  },
+                },
+                {
+                  kind: "action",
+                  id: `home-library-${book.publicId}`,
+                  label: "Go to Library",
+                  icon: <Library className="size-4" strokeWidth={1.75} />,
+                  onSelect: () => onNavigate("library"),
+                },
+              ];
               return (
-                <li key={book.publicId}>
+                <li
+                  key={book.publicId}
+                  onContextMenu={(event) =>
+                    openContextMenu(event, { items: menuItems, label: book.title })
+                  }
+                >
                   <button
                     type="button"
                     onClick={() => onOpenBook(book)}
@@ -259,13 +302,17 @@ export function HomeView(props: HomeViewProps) {
                       />
                       <div className="min-w-0 flex-1">
                         <span
-                          className="block truncate text-[1.1rem] leading-snug text-[var(--foreground)]"
+                          data-selectable="true"
+                          className="block select-text truncate text-[1.1rem] leading-snug text-[var(--foreground)]"
                           style={{ fontFamily: "var(--font-serif)" }}
                         >
                           {book.title}
                         </span>
                         {book.authors.length > 0 && (
-                          <span className="mt-0.5 block truncate font-sans text-[0.8rem] text-[var(--muted-foreground)]">
+                          <span
+                            data-selectable="true"
+                            className="mt-0.5 block select-text truncate font-sans text-[0.8rem] text-[var(--muted-foreground)]"
+                          >
                             {book.authors.join(", ")}
                           </span>
                         )}
@@ -361,13 +408,17 @@ export function HomeView(props: HomeViewProps) {
                     />
                     <div className="min-w-0 flex-1">
                       <span
-                        className="block truncate text-[1rem] leading-snug text-[var(--foreground)]"
+                        data-selectable="true"
+                        className="block select-text truncate text-[1rem] leading-snug text-[var(--foreground)]"
                         style={{ fontFamily: "var(--font-serif)" }}
                       >
                         {item.title}
                       </span>
                       {item.authors.length > 0 && (
-                        <span className="mt-0.5 block truncate text-[0.78rem] text-[var(--muted-foreground)]">
+                        <span
+                          data-selectable="true"
+                          className="mt-0.5 block select-text truncate text-[0.78rem] text-[var(--muted-foreground)]"
+                        >
                           {item.authors.join(", ")}
                         </span>
                       )}

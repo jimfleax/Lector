@@ -1,9 +1,24 @@
 import type { BookRecord } from "@lector/contracts";
 import type { BinaryMetaRecord } from "@lector/platform-web";
-import { BookOpen, Cloud, CloudUpload, FolderPlus, RefreshCw, Trash2, Upload } from "lucide-react";
+import {
+  BookOpen,
+  Cloud,
+  CloudUpload,
+  Copy,
+  FolderPlus,
+  RefreshCw,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { type ChangeEvent, type FormEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { Input } from "../components/ui/input.js";
 import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
 import { Progress } from "../components/ui/progress.js";
@@ -87,6 +102,7 @@ export function LibraryView(props: LibraryViewProps) {
   });
   const library = externalLibrary ?? internalLibrary;
 
+  const { openContextMenu } = useContextMenu();
   const [newCollectionName, setNewCollectionName] = useState("");
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -376,9 +392,83 @@ export function LibraryView(props: LibraryViewProps) {
                           book.status !== "want_to_read" &&
                           !(book.status === "reading" && hasProgress);
                         const statusLabel = book.status.replace(/_/g, " ");
+                        const titleAndAuthor =
+                          book.authors.length > 0
+                            ? `${book.title} — ${book.authors.join(", ")}`
+                            : book.title;
+                        const rowMenuItems: ContextMenuItemDef[] = [
+                          {
+                            kind: "action",
+                            id: `lib-open-${book.publicId}`,
+                            label: "Open",
+                            icon: <BookOpen className="size-4" strokeWidth={1.75} />,
+                            onSelect: () => onOpenBook(book),
+                          },
+                          {
+                            kind: "action",
+                            id: `lib-copy-${book.publicId}`,
+                            label: "Copy title & author",
+                            icon: <Copy className="size-4" strokeWidth={1.75} />,
+                            onSelect: () => {
+                              void copyTextToClipboard(titleAndAuthor);
+                            },
+                          },
+                        ];
+                        if (uploadFailed && driveConnected && onRetryUpload) {
+                          rowMenuItems.push({
+                            kind: "action",
+                            id: `lib-retry-upload-${book.publicId}`,
+                            label: "Retry upload",
+                            icon: <CloudUpload className="size-4" strokeWidth={1.75} />,
+                            onSelect: () => onRetryUpload(book.publicId),
+                          });
+                        } else if (
+                          !inDrive &&
+                          hasLocalFile &&
+                          driveConnected &&
+                          onBackUpLocalBooks &&
+                          !isUploading
+                        ) {
+                          rowMenuItems.push({
+                            kind: "action",
+                            id: `lib-upload-${book.publicId}`,
+                            label: "Upload to Drive",
+                            icon: <CloudUpload className="size-4" strokeWidth={1.75} />,
+                            disabled: library.busy,
+                            onSelect: onBackUpLocalBooks,
+                          });
+                        }
+                        if (isUploading && onCancelTransfer) {
+                          rowMenuItems.push({
+                            kind: "action",
+                            id: `lib-cancel-${book.publicId}`,
+                            label: "Cancel transfer",
+                            icon: <X className="size-4" strokeWidth={1.75} />,
+                            onSelect: () => onCancelTransfer(book.publicId),
+                          });
+                        }
+                        rowMenuItems.push(
+                          { kind: "separator", id: `lib-sep-${book.publicId}` },
+                          {
+                            kind: "action",
+                            id: `lib-delete-${book.publicId}`,
+                            label: "Delete",
+                            icon: <Trash2 className="size-4" strokeWidth={1.75} />,
+                            destructive: true,
+                            disabled: library.busy,
+                            onSelect: () => {
+                              void library.deleteBook(book.publicId);
+                            },
+                          },
+                        );
 
                         return (
-                          <li key={book.publicId}>
+                          <li
+                            key={book.publicId}
+                            onContextMenu={(event) =>
+                              openContextMenu(event, { items: rowMenuItems, label: book.title })
+                            }
+                          >
                             <StaggerItem className="flex flex-col gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between sm:gap-6">
                               <div className="flex min-w-0 flex-1 items-center gap-4">
                                 <BookPoster
@@ -387,13 +477,17 @@ export function LibraryView(props: LibraryViewProps) {
                                 />
                                 <div className="min-w-0 flex-1">
                                   <p
-                                    className="m-0 truncate text-[1.125rem] leading-snug text-[var(--foreground)]"
+                                    data-selectable="true"
+                                    className="m-0 select-text truncate text-[1.125rem] leading-snug text-[var(--foreground)]"
                                     style={{ fontFamily: "var(--font-serif)" }}
                                   >
                                     {book.title}
                                   </p>
                                   {book.authors.length > 0 && (
-                                    <p className="m-0 mt-0.5 truncate font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+                                    <p
+                                      data-selectable="true"
+                                      className="m-0 mt-0.5 select-text truncate font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
+                                    >
                                       {book.authors.join(", ")}
                                     </p>
                                   )}

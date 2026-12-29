@@ -1,6 +1,8 @@
 import type { DiscoveryInterest } from "@lector/contracts";
+import { Check, X } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "../components/ui/button.js";
+import { useContextMenu } from "../components/ui/context-menu.js";
 import { cn } from "../lib/utils.js";
 
 export interface InterestPickerProps {
@@ -15,6 +17,7 @@ export interface InterestPickerProps {
 export function InterestPicker(props: InterestPickerProps) {
   const { taxonomy, selectedInterestIds, saving = false, error = null, onToggle, onSave } = props;
 
+  const { openContextMenu } = useContextMenu();
   const [draftIds, setDraftIds] = useState<string[]>(() => [...selectedInterestIds]);
 
   useEffect(() => {
@@ -66,6 +69,25 @@ export function InterestPicker(props: InterestPickerProps) {
               return (
                 <li key={interest.id}>
                   <label
+                    onContextMenu={(event) =>
+                      openContextMenu(event, {
+                        label: interest.label,
+                        items: [
+                          {
+                            kind: "action",
+                            id: `interest-toggle-${interest.id}`,
+                            label: checked ? "Deselect interest" : "Select interest",
+                            icon: checked ? (
+                              <X className="size-4" strokeWidth={1.75} />
+                            ) : (
+                              <Check className="size-4" strokeWidth={1.75} />
+                            ),
+                            disabled: saving,
+                            onSelect: () => handleToggle(interest.id, !checked),
+                          },
+                        ],
+                      })
+                    }
                     className={cn(
                       "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 pointer-coarse:min-h-11",
                       "font-sans text-[0.8125rem] font-medium select-none",

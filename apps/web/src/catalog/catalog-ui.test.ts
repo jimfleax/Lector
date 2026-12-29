@@ -8,7 +8,12 @@ import { ImportValidationError } from "@lector/reader-core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { PUBLIC_SWR_SCOPE, invalidateSwrCache, writeSwrCache } from "../lib/swr-cache.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 import { CatalogBookCard } from "./CatalogBookCard.js";
 import { CatalogSearchPanel } from "./CatalogSearchPanel.js";
 import { CatalogSuggestions } from "./CatalogSuggestions.js";
@@ -485,7 +490,7 @@ describe("CatalogBookCard", () => {
       ],
     });
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(CatalogBookCard, {
         book: maliciousBook,
         onAddToLibrary: () => undefined,
@@ -508,7 +513,7 @@ describe("CatalogBookCard", () => {
   });
 
   it("renders same-origin proxied cover image for safe https coverUrl and monogram fallback otherwise", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(CatalogBookCard, {
         book: makeCatalogBook({
           catalogId: "cat_openlibrary_1342",
@@ -528,7 +533,7 @@ describe("CatalogBookCard", () => {
     expect(html).toContain("Add to library");
     expect(html).not.toContain("In library");
 
-    const noCoverHtml = renderToStaticMarkup(
+    const noCoverHtml = render(
       createElement(CatalogBookCard, {
         book: makeCatalogBook(),
         onAddToLibrary: () => undefined,
@@ -541,7 +546,7 @@ describe("CatalogBookCard", () => {
 
 describe("CatalogSuggestions & CatalogSearchPanel", () => {
   it("renders filter controls, sources status, and loading/empty/error states", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(CatalogSuggestions, {
         items: [],
         sourcesStatus: [{ source: "gutenberg", status: "ok", itemCount: 0 }],
@@ -566,7 +571,7 @@ describe("CatalogSuggestions & CatalogSearchPanel", () => {
     ];
     expect(formatCatalogSourcesStatus(statuses)).toContain("openlibrary_ia timed out");
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(CatalogSearchPanel, {
         items: [makeCatalogBook()],
         sourcesStatus: statuses,
@@ -622,7 +627,7 @@ describe("reconcileCatalogBooksWithLibrary", () => {
     if (!firstReconciled) {
       throw new Error("Expected reconciled catalog book");
     }
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(CatalogBookCard, {
         book: firstReconciled,
         onAddToLibrary: () => undefined,

@@ -5,7 +5,7 @@ import type {
   DiscoveryInterest,
   DiscoverySuggestion,
 } from "@lector/contracts";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Copy, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { CatalogSearchPanel } from "../catalog/CatalogSearchPanel.js";
 import { CatalogSuggestions } from "../catalog/CatalogSuggestions.js";
@@ -13,6 +13,11 @@ import type { CatalogSearchParams, CatalogSuggestionsParams } from "../catalog/c
 import { resolveSuggestionCoverUrl } from "../catalog/cover-url.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
 import { Separator } from "../components/ui/separator.js";
 import { Skeleton } from "../components/ui/skeleton.js";
@@ -70,6 +75,7 @@ export function DiscoverView(props: DiscoverViewProps) {
     onAddCatalogBook,
   } = props;
 
+  const { openContextMenu } = useContextMenu();
   const [activeCatalogTab, setActiveCatalogTab] = useState<CatalogTab>("all");
 
   const hasCatalogSuggestions =
@@ -200,9 +206,52 @@ export function DiscoverView(props: DiscoverViewProps) {
             <StaggerList className="m-0 grid list-none grid-cols-1 gap-2 p-0 2xl:grid-cols-2">
               {suggestions.map((item) => {
                 const safeUrl = isSafeHttpsUrl(item.sourceUrl) ? item.sourceUrl : undefined;
+                const titleAndAuthor =
+                  item.authors.length > 0
+                    ? `${item.title} — ${item.authors.join(", ")}`
+                    : item.title;
+                const menuItems: ContextMenuItemDef[] = [];
+                if (safeUrl) {
+                  menuItems.push(
+                    {
+                      kind: "action",
+                      id: `discover-open-${item.id}`,
+                      label: "Open source link",
+                      icon: <ExternalLink className="size-4" strokeWidth={1.75} />,
+                      onSelect: () => {
+                        if (typeof window !== "undefined") {
+                          window.open(safeUrl, "_blank", "noopener,noreferrer");
+                        }
+                      },
+                    },
+                    {
+                      kind: "action",
+                      id: `discover-copy-url-${item.id}`,
+                      label: "Copy link",
+                      icon: <Copy className="size-4" strokeWidth={1.75} />,
+                      onSelect: () => {
+                        void copyTextToClipboard(safeUrl);
+                      },
+                    },
+                  );
+                }
+                menuItems.push({
+                  kind: "action",
+                  id: `discover-copy-${item.id}`,
+                  label: "Copy title & author",
+                  icon: <Copy className="size-4" strokeWidth={1.75} />,
+                  onSelect: () => {
+                    void copyTextToClipboard(titleAndAuthor);
+                  },
+                });
                 return (
                   <StaggerItem key={item.id} className="h-full">
-                    <article className="flex h-full items-start gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-5">
+                    <article
+                      onContextMenu={(event) =>
+                        openContextMenu(event, { items: menuItems, label: item.title })
+                      }
+                      className="flex h-full items-start gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-5"
+                    >
                       <BookPoster
                         title={item.title}
                         coverUrl={resolveSuggestionCoverUrl(item)}
@@ -210,15 +259,22 @@ export function DiscoverView(props: DiscoverViewProps) {
                       />
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <h4
-                          className="m-0 text-[1.1875rem] font-medium leading-[1.25] tracking-[-0.005em] text-[var(--foreground)]"
+                          data-selectable="true"
+                          className="m-0 select-text text-[1.1875rem] font-medium leading-[1.25] tracking-[-0.005em] text-[var(--foreground)]"
                           style={{ fontFamily: "var(--font-serif)" }}
                         >
                           {item.title}
                         </h4>
-                        <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+                        <p
+                          data-selectable="true"
+                          className="m-0 select-text font-sans text-[0.875rem] text-[var(--muted-foreground)]"
+                        >
                           {item.authors.join(", ")}
                         </p>
-                        <p className="m-0 max-w-[65ch] font-sans text-[0.875rem] leading-[1.55] text-[var(--foreground)]/85">
+                        <p
+                          data-selectable="true"
+                          className="m-0 max-w-[65ch] select-text font-sans text-[0.875rem] leading-[1.55] text-[var(--foreground)]/85"
+                        >
                           {item.summary}
                         </p>
                         <dl className="m-0 mt-1 flex flex-wrap items-center gap-2 font-sans text-[0.75rem]">

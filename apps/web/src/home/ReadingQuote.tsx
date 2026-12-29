@@ -3,6 +3,11 @@ import { Check, Copy, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
+import {
   fetchReadingQuote,
   getInstantFallbackQuote,
   nextFallbackQuoteOffset,
@@ -28,6 +33,7 @@ export function ReadingQuote({
   apiBaseUrl,
   now,
 }: ReadingQuoteProps) {
+  const { openContextMenu } = useContextMenu();
   const prefersReducedMotion = useReducedMotion() === true;
   const [quote, setQuote] = useState<ReadingQuoteData>(
     () => initialQuote ?? readCachedDailyQuote(now) ?? getInstantFallbackQuote(now),
@@ -123,9 +129,57 @@ export function ReadingQuote({
       });
   }, [quote.author, quote.quote, quote.work]);
 
+  const attribution = quote.work ? `${quote.author}, ${quote.work}` : quote.author;
+  const formattedQuote = `“${quote.quote}” — ${attribution}`;
+
+  const handleContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      const items: ContextMenuItemDef[] = [
+        {
+          kind: "action",
+          id: "quote-copy",
+          label: "Copy quote",
+          icon: <Copy className="size-4" strokeWidth={1.75} />,
+          onSelect: () => {
+            void copyTextToClipboard(formattedQuote).then((ok) => {
+              if (!ok) return;
+              setCopied(true);
+              if (copyTimerRef.current !== null) {
+                clearTimeout(copyTimerRef.current);
+              }
+              copyTimerRef.current = setTimeout(() => {
+                setCopied(false);
+              }, 1600);
+            });
+          },
+        },
+        {
+          kind: "action",
+          id: "quote-copy-attribution",
+          label: "Copy attribution",
+          icon: <Copy className="size-4" strokeWidth={1.75} />,
+          onSelect: () => {
+            void copyTextToClipboard(attribution);
+          },
+        },
+        {
+          kind: "action",
+          id: "quote-refresh",
+          label: "Another quote",
+          icon: <RefreshCw className="size-4" strokeWidth={1.75} />,
+          disabled: refreshing,
+          onSelect: handleRefresh,
+        },
+      ];
+      openContextMenu(event, { items, label: "Daily reading quote" });
+    },
+    [attribution, formattedQuote, handleRefresh, openContextMenu, refreshing],
+  );
+
   return (
     <aside
       aria-label="Daily reading quote"
+      onContextMenu={handleContextMenu}
       className="group mx-auto mt-auto flex w-full max-w-[60ch] flex-col items-center px-2 pt-8 pb-2 text-center"
     >
       <span aria-hidden="true" className="mb-6 block h-px w-10 bg-[var(--border)]" />
@@ -140,7 +194,8 @@ export function ReadingQuote({
           className="m-0 flex flex-col items-center gap-3"
         >
           <blockquote
-            className="m-0 font-normal italic leading-[1.65] tracking-[-0.005em] text-[var(--foreground)]/85"
+            data-selectable="true"
+            className="m-0 select-text font-normal italic leading-[1.65] tracking-[-0.005em] text-[var(--foreground)]/85"
             style={{
               fontFamily: "var(--font-serif)",
               fontSize: "clamp(1.0625rem, 1.5vw, 1.1875rem)",
@@ -149,7 +204,10 @@ export function ReadingQuote({
             “{quote.quote}”
           </blockquote>
 
-          <figcaption className="flex flex-wrap items-center justify-center gap-2 font-sans text-[0.8rem] text-[var(--muted-foreground)]">
+          <figcaption
+            data-selectable="true"
+            className="flex select-text flex-wrap items-center justify-center gap-2 font-sans text-[0.8rem] text-[var(--muted-foreground)]"
+          >
             <span>
               — {quote.author}
               {quote.work ? (
