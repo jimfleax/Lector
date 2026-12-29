@@ -16,6 +16,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
 import { cn } from "@/lib/utils.js";
 import { BUNDLED_DEFAULT_FONT, type FontCatalogEntry } from "./font-catalog-service.js";
+import type { ReaderThemeCssProperties } from "./reader-themes.js";
 import {
   type FontCategoryFilter,
   type UseReaderFontsResult,
@@ -59,7 +60,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 bg-[var(--popover)] font-sans text-[var(--popover-foreground)]",
+        "flex flex-col gap-3 bg-[var(--reader-canvas,var(--popover))] font-sans text-[var(--reader-ink,var(--popover-foreground))]",
         className,
       )}
     >
@@ -331,6 +332,7 @@ export interface FontPickerPopoverProps {
   readonly align?: "start" | "center" | "end";
   readonly triggerClassName?: string;
   readonly fontsState?: UseReaderFontsResult;
+  readonly themeVars?: ReaderThemeCssProperties | undefined;
 }
 
 /**
@@ -346,6 +348,7 @@ export function FontPickerPopover({
   align = "end",
   triggerClassName,
   fontsState,
+  themeVars,
 }: FontPickerPopoverProps) {
   const internalFonts = useReaderFonts(onApplyFont ? { onApplyFont } : {});
   const fonts = fontsState ?? internalFonts;
@@ -387,7 +390,8 @@ export function FontPickerPopover({
         <SheetTrigger asChild>{triggerButton}</SheetTrigger>
         <SheetContent
           side="right"
-          className="w-[min(560px,96vw)] max-w-[96vw] overflow-y-auto bg-[var(--popover)]"
+          style={themeVars}
+          className="w-[min(560px,96vw)] max-w-[96vw] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas,var(--popover))] text-[var(--reader-ink,var(--popover-foreground))]"
         >
           <SheetHeader>
             <SheetTitle>Reader fonts</SheetTitle>
@@ -401,7 +405,11 @@ export function FontPickerPopover({
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
-      <PopoverContent align={align} className="w-[min(640px,92vw)] p-4">
+      <PopoverContent
+        align={align}
+        style={themeVars}
+        className="w-[min(640px,92vw)] border-[var(--reader-border)] bg-[var(--reader-canvas,var(--popover))] p-4 text-[var(--reader-ink,var(--popover-foreground))]"
+      >
         <FontPickerPanel fonts={fonts} onApplied={() => setIsOpen(false)} />
       </PopoverContent>
     </Popover>

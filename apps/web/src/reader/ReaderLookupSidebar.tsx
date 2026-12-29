@@ -33,6 +33,7 @@ import { Switch } from "@/components/ui/switch.js";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
 import { cn } from "@/lib/utils.js";
+import type { ReaderThemeCssProperties } from "./reader-themes.js";
 
 export type ReaderSidebarTab = "lookup" | "annotations" | "review";
 
@@ -71,6 +72,7 @@ export interface ReaderLookupSidebarProps {
   readonly annotationsContent?: ReactNode;
   readonly reviewContent?: ReactNode;
   readonly className?: string | undefined;
+  readonly themeVars?: ReaderThemeCssProperties | undefined;
 }
 
 const LOOKUP_TASKS: ReadonlyArray<{ readonly id: AiTask; readonly label: string }> = [
@@ -169,7 +171,13 @@ function AiProseContent({ text }: { readonly text: string }) {
   );
 }
 
-export function ReaderLookupPanelBody({ lookup }: { readonly lookup: ReaderLookupState }) {
+export function ReaderLookupPanelBody({
+  lookup,
+  themeVars,
+}: {
+  readonly lookup: ReaderLookupState;
+  readonly themeVars?: ReaderThemeCssProperties | undefined;
+}) {
   const [copied, setCopied] = useState(false);
 
   const hasSelection = lookup.selectedText !== null && lookup.selectedText.trim() !== "";
@@ -234,7 +242,7 @@ export function ReaderLookupPanelBody({ lookup }: { readonly lookup: ReaderLooku
                   key={task.id}
                   value={task.id}
                   disabled={lookup.loading}
-                  className="flex-1 rounded-[8px] px-2 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none data-[state=active]:ring-1 data-[state=active]:ring-inset data-[state=active]:ring-[var(--reader-accent-ring)] dark:data-[state=active]:bg-[var(--reader-accent-soft)]"
+                  className="flex-1 rounded-[8px] px-2 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)]"
                 >
                   {task.label}
                 </TabsTrigger>
@@ -262,7 +270,10 @@ export function ReaderLookupPanelBody({ lookup }: { readonly lookup: ReaderLooku
                 >
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]">
+                <SelectContent
+                  style={themeVars}
+                  className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+                >
                   {TRANSLATE_LANGUAGE_OPTIONS.map((opt) => (
                     <SelectItem key={opt.code} value={opt.code}>
                       {opt.label}
@@ -514,6 +525,7 @@ export function ReaderLookupSidebar({
   annotationsContent,
   reviewContent,
   className,
+  themeVars,
 }: ReaderLookupSidebarProps) {
   if (!open) {
     return null;
@@ -548,7 +560,7 @@ export function ReaderLookupSidebar({
           {showLookupTab && (
             <ToggleGroupItem
               value="lookup"
-              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
+              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
             >
               <Sparkles className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Lookup</span>
@@ -557,7 +569,7 @@ export function ReaderLookupSidebar({
           {showAnnotationsTab && (
             <ToggleGroupItem
               value="annotations"
-              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
+              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
             >
               <Highlighter className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Notes</span>
@@ -566,7 +578,7 @@ export function ReaderLookupSidebar({
           {showReviewTab && (
             <ToggleGroupItem
               value="review"
-              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
+              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
             >
               <Star className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Review</span>
@@ -588,7 +600,7 @@ export function ReaderLookupSidebar({
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {activeTab === "lookup" && lookup ? (
-          <ReaderLookupPanelBody lookup={lookup} />
+          <ReaderLookupPanelBody lookup={lookup} themeVars={themeVars} />
         ) : activeTab === "annotations" ? (
           annotationsContent
         ) : activeTab === "review" ? (

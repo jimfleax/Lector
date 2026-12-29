@@ -5,11 +5,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
+import type { ReaderThemeCssProperties } from "./reader-themes.js";
 import { READER_SHORTCUT_SPECS, type ReaderShortcutSpec } from "./useReaderShortcuts.js";
 
 export interface ReaderShortcutsDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly themeVars?: ReaderThemeCssProperties | undefined;
 }
 
 const SHORTCUT_GROUPS: ReadonlyArray<ReaderShortcutSpec["group"]> = [
@@ -55,10 +57,17 @@ export function ReaderShortcutsList() {
   );
 }
 
-export function ReaderShortcutsDialog({ open, onOpenChange }: ReaderShortcutsDialogProps) {
+export function ReaderShortcutsDialog({
+  open,
+  onOpenChange,
+  themeVars,
+}: ReaderShortcutsDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md border border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]">
+      <DialogContent
+        style={themeVars}
+        className="max-w-md border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+      >
         <DialogHeader>
           <DialogTitle className="font-display text-[var(--reader-ink)]">
             Keyboard shortcuts

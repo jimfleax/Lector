@@ -381,6 +381,10 @@ describe("reader chrome SSR rendering", () => {
     expect(epubBodyHtml).toContain('data-slot="tabs"');
     expect(epubBodyHtml).toContain('data-slot="tabs-list"');
     expect(epubBodyHtml).toContain('data-slot="tabs-trigger"');
+    expect(epubBodyHtml).toContain('data-reader-theme="warm-paper"');
+    expect(epubBodyHtml).toContain("--reader-surface:");
+    expect(epubBodyHtml).toContain("--reader-accent-soft:");
+    expect(epubBodyHtml).toContain("--reader-canvas:");
     expect(epubBodyHtml).toContain('role="tablist"');
     expect(epubBodyHtml).toContain('aria-label="Display setting sections"');
     expect(epubBodyHtml).toContain("data-[state=active]:bg-[var(--reader-accent-soft)]");

@@ -1931,6 +1931,7 @@ export function ReaderShell(props: ReaderShellProps) {
       fontsState={fonts}
       currentFontFamily={controller.presentation.fontFamily ?? fonts.selectedFont.family}
       onApplyFont={handleApplyFont}
+      themeVars={themeVars}
       triggerClassName="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:outline-[var(--reader-accent)]"
     />
   );
@@ -1951,7 +1952,8 @@ export function ReaderShell(props: ReaderShellProps) {
       <DropdownMenuContent
         align="end"
         sideOffset={8}
-        className="min-w-44 border border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+        style={themeVars}
+        className="min-w-44 border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
       >
         {controller.metricsIndex && (
           <DropdownMenuItem
@@ -2391,6 +2393,7 @@ export function ReaderShell(props: ReaderShellProps) {
               lookup={lookupSidebarState}
               annotationsContent={annotationsPanelNode}
               reviewContent={reviewPanelNode}
+              themeVars={themeVars}
             />
           </div>
         )}
@@ -2500,12 +2503,17 @@ export function ReaderShell(props: ReaderShellProps) {
                 lookup={lookupSidebarState}
                 annotationsContent={annotationsPanelNode}
                 reviewContent={reviewPanelNode}
+                themeVars={themeVars}
               />
             </SheetContent>
           </Sheet>
         )}
 
-      <ReaderShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <ReaderShortcutsDialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        themeVars={themeVars}
+      />
       <JumpToLocationDialog
         open={jumpDialogOpen}
         onOpenChange={setJumpDialogOpen}
@@ -2514,6 +2522,7 @@ export function ReaderShell(props: ReaderShellProps) {
         currentLocation={controller.positionMetrics?.location}
         currentPage={controller.positionMetrics?.page}
         onJump={(anchor) => void controller.goTo(anchor)}
+        themeVars={themeVars}
       />
     </section>
   );

@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
+import type { ReaderThemeCssProperties } from "./reader-themes.js";
 
 export interface ResolveJumpTargetInput {
   readonly format: BookFormat;
@@ -127,6 +128,7 @@ export interface JumpToLocationDialogProps {
   readonly currentPage?: number | undefined;
   readonly textLength?: number | undefined;
   readonly onJump: (anchor: ReaderAnchor) => void;
+  readonly themeVars?: ReaderThemeCssProperties | undefined;
 }
 
 export function JumpToLocationDialog({
@@ -138,6 +140,7 @@ export function JumpToLocationDialog({
   currentPage,
   textLength,
   onJump,
+  themeVars,
 }: JumpToLocationDialogProps) {
   const isPdf = format === "pdf";
   const maxValue = isPdf ? (metricsIndex?.totalPages ?? 1) : (metricsIndex?.totalLocations ?? 1);
@@ -180,7 +183,10 @@ export function JumpToLocationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm border border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]">
+      <DialogContent
+        style={themeVars}
+        className="max-w-sm border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+      >
         <DialogHeader>
           <DialogTitle className="font-display text-[var(--reader-ink)]">
             Go to {isPdf ? "page" : "location"}

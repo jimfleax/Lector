@@ -37,6 +37,7 @@ import {
   READER_THEMES,
   READER_THEME_IDS,
   type ReaderThemeId,
+  getReaderThemeCssVars,
   resolveReaderTheme,
 } from "./reader-themes.js";
 import { deriveControlVisibility } from "./useReaderController.js";
@@ -144,6 +145,7 @@ export function ReaderDisplayPanelBody({
 }: ReaderDisplayPanelBodyProps) {
   const controls = deriveControlVisibility(capabilities);
   const activePalette = resolveReaderTheme(theme, prefersDark);
+  const themeVars = getReaderThemeCssVars(theme, prefersDark);
   const layout: ReaderLayoutMode = presentation.layout ?? "paginated";
   const columnCount: ReaderColumnCount = presentation.columnCount ?? 2;
   const effectiveColumnCount = getEffectiveColumnCount(layout, columnCount);
@@ -175,7 +177,12 @@ export function ReaderDisplayPanelBody({
     availableProgressMetrics.length > 0;
 
   return (
-    <Tabs defaultValue={resolvedDefaultTab} className="gap-4 font-sans text-[var(--reader-ink)]">
+    <Tabs
+      defaultValue={resolvedDefaultTab}
+      data-reader-theme={activePalette.id}
+      style={themeVars}
+      className="gap-4 font-sans text-[var(--reader-ink)]"
+    >
       <TabsList
         aria-label="Display setting sections"
         className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
@@ -222,8 +229,8 @@ export function ReaderDisplayPanelBody({
                     className={cn(
                       "flex h-auto w-full items-center justify-start gap-2 rounded-[10px] border-0 p-2 text-left transition-colors focus-visible:outline-[var(--reader-accent)]",
                       isSelected
-                        ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
-                        : "bg-[var(--reader-surface)]/70 text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]",
+                        ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] hover:bg-[var(--reader-accent-soft)] hover:text-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
+                        : "bg-[var(--reader-surface)]/70 text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]",
                     )}
                   >
                     <span
@@ -375,7 +382,11 @@ export function ReaderDisplayPanelBody({
                     {ZOOM_OPTIONS.find((option) => option.value === zoomValue)?.label ?? zoomValue}
                   </SelectValue>
                 </SelectTrigger>
-                <SelectContent className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]">
+                <SelectContent
+                  data-reader-theme={activePalette.id}
+                  style={themeVars}
+                  className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+                >
                   {ZOOM_OPTIONS.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {option.label}
@@ -658,6 +669,8 @@ export function ReaderDisplayPopover({
   className,
   ...bodyProps
 }: ReaderDisplayPopoverProps) {
+  const activePalette = resolveReaderTheme(bodyProps.theme, bodyProps.prefersDark);
+  const themeVars = getReaderThemeCssVars(bodyProps.theme, bodyProps.prefersDark);
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
@@ -677,7 +690,9 @@ export function ReaderDisplayPopover({
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-[336px] max-w-[calc(100vw-2rem)] border border-[var(--reader-border)] bg-[var(--reader-canvas)] p-4 text-[var(--reader-ink)] shadow-lg"
+        data-reader-theme={activePalette.id}
+        style={themeVars}
+        className="w-[336px] max-w-[calc(100vw-2rem)] border-[var(--reader-border)] bg-[var(--reader-canvas)] p-4 text-[var(--reader-ink)] shadow-lg"
       >
         <ReaderDisplayPanelBody {...bodyProps} />
       </PopoverContent>

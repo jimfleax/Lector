@@ -249,18 +249,20 @@
   color: var(--ns-accent);
 }
 
-.lector-popover-surface {
-  background-color: var(--popover);
-  border: 1px solid var(--border);
-  box-shadow:
-    0 10px 32px rgba(15, 23, 42, 0.09),
-    0 2px 6px rgba(15, 23, 42, 0.04);
-}
+@layer components {
+  .lector-popover-surface {
+    background-color: var(--popover);
+    border: 1px solid var(--border);
+    box-shadow:
+      0 10px 32px rgba(15, 23, 42, 0.09),
+      0 2px 6px rgba(15, 23, 42, 0.04);
+  }
 
-.dark .lector-popover-surface {
-  box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.48),
-    0 2px 8px rgba(0, 0, 0, 0.3);
+  .dark .lector-popover-surface {
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.48),
+      0 2px 8px rgba(0, 0, 0, 0.3);
+  }
 }
 
 .lector-reader-shell {
