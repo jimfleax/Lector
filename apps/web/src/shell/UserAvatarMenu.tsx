@@ -49,7 +49,7 @@ export function UserAvatarMenu({
         <button
           type="button"
           aria-label="Account menu"
-          className="inline-flex size-9 shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+          className="touch-hit inline-flex size-9 shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
         >
           <Avatar className="size-8">
             {avatarUrl && (

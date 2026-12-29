@@ -796,8 +796,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       <div
         className={
           isReading
-            ? "flex h-svh w-full flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
-            : "flex min-h-svh w-full flex-col bg-[var(--background)] text-[var(--foreground)]"
+            ? "flex h-dvh w-full flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
+            : "flex min-h-dvh w-full flex-col bg-[var(--background)] text-[var(--foreground)]"
         }
       >
         {!isReaderModeFullBleed && (
@@ -893,9 +893,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                  className={
-                    isReading ? "flex min-h-0 flex-1 flex-col" : "flex flex-1 flex-col"
-                  }
+                  className={isReading ? "flex min-h-0 flex-1 flex-col" : "flex flex-1 flex-col"}
                 >
                   {activeBook ? (
                     <ReaderShell
@@ -1656,12 +1654,12 @@ function AppInner({
               onSignOut={handleSignOut}
             />
           ) : showAuthStage ? (
-            <div className="lector-split-shell grid min-h-svh w-full grid-cols-1 lg:grid-cols-2">
+            <div className="lector-split-shell grid min-h-dvh w-full grid-cols-1 lg:grid-cols-2">
               <motion.main
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                className="relative box-border flex min-h-svh w-full flex-col px-6 py-6 sm:px-10 sm:py-8"
+                className="relative box-border flex min-h-dvh w-full flex-col px-6 py-6 sm:px-10 sm:py-8"
               >
                 <header className="lector-split-wordmark">
                   <h1>Lector</h1>
@@ -1713,16 +1711,17 @@ function AppInner({
               </motion.main>
               <aside
                 aria-hidden="true"
-                className="hidden box-border lg:block lg:h-svh lg:p-4 lg:pl-0"
+                className="hidden box-border lg:block lg:h-dvh lg:p-4 lg:pl-0"
               >
                 <ReadingVideoPanel />
               </aside>
             </div>
           ) : showDriveCheck ? (
             <div
+              role="status"
               aria-label="Checking Google Drive connection"
               aria-busy="true"
-              className="flex min-h-svh w-full flex-col bg-[var(--background)] px-5 py-6 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]"
+              className="flex min-h-dvh w-full flex-col bg-[var(--background)] px-5 py-6 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]"
             >
               <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
                 <span className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[var(--ns-accent)]">

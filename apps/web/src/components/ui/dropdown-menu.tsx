@@ -44,7 +44,7 @@ function DropdownMenuItem({
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       className={cn(
-        "relative flex cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
+        "relative flex cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 py-2 pointer-coarse:py-2.5 text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
         "data-[highlighted]:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
@@ -68,7 +68,7 @@ function DropdownMenuRadioItem({
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
       className={cn(
-        "relative flex cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2.5 py-1.5 text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
+        "relative flex cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2.5 py-1.5 pointer-coarse:py-2.5 text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
         "data-[highlighted]:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
