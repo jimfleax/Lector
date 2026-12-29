@@ -15,11 +15,83 @@ interface WikisourceSearchHit {
   readonly snippet?: string;
 }
 
+function isAsciiWhitespace(ch: string): boolean {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
+}
+
+function startsWithScriptTagName(rawName: string): boolean {
+  const lower = rawName.toLowerCase();
+  if (!lower.startsWith("script")) return false;
+  if (lower.length === 6) return true;
+  const next = lower[6] ?? "";
+  return isAsciiWhitespace(next) || next === "/";
+}
+
+function isOpeningScriptTag(tagContent: string): boolean {
+  return startsWithScriptTagName(tagContent.trimStart());
+}
+
+function isClosingScriptTag(tagContent: string): boolean {
+  const trimmed = tagContent.trimStart();
+  if (!trimmed.startsWith("/")) return false;
+  return startsWithScriptTagName(trimmed.slice(1).trimStart());
+}
+
 function stripHtmlTags(raw: string): string {
-  return raw
-    .replace(/<[^>]+>/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const out: string[] = [];
+  let textStart = 0;
+  let tagDepth = 0;
+  let inScript = false;
+  let currentTag = "";
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i] ?? "";
+    if (ch === "<") {
+      if (inScript) {
+        tagDepth = 1;
+        currentTag = "";
+      } else {
+        if (tagDepth === 0 && i > textStart) {
+          out.push(raw.slice(textStart, i));
+        }
+        tagDepth += 1;
+        if (tagDepth === 1) {
+          currentTag = "";
+        }
+      }
+      continue;
+    }
+
+    if (tagDepth > 0) {
+      if (ch === ">") {
+        tagDepth -= 1;
+        if (tagDepth === 0) {
+          if (inScript) {
+            if (isClosingScriptTag(currentTag)) {
+              inScript = false;
+            }
+          } else if (isOpeningScriptTag(currentTag)) {
+            inScript = true;
+          }
+          currentTag = "";
+          textStart = i + 1;
+        }
+      } else if (tagDepth === 1 && currentTag.length < 16) {
+        if (
+          !(currentTag.length === 0 && isAsciiWhitespace(ch)) &&
+          !(currentTag === "/" && isAsciiWhitespace(ch))
+        ) {
+          currentTag += ch;
+        }
+      }
+    }
+  }
+
+  if (!inScript && tagDepth === 0 && textStart < raw.length) {
+    out.push(raw.slice(textStart));
+  }
+
+  return out.join("").replace(/\s+/g, " ").trim();
 }
 
 function buildExportUrl(lang: string, pageTitle: string, format: "epub" | "pdf" | "txt"): string {

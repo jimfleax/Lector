@@ -276,7 +276,7 @@ function normalizeMatchLanguage(value: string | undefined): string | null {
 }
 
 function normalizeMatchTitle(title: string): string {
-  return normalizeCatalogTitle(title.replace(/\s*&\s*/g, " and "));
+  return normalizeCatalogTitle(title.replaceAll("&", " and "));
 }
 
 function extractValidAuthorSurnames(authors: readonly string[]): string[] {

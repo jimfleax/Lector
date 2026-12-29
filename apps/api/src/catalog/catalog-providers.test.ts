@@ -395,6 +395,72 @@ describe("wikisource adapter", () => {
     expect(epubAsset?.requiresGeneration).toBe(true);
     expect(epubAsset?.downloadUrl).toContain("https://ws-export.wmcloud.org/");
     expect(epubAsset?.downloadUrl).toContain("lang=en");
+    expect(results[0]?.description).toBe("Poetry collection");
+  });
+
+  it("strips nested script tags, whitespace/case variants, and unclosed tags from snippets", async () => {
+    const fetcher = createSafeOutboundFetcher({
+      dnsLookup: PUBLIC_DNS,
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        jsonResponse({
+          query: {
+            search: [
+              {
+                pageid: 1,
+                title: "Nested Script",
+                snippet: "Before <scr<script>ipt>alert(1)</script > After",
+              },
+              {
+                pageid: 2,
+                title: "Cased Script",
+                snippet:
+                  'Safe <SCRIPT type="text/javascript">if (a < b) { evil(); }</ScRiPt\t\n> Text',
+              },
+              {
+                pageid: 3,
+                title: "Unclosed Script",
+                snippet: "Prefix <scr<script>ipt>alert(1)",
+              },
+              {
+                pageid: 4,
+                title: "Scripture Tag",
+                snippet: "<scripture>Sacred <b>verse</b></scripture>",
+              },
+              {
+                pageid: 5,
+                title: "Normal Snippet",
+                snippet: '<span class="searchmatch">Tagore</span>   wrote  <b>Gitanjali</b>',
+              },
+              {
+                pageid: 6,
+                title: "Whitespace Script",
+                snippet: "Lead <   script/src=x>alert(1)</   script   > Tail",
+              },
+            ],
+          },
+        }),
+      ),
+    });
+
+    const adapter = createWikisourceAdapter({ fetcher });
+    const results = await adapter.search({
+      query: "test",
+      language: "en",
+      verifiedAt: FIXED_TIME,
+    });
+
+    expect(results.map((r) => r.description)).toEqual([
+      "Before After",
+      "Safe Text",
+      "Prefix",
+      "Sacred verse",
+      "Tagore wrote Gitanjali",
+      "Lead Tail",
+    ]);
+    for (const entry of results) {
+      expect(entry.description ?? "").not.toMatch(/<\/?script/i);
+      expect(entry.description ?? "").not.toContain("<");
+    }
   });
 });
 
