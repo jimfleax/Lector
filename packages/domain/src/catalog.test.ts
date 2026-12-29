@@ -6,9 +6,11 @@ import {
   CATALOG_SOURCES,
   ENABLED_CATALOG_FORMATS,
   computeCatalogDedupeKey,
+  createLibraryBookMatcher,
   isAllowedCatalogHost,
   isFormatEnabled,
   isPublicCatalogLicense,
+  matchCatalogBookInLibrary,
   normalizeCatalogTitle,
 } from "./catalog.js";
 
@@ -118,5 +120,259 @@ describe("normalizeCatalogTitle and computeCatalogDedupeKey", () => {
     const key2 = computeCatalogDedupeKey("Book A (2nd Ed)", "Doe, Jane", "en", "9780141439518");
     expect(key).toBe("isbn:9780141439518");
     expect(key).toBe(key2);
+  });
+});
+
+describe("createLibraryBookMatcher / matchCatalogBookInLibrary", () => {
+  const baseCatalog = {
+    catalogId: "cat_gutenberg_1342",
+    source: "gutenberg",
+    externalId: "1342",
+    title: "Pride and Prejudice",
+    authors: ["Jane Austen"],
+    languages: ["en"],
+  };
+
+  it("matches exact catalogProvenance.catalogId and ignores soft-deleted books", () => {
+    const books = [
+      {
+        publicId: "book-deleted",
+        title: "Pride and Prejudice",
+        authors: ["Jane Austen"],
+        language: "en",
+        deletedAt: new Date("2026-12-28T00:00:00.000Z"),
+        catalogProvenance: {
+          catalogId: "cat_gutenberg_1342",
+          source: "gutenberg",
+          externalId: "1342",
+        },
+      },
+      {
+        publicId: "book-active",
+        title: "Different Stored Title",
+        authors: ["Jane Austen"],
+        language: "en",
+        deletedAt: null,
+        catalogProvenance: {
+          catalogId: "cat_gutenberg_1342",
+          source: "gutenberg",
+          externalId: "1342",
+        },
+      },
+    ];
+
+    expect(matchCatalogBookInLibrary(baseCatalog, books)).toEqual({
+      publicId: "book-active",
+      reason: "catalog_id",
+    });
+
+    const deletedBook = books[0];
+    if (!deletedBook) {
+      throw new Error("Expected deleted book fixture");
+    }
+    expect(matchCatalogBookInLibrary(baseCatalog, [deletedBook])).toBeNull();
+  });
+
+  it("matches owned book via alternateSources[].catalogId", () => {
+    const matcher = createLibraryBookMatcher([
+      {
+        publicId: "book-ol",
+        title: "Pride and Prejudice",
+        authors: ["Austen, Jane"],
+        language: "en",
+        catalogProvenance: {
+          catalogId: "cat_openlibrary_ia_OL66554W",
+          source: "openlibrary_ia",
+          externalId: "prideprejudice00aust",
+        },
+      },
+    ]);
+
+    expect(
+      matcher.match({
+        ...baseCatalog,
+        alternateSources: [{ catalogId: "cat_openlibrary_ia_OL66554W", source: "openlibrary_ia" }],
+      }),
+    ).toEqual({
+      publicId: "book-ol",
+      reason: "alternate_source",
+    });
+  });
+
+  it("matches owned book via (source, externalId) when catalogId format differs", () => {
+    const matcher = createLibraryBookMatcher([
+      {
+        publicId: "book-pg",
+        title: "Some Title",
+        authors: ["Jane Austen"],
+        catalogProvenance: {
+          catalogId: "pg-1342",
+          source: "gutenberg",
+          externalId: "1342",
+        },
+      },
+    ]);
+
+    expect(matcher.match(baseCatalog)).toEqual({
+      publicId: "book-pg",
+      reason: "source_external_id",
+    });
+  });
+
+  it("matches uploaded/Drive/pre-fix books via normalized title, author surname, and language", () => {
+    const matcher = createLibraryBookMatcher([
+      {
+        publicId: "book-upload",
+        title: "Pride and Prejudice: Annotated Edition",
+        authors: ["Austen, Jane"],
+        language: "en-US",
+      },
+      {
+        publicId: "book-no-lang",
+        title: "Moby-Dick; or, The Whale",
+        authors: ["Herman Melville"],
+      },
+    ]);
+
+    expect(
+      matcher.match({
+        catalogId: "cat_openlibrary_ia_OL1",
+        source: "openlibrary_ia",
+        externalId: "prideprej",
+        title: "Pride & Prejudice",
+        authors: ["Jane Austen"],
+        languages: ["eng"],
+      }),
+    ).toEqual({
+      publicId: "book-upload",
+      reason: "metadata",
+    });
+
+    expect(
+      matcher.match({
+        catalogId: "cat_gutenberg_2701",
+        source: "gutenberg",
+        externalId: "2701",
+        title: "Moby-Dick; or, The Whale",
+        authors: ["Melville, Herman"],
+        languages: ["en"],
+      }),
+    ).toEqual({
+      publicId: "book-no-lang",
+      reason: "metadata",
+    });
+  });
+
+  it("rejects false positives from different language, different author, or placeholder authors", () => {
+    const matcher = createLibraryBookMatcher([
+      {
+        publicId: "book-fr",
+        title: "Pride and Prejudice",
+        authors: ["Jane Austen"],
+        language: "fr",
+      },
+      {
+        publicId: "book-other-author",
+        title: "Poems",
+        authors: ["Emily Dickinson"],
+        language: "en",
+      },
+      {
+        publicId: "book-unknown-author",
+        title: "Essays",
+        authors: ["Unknown"],
+        language: "en",
+      },
+      {
+        publicId: "book-wiki-author",
+        title: "The Tempest",
+        authors: ["Wikisource Contributors"],
+        language: "en",
+      },
+    ]);
+
+    // Language mismatch
+    expect(matcher.match(baseCatalog)).toBeNull();
+
+    // Same title, different author
+    expect(
+      matcher.match({
+        catalogId: "cat_gutenberg_2",
+        source: "gutenberg",
+        externalId: "2",
+        title: "Poems",
+        authors: ["Edgar Allan Poe"],
+        languages: ["en"],
+      }),
+    ).toBeNull();
+
+    // Placeholder author must never metadata-match
+    expect(
+      matcher.match({
+        catalogId: "cat_gutenberg_3",
+        source: "gutenberg",
+        externalId: "3",
+        title: "Essays",
+        authors: ["Unknown"],
+        languages: ["en"],
+      }),
+    ).toBeNull();
+
+    expect(
+      matcher.match({
+        catalogId: "cat_wikisource_en_4",
+        source: "wikisource",
+        externalId: "en:4",
+        title: "The Tempest",
+        authors: ["Wikisource Contributors"],
+        languages: ["en"],
+      }),
+    ).toBeNull();
+  });
+
+  it("prefers exact catalog_id match over metadata match when both exist", () => {
+    const matcher = createLibraryBookMatcher([
+      {
+        publicId: "book-meta",
+        title: "Pride and Prejudice",
+        authors: ["Jane Austen"],
+        language: "en",
+      },
+      {
+        publicId: "book-exact",
+        title: "Pride and Prejudice",
+        authors: ["Jane Austen"],
+        language: "en",
+        catalogProvenance: {
+          catalogId: "cat_gutenberg_1342",
+          source: "gutenberg",
+          externalId: "1342",
+        },
+      },
+    ]);
+
+    expect(matcher.match(baseCatalog)).toEqual({
+      publicId: "book-exact",
+      reason: "catalog_id",
+    });
+  });
+
+  it("ignores string deletedAt values on DTO records", () => {
+    const matcher = createLibraryBookMatcher([
+      {
+        publicId: "book-deleted-dto",
+        title: "Pride and Prejudice",
+        authors: ["Jane Austen"],
+        language: "en",
+        deletedAt: "2026-12-28T00:00:00.000Z",
+        catalogProvenance: {
+          catalogId: "cat_gutenberg_1342",
+          source: "gutenberg",
+          externalId: "1342",
+        },
+      },
+    ]);
+
+    expect(matcher.match(baseCatalog)).toBeNull();
   });
 });

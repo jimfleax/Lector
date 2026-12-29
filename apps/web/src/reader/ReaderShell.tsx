@@ -473,18 +473,22 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const trackerRef = useRef<ActivityTracker | null>(null);
   const lastPdfPageRef = useRef<number | null>(null);
+  const [timerPausedForIdle, setTimerPausedForIdle] = useState(false);
   const onActivityFlushedRef = useRef(onActivityFlushed);
   onActivityFlushedRef.current = onActivityFlushed;
 
   useEffect(() => {
     if (!activityApi) {
       trackerRef.current = null;
+      setTimerPausedForIdle(false);
       return;
     }
+    setTimerPausedForIdle(false);
     const tracker = new ActivityTracker({
       api: activityApi,
       bookId: book.publicId,
       source: "web",
+      onIdleStateChange: setTimerPausedForIdle,
     });
     trackerRef.current = tracker;
     lastPdfPageRef.current = null;
@@ -505,7 +509,7 @@ export function ReaderShell(props: ReaderShellProps) {
         return;
       }
       lastInteractionMs = nowMs;
-      tracker.recordEvent();
+      tracker.recordEvent(undefined, undefined, { isNavigation: false });
     };
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -552,9 +556,9 @@ export function ReaderShell(props: ReaderShellProps) {
         }
         lastPdfPageRef.current = currentPage;
       }
-      tracker.recordEvent(event.locator.progression, pagesDelta);
+      tracker.recordEvent(event.locator.progression, pagesDelta, { isNavigation: true });
     } else if (event.type === "selectionchange" && event.selection !== null) {
-      tracker.recordEvent(event.selection.locator.progression);
+      tracker.recordEvent(event.selection.locator.progression, undefined, { isNavigation: false });
     }
   }, []);
 
@@ -2408,6 +2412,7 @@ export function ReaderShell(props: ReaderShellProps) {
             onCycleMetric={
               availableProgressMetrics.length > 1 ? handleCycleProgressMetric : undefined
             }
+            pausedForIdle={timerPausedForIdle}
             showPagination={controller.controls.showPagination && !controller.missingFile}
             onPrevPage={() => void controller.stepPage(-1)}
             onNextPage={() => void controller.stepPage(1)}

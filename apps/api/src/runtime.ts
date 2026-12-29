@@ -103,6 +103,7 @@ import {
   VocabularyEntryModel,
   connectDatabase,
   findBookByOwnerAndCatalogId,
+  listOwnedBooksForMatching,
   listOwnedCatalogIds,
   pingDatabase,
   purgeUserAiPrivateCache,
@@ -738,6 +739,7 @@ function createMongoCatalogBookLookupPort(): CatalogBookLookupPort {
     findByOwnerAndCatalogId: (ownerId, catalogId) =>
       findBookByOwnerAndCatalogId(ownerId, catalogId),
     listOwnedCatalogIds: (ownerId) => listOwnedCatalogIds(ownerId),
+    listOwnedBooksForMatching: (ownerId) => listOwnedBooksForMatching(ownerId),
   };
 }
 

@@ -192,6 +192,22 @@ export class MongoBookRepository implements BookRepository {
       }
       payload.cover = cover;
     }
+    if (book.sourceType !== undefined) {
+      payload.sourceType = book.sourceType;
+    }
+    if (book.catalogProvenance !== undefined) {
+      payload.catalogProvenance = {
+        catalogId: book.catalogProvenance.catalogId,
+        source: book.catalogProvenance.source,
+        externalId: book.catalogProvenance.externalId,
+        assetId: book.catalogProvenance.assetId,
+        licenseStatus: book.catalogProvenance.licenseStatus,
+        attributionUrl: book.catalogProvenance.attributionUrl,
+        originalFilename: book.catalogProvenance.originalFilename,
+        sha256: book.catalogProvenance.sha256,
+        importedAt: book.catalogProvenance.importedAt,
+      };
+    }
 
     try {
       const created = await BookModel.create(payload);

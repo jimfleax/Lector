@@ -30,7 +30,7 @@ import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
 import { ReadingVideoPanel } from "./auth/ReadingVideoPanel.js";
 import { type CatalogApiClient, createCatalogApiClient } from "./catalog/catalog-api.js";
-import { useCatalog } from "./catalog/useCatalog.js";
+import { reconcileCatalogBooksWithLibrary, useCatalog } from "./catalog/useCatalog.js";
 import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
@@ -331,8 +331,10 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     [driveConnected, transfers],
   );
 
+  const unmarkCatalogBookRef = useRef<(bookId: string) => void>(() => {});
   const handleBookDeletedCleanup = useCallback((bookId: string) => {
     removeCoverRef.current(bookId);
+    unmarkCatalogBookRef.current(bookId);
   }, []);
 
   const library = useLibrary({
@@ -376,7 +378,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       }
     },
   });
-  const catalogSuggestions =
+  unmarkCatalogBookRef.current = catalog.unmarkLibraryBook;
+  const rawCatalogSuggestions =
     catalog.suggestions.length > 0 ? catalog.suggestions : initialCatalogSuggestions;
   const libraryLoadStartedRef = useRef(false);
   useEffect(() => {
@@ -465,6 +468,24 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   }, [activeBook, readerModeActive]);
 
   const homeBooks = library.books.length > 0 ? library.books : (initialBooks ?? []);
+  const libraryComplete =
+    (autoLoadLibrary
+      ? libraryLoadStartedRef.current && !library.loading
+      : initialBooks !== undefined) && !library.hasMoreBooks;
+  const catalogSuggestions = useMemo(
+    () =>
+      reconcileCatalogBooksWithLibrary(rawCatalogSuggestions, homeBooks, {
+        libraryComplete,
+      }),
+    [homeBooks, libraryComplete, rawCatalogSuggestions],
+  );
+  const catalogSearchResults = useMemo(
+    () =>
+      reconcileCatalogBooksWithLibrary(catalog.searchResults, homeBooks, {
+        libraryComplete,
+      }),
+    [catalog.searchResults, homeBooks, libraryComplete],
+  );
   const { bookProgressById, lastReadBook, lastReadProgress } = useProgressSync({
     accountId,
     books: homeBooks,
@@ -1045,7 +1066,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         selectedInterestIds={selectedInterestIds}
                         suggestions={suggestions}
                         catalogSuggestions={catalogSuggestions}
-                        catalogSearchResults={catalog.searchResults}
+                        catalogSearchResults={catalogSearchResults}
                         sourcesStatus={catalog.sourcesStatus}
                         loading={discoverLoading}
                         loadingCatalog={discoverLoading || catalog.loadingSuggestions}

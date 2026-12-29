@@ -14,6 +14,7 @@ import { CatalogSuggestions } from "./CatalogSuggestions.js";
 import { CatalogApiError, createCatalogApiClient } from "./catalog-api.js";
 import {
   formatCatalogSourcesStatus,
+  reconcileCatalogBooksWithLibrary,
   runCatalogImportPipeline,
   selectBestCatalogAsset,
   toSafeCatalogErrorMessage,
@@ -497,6 +498,7 @@ describe("CatalogBookCard", () => {
     expect(html).toContain("Generated on demand");
     expect(html).toContain("CC BY 4.0");
     expect(html).toContain("In library");
+    expect(html).not.toContain("Add to library");
     expect(html).toContain('role="combobox"');
     expect(html).toContain('data-slot="select-trigger"');
     expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
@@ -521,6 +523,7 @@ describe("CatalogBookCard", () => {
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("Public Domain (US)");
     expect(html).toContain("Add to library");
+    expect(html).not.toContain("In library");
 
     const noCoverHtml = renderToStaticMarkup(
       createElement(CatalogBookCard, {
@@ -576,5 +579,90 @@ describe("CatalogSuggestions & CatalogSearchPanel", () => {
     expect(html).toContain('data-slot="checkbox"');
     expect(html).toContain('role="checkbox"');
     expect(html).toContain("Pride and Prejudice");
+  });
+});
+
+describe("reconcileCatalogBooksWithLibrary", () => {
+  const baseLibraryBook: BookRecord = {
+    publicId: BOOK_ID,
+    ownerId: "33333333-3333-4333-8333-333333333333",
+    title: "Pride and Prejudice: Annotated",
+    authors: ["Austen, Jane"],
+    language: "en-US",
+    format: "epub",
+    sources: [{ kind: "web_upload", importedAt: ISO_NOW }],
+    status: "want_to_read",
+    createdAt: ISO_NOW,
+    updatedAt: ISO_NOW,
+    schemaVersion: 1,
+  };
+
+  it("marks matched catalog books alreadyInLibrary with libraryBookPublicId via provenance or metadata", () => {
+    const items: CatalogBookDto[] = [
+      makeCatalogBook({ catalogId: "cat_gutenberg_1342", alreadyInLibrary: false }),
+      makeCatalogBook({
+        catalogId: "cat_gutenberg_2701",
+        externalId: "2701",
+        title: "Moby-Dick",
+        authors: ["Herman Melville"],
+        alreadyInLibrary: false,
+      }),
+    ];
+
+    const reconciled = reconcileCatalogBooksWithLibrary(items, [baseLibraryBook]);
+    expect(reconciled[0]?.alreadyInLibrary).toBe(true);
+    expect(reconciled[0]?.libraryBookPublicId).toBe(BOOK_ID);
+    expect(reconciled[1]?.alreadyInLibrary).toBe(false);
+    expect(reconciled[1]?.libraryBookPublicId).toBeUndefined();
+
+    const firstReconciled = reconciled[0];
+    if (!firstReconciled) {
+      throw new Error("Expected reconciled catalog book");
+    }
+    const html = renderToStaticMarkup(
+      createElement(CatalogBookCard, {
+        book: firstReconciled,
+        onAddToLibrary: () => undefined,
+      }),
+    );
+    expect(html).toContain("In library");
+    expect(html).not.toContain("Add to library");
+  });
+
+  it("reverts stale alreadyInLibrary only when libraryComplete is true", () => {
+    const items: CatalogBookDto[] = [
+      makeCatalogBook({
+        catalogId: "cat_gutenberg_2701",
+        externalId: "2701",
+        title: "Moby-Dick",
+        authors: ["Herman Melville"],
+        alreadyInLibrary: true,
+        libraryBookPublicId: BOOK_ID,
+      }),
+    ];
+
+    const incomplete = reconcileCatalogBooksWithLibrary(items, [], { libraryComplete: false });
+    expect(incomplete).toBe(items);
+    expect(incomplete[0]?.alreadyInLibrary).toBe(true);
+    expect(incomplete[0]?.libraryBookPublicId).toBe(BOOK_ID);
+
+    const complete = reconcileCatalogBooksWithLibrary(items, [], { libraryComplete: true });
+    expect(complete[0]?.alreadyInLibrary).toBe(false);
+    expect(complete[0]?.libraryBookPublicId).toBeUndefined();
+  });
+
+  it("returns the original array reference when no item state changes", () => {
+    const items: CatalogBookDto[] = [
+      makeCatalogBook({
+        catalogId: "cat_gutenberg_1342",
+        alreadyInLibrary: true,
+        libraryBookPublicId: BOOK_ID,
+      }),
+    ];
+
+    const reconciled = reconcileCatalogBooksWithLibrary(items, [baseLibraryBook], {
+      libraryComplete: true,
+    });
+    expect(reconciled).toBe(items);
   });
 });

@@ -288,6 +288,18 @@ describe("reader chrome SSR rendering", () => {
     expect(html).toContain('aria-live="polite"');
   });
 
+  it("renders a subtle Paused indicator in ReaderBottomBar when reading timer auto-pauses for idle", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReaderBottomBar, {
+        progress: 0.426,
+        pausedForIdle: true,
+      }),
+    );
+
+    expect(html).toContain("Paused");
+    expect(html).toContain('data-slot="reader-idle-indicator"');
+  });
+
   it("renders Progress display selector and reading speed reset control in ReaderDisplayPanelBody", () => {
     const html = renderToStaticMarkup(
       createElement(ReaderDisplayPanelBody, {
@@ -367,8 +379,12 @@ describe("reader chrome SSR rendering", () => {
       }),
     );
     expect(epubBodyHtml).toContain('data-slot="tabs"');
+    expect(epubBodyHtml).toContain('data-slot="tabs-list"');
+    expect(epubBodyHtml).toContain('data-slot="tabs-trigger"');
     expect(epubBodyHtml).toContain('role="tablist"');
     expect(epubBodyHtml).toContain('aria-label="Display setting sections"');
+    expect(epubBodyHtml).toContain("data-[state=active]:bg-[var(--reader-accent-soft)]");
+    expect(epubBodyHtml).toContain("data-[state=active]:text-[var(--reader-accent)]");
     expect(epubBodyHtml).toContain(">Theme<");
     expect(epubBodyHtml).toContain(">Text<");
     expect(epubBodyHtml).toContain(">Controls<");
@@ -417,7 +433,9 @@ describe("reader chrome SSR rendering", () => {
     expect(epubBodyHtml).toContain('aria-label="One column"');
     expect(epubBodyHtml).toContain('aria-label="Two columns"');
     expect(epubBodyHtml).toContain("bg-[var(--reader-accent-soft)]");
-    expect(epubBodyHtml).toContain("ring-[var(--reader-accent-ring)]");
+    expect(epubBodyHtml).toContain("bg-[var(--reader-surface)]/70");
+    expect(epubBodyHtml).not.toContain("ring-[var(--reader-accent-ring)]");
+    expect(epubBodyHtml).not.toContain("border-[var(--reader-accent)]");
     expect(epubBodyHtml).not.toContain('aria-label="Zoom"');
     expect(epubBodyHtml).toContain("Pin top bar");
     expect(epubBodyHtml).toContain("Pin bottom bar");

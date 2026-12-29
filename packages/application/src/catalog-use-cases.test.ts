@@ -190,6 +190,22 @@ function makeInMemoryDeps(initialEntries: readonly CatalogEntry[] = []) {
       }
       return ids;
     }),
+    listOwnedBooksForMatching: vi.fn(async (ownerId: string) => {
+      const candidates = [];
+      for (const book of books.values()) {
+        if (book.ownerId === ownerId && book.deletedAt == null) {
+          candidates.push({
+            publicId: book.publicId,
+            title: book.title,
+            authors: book.authors,
+            language: book.language,
+            deletedAt: book.deletedAt,
+            catalogProvenance: book.catalogProvenance,
+          });
+        }
+      }
+      return candidates;
+    }),
   };
 
   const receiptsPort: CatalogImportReceiptPort = {
@@ -346,6 +362,42 @@ describe("getSuggestedCatalogBooks", () => {
       statusCode: 400,
     });
   });
+
+  it("matches library books by metadata and exposes libraryBookPublicId when excludeInLibrary is false", async () => {
+    const entry = makeEntry({
+      catalogId: "cat_gutenberg_1342",
+      title: "Pride and Prejudice",
+      authors: ["Jane Austen"],
+      languages: ["en"],
+    });
+    const env = makeInMemoryDeps([entry]);
+    env.books.set("uploaded-book-id", {
+      publicId: "uploaded-book-id",
+      ownerId: "user-1",
+      title: "Pride and Prejudice: Annotated",
+      authors: ["Austen, Jane"],
+      language: "en-US",
+      format: "epub",
+      sources: [{ kind: "web_upload", importedAt: NOW }],
+      status: "want_to_read",
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: null,
+      schemaVersion: 1,
+    });
+
+    const excluded = await getSuggestedCatalogBooks(env.deps, "user-1", {
+      excludeInLibrary: true,
+    });
+    expect(excluded.items).toHaveLength(0);
+
+    const included = await getSuggestedCatalogBooks(env.deps, "user-1", {
+      excludeInLibrary: false,
+    });
+    expect(included.items).toHaveLength(1);
+    expect(included.items[0]?.alreadyInLibrary).toBe(true);
+    expect(included.items[0]?.libraryBookPublicId).toBe("uploaded-book-id");
+  });
 });
 
 describe("searchCatalogBooks", () => {
@@ -427,6 +479,73 @@ describe("searchCatalogBooks", () => {
     ]);
     const doabStatus = result.sourcesStatus.find((s) => s.source === "doab");
     expect(doabStatus).toMatchObject({ status: "rate_limited", itemCount: 0, retryAfterSec: 30 });
+  });
+
+  it("marks search results (fresh and cached) alreadyInLibrary with libraryBookPublicId via alternateSources", async () => {
+    const env = makeInMemoryDeps([]);
+    const pgEntry = makeEntry({
+      catalogId: "cat_gutenberg_1342",
+      source: "gutenberg",
+      dedupeKey: "meta:pride and prejudice|austen|en",
+    });
+    const wsEntry = makeEntry({
+      catalogId: "cat_wikisource_1342",
+      source: "wikisource",
+      externalId: "Pride_and_Prejudice",
+      attributionUrl: "https://en.wikisource.org/wiki/Pride_and_Prejudice",
+      dedupeKey: "meta:pride and prejudice|austen|en",
+    });
+    env.books.set("ws-owned-book", {
+      publicId: "ws-owned-book",
+      ownerId: "user-1",
+      title: "Different Title",
+      authors: ["Someone Else"],
+      format: "epub",
+      sources: [{ kind: "web_upload", importedAt: NOW }],
+      sourceType: "open_catalog",
+      catalogProvenance: {
+        catalogId: "cat_wikisource_1342",
+        source: "wikisource",
+        externalId: "Pride_and_Prejudice",
+        assetId: "ws-epub",
+        licenseStatus: "public_domain",
+        attributionUrl: "https://en.wikisource.org/wiki/Pride_and_Prejudice",
+        originalFilename: "pride.epub",
+        sha256: "a".repeat(64),
+        importedAt: NOW.toISOString(),
+      },
+      status: "want_to_read",
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: null,
+      schemaVersion: 1,
+    });
+
+    const gutenberg: CatalogProviderPort = {
+      source: "gutenberg",
+      search: vi.fn(async () => ({ entries: [pgEntry] })),
+    };
+    const wikisource: CatalogProviderPort = {
+      source: "wikisource",
+      search: vi.fn(async () => ({ entries: [wsEntry] })),
+    };
+
+    const fresh = await searchCatalogBooks(
+      { ...env.deps, providers: [gutenberg, wikisource] },
+      "user-1",
+      { q: "pride" },
+    );
+    expect(fresh.items[0]?.alreadyInLibrary).toBe(true);
+    expect(fresh.items[0]?.libraryBookPublicId).toBe("ws-owned-book");
+
+    const cached = await searchCatalogBooks(
+      { ...env.deps, providers: [gutenberg, wikisource] },
+      "user-1",
+      { q: "pride" },
+    );
+    expect(cached.cacheHit).toBe(true);
+    expect(cached.items[0]?.alreadyInLibrary).toBe(true);
+    expect(cached.items[0]?.libraryBookPublicId).toBe("ws-owned-book");
   });
 
   it("throws 503 CATALOG_UPSTREAM_UNAVAILABLE when all providers fail with no cache", async () => {

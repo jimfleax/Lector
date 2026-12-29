@@ -14,8 +14,10 @@ import {
   type CatalogFilter,
   type CatalogSource,
   type CatalogSourceStatus,
+  type LibraryBookMatcher,
   type PublicId,
   computeCatalogDedupeKey,
+  createLibraryBookMatcher,
   isAllowedCatalogHost,
   isFormatEnabled,
   isPublicCatalogLicense,
@@ -238,6 +240,61 @@ function dedupeCatalogEntries(entries: readonly CatalogEntry[]): readonly (Catal
   return results;
 }
 
+async function loadLibraryBookMatcher(
+  bookLookup: CatalogBookLookupPort,
+  ownerId: PublicId,
+): Promise<LibraryBookMatcher> {
+  if (typeof bookLookup.listOwnedBooksForMatching === "function") {
+    const candidates = await bookLookup.listOwnedBooksForMatching(ownerId);
+    return createLibraryBookMatcher(candidates);
+  }
+  const ownedIds = await bookLookup.listOwnedCatalogIds(ownerId);
+  const ownedSet = new Set<string>(ownedIds);
+  return {
+    match(target) {
+      if (ownedSet.has(target.catalogId)) {
+        return { publicId: "", reason: "catalog_id" };
+      }
+      if (target.alternateSources) {
+        for (const alt of target.alternateSources) {
+          if (ownedSet.has(alt.catalogId)) {
+            return { publicId: "", reason: "alternate_source" };
+          }
+        }
+      }
+      return null;
+    },
+  };
+}
+
+function toCatalogBookView(
+  entry: CatalogEntry & {
+    readonly alternateSources?: readonly {
+      readonly catalogId: string;
+      readonly source: CatalogSource;
+    }[];
+  },
+  matcher: LibraryBookMatcher,
+): CatalogBookView {
+  const matched = matcher.match(entry);
+  if (matched === null) {
+    return {
+      ...entry,
+      alreadyInLibrary: false,
+    };
+  }
+  return matched.publicId.length > 0
+    ? {
+        ...entry,
+        alreadyInLibrary: true,
+        libraryBookPublicId: matched.publicId,
+      }
+    : {
+        ...entry,
+        alreadyInLibrary: true,
+      };
+}
+
 function buildCanonicalSearchCacheKey(
   hash: CatalogHashPort,
   query: CatalogSearchQuery,
@@ -381,16 +438,15 @@ export async function getSuggestedCatalogBooks(
       .filter(Boolean),
   );
 
-  const [rawEntries, ownedIds] = await Promise.all([
+  const [rawEntries, matcher] = await Promise.all([
     deps.entries.querySuggestions(filter, now),
-    deps.bookLookup.listOwnedCatalogIds(ownerId),
+    loadLibraryBookMatcher(deps.bookLookup, ownerId),
   ]);
-  const ownedSet = new Set<string>(ownedIds);
 
   const filtered: CatalogEntry[] = [];
   for (const raw of rawEntries) {
     if (!appliedSourceSet.has(raw.source)) continue;
-    if (excludeInLibrary && ownedSet.has(raw.catalogId)) continue;
+    if (excludeInLibrary && matcher.match(raw) !== null) continue;
     if (
       filter.authorYearStart !== undefined &&
       raw.publicationYear !== undefined &&
@@ -436,10 +492,7 @@ export async function getSuggestedCatalogBooks(
     itemCount: countBySource.get(source) ?? 0,
   }));
 
-  const items: CatalogBookView[] = sliced.map((entry) => ({
-    ...entry,
-    alreadyInLibrary: ownedSet.has(entry.catalogId),
-  }));
+  const items: CatalogBookView[] = sliced.map((entry) => toCatalogBookView(entry, matcher));
 
   deps.logger?.info("catalog.suggestions.ok", {
     itemCount: items.length,
@@ -527,8 +580,7 @@ export async function searchCatalogBooks(
   const cached = await deps.cache.get(cacheKey, startNow);
   if (cached !== null) {
     const rawEntries = cached.entries ?? (await deps.entries.listByCatalogIds(cached.catalogIds));
-    const ownedIds = await deps.bookLookup.listOwnedCatalogIds(ownerId);
-    const ownedSet = new Set<string>(ownedIds);
+    const matcher = await loadLibraryBookMatcher(deps.bookLookup, ownerId);
     const sanitized = rawEntries
       .map((entry) =>
         sanitizeCatalogEntry(entry, allowedFormatSet, query.publicDomainOnly === true),
@@ -542,10 +594,7 @@ export async function searchCatalogBooks(
     });
 
     return {
-      items: deduped.map((entry) => ({
-        ...entry,
-        alreadyInLibrary: ownedSet.has(entry.catalogId),
-      })),
+      items: deduped.map((entry) => toCatalogBookView(entry, matcher)),
       sourcesStatus: cached.sourcesStatus.map((s) => ({
         ...s,
         status: s.status === "ok" ? "cached" : s.status,
@@ -722,12 +771,8 @@ export async function searchCatalogBooks(
     new Date(startMs + cfg.searchCacheTtlMs),
   );
 
-  const ownedIds = await deps.bookLookup.listOwnedCatalogIds(ownerId);
-  const ownedSet = new Set<string>(ownedIds);
-  const finalItems = deduped.slice(0, limit).map((entry) => ({
-    ...entry,
-    alreadyInLibrary: ownedSet.has(entry.catalogId),
-  }));
+  const matcher = await loadLibraryBookMatcher(deps.bookLookup, ownerId);
+  const finalItems = deduped.slice(0, limit).map((entry) => toCatalogBookView(entry, matcher));
 
   deps.logger?.info("catalog.search.ok", {
     providerCount: activeProviders.length,

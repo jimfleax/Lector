@@ -68,6 +68,9 @@ export function toCatalogBookDto(entry: CatalogEntry | CatalogBookView): Catalog
   if ("alreadyInLibrary" in entry && typeof entry.alreadyInLibrary === "boolean") {
     dto.alreadyInLibrary = entry.alreadyInLibrary;
   }
+  if ("libraryBookPublicId" in entry && typeof entry.libraryBookPublicId === "string") {
+    dto.libraryBookPublicId = entry.libraryBookPublicId;
+  }
 
   return dto;
 }

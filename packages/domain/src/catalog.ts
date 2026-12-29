@@ -187,3 +187,256 @@ export function isAllowedCatalogHost(
   if (options?.allowArxiv === true && ARXIV_ALLOWED_HOSTS.has(normalized)) return true;
   return false;
 }
+
+const PLACEHOLDER_AUTHORS: ReadonlySet<string> = new Set([
+  "unknown",
+  "anonymous",
+  "various",
+  "various authors",
+  "wikisource contributors",
+]);
+
+const ISO_639_2_TO_1: Readonly<Record<string, string>> = {
+  ara: "ar",
+  ben: "bn",
+  chi: "zh",
+  deu: "de",
+  eng: "en",
+  fra: "fr",
+  fre: "fr",
+  ger: "de",
+  guj: "gu",
+  hin: "hi",
+  ita: "it",
+  jpn: "ja",
+  kan: "kn",
+  mal: "ml",
+  mar: "mr",
+  pan: "pa",
+  por: "pt",
+  rus: "ru",
+  san: "sa",
+  spa: "es",
+  tam: "ta",
+  tel: "te",
+  urd: "ur",
+  zho: "zh",
+};
+
+/** Minimal library book shape needed to check whether a catalog book is already owned. */
+export interface LibraryBookMatchCandidate {
+  readonly publicId: string;
+  readonly title: string;
+  readonly authors: readonly string[];
+  readonly language?: string | undefined;
+  readonly deletedAt?: Date | string | null | undefined;
+  readonly catalogProvenance?:
+    | {
+        readonly catalogId: string;
+        readonly source?: string | undefined;
+        readonly externalId?: string | undefined;
+      }
+    | undefined;
+}
+
+/** Minimal catalog entry shape needed to match against owned library books. */
+export interface CatalogMatchTarget {
+  readonly catalogId: string;
+  readonly source?: string | undefined;
+  readonly externalId?: string | undefined;
+  readonly title: string;
+  readonly authors: readonly string[];
+  readonly languages: readonly string[];
+  readonly alternateSources?:
+    | readonly {
+        readonly catalogId: string;
+        readonly source?: string | undefined;
+        readonly externalId?: string | undefined;
+      }[]
+    | undefined;
+}
+
+export type LibraryBookMatchReason =
+  "catalog_id" | "alternate_source" | "source_external_id" | "metadata";
+
+export interface LibraryBookMatch {
+  readonly publicId: string;
+  readonly reason: LibraryBookMatchReason;
+}
+
+export interface LibraryBookMatcher {
+  match(target: CatalogMatchTarget): LibraryBookMatch | null;
+}
+
+function normalizeMatchLanguage(value: string | undefined): string | null {
+  if (!value) return null;
+  const primary = value.trim().toLowerCase().split(/[-_]/)[0] ?? "";
+  if (primary.length === 0) return null;
+  return ISO_639_2_TO_1[primary] ?? primary;
+}
+
+function normalizeMatchTitle(title: string): string {
+  return normalizeCatalogTitle(title.replace(/\s*&\s*/g, " and "));
+}
+
+function extractValidAuthorSurnames(authors: readonly string[]): string[] {
+  const surnames: string[] = [];
+  for (const author of authors) {
+    const collapsed = author.trim().toLowerCase().replace(/\s+/g, " ");
+    if (collapsed.length === 0 || PLACEHOLDER_AUTHORS.has(collapsed)) continue;
+    const surname = normalizeAuthorSurname(author);
+    if (surname.length > 0) {
+      surnames.push(surname);
+    }
+  }
+  return surnames;
+}
+
+function buildSourceExternalKey(
+  source: string | undefined,
+  externalId: string | undefined,
+): string | null {
+  const normalizedSource = source?.trim().toLowerCase();
+  const normalizedExternalId = externalId?.trim();
+  if (!normalizedSource || !normalizedExternalId) return null;
+  return `${normalizedSource}\0${normalizedExternalId}`;
+}
+
+interface IndexedMetadataCandidate {
+  readonly publicId: string;
+  readonly authorSurnames: ReadonlySet<string>;
+  readonly language: string | null;
+}
+
+/**
+ * Builds an indexed matcher over active (non-deleted) library books.
+ * Matching precedence:
+ * 1. Exact `catalogProvenance.catalogId`
+ * 2. Merged `alternateSources[].catalogId`
+ * 3. Exact `catalogProvenance.(source, externalId)`
+ * 4. Normalized title + non-placeholder author surname + compatible language
+ */
+export function createLibraryBookMatcher(
+  books: readonly LibraryBookMatchCandidate[],
+): LibraryBookMatcher {
+  const byCatalogId = new Map<string, string>();
+  const bySourceExternalId = new Map<string, string>();
+  const byNormalizedTitle = new Map<string, IndexedMetadataCandidate[]>();
+
+  for (const book of books) {
+    if (book.deletedAt !== null && book.deletedAt !== undefined) continue;
+
+    const provenance = book.catalogProvenance;
+    if (provenance) {
+      const catId = provenance.catalogId.trim();
+      if (catId.length > 0 && !byCatalogId.has(catId)) {
+        byCatalogId.set(catId, book.publicId);
+      }
+      const sourceKey = buildSourceExternalKey(provenance.source, provenance.externalId);
+      if (sourceKey !== null && !bySourceExternalId.has(sourceKey)) {
+        bySourceExternalId.set(sourceKey, book.publicId);
+      }
+    }
+
+    const titleKey = normalizeMatchTitle(book.title);
+    const surnames = extractValidAuthorSurnames(book.authors);
+    if (titleKey.length > 0 && surnames.length > 0) {
+      const entry: IndexedMetadataCandidate = {
+        publicId: book.publicId,
+        authorSurnames: new Set(surnames),
+        language: normalizeMatchLanguage(book.language),
+      };
+      const existing = byNormalizedTitle.get(titleKey);
+      if (existing) {
+        existing.push(entry);
+      } else {
+        byNormalizedTitle.set(titleKey, [entry]);
+      }
+    }
+  }
+
+  return {
+    match(target: CatalogMatchTarget): LibraryBookMatch | null {
+      const targetCatalogId = target.catalogId.trim();
+      if (targetCatalogId.length > 0) {
+        const directMatch = byCatalogId.get(targetCatalogId);
+        if (directMatch !== undefined) {
+          return { publicId: directMatch, reason: "catalog_id" };
+        }
+      }
+
+      if (target.alternateSources) {
+        for (const alt of target.alternateSources) {
+          const altCatalogId = alt.catalogId.trim();
+          if (altCatalogId.length > 0) {
+            const altMatch = byCatalogId.get(altCatalogId);
+            if (altMatch !== undefined) {
+              return { publicId: altMatch, reason: "alternate_source" };
+            }
+          }
+        }
+      }
+
+      const targetSourceKey = buildSourceExternalKey(target.source, target.externalId);
+      if (targetSourceKey !== null) {
+        const sourceMatch = bySourceExternalId.get(targetSourceKey);
+        if (sourceMatch !== undefined) {
+          return { publicId: sourceMatch, reason: "source_external_id" };
+        }
+      }
+
+      if (target.alternateSources) {
+        for (const alt of target.alternateSources) {
+          const altSourceKey = buildSourceExternalKey(alt.source, alt.externalId);
+          if (altSourceKey !== null) {
+            const altSourceMatch = bySourceExternalId.get(altSourceKey);
+            if (altSourceMatch !== undefined) {
+              return { publicId: altSourceMatch, reason: "alternate_source" };
+            }
+          }
+        }
+      }
+
+      const titleKey = normalizeMatchTitle(target.title);
+      if (titleKey.length === 0) return null;
+      const candidates = byNormalizedTitle.get(titleKey);
+      if (!candidates || candidates.length === 0) return null;
+
+      const targetSurnames = extractValidAuthorSurnames(target.authors);
+      if (targetSurnames.length === 0) return null;
+
+      const targetLanguages = new Set<string>();
+      for (const lang of target.languages) {
+        const normalized = normalizeMatchLanguage(lang);
+        if (normalized !== null) {
+          targetLanguages.add(normalized);
+        }
+      }
+
+      for (const candidate of candidates) {
+        const hasAuthorOverlap = targetSurnames.some((surname) =>
+          candidate.authorSurnames.has(surname),
+        );
+        if (!hasAuthorOverlap) continue;
+
+        const languageCompatible =
+          candidate.language === null ||
+          targetLanguages.size === 0 ||
+          targetLanguages.has(candidate.language);
+        if (!languageCompatible) continue;
+
+        return { publicId: candidate.publicId, reason: "metadata" };
+      }
+
+      return null;
+    },
+  };
+}
+
+/** Convenience wrapper for checking a single catalog item against a list of library books. */
+export function matchCatalogBookInLibrary(
+  target: CatalogMatchTarget,
+  books: readonly LibraryBookMatchCandidate[],
+): LibraryBookMatch | null {
+  return createLibraryBookMatcher(books).match(target);
+}

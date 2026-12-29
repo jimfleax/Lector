@@ -391,8 +391,38 @@ export function locationToPosition(
  * (Brysbaert, 2019 meta-analysis).
  */
 export const DEFAULT_BASELINE_WPM = 238;
+export const DEFAULT_PAGE_LINGER_MS = 120_000;
+export const MIN_PAGE_LINGER_MS = 120_000;
+export const MAX_PAGE_LINGER_MS = 240_000;
+export const PAGE_LINGER_MULTIPLIER = 2.5;
 export const MIN_INTERVAL_MS = 3_000;
-export const MAX_INTERVAL_MS = 240_000;
+export const MAX_INTERVAL_MS = MAX_PAGE_LINGER_MS;
+
+/**
+ * Computes an adaptive page-linger idle timeout (ms):
+ * - Defaults to 120s (matching KOReader's max page dwell limit).
+ * - When page word count and reader WPM are known, allows up to 2.5× the
+ *   expected dwell time, clamped to `[120s, 240s]` so dense pages get grace
+ *   without letting real distractions poison timers or WPM calibration.
+ */
+export function computePageLingerTimeoutMs(options?: {
+  readonly wordsPerPage?: number | undefined;
+  readonly wpm?: number | undefined;
+}): number {
+  const words = options?.wordsPerPage;
+  if (typeof words !== "number" || !Number.isFinite(words) || words <= 0) {
+    return DEFAULT_PAGE_LINGER_MS;
+  }
+  const rawWpm = options?.wpm;
+  const safeWpm =
+    typeof rawWpm === "number" && Number.isFinite(rawWpm) && rawWpm >= 60 && rawWpm <= 900
+      ? rawWpm
+      : DEFAULT_BASELINE_WPM;
+  const expectedMs = (words / safeWpm) * 60_000;
+  return Math.round(
+    Math.max(MIN_PAGE_LINGER_MS, Math.min(MAX_PAGE_LINGER_MS, expectedMs * PAGE_LINGER_MULTIPLIER)),
+  );
+}
 export const MIN_WORD_DELTA = 20;
 export const MAX_WORD_DELTA = 2_000;
 export const MIN_VALID_WPM = 60;
@@ -582,14 +612,18 @@ export function createReadingSpeedEstimator(
       if (elapsedMs < MIN_INTERVAL_MS) {
         return { accepted: false, reason: "too-fast-turn" };
       }
-      if (elapsedMs > MAX_INTERVAL_MS) {
-        return { accepted: false, reason: "idle-timeout" };
-      }
       if (deltaWords < MIN_WORD_DELTA) {
         return { accepted: false, reason: "tiny-delta" };
       }
       if (deltaWords > MAX_WORD_DELTA) {
         return { accepted: false, reason: "jump-delta" };
+      }
+      const adaptiveMaxMs = computePageLingerTimeoutMs({
+        wordsPerPage: deltaWords,
+        wpm: emaWpm ?? globalBaselineWpm ?? DEFAULT_BASELINE_WPM,
+      });
+      if (elapsedMs > adaptiveMaxMs) {
+        return { accepted: false, reason: "idle-timeout" };
       }
 
       const sampleWpm = deltaWords / (elapsedMs / 60_000);

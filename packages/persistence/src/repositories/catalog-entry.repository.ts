@@ -1,4 +1,10 @@
-import type { BookRecord, CatalogAsset, CatalogEntry, CatalogFilter } from "@lector/domain";
+import type {
+  BookRecord,
+  CatalogAsset,
+  CatalogEntry,
+  CatalogFilter,
+  LibraryBookMatchCandidate,
+} from "@lector/domain";
 import {
   BookModel,
   CatalogEntryModel,
@@ -273,6 +279,10 @@ export class MongoCatalogEntryRepository {
   }
 }
 
+const NOT_DELETED_FILTER = {
+  $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+};
+
 export async function findBookByOwnerAndCatalogId(
   ownerId: string,
   catalogId: string,
@@ -280,7 +290,7 @@ export async function findBookByOwnerAndCatalogId(
   const doc = await BookModel.findOne({
     ownerId,
     "catalogProvenance.catalogId": catalogId,
-    deletedAt: null,
+    ...NOT_DELETED_FILTER,
   })
     .lean<BookDoc>()
     .exec();
@@ -293,7 +303,7 @@ export async function listOwnedCatalogIds(
 ): Promise<string[]> {
   const filter: Record<string, unknown> = {
     ownerId,
-    deletedAt: null,
+    ...NOT_DELETED_FILTER,
   };
   if (catalogIds !== undefined) {
     if (catalogIds.length === 0) {
@@ -316,4 +326,75 @@ export async function listOwnedCatalogIds(
     }
   }
   return [...ids];
+}
+
+export async function listOwnedBooksForMatching(
+  ownerId: string,
+): Promise<LibraryBookMatchCandidate[]> {
+  const docs = await BookModel.find(
+    {
+      ownerId,
+      ...NOT_DELETED_FILTER,
+    },
+    {
+      publicId: 1,
+      title: 1,
+      authors: 1,
+      language: 1,
+      deletedAt: 1,
+      catalogProvenance: 1,
+    },
+  )
+    .lean<
+      Array<{
+        publicId: string;
+        title: string;
+        authors?: readonly string[];
+        language?: string;
+        deletedAt?: Date | null;
+        catalogProvenance?: {
+          catalogId: string;
+          source?: string;
+          externalId?: string;
+        };
+      }>
+    >()
+    .exec();
+
+  return docs.map((doc) => {
+    const candidate: {
+      publicId: string;
+      title: string;
+      authors: readonly string[];
+      language?: string;
+      deletedAt?: Date | null;
+      catalogProvenance?: {
+        catalogId: string;
+        source?: string;
+        externalId?: string;
+      };
+    } = {
+      publicId: doc.publicId,
+      title: doc.title,
+      authors: Array.isArray(doc.authors) ? [...doc.authors] : [],
+    };
+    if (doc.language !== undefined) {
+      candidate.language = doc.language;
+    }
+    if (doc.deletedAt !== undefined) {
+      candidate.deletedAt = doc.deletedAt;
+    }
+    if (doc.catalogProvenance?.catalogId) {
+      candidate.catalogProvenance = {
+        catalogId: doc.catalogProvenance.catalogId,
+        ...(doc.catalogProvenance.source !== undefined
+          ? { source: doc.catalogProvenance.source }
+          : {}),
+        ...(doc.catalogProvenance.externalId !== undefined
+          ? { externalId: doc.catalogProvenance.externalId }
+          : {}),
+      };
+    }
+    return candidate;
+  });
 }

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BASELINE_WPM,
+  DEFAULT_PAGE_LINGER_MS,
   KINDLE_BYTES_PER_LOCATION,
+  MAX_PAGE_LINGER_MS,
+  MIN_PAGE_LINGER_MS,
   buildBookMetricsIndex,
   calculateLocationFromByteOffset,
   calculateTotalLocations,
+  computePageLingerTimeoutMs,
   computeUtf8ByteLength,
   computeUtf8ByteOffset,
   countWords,
@@ -252,6 +256,35 @@ describe("ReadingSpeedEstimator", () => {
     expect(restored.getState().sampleCount).toBe(0);
     expect(restored.getState().status).toBe("estimating");
     expect(restored.getState().effectiveWpm).toBe(300);
+  });
+
+  it("computes evidence-based adaptive page linger timeouts clamped to [120s, 240s]", () => {
+    expect(DEFAULT_PAGE_LINGER_MS).toBe(120_000);
+    expect(MIN_PAGE_LINGER_MS).toBe(120_000);
+    expect(MAX_PAGE_LINGER_MS).toBe(240_000);
+
+    // No inputs -> 120s KOReader default
+    expect(computePageLingerTimeoutMs()).toBe(120_000);
+    // Standard 275-word novel page at 238 WPM -> ~69.3s * 2.5 = ~173s
+    expect(computePageLingerTimeoutMs({ wordsPerPage: 275, wpm: 238 })).toBeCloseTo(173_319, -2);
+    // Very short page clamps up to 120s floor
+    expect(computePageLingerTimeoutMs({ wordsPerPage: 80, wpm: 300 })).toBe(120_000);
+    // Dense academic page clamps down to 240s ceiling
+    expect(computePageLingerTimeoutMs({ wordsPerPage: 800, wpm: 150 })).toBe(240_000);
+  });
+
+  it("rejects lingering intervals that exceed the adaptive timeout for that page", () => {
+    const estimator = createReadingSpeedEstimator({ globalBaselineWpm: 250 });
+    estimator.recordPosition({ timestampMs: 0, wordOffset: 0, sectionIndex: 0 });
+    // 250 words at 250 WPM expects 60s -> adaptive timeout = 150s
+    // Lingering 180s (3 min) must be rejected as distraction even though < 240s
+    const lingered = estimator.recordPosition({
+      timestampMs: 180_000,
+      wordOffset: 250,
+      sectionIndex: 0,
+    });
+    expect(lingered.accepted).toBe(false);
+    expect(lingered.reason).toBe("idle-timeout");
   });
 });
 

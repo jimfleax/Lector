@@ -12,6 +12,7 @@ import type {
   CatalogFilter,
   CatalogSource,
   CatalogSourceStatus,
+  LibraryBookMatchCandidate,
   PublicId,
 } from "@lector/domain";
 
@@ -176,6 +177,7 @@ export interface CatalogImportReceiptPort {
 export interface CatalogBookLookupPort {
   findByOwnerAndCatalogId(ownerId: PublicId, catalogId: string): Promise<BookRecord | null>;
   listOwnedCatalogIds(ownerId: PublicId): Promise<readonly string[]>;
+  listOwnedBooksForMatching?(ownerId: PublicId): Promise<readonly LibraryBookMatchCandidate[]>;
 }
 
 /** Pure SHA-256 hex hashing port (keeps node:crypto out of @lector/application). */
@@ -203,6 +205,7 @@ export interface CatalogBookView extends CatalogEntry {
       }[]
     | undefined;
   readonly alreadyInLibrary: boolean;
+  readonly libraryBookPublicId?: PublicId | undefined;
 }
 
 export interface CatalogDownloadResolution {

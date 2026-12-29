@@ -170,54 +170,120 @@ describe("ActivityTracker", () => {
     expect(updateReadingSession).not.toHaveBeenCalled();
   });
 
-  it("counts real events and caps idle gaps at idleCapSeconds (default 120s)", async () => {
+  it("auto-pauses and flushes with zero phantom idle time when lingering past idleCapSeconds, then resumes on navigation", async () => {
     const { api, startReadingSession, updateReadingSession } = createMockActivityApi();
-    const tracker = new ActivityTracker({ api, bookId: BOOK_ID });
+    const onIdleStateChange = vi.fn<(paused: boolean) => void>();
+    const tracker = new ActivityTracker({
+      api,
+      bookId: BOOK_ID,
+      onIdleStateChange,
+    });
 
     tracker.recordEvent(0.1, 1); // t=0s
     vi.advanceTimersByTime(45_000);
     tracker.recordEvent(0.12, 1); // t=45s -> +45_000ms
-    vi.advanceTimersByTime(600_000); // 10 min idle gap
-    tracker.recordEvent(0.15, 2); // capped to +120_000ms
+    expect(tracker.getSnapshot().durationMs).toBe(45_000);
+    expect(tracker.getSnapshot().pausedForIdle).toBe(false);
 
-    const snapshot = tracker.getSnapshot();
-    expect(snapshot.activeEventCount).toBe(3);
-    expect(snapshot.durationMs).toBe(165_000);
-    expect(snapshot.startProgress).toBe(0.1);
-    expect(snapshot.endProgress).toBe(0.15);
-    expect(snapshot.pagesRead).toBe(4);
-    expect(snapshot.idleCapSeconds).toBe(120);
-
-    await tracker.flush();
+    // User lingers on the same page past the 120s threshold -> watchdog stops timer & flushes
+    vi.advanceTimersByTime(120_000);
+    await Promise.resolve();
+    expect(tracker.getSnapshot().pausedForIdle).toBe(true);
+    expect(onIdleStateChange).toHaveBeenLastCalledWith(true);
     expect(startReadingSession).toHaveBeenCalledTimes(1);
     expect(startReadingSession).toHaveBeenCalledWith(
       expect.objectContaining({
         bookId: BOOK_ID,
         source: "web",
-        durationMs: 165_000,
-        activeEventCount: 3,
+        durationMs: 45_000,
+        activeEventCount: 2,
         idleCapSeconds: 120,
         startProgress: 0.1,
-        endProgress: 0.15,
-        pagesRead: 4,
+        endProgress: 0.12,
+        pagesRead: 2,
       }),
     );
 
+    // Passive interaction (mouse wiggle / key press / scroll without navigating) does NOT resume
+    vi.advanceTimersByTime(10 * 60 * 1000);
+    tracker.recordEvent(undefined, undefined, { isNavigation: false });
+    expect(tracker.getSnapshot().pausedForIdle).toBe(true);
+    expect(tracker.getSnapshot().activeEventCount).toBe(2);
+    expect(tracker.getSnapshot().durationMs).toBe(45_000);
+
+    // User navigates to the next page -> resumes cleanly with 0 ms added for the lingering gap
+    tracker.recordEvent(0.15, 2, { isNavigation: true });
+    expect(tracker.getSnapshot().pausedForIdle).toBe(false);
+    expect(onIdleStateChange).toHaveBeenLastCalledWith(false);
+    expect(tracker.getSnapshot().durationMs).toBe(45_000);
+    expect(tracker.getSnapshot().activeEventCount).toBe(3);
+    expect(tracker.getSnapshot().pagesRead).toBe(4);
+
+    // Subsequent active reading counts normally
     vi.advanceTimersByTime(30_000);
     tracker.recordEvent(0.18, 1);
     await tracker.dispose();
 
-    expect(startReadingSession).toHaveBeenCalledTimes(1);
     expect(updateReadingSession).toHaveBeenCalledTimes(1);
     expect(updateReadingSession).toHaveBeenCalledWith(
       SESSION_ID,
       expect.objectContaining({
-        durationMs: 195_000,
+        durationMs: 75_000,
         activeEventCount: 4,
         endProgress: 0.18,
         pagesRead: 5,
       }),
     );
+  });
+
+  it("handles sleep/wake gaps where watchdog timer could not fire on time without adding phantom duration", async () => {
+    const { api } = createMockActivityApi();
+    const tracker = new ActivityTracker({ api, bookId: BOOK_ID });
+
+    tracker.recordEvent(0.1, 1);
+    vi.advanceTimersByTime(30_000);
+    tracker.recordEvent(0.12, 1); // +30s
+    // Simulate a sudden clock jump (e.g., laptop sleep) bypassing setTimeout
+    vi.setSystemTime(new Date(Date.now() + 20 * 60 * 1000));
+    tracker.recordEvent(0.14, 1); // gap > 120s -> discarded, NOT capped to +120s
+
+    expect(tracker.getSnapshot().durationMs).toBe(30_000);
+    expect(tracker.getSnapshot().activeEventCount).toBe(3);
+    expect(tracker.getSnapshot().pausedForIdle).toBe(false);
+
+    vi.advanceTimersByTime(25_000);
+    tracker.recordEvent(0.16, 1); // normal reading resumes (+25s)
+    expect(tracker.getSnapshot().durationMs).toBe(55_000);
+    await tracker.dispose();
+  });
+
+  it("supports explicit cap mode when idleMode='cap' is requested", async () => {
+    const { api } = createMockActivityApi();
+    const tracker = new ActivityTracker({ api, bookId: BOOK_ID, idleMode: "cap" });
+
+    tracker.recordEvent(0.1, 1);
+    vi.advanceTimersByTime(45_000);
+    tracker.recordEvent(0.12, 1);
+    vi.advanceTimersByTime(600_000);
+    tracker.recordEvent(0.15, 2);
+
+    expect(tracker.getSnapshot().durationMs).toBe(165_000);
+    await tracker.dispose();
+  });
+
+  it("respects adaptive idleTimeoutMs updates from page density/WPM", async () => {
+    const { api } = createMockActivityApi();
+    const tracker = new ActivityTracker({ api, bookId: BOOK_ID });
+
+    tracker.setIdleTimeoutMs(180_000);
+    tracker.recordEvent(0.1, 1);
+    vi.advanceTimersByTime(150_000);
+    // Still active at 150s because dense page allows 180s
+    expect(tracker.getSnapshot().pausedForIdle).toBe(false);
+    vi.advanceTimersByTime(30_000);
+    await Promise.resolve();
+    expect(tracker.getSnapshot().pausedForIdle).toBe(true);
+    await tracker.dispose();
   });
 
   it("ignores events and elapsed time while tab is hidden and flushes on hide", async () => {

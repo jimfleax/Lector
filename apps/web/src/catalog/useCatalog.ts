@@ -6,6 +6,7 @@ import type {
   CatalogImportResponseData,
   CatalogSourceStatus,
 } from "@lector/contracts";
+import { createLibraryBookMatcher } from "@lector/domain";
 import {
   type ImportFileInput,
   ImportValidationError,
@@ -56,6 +57,7 @@ export interface UseCatalogResult {
   loadSuggestions(filter?: CatalogSuggestionsParams): Promise<void>;
   search(query: CatalogSearchParams): Promise<void>;
   addToLibrary(book: CatalogBookDto, preferredFormat?: BookFormat): Promise<BookRecord | null>;
+  unmarkLibraryBook(libraryBookPublicId: string): void;
 }
 
 function generateUuid(): string {
@@ -184,6 +186,63 @@ export async function runCatalogImportPipeline(
   return savedFile ? { ...imported, savedFile } : imported;
 }
 
+export interface ReconcileCatalogBooksOptions {
+  readonly libraryComplete?: boolean | undefined;
+}
+
+/**
+ * Reconciles catalog book DTOs against the locally available library books using
+ * the shared `@lector/domain` matcher. Only clears a pre-existing `alreadyInLibrary`
+ * flag when `libraryComplete` is true (avoiding false negatives for paginated libraries).
+ */
+export function reconcileCatalogBooksWithLibrary(
+  items: readonly CatalogBookDto[],
+  libraryBooks: readonly BookRecord[],
+  options: ReconcileCatalogBooksOptions = {},
+): readonly CatalogBookDto[] {
+  if (items.length === 0) {
+    return items;
+  }
+  const libraryComplete = options.libraryComplete === true;
+  if (libraryBooks.length === 0 && !libraryComplete) {
+    return items;
+  }
+
+  const matcher = createLibraryBookMatcher(libraryBooks);
+  let changed = false;
+
+  const next = items.map((item) => {
+    const matched = matcher.match(item);
+    if (matched !== null) {
+      if (item.alreadyInLibrary === true && item.libraryBookPublicId === matched.publicId) {
+        return item;
+      }
+      changed = true;
+      return {
+        ...item,
+        alreadyInLibrary: true,
+        libraryBookPublicId: matched.publicId,
+      };
+    }
+
+    if (
+      libraryComplete &&
+      (item.alreadyInLibrary === true || item.libraryBookPublicId !== undefined)
+    ) {
+      changed = true;
+      const { libraryBookPublicId: _removed, ...rest } = item;
+      return {
+        ...rest,
+        alreadyInLibrary: false,
+      };
+    }
+
+    return item;
+  });
+
+  return changed ? next : items;
+}
+
 function markBookInLibrary(
   items: readonly CatalogBookDto[],
   catalogId: string,
@@ -192,6 +251,25 @@ function markBookInLibrary(
   return items.map((item) =>
     item.catalogId === catalogId ? { ...item, alreadyInLibrary: true, libraryBookPublicId } : item,
   );
+}
+
+function unmarkBookInLibrary(
+  items: readonly CatalogBookDto[],
+  libraryBookPublicId: string,
+): CatalogBookDto[] {
+  let changed = false;
+  const next = items.map((item) => {
+    if (item.libraryBookPublicId !== libraryBookPublicId) {
+      return item;
+    }
+    changed = true;
+    const { libraryBookPublicId: _removed, ...rest } = item;
+    return {
+      ...rest,
+      alreadyInLibrary: false,
+    };
+  });
+  return changed ? next : (items as CatalogBookDto[]);
 }
 
 export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
@@ -269,6 +347,11 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
     [apiClient, options.fileStore, options.onImported, options.validateFn],
   );
 
+  const unmarkLibraryBook = useCallback((libraryBookPublicId: string) => {
+    setSuggestions((prev) => unmarkBookInLibrary(prev, libraryBookPublicId));
+    setSearchResults((prev) => unmarkBookInLibrary(prev, libraryBookPublicId));
+  }, []);
+
   useEffect(() => {
     if (options.autoLoadSuggestions) {
       void loadSuggestions();
@@ -286,5 +369,6 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
     loadSuggestions,
     search,
     addToLibrary,
+    unmarkLibraryBook,
   };
 }

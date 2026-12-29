@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, CircleHelp } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleHelp, Pause } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { Slider } from "@/components/ui/slider.js";
@@ -16,6 +16,7 @@ export interface ReaderBottomBarProps {
   readonly displayLabel?: string | undefined;
   readonly displayTitle?: string | undefined;
   readonly onCycleMetric?: (() => void) | undefined;
+  readonly pausedForIdle?: boolean | undefined;
   readonly showPagination?: boolean | undefined;
   readonly onPrevPage?: (() => void) | undefined;
   readonly onNextPage?: (() => void) | undefined;
@@ -39,6 +40,7 @@ export function ReaderBottomBar({
   displayLabel,
   displayTitle,
   onCycleMetric,
+  pausedForIdle = false,
   showPagination = false,
   onPrevPage,
   onNextPage,
@@ -150,6 +152,23 @@ export function ReaderBottomBar({
               </span>
             )}
           </div>
+
+          {pausedForIdle ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  data-slot="reader-idle-indicator"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--reader-surface)] px-2 py-0.5 text-[0.6875rem] font-medium text-[var(--reader-muted)]"
+                >
+                  <Pause className="size-2.5" strokeWidth={2} aria-hidden="true" />
+                  <span>Paused</span>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                Timer paused while idle — turn a page to resume
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
         </div>
 
         {onOpenShortcuts ? (

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CatalogEntry } from "@lector/domain";
 import mongoose from "mongoose";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectDatabase, disconnectDatabase } from "../connection.js";
 import { MIGRATIONS, migration0008OpenCatalogIndexes, runMigrations } from "../migrations/index.js";
 import {
@@ -14,9 +14,11 @@ import {
   catalogProviderStateSchema,
   catalogQueryCacheSchema,
 } from "../models/index.js";
+import { MongoBookRepository } from "./book.repository.js";
 import {
   MongoCatalogEntryRepository,
   findBookByOwnerAndCatalogId,
+  listOwnedBooksForMatching,
   listOwnedCatalogIds,
   toCatalogEntry,
 } from "./catalog-entry.repository.js";
@@ -332,6 +334,142 @@ describe("Open Catalog mappers", () => {
     expect(record.sourceType).toBe("open_catalog");
     expect(record.catalogProvenance).toEqual(provenance);
     expect(record.sources).toEqual([{ kind: "web_upload", importedAt: now }]);
+  });
+});
+
+describe("MongoBookRepository & catalog ownership lookup (unit)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("persists sourceType and catalogProvenance in MongoBookRepository.create", async () => {
+    const now = new Date("2026-12-28T12:00:00.000Z");
+    const provenance = {
+      catalogId: "cat_gutenberg_1342",
+      source: "gutenberg" as const,
+      externalId: "1342",
+      assetId: "pg-1342-epub",
+      licenseStatus: "public_domain" as const,
+      attributionUrl: "https://www.gutenberg.org/ebooks/1342",
+      originalFilename: "pride-and-prejudice.epub",
+      sha256: "d".repeat(64),
+      importedAt: now.toISOString(),
+    };
+
+    const createSpy = vi.spyOn(BookModel, "create").mockImplementation((async (
+      payload: Record<string, unknown>,
+    ) => ({
+      toObject: () => ({ ...payload, _id: new mongoose.Types.ObjectId() }),
+    })) as unknown as typeof BookModel.create);
+
+    const repo = new MongoBookRepository();
+    const created = await repo.create({
+      publicId: "book-1",
+      ownerId: "user-1",
+      title: "Pride and Prejudice",
+      authors: ["Jane Austen"],
+      format: "epub",
+      sources: [{ kind: "web_upload", importedAt: now }],
+      sourceType: "open_catalog",
+      catalogProvenance: provenance,
+      status: "want_to_read",
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      schemaVersion: 1,
+    });
+
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    const savedPayload = createSpy.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(savedPayload.sourceType).toBe("open_catalog");
+    expect(savedPayload.catalogProvenance).toEqual(provenance);
+    expect(created.sourceType).toBe("open_catalog");
+    expect(created.catalogProvenance).toEqual(provenance);
+  });
+
+  it("queries non-deleted books (null or missing deletedAt) in findBookByOwnerAndCatalogId, listOwnedCatalogIds, and listOwnedBooksForMatching", async () => {
+    const execFindOne = vi.fn(async () => null);
+    const leanFindOne = vi.fn(() => ({ exec: execFindOne }));
+    const findOneSpy = vi
+      .spyOn(BookModel, "findOne")
+      .mockReturnValue({ lean: leanFindOne } as unknown as ReturnType<typeof BookModel.findOne>);
+
+    await findBookByOwnerAndCatalogId("user-1", "cat_gutenberg_1342");
+    expect(findOneSpy).toHaveBeenCalledWith({
+      ownerId: "user-1",
+      "catalogProvenance.catalogId": "cat_gutenberg_1342",
+      $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+    });
+
+    const execFind = vi.fn(async () => [
+      {
+        publicId: "book-1",
+        title: "Pride and Prejudice",
+        authors: ["Jane Austen"],
+        language: "en",
+        deletedAt: null,
+        catalogProvenance: {
+          catalogId: "cat_gutenberg_1342",
+          source: "gutenberg",
+          externalId: "1342",
+        },
+      },
+      {
+        publicId: "book-2",
+        title: "Moby-Dick",
+        authors: ["Herman Melville"],
+      },
+    ]);
+    const leanFind = vi.fn(() => ({ exec: execFind }));
+    const findSpy = vi
+      .spyOn(BookModel, "find")
+      .mockReturnValue({ lean: leanFind } as unknown as ReturnType<typeof BookModel.find>);
+
+    const ids = await listOwnedCatalogIds("user-1");
+    expect(ids).toEqual(["cat_gutenberg_1342"]);
+    expect(findSpy).toHaveBeenCalledWith(
+      {
+        ownerId: "user-1",
+        "catalogProvenance.catalogId": { $type: "string" },
+        $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+      },
+      { "catalogProvenance.catalogId": 1 },
+    );
+
+    const candidates = await listOwnedBooksForMatching("user-1");
+    expect(candidates).toEqual([
+      {
+        publicId: "book-1",
+        title: "Pride and Prejudice",
+        authors: ["Jane Austen"],
+        language: "en",
+        deletedAt: null,
+        catalogProvenance: {
+          catalogId: "cat_gutenberg_1342",
+          source: "gutenberg",
+          externalId: "1342",
+        },
+      },
+      {
+        publicId: "book-2",
+        title: "Moby-Dick",
+        authors: ["Herman Melville"],
+      },
+    ]);
+    expect(findSpy).toHaveBeenLastCalledWith(
+      {
+        ownerId: "user-1",
+        $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+      },
+      {
+        publicId: 1,
+        title: 1,
+        authors: 1,
+        language: 1,
+        deletedAt: 1,
+        catalogProvenance: 1,
+      },
+    );
   });
 });
 

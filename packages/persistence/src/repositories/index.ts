@@ -15,6 +15,7 @@ export { MongoBookRepository } from "./book.repository.js";
 export { MongoBookPreferencesRepository } from "./book-preferences.repository.js";
 export {
   findBookByOwnerAndCatalogId,
+  listOwnedBooksForMatching,
   listOwnedCatalogIds,
   MongoCatalogEntryRepository,
   toCatalogEntry,

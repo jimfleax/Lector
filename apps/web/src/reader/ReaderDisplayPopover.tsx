@@ -80,13 +80,13 @@ const SEGMENT_BUTTON_CLASS =
   "inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]";
 
 const ACTIVE_TOGGLE_CLASS =
-  "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]";
+  "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]";
 
 const INACTIVE_SEGMENT_CLASS =
   "text-[var(--reader-muted)] hover:bg-[var(--reader-canvas)]/60 hover:text-[var(--reader-ink)]";
 
 const TAB_TRIGGER_CLASS =
-  "flex-1 rounded-[8px] px-2.5 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-canvas)] data-[state=active]:text-[var(--reader-ink)] data-[state=active]:shadow-xs dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)]";
+  "flex-1 rounded-[8px] px-2.5 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)]";
 
 const ZOOM_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
   { value: "fit-width", label: "Fit width" },
@@ -220,10 +220,10 @@ export function ReaderDisplayPanelBody({
                     key={themeId}
                     value={themeId}
                     className={cn(
-                      "flex h-auto w-full items-center justify-start gap-2 rounded-[10px] border p-2 text-left transition-colors focus-visible:outline-[var(--reader-accent)]",
+                      "flex h-auto w-full items-center justify-start gap-2 rounded-[10px] border-0 p-2 text-left transition-colors focus-visible:outline-[var(--reader-accent)]",
                       isSelected
-                        ? "border-[var(--reader-accent)] bg-[var(--reader-accent-soft)] ring-1 ring-inset ring-[var(--reader-accent-ring)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
-                        : "border-[var(--reader-border)] bg-transparent text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]",
+                        ? "bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
+                        : "bg-[var(--reader-surface)]/70 text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]",
                     )}
                   >
                     <span
@@ -369,7 +369,7 @@ export function ReaderDisplayPanelBody({
               >
                 <SelectTrigger
                   aria-label="Zoom"
-                  className="h-9 w-full rounded-[10px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2.5 text-[0.8125rem] tabular-nums text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:border-[var(--reader-accent)]"
+                  className="h-9 w-full rounded-[10px] border-0 bg-[var(--reader-surface)] px-2.5 text-[0.8125rem] tabular-nums text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-accent)]"
                 >
                   <SelectValue>
                     {ZOOM_OPTIONS.find((option) => option.value === zoomValue)?.label ?? zoomValue}
@@ -556,7 +556,7 @@ export function ReaderDisplayPanelBody({
                 <ToggleGroupItem
                   key={metric}
                   value={metric}
-                  className="h-8 w-full rounded-[9px] bg-[var(--reader-surface)]/70 px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
+                  className="h-8 w-full rounded-[9px] bg-[var(--reader-surface)]/70 px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
                 >
                   {PROGRESS_METRIC_LABELS[metric]}
                 </ToggleGroupItem>

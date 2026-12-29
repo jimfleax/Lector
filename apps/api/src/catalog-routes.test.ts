@@ -317,6 +317,22 @@ function createCatalogHarness(options?: {
       }
       return ids;
     },
+    async listOwnedBooksForMatching(ownerId: PublicId) {
+      const candidates = [];
+      for (const book of bookStore.values()) {
+        if (book.ownerId === ownerId && book.deletedAt == null) {
+          candidates.push({
+            publicId: book.publicId,
+            title: book.title,
+            authors: book.authors,
+            language: book.language,
+            deletedAt: book.deletedAt,
+            catalogProvenance: book.catalogProvenance,
+          });
+        }
+      }
+      return candidates;
+    },
   };
 
   const outboundFetcher: SafeOutboundFetcher = options?.outboundFetcher ?? {
@@ -576,6 +592,41 @@ describe("Open Catalog API routes", () => {
     expect(bySource.get("doab")).toBe("unavailable");
     const firstAsset = (parsed.data.items[0]?.assets[0] ?? {}) as Record<string, unknown>;
     expect("downloadUrl" in firstAsset).toBe(false);
+  });
+
+  it("emits alreadyInLibrary and libraryBookPublicId on GET /search and GET /suggestions?excludeInLibrary=false", async () => {
+    const ownedBookId = "22222222-2222-4222-8222-222222222222";
+    const { app, bookStore } = createCatalogHarness();
+    bookStore.set(ownedBookId, {
+      publicId: ownedBookId,
+      ownerId: "user-1",
+      title: "Pride and Prejudice: Annotated",
+      authors: ["Austen, Jane"],
+      language: "en-US",
+      format: "epub",
+      sources: [{ kind: "web_upload", importedAt: NOW }],
+      status: "want_to_read",
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: null,
+      schemaVersion: 1,
+    });
+
+    const searchRes = await app.request("/api/v1/catalog/search?q=pride", {
+      headers: authHeaders("sess-1"),
+    });
+    expect(searchRes.status).toBe(200);
+    const searchParsed = CatalogSearchEnvelopeSchema.parse(await searchRes.json());
+    expect(searchParsed.data.items[0]?.alreadyInLibrary).toBe(true);
+    expect(searchParsed.data.items[0]?.libraryBookPublicId).toBe(ownedBookId);
+
+    const suggRes = await app.request("/api/v1/catalog/suggestions?excludeInLibrary=false", {
+      headers: authHeaders("sess-1"),
+    });
+    expect(suggRes.status).toBe(200);
+    const suggParsed = CatalogSuggestionsEnvelopeSchema.parse(await suggRes.json());
+    expect(suggParsed.data.items[0]?.alreadyInLibrary).toBe(true);
+    expect(suggParsed.data.items[0]?.libraryBookPublicId).toBe(ownedBookId);
   });
 
   it("GET /search returns 503 when all providers fail", async () => {
