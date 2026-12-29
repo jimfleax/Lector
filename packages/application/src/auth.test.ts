@@ -596,4 +596,44 @@ describe("getMyProfile and updateMyProfile", () => {
       }),
     ).rejects.toThrow(ValidationError);
   });
+
+  it("updates driveAutoUpload to false, true, and preserves prior value when omitted", async () => {
+    const h = createHarness({
+      "tok-1": { subject: "sub-1", email: "a@example.com", emailVerified: true },
+    });
+    const signedIn = await signInWithGoogle(h, { idToken: "tok-1", platform: "web" });
+    const actor: Actor = {
+      userId: signedIn.user.publicId,
+      sessionId: signedIn.session.publicId,
+      status: "active",
+      platform: "web",
+    };
+
+    const disabled = await updateMyProfile(h, {
+      actor,
+      preferences: { driveAutoUpload: false },
+    });
+    expect(disabled.preferences.driveAutoUpload).toBe(false);
+
+    const preservedFalse = await updateMyProfile(h, {
+      actor,
+      preferences: { theme: "dark" },
+    });
+    expect(preservedFalse.preferences.driveAutoUpload).toBe(false);
+    expect(preservedFalse.preferences.theme).toBe("dark");
+
+    const enabled = await updateMyProfile(h, {
+      actor,
+      preferences: { driveAutoUpload: true },
+    });
+    expect(enabled.preferences.driveAutoUpload).toBe(true);
+    expect(enabled.preferences.theme).toBe("dark");
+
+    const preservedTrue = await updateMyProfile(h, {
+      actor,
+      preferences: { language: "en-IN" },
+    });
+    expect(preservedTrue.preferences.driveAutoUpload).toBe(true);
+    expect(preservedTrue.preferences.language).toBe("en-IN");
+  });
 });

@@ -68,6 +68,7 @@ export interface UserPreferences {
   readonly offlineRetentionDays?: OfflineRetentionDays | undefined;
   readonly progressMetric?: ProgressDisplayMetric | undefined;
   readonly readingSpeedWpm?: number | undefined;
+  readonly driveAutoUpload?: boolean | undefined;
 }
 
 /**
