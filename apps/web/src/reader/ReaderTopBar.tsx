@@ -6,10 +6,18 @@ import {
   Maximize2,
   MessageSquareText,
   Minimize2,
+  MoreHorizontal,
   Sparkles,
 } from "lucide-react";
 import type * as React from "react";
 import { Button } from "@/components/ui/button.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu.js";
 import {
   Tooltip,
   TooltipContent,
@@ -40,11 +48,18 @@ export interface ReaderTopBarProps {
   readonly fullscreenSupported?: boolean | undefined;
   readonly onToggleFullscreen?: (() => void) | undefined;
   readonly moreMenu?: React.ReactNode;
+  readonly mobileMenuExtras?: React.ReactNode;
+  readonly themeVars?: React.CSSProperties | undefined;
   readonly className?: string | undefined;
 }
 
-const READER_ICON_BUTTON_CLASS =
-  "size-8 rounded-[10px] text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] aria-pressed:bg-[var(--reader-accent-soft)] aria-pressed:text-[var(--reader-accent)]";
+const TOUCH_HIT_AREA_CLASS =
+  "relative [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11";
+
+const READER_ICON_BUTTON_CLASS = cn(
+  "size-8 rounded-[10px] text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] aria-pressed:bg-[var(--reader-accent-soft)] aria-pressed:text-[var(--reader-accent)]",
+  TOUCH_HIT_AREA_CLASS,
+);
 
 export function ReaderTopBar({
   title,
@@ -67,14 +82,25 @@ export function ReaderTopBar({
   fullscreenSupported = false,
   onToggleFullscreen,
   moreMenu,
+  mobileMenuExtras,
+  themeVars,
   className,
 }: ReaderTopBarProps) {
+  const hasSecondaryControls = Boolean(
+    onToggleLookup ||
+      onToggleAnnotations ||
+      onBookmark ||
+      onToggleReaderMode ||
+      (fullscreenSupported && onToggleFullscreen) ||
+      mobileMenuExtras,
+  );
+
   return (
     <TooltipProvider delayDuration={300}>
       <header
         data-slot="reader-top-bar"
         className={cn(
-          "flex h-12 w-full items-center justify-between gap-3 border-b border-[var(--reader-border)] bg-[var(--reader-canvas)]/88 px-3 font-sans text-[var(--reader-ink)] backdrop-blur-md sm:px-4",
+          "flex h-12 w-full items-center justify-between gap-2 border-b border-[var(--reader-border)] bg-[var(--reader-canvas)]/88 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] font-sans text-[var(--reader-ink)] backdrop-blur-md sm:gap-3 sm:px-4",
           className,
         )}
       >
@@ -85,13 +111,20 @@ export function ReaderTopBar({
             size="sm"
             onClick={onBack}
             aria-label="Back to library"
-            className="h-8 shrink-0 gap-1.5 rounded-[10px] px-2 text-[0.8125rem] font-medium text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)]"
+            className={cn(
+              "h-8 shrink-0 gap-1.5 rounded-[10px] px-2 text-[0.8125rem] font-medium text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)]",
+              TOUCH_HIT_AREA_CLASS,
+            )}
           >
             <ArrowLeft className="size-4" strokeWidth={1.75} />
             <span className="hidden sm:inline">Back to library</span>
           </Button>
 
-          {coverUrl ? <BookPoster title={title} coverUrl={coverUrl} size="xs" /> : null}
+          {coverUrl ? (
+            <span className="hidden shrink-0 sm:inline-flex">
+              <BookPoster title={title} coverUrl={coverUrl} size="xs" />
+            </span>
+          ) : null}
 
           <h1
             title={title}
@@ -101,7 +134,10 @@ export function ReaderTopBar({
           </h1>
         </div>
 
-        <nav aria-label="Reader controls" className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+        <nav
+          aria-label="Reader controls"
+          className="flex shrink-0 items-center gap-0.5 [@media(pointer:coarse)]:gap-1 sm:gap-1"
+        >
           {showToc && onToggleToc ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -122,116 +158,216 @@ export function ReaderTopBar({
           ) : null}
 
           {displayPopover}
-          {fontPopover}
+
+          {fontPopover ? <span className="hidden sm:inline-flex">{fontPopover}</span> : null}
 
           {onToggleLookup ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Lookup"
-                  aria-pressed={lookupOpen}
-                  data-sidebar-toggle="true"
-                  onClick={onToggleLookup}
-                  className={READER_ICON_BUTTON_CLASS}
-                >
-                  <Sparkles className="size-4" strokeWidth={1.75} />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Lookup</TooltipContent>
-            </Tooltip>
+            <span className="hidden sm:inline-flex">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Lookup"
+                    aria-pressed={lookupOpen}
+                    data-sidebar-toggle="true"
+                    onClick={onToggleLookup}
+                    className={READER_ICON_BUTTON_CLASS}
+                  >
+                    <Sparkles className="size-4" strokeWidth={1.75} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Lookup</TooltipContent>
+              </Tooltip>
+            </span>
           ) : null}
 
           {onToggleAnnotations ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Annotations"
-                  aria-pressed={annotationsOpen}
-                  data-sidebar-toggle="true"
-                  onClick={onToggleAnnotations}
-                  className={READER_ICON_BUTTON_CLASS}
-                >
-                  <MessageSquareText className="size-4" strokeWidth={1.75} />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Annotations (A)</TooltipContent>
-            </Tooltip>
+            <span className="hidden sm:inline-flex">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Annotations"
+                    aria-pressed={annotationsOpen}
+                    data-sidebar-toggle="true"
+                    onClick={onToggleAnnotations}
+                    className={READER_ICON_BUTTON_CLASS}
+                  >
+                    <MessageSquareText className="size-4" strokeWidth={1.75} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Annotations (A)</TooltipContent>
+              </Tooltip>
+            </span>
           ) : null}
 
           {onBookmark ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Bookmark"
-                  aria-pressed={bookmarked}
-                  onClick={onBookmark}
-                  className={READER_ICON_BUTTON_CLASS}
-                >
-                  <Bookmark
-                    className="size-4"
-                    strokeWidth={1.75}
-                    fill={bookmarked ? "currentColor" : "none"}
-                  />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Bookmark (B)</TooltipContent>
-            </Tooltip>
+            <span className="hidden sm:inline-flex">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Bookmark"
+                    aria-pressed={bookmarked}
+                    onClick={onBookmark}
+                    className={READER_ICON_BUTTON_CLASS}
+                  >
+                    <Bookmark
+                      className="size-4"
+                      strokeWidth={1.75}
+                      fill={bookmarked ? "currentColor" : "none"}
+                    />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Bookmark (B)</TooltipContent>
+              </Tooltip>
+            </span>
           ) : null}
 
           {onToggleReaderMode ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Reader Mode"
-                  aria-pressed={readerMode}
-                  onClick={onToggleReaderMode}
-                  className={READER_ICON_BUTTON_CLASS}
-                >
-                  <BookOpen className="size-4" strokeWidth={1.75} />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Reader Mode (R)</TooltipContent>
-            </Tooltip>
+            <span className="hidden sm:inline-flex">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Reader Mode"
+                    aria-pressed={readerMode}
+                    onClick={onToggleReaderMode}
+                    className={READER_ICON_BUTTON_CLASS}
+                  >
+                    <BookOpen className="size-4" strokeWidth={1.75} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Reader Mode (R)</TooltipContent>
+              </Tooltip>
+            </span>
           ) : null}
 
           {fullscreenSupported && onToggleFullscreen ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-                  aria-pressed={isFullscreen}
-                  onClick={onToggleFullscreen}
-                  className={READER_ICON_BUTTON_CLASS}
-                >
-                  {isFullscreen ? (
-                    <Minimize2 className="size-4" strokeWidth={1.75} />
-                  ) : (
-                    <Maximize2 className="size-4" strokeWidth={1.75} />
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {isFullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
-              </TooltipContent>
-            </Tooltip>
+            <span className="hidden sm:inline-flex">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                    aria-pressed={isFullscreen}
+                    onClick={onToggleFullscreen}
+                    className={READER_ICON_BUTTON_CLASS}
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="size-4" strokeWidth={1.75} />
+                    ) : (
+                      <Maximize2 className="size-4" strokeWidth={1.75} />
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {isFullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
+                </TooltipContent>
+              </Tooltip>
+            </span>
           ) : null}
 
-          {moreMenu}
+          {hasSecondaryControls ? (
+            <span className="inline-flex sm:hidden">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="More reader options"
+                    className={READER_ICON_BUTTON_CLASS}
+                  >
+                    <MoreHorizontal className="size-4" strokeWidth={1.75} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  sideOffset={8}
+                  style={themeVars}
+                  className="min-w-48 max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+                >
+                  {onToggleLookup ? (
+                    <DropdownMenuItem
+                      onSelect={onToggleLookup}
+                      className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+                    >
+                      <Sparkles className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>{lookupOpen ? "Hide lookup" : "Lookup"}</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onToggleAnnotations ? (
+                    <DropdownMenuItem
+                      onSelect={onToggleAnnotations}
+                      className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+                    >
+                      <MessageSquareText className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>{annotationsOpen ? "Hide annotations" : "Annotations"}</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onBookmark ? (
+                    <DropdownMenuItem
+                      onSelect={onBookmark}
+                      className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+                    >
+                      <Bookmark
+                        className="size-4"
+                        strokeWidth={1.75}
+                        fill={bookmarked ? "currentColor" : "none"}
+                        aria-hidden="true"
+                      />
+                      <span>{bookmarked ? "Bookmarked" : "Bookmark"}</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onToggleReaderMode ? (
+                    <DropdownMenuItem
+                      onSelect={onToggleReaderMode}
+                      className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+                    >
+                      <BookOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>{readerMode ? "Exit Reader Mode" : "Reader Mode"}</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {fullscreenSupported && onToggleFullscreen ? (
+                    <DropdownMenuItem
+                      onSelect={onToggleFullscreen}
+                      className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                      ) : (
+                        <Maximize2 className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                      <span>{isFullscreen ? "Exit fullscreen" : "Fullscreen"}</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {mobileMenuExtras ? (
+                    <>
+                      <DropdownMenuSeparator className="bg-[var(--reader-border)]" />
+                      {mobileMenuExtras}
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </span>
+          ) : null}
+
+          {moreMenu ? (
+            <span className={hasSecondaryControls ? "hidden sm:inline-flex" : "inline-flex"}>
+              {moreMenu}
+            </span>
+          ) : null}
         </nav>
       </header>
     </TooltipProvider>
