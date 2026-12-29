@@ -95,8 +95,74 @@ export function pdfRectBoxToTuple(box: PdfAnchorRectBox): NormalizedPdfRect {
   return [x1, y1, x2, y2];
 }
 
+const COMBINING_MARK_RE = /\p{M}/u;
+const WHITESPACE_CHAR_RE = /\s/;
+
+function foldCharCluster(cluster: string): string {
+  return cluster
+    .normalize("NFC")
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, "-");
+}
+
 function normalizeWhitespace(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
+  return foldCharCluster(value).replace(/\s+/g, " ").trim();
+}
+
+interface NormalizedTextWithOffsets {
+  readonly text: string;
+  readonly origStarts: readonly number[];
+  readonly origEnds: readonly number[];
+}
+
+function normalizeWithOffsets(raw: string): NormalizedTextWithOffsets {
+  const parts: string[] = [];
+  const origStarts: number[] = [];
+  const origEnds: number[] = [];
+  let i = 0;
+  let pendingSpaceStart = -1;
+
+  while (i < raw.length) {
+    const cp = raw.codePointAt(i) ?? 0;
+    const cpLen = cp > 0xffff ? 2 : 1;
+    const ch = raw.slice(i, i + cpLen);
+
+    if (WHITESPACE_CHAR_RE.test(ch)) {
+      if (parts.length > 0 && pendingSpaceStart === -1) {
+        pendingSpaceStart = i;
+      }
+      i += cpLen;
+      continue;
+    }
+
+    const cStart = i;
+    i += cpLen;
+    while (i < raw.length) {
+      const nextCp = raw.codePointAt(i) ?? 0;
+      const nextLen = nextCp > 0xffff ? 2 : 1;
+      const nextCh = raw.slice(i, i + nextLen);
+      if (!COMBINING_MARK_RE.test(nextCh)) break;
+      i += nextLen;
+    }
+    const cEnd = i;
+
+    if (pendingSpaceStart !== -1) {
+      parts.push(" ");
+      origStarts.push(pendingSpaceStart);
+      origEnds.push(cStart);
+      pendingSpaceStart = -1;
+    }
+
+    const folded = foldCharCluster(raw.slice(cStart, cEnd));
+    for (let j = 0; j < folded.length; j += 1) {
+      parts.push(folded[j] ?? "");
+      origStarts.push(cStart);
+      origEnds.push(cEnd);
+    }
+  }
+
+  return { text: parts.join(""), origStarts, origEnds };
 }
 
 function isValidOffsetRange(start: number, end: number, length: number): boolean {
@@ -195,10 +261,6 @@ interface QuoteMatchCandidate {
   readonly score: number;
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function findQuoteMatches(
   text: string,
   exactQuote: string,
@@ -220,14 +282,18 @@ function findQuoteMatches(
     return { exact: false, spans: [] };
   }
 
-  const tokens = normalizedQuote.split(" ").map(escapeRegExp);
-  const pattern = new RegExp(tokens.join("\\s+"), "g");
+  const { text: normText, origStarts, origEnds } = normalizeWithOffsets(text);
   const normalizedSpans: Array<readonly [number, number]> = [];
-  for (;;) {
-    const match = pattern.exec(text);
-    if (match === null) break;
-    normalizedSpans.push([match.index, match.index + match[0].length]);
-    pattern.lastIndex = match.index + 1;
+  let normCursor = 0;
+  while (normCursor <= normText.length - normalizedQuote.length) {
+    const idx = normText.indexOf(normalizedQuote, normCursor);
+    if (idx === -1) break;
+    const origStart = origStarts[idx];
+    const origEnd = origEnds[idx + normalizedQuote.length - 1];
+    if (origStart !== undefined && origEnd !== undefined && origEnd >= origStart) {
+      normalizedSpans.push([origStart, origEnd]);
+    }
+    normCursor = idx + 1;
   }
   return { exact: false, spans: normalizedSpans };
 }

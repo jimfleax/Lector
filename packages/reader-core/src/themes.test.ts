@@ -78,7 +78,7 @@ describe("reader themes", () => {
       canvas: "#090909",
       ink: "#B8AA96",
       surface: "#141312",
-      muted: "#82786B",
+      muted: "#8A8072",
       accent: "#C48F5A",
       isDark: true,
       contrast: "~8.7:1",
@@ -96,6 +96,25 @@ describe("reader themes", () => {
     for (const id of CANONICAL_READER_THEME_IDS) {
       expect(resolveReaderTheme(id).id).toBe(id);
     }
+  });
+
+  it("maintains WCAG AA (>= 4.5:1) contrast for night-amber muted on surface", () => {
+    const relativeLuminance = (hex: string): number => {
+      const n = Number.parseInt(hex.slice(1), 16);
+      const [r = 0, g = 0, b = 0] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrastRatio = (fg: string, bg: string): number => {
+      const l1 = relativeLuminance(fg);
+      const l2 = relativeLuminance(bg);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+
+    const nightAmber = READER_THEMES["night-amber"];
+    expect(contrastRatio(nightAmber.muted, nightAmber.surface)).toBeGreaterThanOrEqual(4.5);
   });
 });
 

@@ -427,4 +427,46 @@ describe("reattachAnchor — PDF", () => {
     expect(result.resolvedRange?.startOffset).toBe(0);
     expect(result.resolvedRange?.endOffset).toBe("normalized\n  coordinate\tgeometry".length);
   });
+
+  it("matches NFC-normalized text, smart quotes, and dashes without breaking original offsets", () => {
+    const source = "Intro cafe\u0301 \u201Chello\u201D \u2014 world tail.";
+    const anchor: ReaderAnchor = {
+      format: "txt",
+      version: 1,
+      payload: {
+        kind: "txt",
+        startOffset: 0,
+        endOffset: 5,
+        textQuote: { exact: 'café "hello" - world' },
+      },
+    };
+
+    const result = reattachAnchor(anchor, { text: source });
+    expect(result.state).toBe("reanchored");
+    expect(result.resolvedRange?.matchedText).toBe("cafe\u0301 \u201Chello\u201D \u2014 world");
+    expect(result.resolvedRange?.startOffset).toBe(source.indexOf("cafe\u0301"));
+    expect(result.resolvedRange?.endOffset).toBe(source.indexOf(" tail."));
+  });
+
+  it("handles repetitive long quotes without regex backtracking stalls", () => {
+    const text = `${"word   ".repeat(600)}needle_end`;
+    const quote = `${"word ".repeat(400)}needle_end`;
+    const anchor: ReaderAnchor = {
+      format: "txt",
+      version: 1,
+      payload: {
+        kind: "txt",
+        startOffset: 0,
+        endOffset: 4,
+        textQuote: { exact: quote },
+      },
+    };
+
+    const start = performance.now();
+    const result = reattachAnchor(anchor, { text });
+    const elapsedMs = performance.now() - start;
+
+    expect(result.state).toBe("reanchored");
+    expect(elapsedMs).toBeLessThan(200);
+  });
 });

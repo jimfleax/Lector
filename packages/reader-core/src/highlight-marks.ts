@@ -425,10 +425,21 @@ export function applyHighlightMarksToRoot(
 
   const ops: SliceOp[] = [];
   for (const plan of planned) {
-    for (let i = 0; i < segments.length; i += 1) {
+    // Binary search for the first segment whose end is strictly after plan.start.
+    let lo = 0;
+    let hi = segments.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const seg = segments[mid];
+      if (seg && seg.end <= plan.start) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (let i = lo; i < segments.length; i += 1) {
       const seg = segments[i];
       if (!seg) continue;
-      if (seg.end <= plan.start) continue;
       if (seg.start >= plan.end) break;
       const sliceStart = Math.max(0, plan.start - seg.start);
       const sliceEnd = Math.min(seg.end - seg.start, plan.end - seg.start);
@@ -444,8 +455,36 @@ export function applyHighlightMarksToRoot(
     }
   }
 
-  ops.sort((a, b) => b.segIndex - a.segIndex || b.sliceStart - a.sliceStart);
+  // Deterministic tie-break (longest span first when sharing start offset), then split
+  // overlapping ops into disjoint intervals per segment so <mark> never nests inside <mark>.
+  ops.sort(
+    (a, b) =>
+      a.segIndex - b.segIndex ||
+      a.sliceStart - b.sliceStart ||
+      b.sliceEnd - a.sliceEnd ||
+      (a.decoration.id < b.decoration.id ? -1 : a.decoration.id > b.decoration.id ? 1 : 0),
+  );
+  const disjointOps: SliceOp[] = [];
+  let activeSegIndex = -1;
+  let coveredEnd = 0;
   for (const op of ops) {
+    if (op.segIndex !== activeSegIndex) {
+      activeSegIndex = op.segIndex;
+      coveredEnd = 0;
+    }
+    const effectiveStart = Math.max(op.sliceStart, coveredEnd);
+    if (op.sliceEnd > effectiveStart) {
+      disjointOps.push({
+        ...op,
+        sliceStart: effectiveStart,
+      });
+      coveredEnd = op.sliceEnd;
+    }
+  }
+
+  for (let i = disjointOps.length - 1; i >= 0; i -= 1) {
+    const op = disjointOps[i];
+    if (!op) continue;
     const seg = segments[op.segIndex];
     if (!seg) continue;
     wrapTextSlice(doc, seg.node, op.sliceStart, op.sliceEnd, op.decoration, op.bgColor);
