@@ -26,6 +26,7 @@ const ALLOWED_BRIDGE_KEYS = [
   "maximizeWindow",
   "minimizeWindow",
   "onMaximizedChange",
+  "onSessionChanged",
   "openFolder",
   "readBook",
   "reloadWindow",

@@ -50,6 +50,15 @@ const api = Object.freeze({
       ipcRenderer.removeListener("window:maximizedChanged", listener);
     };
   },
+  onSessionChanged: (cb: (status: { signedIn: boolean }) => void): (() => void) => {
+    const listener = (_evt: unknown, status: { signedIn?: unknown } | null | undefined) => {
+      cb({ signedIn: Boolean(status?.signedIn) });
+    };
+    ipcRenderer.on("auth:sessionChanged", listener);
+    return () => {
+      ipcRenderer.removeListener("auth:sessionChanged", listener);
+    };
+  },
 });
 
 contextBridge.exposeInMainWorld("lectorDesktop", api);
