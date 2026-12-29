@@ -1754,7 +1754,16 @@ export function ReaderShell(props: ReaderShellProps) {
     jumpDialogOpen ||
     noteDraft !== null;
 
-  useReaderTouchNav(controller.mountRef, {
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const handleSurfaceRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      surfaceRef.current = element;
+      controller.mountRef(element);
+    },
+    [controller.mountRef],
+  );
+
+  useReaderTouchNav(surfaceRef, {
     enabled: showEdgeNav && !hasOpenOverlay,
     onPrevPage: () => void controller.stepPage(-1),
     onNextPage: () => void controller.stepPage(1),
@@ -2283,7 +2292,7 @@ export function ReaderShell(props: ReaderShellProps) {
 
           {/* Keep embedded EPUB/PDF surface isolated from Tailwind resets */}
           <div
-            ref={controller.mountRef}
+            ref={handleSurfaceRef}
             id="lector-book-content"
             data-testid="reader-surface"
             hidden={controller.missingFile}
