@@ -210,6 +210,84 @@ describe("validateAiAllowlist", () => {
         NOW,
       ).ok,
     ).toBe(false);
+    expect(
+      validateAiAllowlist(
+        {
+          schemaVersion: 1,
+          policyVersion: "2026-12-28.v2",
+          entries: [
+            makeValidEntry({
+              baseUrl:
+                "https://api.cloudflare.com/client/v4/accounts/{{CLOUDFLARE_ACCOUNT_ID}}/ai/v1",
+            }),
+          ],
+        },
+        NOW,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateAiAllowlist(
+        {
+          schemaVersion: 1,
+          policyVersion: "2026-12-28.v2",
+          entries: [
+            makeValidEntry({
+              baseUrl:
+                "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/{OTHER}/ai/v1",
+            }),
+          ],
+        },
+        NOW,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateAiAllowlist(
+        {
+          schemaVersion: 1,
+          policyVersion: "2026-12-28.v2",
+          entries: [
+            makeValidEntry({
+              baseUrl: "https://api.mistral.ai/v1/{CLOUDFLARE_ACCOUNT_ID}",
+            }),
+          ],
+        },
+        NOW,
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("handles pathological repeated brace sequences in linear time", () => {
+    const repeatedOpen = "{{".repeat(25_000);
+    const start = performance.now();
+    const unclosed = validateAiAllowlist(
+      {
+        schemaVersion: 1,
+        policyVersion: "2026-12-28.v2",
+        entries: [
+          makeValidEntry({
+            baseUrl: `https://api.cloudflare.com/client/v4/accounts/${repeatedOpen}`,
+          }),
+        ],
+      },
+      NOW,
+    );
+    const closed = validateAiAllowlist(
+      {
+        schemaVersion: 1,
+        policyVersion: "2026-12-28.v2",
+        entries: [
+          makeValidEntry({
+            baseUrl: `https://api.cloudflare.com/client/v4/accounts/${repeatedOpen}}`,
+          }),
+        ],
+      },
+      NOW,
+    );
+    const elapsedMs = performance.now() - start;
+
+    expect(unclosed.ok).toBe(true);
+    expect(closed.ok).toBe(false);
+    expect(elapsedMs).toBeLessThan(1000);
   });
 
   it("rejects expired expiresAt and future verifiedAt", () => {

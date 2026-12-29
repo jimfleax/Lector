@@ -124,12 +124,16 @@ function isValidAllowedBaseUrl(value: unknown): value is string {
 
   const rest = authorityEnd === -1 ? "" : withoutScheme.slice(authorityEnd);
   // Only allow the {CLOUDFLARE_ACCOUNT_ID} placeholder in Cloudflare Workers AI URLs
-  const placeholders = rest.match(/\{[^}]*\}/g);
-  if (placeholders !== null) {
+  let cursor = 0;
+  while (cursor < rest.length) {
+    const open = rest.indexOf("{", cursor);
+    if (open === -1) break;
+    const close = rest.indexOf("}", open + 1);
+    if (close === -1) break;
     if (authority !== "api.cloudflare.com") return false;
-    for (const placeholder of placeholders) {
-      if (placeholder !== "{CLOUDFLARE_ACCOUNT_ID}") return false;
-    }
+    const placeholder = rest.slice(open, close + 1);
+    if (placeholder !== "{CLOUDFLARE_ACCOUNT_ID}") return false;
+    cursor = close + 1;
   }
   return true;
 }

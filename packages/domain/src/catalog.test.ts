@@ -375,4 +375,66 @@ describe("createLibraryBookMatcher / matchCatalogBookInLibrary", () => {
 
     expect(matcher.match(baseCatalog)).toBeNull();
   });
+
+  it("normalizes ampersand spacing and handles pathological repeated whitespace in linear time", () => {
+    const matcher = createLibraryBookMatcher([
+      {
+        publicId: "book-amp",
+        title: "War   &   Peace",
+        authors: ["Leo Tolstoy"],
+        language: "en",
+      },
+    ]);
+
+    expect(
+      matcher.match({
+        catalogId: "cat_gutenberg_2600",
+        source: "gutenberg",
+        externalId: "2600",
+        title: "War and Peace",
+        authors: ["Tolstoy, Leo"],
+        languages: ["en"],
+      }),
+    ).toEqual({
+      publicId: "book-amp",
+      reason: "metadata",
+    });
+
+    const matcherNoSpace = createLibraryBookMatcher([
+      {
+        publicId: "book-amp-tight",
+        title: "Sons&Lovers",
+        authors: ["D. H. Lawrence"],
+        language: "en",
+      },
+    ]);
+    expect(
+      matcherNoSpace.match({
+        catalogId: "cat_gutenberg_217",
+        source: "gutenberg",
+        externalId: "217",
+        title: "Sons and Lovers",
+        authors: ["Lawrence, D. H."],
+        languages: ["en"],
+      }),
+    ).toEqual({
+      publicId: "book-amp-tight",
+      reason: "metadata",
+    });
+
+    const spaces = " ".repeat(50_000);
+    const start = performance.now();
+    const res = matcher.match({
+      catalogId: "cat_gutenberg_9999",
+      source: "gutenberg",
+      externalId: "9999",
+      title: `Title${spaces}`,
+      authors: ["Unknown Author"],
+      languages: ["en"],
+    });
+    const elapsedMs = performance.now() - start;
+
+    expect(res).toBeNull();
+    expect(elapsedMs).toBeLessThan(1000);
+  });
 });
