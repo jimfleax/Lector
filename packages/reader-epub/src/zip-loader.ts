@@ -94,28 +94,262 @@ function decodeUtf8(bytes: Uint8Array): string {
   return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }
 
+const XML_ENTITY_MAP: Readonly<Record<string, string>> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+};
+
+const HTML_ENTITY_MAP: Readonly<Record<string, string>> = {
+  ...XML_ENTITY_MAP,
+  "&nbsp;": " ",
+};
+
+const SCRIPT_STYLE_TAGS = new Set(["script", "style"]);
+const FALLBACK_RAW_CONTAINER_TAGS = new Set(["script", "iframe", "object", "noscript", "template"]);
+const FALLBACK_PAIRED_OR_SELF_TAGS = new Set(["embed", "form", "button", "textarea", "select"]);
+const FALLBACK_VOID_TAGS = new Set(["base", "link", "meta", "input"]);
+const FALLBACK_ALL_FORBIDDEN_TAGS = new Set([
+  ...FALLBACK_RAW_CONTAINER_TAGS,
+  ...FALLBACK_PAIRED_OR_SELF_TAGS,
+  ...FALLBACK_VOID_TAGS,
+]);
+const FORBIDDEN_ATTR_NAMES = new Set(["formaction", "srcdoc", "srcset"]);
+const URL_ATTR_NAMES = new Set(["href", "src", "xlink:href", "poster", "data"]);
+
+function isWhitespaceCode(code: number): boolean {
+  return (
+    code === 32 || // space
+    code === 9 || // \t
+    code === 10 || // \n
+    code === 13 || // \r
+    code === 12 // \f
+  );
+}
+
+function isTagBoundaryCode(code: number): boolean {
+  return isWhitespaceCode(code) || code === 62 || code === 47; // > or /
+}
+
+function findTagClose(markup: string, startPos: number): number {
+  const len = markup.length;
+  let pos = startPos;
+  let quote: string | null = null;
+  while (pos < len) {
+    const ch = markup[pos];
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ">") {
+      return pos;
+    }
+    pos += 1;
+  }
+  return -1;
+}
+
+function findClosingTag(
+  markup: string,
+  tagName: string,
+  from: number,
+): { start: number; end: number } | null {
+  const len = markup.length;
+  const targetLen = tagName.length;
+  let pos = from;
+
+  while (pos < len) {
+    const closeStart = markup.indexOf("</", pos);
+    if (closeStart === -1) return null;
+    const nameStart = closeStart + 2;
+    const nameEnd = nameStart + targetLen;
+    if (nameEnd > len) return null;
+
+    if (markup.slice(nameStart, nameEnd).toLowerCase() === tagName) {
+      if (nameEnd === len) {
+        return { start: closeStart, end: len };
+      }
+      if (isTagBoundaryCode(markup.charCodeAt(nameEnd))) {
+        const gt = findTagClose(markup, nameEnd);
+        return { start: closeStart, end: gt === -1 ? len : gt + 1 };
+      }
+    }
+    pos = closeStart + 2;
+  }
+
+  return null;
+}
+
+function stripElementsOnce(
+  markup: string,
+  rawContainerTags: ReadonlySet<string>,
+  pairedOrSelfTags: ReadonlySet<string>,
+  voidTags: ReadonlySet<string>,
+): string {
+  const len = markup.length;
+  let out = "";
+  let i = 0;
+
+  while (i < len) {
+    const lt = markup.indexOf("<", i);
+    if (lt === -1) {
+      out += markup.slice(i);
+      break;
+    }
+    out += markup.slice(i, lt);
+
+    let pos = lt + 1;
+    const isClosing = pos < len && markup[pos] === "/";
+    if (isClosing) {
+      pos += 1;
+    }
+    const nameStart = pos;
+    while (pos < len && isTagNameChar(markup.charCodeAt(pos))) {
+      pos += 1;
+    }
+    if (pos === nameStart || (pos < len && !isTagBoundaryCode(markup.charCodeAt(pos)))) {
+      out += "<";
+      i = lt + 1;
+      continue;
+    }
+
+    const lowerTag = markup.slice(nameStart, pos).toLowerCase();
+    const isRaw = rawContainerTags.has(lowerTag);
+    const isPairedOrSelf = pairedOrSelfTags.has(lowerTag);
+    const isVoid = voidTags.has(lowerTag);
+
+    if (!isRaw && !isPairedOrSelf && !isVoid) {
+      out += "<";
+      i = lt + 1;
+      continue;
+    }
+
+    if (isClosing && !isVoid) {
+      // Defer stray closing-tag removal until after fixed-point convergence so a
+      // reassembled opening tag (e.g. `<scr<script>x</script>ipt>`) can still match
+      // its own closing tag without swallowing trailing safe content.
+      out += "<";
+      i = lt + 1;
+      continue;
+    }
+
+    const gt = findTagClose(markup, pos);
+    if (gt === -1) {
+      // Unclosed forbidden tag: drop through EOF
+      break;
+    }
+    const tagEnd = gt + 1;
+
+    if (isClosing || isVoid) {
+      i = tagEnd;
+      continue;
+    }
+
+    // Check self-closing syntax `<tag .../>` outside quotes
+    let beforeGt = gt - 1;
+    while (beforeGt > pos && isWhitespaceCode(markup.charCodeAt(beforeGt))) {
+      beforeGt -= 1;
+    }
+    const isSelfClosing =
+      beforeGt >= pos &&
+      markup[beforeGt] === "/" &&
+      (beforeGt === pos ||
+        isWhitespaceCode(markup.charCodeAt(beforeGt - 1)) ||
+        markup[beforeGt - 1] === '"' ||
+        markup[beforeGt - 1] === "'");
+    if (isSelfClosing) {
+      i = tagEnd;
+      continue;
+    }
+
+    const closing = findClosingTag(markup, lowerTag, tagEnd);
+    if (closing) {
+      i = closing.end;
+      continue;
+    }
+
+    // Unclosed raw container tag (e.g. <script>, <iframe>): drop to EOF.
+    // Unclosed non-raw paired tag (e.g. <form>): drop just the opening tag.
+    if (isRaw) {
+      break;
+    }
+    i = tagEnd;
+  }
+
+  return out;
+}
+
+function stripElementsToFixedPoint(
+  markup: string,
+  rawContainerTags: ReadonlySet<string>,
+  pairedOrSelfTags: ReadonlySet<string>,
+  voidTags: ReadonlySet<string>,
+): string {
+  let out = markup;
+  let prev: string;
+  do {
+    prev = out;
+    out = stripElementsOnce(out, rawContainerTags, pairedOrSelfTags, voidTags);
+  } while (out !== prev);
+  return out;
+}
+
+function stripAllTags(markup: string): string {
+  const len = markup.length;
+  let out = "";
+  let i = 0;
+
+  while (i < len) {
+    const lt = markup.indexOf("<", i);
+    if (lt === -1) {
+      out += markup.slice(i);
+      break;
+    }
+    out += markup.slice(i, lt);
+
+    const nextCode = lt + 1 < len ? markup.charCodeAt(lt + 1) : 0;
+    const looksLikeTag =
+      nextCode === 47 || // /
+      nextCode === 33 || // !
+      nextCode === 63 || // ?
+      (nextCode >= 65 && nextCode <= 90) || // A-Z
+      (nextCode >= 97 && nextCode <= 122); // a-z
+
+    if (!looksLikeTag) {
+      out += "<";
+      i = lt + 1;
+      continue;
+    }
+
+    const gt = findTagClose(markup, lt + 1);
+    if (gt === -1) {
+      break;
+    }
+    out += " ";
+    i = gt + 1;
+  }
+
+  return out;
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text.replace(
+    /&(?:nbsp|amp|lt|gt|quot|#39);/gi,
+    (entity) => HTML_ENTITY_MAP[entity.toLowerCase()] ?? entity,
+  );
+}
+
 function stripTags(html: string): string {
-  return html
-    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+  const withoutDangerous = stripElementsToFixedPoint(html, SCRIPT_STYLE_TAGS, new Set(), new Set());
+  const withoutTags = stripAllTags(withoutDangerous);
+  return decodeHtmlEntities(withoutTags).replace(/\s+/g, " ").trim();
 }
 
 function decodeXmlEntities(text: string): string {
   return text
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => XML_ENTITY_MAP[entity] ?? entity)
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -175,65 +409,243 @@ function sanitizeCssValue(value: string): string {
   return value;
 }
 
-function fallbackSanitizeXhtml(rawHtml: string): string {
-  let out = rawHtml;
-  // Strip dangerous container elements including their contents
-  for (const tag of ["script", "iframe", "object", "embed", "form", "noscript", "template"]) {
-    const pairedRe = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, "gi");
-    const selfRe = new RegExp(`<${tag}\\b[^>]*\\/?>`, "gi");
-    out = out.replace(pairedRe, "");
-    out = out.replace(selfRe, "");
+function escapeAttrValue(value: string): string {
+  return value.replace(/"/g, "&quot;");
+}
+
+function isUnsafeUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (UNSAFE_SCHEME_RE.test(trimmed) || EXTERNAL_URL_RE.test(trimmed)) {
+    return true;
   }
-  // Strip dangerous void/head elements
-  for (const tag of ["base", "link", "meta", "input", "button", "textarea", "select"]) {
-    const pairedRe = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, "gi");
-    const selfRe = new RegExp(`<${tag}\\b[^>]*\\/?>`, "gi");
-    out = out.replace(pairedRe, "");
-    out = out.replace(selfRe, "");
-  }
-  // Sanitize inline <style> blocks
-  out = out.replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (_m, _attrs, cssText: string) => {
-    if (UNSAFE_CSS_RE.test(cssText)) {
-      const stripped = cssText
-        .replace(/@import[^;]*;?/gi, "")
-        .replace(/url\s*\([^)]*\)/gi, "none")
-        .replace(/expression\s*\([^)]*\)/gi, "none");
-      return `<style>${stripped}</style>`;
+  let normalized = "";
+  for (const ch of decodeHtmlEntities(trimmed)) {
+    const code = ch.charCodeAt(0);
+    if (code > 32) {
+      normalized += ch;
     }
-    return `<style>${cssText}</style>`;
-  });
-  // Strip inline event handlers (on*) and unsafe URL/style attributes
-  out = out.replace(/<([a-zA-Z][a-zA-Z0-9:-]*)(\s[^>]*?)?(\/?)>/g, (_m, tag, attrs = "", self) => {
-    if (!attrs) return `<${tag}${self}>`;
-    let cleanAttrs = attrs;
-    // Remove all on* event handlers (quoted and unquoted)
-    cleanAttrs = cleanAttrs.replace(/\s+on[a-zA-Z0-9_-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-    // Remove formaction / srcdoc / srcset
-    cleanAttrs = cleanAttrs.replace(
-      /\s+(?:formaction|srcdoc|srcset)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
-      "",
-    );
-    // Sanitize href / src / xlink:href / poster / data
-    cleanAttrs = cleanAttrs.replace(
-      /\s+((?:xlink:)?href|src|poster|data)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
-      (_am: string, attrName: string, dq?: string, sq?: string, uq?: string) => {
-        const val = (dq ?? sq ?? uq ?? "").trim();
-        if (UNSAFE_SCHEME_RE.test(val) || EXTERNAL_URL_RE.test(val)) {
-          return "";
+  }
+  return UNSAFE_SCHEME_RE.test(normalized) || EXTERNAL_URL_RE.test(normalized);
+}
+
+function sanitizeStyleBlockContent(cssText: string): string {
+  if (!UNSAFE_CSS_RE.test(cssText)) {
+    return cssText;
+  }
+  let stripped = cssText;
+  let prev: string;
+  do {
+    prev = stripped;
+    stripped = stripped
+      .replace(/@import[^;]*;?/gi, "")
+      .replace(/url\s*\([^)]*\)/gi, "none")
+      .replace(/expression\s*\([^)]*\)/gi, "none");
+  } while (stripped !== prev);
+  return stripped;
+}
+
+function sanitizeTagAttributes(rawAttrs: string): string {
+  const len = rawAttrs.length;
+  let pos = 0;
+  let result = "";
+
+  while (pos < len) {
+    while (pos < len && (isWhitespaceCode(rawAttrs.charCodeAt(pos)) || rawAttrs[pos] === "/")) {
+      pos += 1;
+    }
+    if (pos >= len) break;
+
+    const nameStart = pos;
+    while (pos < len) {
+      const ch = rawAttrs[pos] ?? "";
+      if (
+        isWhitespaceCode(rawAttrs.charCodeAt(pos)) ||
+        ch === "=" ||
+        ch === "/" ||
+        ch === ">" ||
+        ch === '"' ||
+        ch === "'"
+      ) {
+        break;
+      }
+      pos += 1;
+    }
+    if (pos === nameStart) {
+      pos += 1;
+      continue;
+    }
+    const attrName = rawAttrs.slice(nameStart, pos);
+
+    while (pos < len && isWhitespaceCode(rawAttrs.charCodeAt(pos))) {
+      pos += 1;
+    }
+
+    let value: string | undefined;
+    if (pos < len && rawAttrs[pos] === "=") {
+      pos += 1;
+      while (pos < len && isWhitespaceCode(rawAttrs.charCodeAt(pos))) {
+        pos += 1;
+      }
+      if (pos < len && (rawAttrs[pos] === '"' || rawAttrs[pos] === "'")) {
+        const quote = rawAttrs[pos];
+        pos += 1;
+        const valStart = pos;
+        while (pos < len && rawAttrs[pos] !== quote) {
+          pos += 1;
         }
-        return ` ${attrName}="${val.replace(/"/g, "&quot;")}"`;
-      },
-    );
-    // Sanitize inline style attributes
-    cleanAttrs = cleanAttrs.replace(
-      /\s+style\s*=\s*(?:"([^"]*)"|'([^']*)')/gi,
-      (_sm: string, dq?: string, sq?: string) => {
-        const safe = sanitizeCssValue(dq ?? sq ?? "");
-        return safe ? ` style="${safe.replace(/"/g, "&quot;")}"` : "";
-      },
-    );
-    return `<${tag}${cleanAttrs}${self}>`;
-  });
+        value = rawAttrs.slice(valStart, pos);
+        if (pos < len) pos += 1;
+      } else {
+        const valStart = pos;
+        while (pos < len && !isWhitespaceCode(rawAttrs.charCodeAt(pos)) && rawAttrs[pos] !== ">") {
+          pos += 1;
+        }
+        value = rawAttrs.slice(valStart, pos);
+      }
+    }
+
+    const lowerName = attrName.toLowerCase();
+    if (lowerName.startsWith("on") || FORBIDDEN_ATTR_NAMES.has(lowerName)) {
+      continue;
+    }
+    if (URL_ATTR_NAMES.has(lowerName)) {
+      if (value === undefined || isUnsafeUrl(value)) {
+        continue;
+      }
+      result += ` ${attrName}="${escapeAttrValue(value.trim())}"`;
+      continue;
+    }
+    if (lowerName === "style") {
+      if (value === undefined) continue;
+      const safe = sanitizeCssValue(value);
+      if (safe) {
+        result += ` style="${escapeAttrValue(safe)}"`;
+      }
+      continue;
+    }
+
+    if (value === undefined) {
+      result += ` ${attrName}`;
+    } else {
+      result += ` ${attrName}="${escapeAttrValue(value)}"`;
+    }
+  }
+
+  return result;
+}
+
+function fallbackSanitizeXhtml(rawHtml: string): string {
+  const stripped = stripElementsToFixedPoint(
+    rawHtml,
+    FALLBACK_RAW_CONTAINER_TAGS,
+    FALLBACK_PAIRED_OR_SELF_TAGS,
+    FALLBACK_VOID_TAGS,
+  );
+  const len = stripped.length;
+  let out = "";
+  let i = 0;
+
+  while (i < len) {
+    const lt = stripped.indexOf("<", i);
+    if (lt === -1) {
+      out += stripped.slice(i);
+      break;
+    }
+    out += stripped.slice(i, lt);
+
+    // Pass through comments, CDATA, processing instructions, and declarations untouched
+    if (stripped.startsWith("<!--", lt)) {
+      const end = stripped.indexOf("-->", lt + 4);
+      const stop = end === -1 ? len : end + 3;
+      out += stripped.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+    if (stripped.startsWith("<![CDATA[", lt)) {
+      const end = stripped.indexOf("]]>", lt + 9);
+      const stop = end === -1 ? len : end + 3;
+      out += stripped.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+    if (stripped.startsWith("<?", lt)) {
+      const end = stripped.indexOf("?>", lt + 2);
+      const stop = end === -1 ? len : end + 2;
+      out += stripped.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+    if (stripped.startsWith("<!", lt)) {
+      const end = stripped.indexOf(">", lt + 2);
+      const stop = end === -1 ? len : end + 1;
+      out += stripped.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+
+    let pos = lt + 1;
+    const isClosing = pos < len && stripped[pos] === "/";
+    if (isClosing) pos += 1;
+    const nameStart = pos;
+    while (pos < len && isTagNameChar(stripped.charCodeAt(pos))) {
+      pos += 1;
+    }
+    if (pos === nameStart) {
+      out += "<";
+      i = lt + 1;
+      continue;
+    }
+
+    const rawTagName = stripped.slice(nameStart, pos);
+    const lowerTagName = rawTagName.toLowerCase();
+    const gt = findTagClose(stripped, pos);
+    if (gt === -1) {
+      break;
+    }
+    const tagEnd = gt + 1;
+
+    if (FALLBACK_ALL_FORBIDDEN_TAGS.has(lowerTagName)) {
+      i = tagEnd;
+      continue;
+    }
+
+    if (isClosing) {
+      out += `</${rawTagName}>`;
+      i = tagEnd;
+      continue;
+    }
+
+    let beforeGt = gt - 1;
+    while (beforeGt > pos && isWhitespaceCode(stripped.charCodeAt(beforeGt))) {
+      beforeGt -= 1;
+    }
+    const isSelfClosing =
+      beforeGt >= pos &&
+      stripped[beforeGt] === "/" &&
+      (beforeGt === pos ||
+        isWhitespaceCode(stripped.charCodeAt(beforeGt - 1)) ||
+        stripped[beforeGt - 1] === '"' ||
+        stripped[beforeGt - 1] === "'");
+
+    if (lowerTagName === "style") {
+      if (isSelfClosing) {
+        out += "<style/>";
+        i = tagEnd;
+        continue;
+      }
+      const closing = findClosingTag(stripped, "style", tagEnd);
+      const cssText = stripped.slice(tagEnd, closing ? closing.start : len);
+      out += `<style>${sanitizeStyleBlockContent(cssText)}</style>`;
+      i = closing ? closing.end : len;
+      continue;
+    }
+
+    const attrEnd = isSelfClosing ? beforeGt : gt;
+    const cleanAttrs = sanitizeTagAttributes(stripped.slice(pos, attrEnd));
+    out += `<${rawTagName}${cleanAttrs}${isSelfClosing ? "/" : ""}>`;
+    i = tagEnd;
+  }
+
   return out;
 }
 

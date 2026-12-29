@@ -99,6 +99,76 @@ describe("@lector/reader-epub — validated fflate loader & sanitizer", () => {
     expect(result.sanitizerUsed).toBe("fallback");
   });
 
+  it("handles </script >, nested <scr<script>ipt>, event-handler reassembly, and double-escaped entities", async () => {
+    const spacedEnd = sanitizeEpubXhtml(
+      "<html><body><script>window.__xss=1</script ><p>Safe</p><SCRIPT\tfoo='1'>bad()</SCRIPT\n></body></html>",
+    );
+    expect(spacedEnd.html).not.toMatch(/<script\b/i);
+    expect(spacedEnd.html).not.toMatch(/window\.__xss/);
+    expect(spacedEnd.html).not.toMatch(/bad\(\)/);
+    expect(spacedEnd.html).toContain("<p>Safe</p>");
+
+    const nestedScript = sanitizeEpubXhtml(
+      "<html><body><scr<script>x</script>ipt>window.__nested=1</script><p>After</p></body></html>",
+    );
+    expect(nestedScript.html).not.toMatch(/<script\b/i);
+    expect(nestedScript.html).not.toMatch(/window\.__nested/);
+    expect(nestedScript.html).toContain("<p>After</p>");
+
+    const nestedIframe = sanitizeEpubXhtml(
+      "<html><body><ifr<iframe src='a'></iframe>ame src='https://evil.example'>x</iframe><p>Keep</p></body></html>",
+    );
+    expect(nestedIframe.html).not.toMatch(/<iframe\b/i);
+    expect(nestedIframe.html).not.toMatch(/evil\.example/);
+    expect(nestedIframe.html).toContain("<p>Keep</p>");
+
+    const eventReassembly = sanitizeEpubXhtml(
+      '<html><body><p ononclick="alert(1)" onclick="alert(2)" o onclick="x" nclick="y" onerror=alert(3)>Safe</p><img/onerror="alert(4)" src="cover.png" /><p oonclick="ignored">Attr</p><p on="1"click="alert(5)">Split</p><a href="java\tscript:alert(6)">Link</a></body></html>',
+    );
+    expect(eventReassembly.html).not.toMatch(/\bon[a-z0-9_-]*\s*=/i);
+    expect(eventReassembly.html).not.toMatch(/alert\([12346]\)/);
+    expect(eventReassembly.html).toContain('src="cover.png"');
+    expect(eventReassembly.html).toContain("Safe");
+    expect(eventReassembly.html).toContain('<p oonclick="ignored">Attr</p>');
+    expect(eventReassembly.html).toContain('<p click="alert(5)">Split</p>');
+    expect(eventReassembly.html).not.toMatch(/href=/i);
+
+    const styleSpacedEnd = sanitizeEpubXhtml(
+      "<html><head><style>@import url(https://evil.example/a.css); body { background: url(https://evil.example/b.png); }</style ></head><body><p>Styled</p></body></html>",
+    );
+    expect(styleSpacedEnd.html).not.toMatch(/@import/i);
+    expect(styleSpacedEnd.html).not.toMatch(/evil\.example/i);
+    expect(styleSpacedEnd.html).toContain("<p>Styled</p>");
+
+    const { zipSync, strToU8 } = await import("fflate");
+    const containerXml =
+      '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>';
+    const opfXml =
+      '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A &amp;lt;B&amp;gt; &amp;amp; C</dc:title><dc:creator>Jane &amp;lt;Doe&amp;gt;</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/></spine></package>';
+    const ch1Xml =
+      "<html><body><script>alert(1)</script ><scr<script></script>ipt>alert(2)</script><p>Entity &amp;lt;tag&amp;gt; &amp;amp; ok</p></body></html>";
+    const epubBytes = zipSync({
+      mimetype: [strToU8("application/epub+zip"), { level: 0 }],
+      "META-INF/container.xml": strToU8(containerXml),
+      "OEBPS/content.opf": strToU8(opfXml),
+      "OEBPS/ch1.xhtml": strToU8(ch1Xml),
+    });
+    const archive = await loadValidatedEpubArchive({
+      fileName: "entities-and-tags.epub",
+      byteLength: epubBytes.byteLength,
+      mimeType: "application/epub+zip",
+      async readAll() {
+        return epubBytes;
+      },
+    });
+    expect(archive.metadata.title).toBe("A &lt;B&gt; &amp; C");
+    expect(archive.metadata.authors).toEqual(["Jane &lt;Doe&gt;"]);
+    expect(archive.spine[0]?.plainText).toBe("Entity &lt;tag&gt; &amp; ok");
+    expect(archive.spine[0]?.sanitizedHtml).not.toMatch(/<script\b/i);
+    expect(archive.spine[0]?.sanitizedHtml).not.toMatch(/alert\(/);
+    archive.revokeAll();
+  });
+
   it.each([
     ["adv-drm-encrypted.epub", "DRM_PROTECTED"],
     ["adv-zip-bomb-ratio.epub", "ZIP_BOMB_RATIO"],
