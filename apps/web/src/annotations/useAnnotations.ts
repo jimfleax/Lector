@@ -8,6 +8,13 @@ import type {
   UpdateAnnotationRequest,
 } from "@lector/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  computeSwrSignature,
+  invalidateSwrCache,
+  readSwrCache,
+  subscribeSwrInvalidation,
+  writeSwrCache,
+} from "../lib/swr-cache.js";
 import { type AnnotationsApiClient, AnnotationsApiError } from "./api.js";
 
 export interface AnnotationFilters {
@@ -20,6 +27,7 @@ export interface AnnotationFilters {
 }
 
 export interface UseAnnotationsOptions {
+  readonly accountId?: string | null | undefined;
   readonly bookId?: string | undefined;
   readonly autoLoad?: boolean | undefined;
   readonly initialFilters?: Partial<AnnotationFilters> | undefined;
@@ -184,18 +192,44 @@ export async function performDeleteAnnotation(
   }
 }
 
+interface CachedAnnotationsPayload {
+  readonly items: readonly AnnotationRecord[];
+  readonly nextCursor: string | null;
+}
+
+function normalizeCacheScope(accountId?: string | null): string | null {
+  if (typeof accountId !== "string") return null;
+  const trimmed = accountId.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function annotationsCacheKey(filters: AnnotationFilters): string {
+  return `annotations:${computeSwrSignature(buildAnnotationListQuery(filters))}`;
+}
+
 export function useAnnotations(
   api: AnnotationsApiClient,
   options: UseAnnotationsOptions = {},
 ): UseAnnotationsResult {
-  const { bookId, autoLoad = false, initialFilters } = options;
+  const { accountId, bookId, autoLoad = false, initialFilters } = options;
+  const cacheScope = normalizeCacheScope(accountId);
 
-  const [items, setItems] = useState<readonly AnnotationRecord[]>([]);
-  const [filters, setFiltersState] = useState<AnnotationFilters>(() => ({
+  const initialFilterState: AnnotationFilters = {
     ...initialFilters,
     ...(bookId !== undefined ? { bookId } : {}),
-  }));
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  };
+  const initialCached =
+    cacheScope !== null
+      ? readSwrCache<CachedAnnotationsPayload>(cacheScope, annotationsCacheKey(initialFilterState))
+      : null;
+
+  const [items, setItems] = useState<readonly AnnotationRecord[]>(
+    () => initialCached?.data.items ?? [],
+  );
+  const [filters, setFiltersState] = useState<AnnotationFilters>(initialFilterState);
+  const [nextCursor, setNextCursor] = useState<string | null>(
+    () => initialCached?.data.nextCursor ?? null,
+  );
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -205,11 +239,32 @@ export function useAnnotations(
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
 
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
   const nextCursorRef = useRef(nextCursor);
   nextCursorRef.current = nextCursor;
 
-  const hasLoadedAnnotationsRef = useRef(false);
-  const lastAnnotationsSigRef = useRef<string | null>(null);
+  const hasLoadedAnnotationsRef = useRef(initialCached !== null);
+  const lastAnnotationsSigRef = useRef<string | null>(initialCached?.sig ?? null);
+
+  useEffect(() => {
+    if (cacheScope === null) {
+      return;
+    }
+    const cached = readSwrCache<CachedAnnotationsPayload>(
+      cacheScope,
+      annotationsCacheKey(filtersRef.current),
+    );
+    if (cached) {
+      hasLoadedAnnotationsRef.current = true;
+      if (cached.sig !== lastAnnotationsSigRef.current) {
+        lastAnnotationsSigRef.current = cached.sig;
+        setItems(cached.data.items);
+        setNextCursor(cached.data.nextCursor);
+      }
+    }
+  }, [cacheScope]);
 
   const setFilters = useCallback(
     (next: AnnotationFilters | ((prev: AnnotationFilters) => AnnotationFilters)) => {
@@ -229,11 +284,22 @@ export function useAnnotations(
   const load = useCallback(
     async (overrideFilters?: AnnotationFilters): Promise<void> => {
       const targetFilters = overrideFilters ?? filtersRef.current;
+      const targetKey = annotationsCacheKey(targetFilters);
       if (overrideFilters !== undefined) {
         setFiltersState(overrideFilters);
         filtersRef.current = overrideFilters;
+        if (cacheScope !== null) {
+          const cached = readSwrCache<CachedAnnotationsPayload>(cacheScope, targetKey);
+          if (cached) {
+            hasLoadedAnnotationsRef.current = true;
+            lastAnnotationsSigRef.current = cached.sig;
+            setItems(cached.data.items);
+            setNextCursor(cached.data.nextCursor);
+          }
+        }
       }
-      const isInitialLoad = overrideFilters !== undefined || !hasLoadedAnnotationsRef.current;
+      const hasVisibleItems = hasLoadedAnnotationsRef.current || itemsRef.current.length > 0;
+      const isInitialLoad = !hasVisibleItems;
       if (isInitialLoad) {
         setLoading(true);
         setErrorMessage(null);
@@ -244,14 +310,18 @@ export function useAnnotations(
       const result = await performFetchAnnotations(api, targetFilters);
       if (result.ok) {
         hasLoadedAnnotationsRef.current = true;
-        const nextSig = JSON.stringify({
+        const payload: CachedAnnotationsPayload = {
           items: result.items,
           nextCursor: result.nextCursor,
-        });
+        };
+        const nextSig = computeSwrSignature(payload);
         if (nextSig !== lastAnnotationsSigRef.current) {
           lastAnnotationsSigRef.current = nextSig;
           setItems(result.items);
           setNextCursor(result.nextCursor);
+        }
+        if (cacheScope !== null) {
+          writeSwrCache(cacheScope, targetKey, payload, { sig: nextSig });
         }
       } else {
         setErrorMessage(result.errorMessage);
@@ -262,7 +332,7 @@ export function useAnnotations(
         setRefreshing(false);
       }
     },
-    [api],
+    [api, cacheScope],
   );
 
   const loadMore = useCallback(async (): Promise<void> => {
@@ -292,6 +362,15 @@ export function useAnnotations(
     void load();
   }, [autoLoad, load]);
 
+  useEffect(() => {
+    if (cacheScope === null) {
+      return;
+    }
+    return subscribeSwrInvalidation(cacheScope, "annotations:", () => {
+      void load();
+    });
+  }, [cacheScope, load]);
+
   const createAnnotation = useCallback(
     async (input: CreateAnnotationRequest): Promise<AnnotationRecord | null> => {
       setBusy(true);
@@ -306,9 +385,12 @@ export function useAnnotations(
         result.item,
         ...prev.filter((item) => item.publicId !== result.item.publicId),
       ]);
+      if (cacheScope !== null) {
+        invalidateSwrCache(cacheScope, "annotations:");
+      }
       return result.item;
     },
-    [api],
+    [api, cacheScope],
   );
 
   const updateAnnotation = useCallback(
@@ -327,9 +409,12 @@ export function useAnnotations(
       setItems((prev) =>
         prev.map((item) => (item.publicId === result.item.publicId ? result.item : item)),
       );
+      if (cacheScope !== null) {
+        invalidateSwrCache(cacheScope, "annotations:");
+      }
       return result.item;
     },
-    [api],
+    [api, cacheScope],
   );
 
   const deleteAnnotation = useCallback(
@@ -344,9 +429,12 @@ export function useAnnotations(
       }
       const includeDeleted = filtersRef.current.includeDeleted === true;
       setItems((prev) => removeTombstonedAnnotation(prev, result.tombstone, includeDeleted));
+      if (cacheScope !== null) {
+        invalidateSwrCache(cacheScope, "annotations:");
+      }
       return true;
     },
-    [api],
+    [api, cacheScope],
   );
 
   return {

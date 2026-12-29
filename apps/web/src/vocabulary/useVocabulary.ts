@@ -6,6 +6,13 @@ import type {
   VocabularyListQuery,
 } from "@lector/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  computeSwrSignature,
+  invalidateSwrCache,
+  readSwrCache,
+  subscribeSwrInvalidation,
+  writeSwrCache,
+} from "../lib/swr-cache.js";
 import { type VocabularyApiClient, VocabularyApiError } from "./api.js";
 
 export interface VocabularyFilters {
@@ -15,6 +22,7 @@ export interface VocabularyFilters {
 }
 
 export interface UseVocabularyOptions {
+  readonly accountId?: string | null | undefined;
   /** Defaults to false so callers opt in to fetching on mount. */
   readonly autoLoad?: boolean;
   readonly initialQuery?: string;
@@ -31,6 +39,7 @@ export interface UseVocabularyResult {
   readonly nextCursor: string | null;
   readonly loading: boolean;
   readonly refreshing?: boolean;
+  readonly loadingMore?: boolean;
   readonly busy: boolean;
   readonly errorMessage: string | null;
   readonly conflict: boolean;
@@ -136,32 +145,85 @@ export function mergeUniqueEntries(
   return [...existing, ...appended];
 }
 
+interface CachedVocabularyPayload {
+  readonly items: readonly VocabularyEntry[];
+  readonly nextCursor: string | null;
+}
+
+function normalizeCacheScope(accountId?: string | null): string | null {
+  if (typeof accountId !== "string") return null;
+  const trimmed = accountId.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function vocabularyCacheKey(filters: VocabularyFilters, limit?: number): string {
+  return `vocabulary:${computeSwrSignature(buildVocabularyListQuery(filters, limit !== undefined ? { limit } : {}))}`;
+}
+
 export function useVocabulary(
   api: VocabularyApiClient,
   options: UseVocabularyOptions = {},
 ): UseVocabularyResult {
   const {
+    accountId,
     autoLoad = false,
     initialQuery = "",
     initialReviewStatus,
     initialBookId,
     limit,
   } = options;
+  const cacheScope = normalizeCacheScope(accountId);
 
-  const [entries, setEntries] = useState<readonly VocabularyEntry[]>([]);
+  const initialCached =
+    cacheScope !== null
+      ? readSwrCache<CachedVocabularyPayload>(
+          cacheScope,
+          vocabularyCacheKey(
+            { q: initialQuery, reviewStatus: initialReviewStatus, bookId: initialBookId },
+            limit,
+          ),
+        )
+      : null;
+
+  const [entries, setEntries] = useState<readonly VocabularyEntry[]>(
+    () => initialCached?.data.items ?? [],
+  );
   const [q, setQuery] = useState(initialQuery);
   const [reviewStatus, setReviewStatus] = useState<VocabReviewStatus | undefined>(
     initialReviewStatus,
   );
   const [bookId, setBookId] = useState<string | undefined>(initialBookId);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(
+    () => initialCached?.data.nextCursor ?? null,
+  );
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const hasLoadedRef = useRef(false);
-  const lastEntriesSigRef = useRef<string | null>(null);
+  const hasLoadedRef = useRef(initialCached !== null);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  const lastEntriesSigRef = useRef<string | null>(initialCached?.sig ?? null);
+
+  useEffect(() => {
+    if (cacheScope === null) {
+      return;
+    }
+    const cached = readSwrCache<CachedVocabularyPayload>(
+      cacheScope,
+      vocabularyCacheKey({ q, reviewStatus, bookId }, limit),
+    );
+    if (cached) {
+      hasLoadedRef.current = true;
+      if (cached.sig !== lastEntriesSigRef.current) {
+        lastEntriesSigRef.current = cached.sig;
+        setEntries(cached.data.items);
+        setNextCursor(cached.data.nextCursor);
+      }
+    }
+  }, [bookId, cacheScope, limit, q, reviewStatus]);
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
@@ -180,7 +242,18 @@ export function useVocabulary(
         reviewStatus: "reviewStatus" in overrides ? overrides.reviewStatus : reviewStatus,
         bookId: "bookId" in overrides ? overrides.bookId : bookId,
       };
-      const isInitialLoad = !hasLoadedRef.current || Object.keys(overrides).length > 0;
+      const targetKey = vocabularyCacheKey(filters, limit);
+      if (Object.keys(overrides).length > 0 && cacheScope !== null) {
+        const cached = readSwrCache<CachedVocabularyPayload>(cacheScope, targetKey);
+        if (cached) {
+          hasLoadedRef.current = true;
+          lastEntriesSigRef.current = cached.sig;
+          setEntries(cached.data.items);
+          setNextCursor(cached.data.nextCursor);
+        }
+      }
+      const hasVisibleEntries = hasLoadedRef.current || entriesRef.current.length > 0;
+      const isInitialLoad = !hasVisibleEntries;
       if (isInitialLoad) {
         setLoading(true);
         setErrorMessage(null);
@@ -196,11 +269,15 @@ export function useVocabulary(
         );
         hasLoadedRef.current = true;
         const filtered = page.items.filter((entry) => entry.deletedAt == null);
-        const nextSig = JSON.stringify({ items: filtered, nextCursor: page.nextCursor });
+        const payload: CachedVocabularyPayload = { items: filtered, nextCursor: page.nextCursor };
+        const nextSig = computeSwrSignature(payload);
         if (nextSig !== lastEntriesSigRef.current) {
           lastEntriesSigRef.current = nextSig;
           setEntries(filtered);
           setNextCursor(page.nextCursor);
+        }
+        if (cacheScope !== null) {
+          writeSwrCache(cacheScope, targetKey, payload, { sig: nextSig });
         }
       } catch (error) {
         recordError(error);
@@ -212,7 +289,7 @@ export function useVocabulary(
         }
       }
     },
-    [api, bookId, limit, q, recordError, reviewStatus],
+    [api, bookId, cacheScope, limit, q, recordError, reviewStatus],
   );
 
   useEffect(() => {
@@ -222,11 +299,20 @@ export function useVocabulary(
     void refresh();
   }, [autoLoad, refresh]);
 
+  useEffect(() => {
+    if (cacheScope === null) {
+      return;
+    }
+    return subscribeSwrInvalidation(cacheScope, "vocabulary:", () => {
+      void refresh();
+    });
+  }, [cacheScope, refresh]);
+
   const loadMore = useCallback(async () => {
     if (nextCursor === null) {
       return;
     }
-    setLoading(true);
+    setLoadingMore(true);
     setErrorMessage(null);
     setConflict(false);
     try {
@@ -241,7 +327,7 @@ export function useVocabulary(
     } catch (error) {
       recordError(error);
     } finally {
-      setLoading(false);
+      setLoadingMore(false);
     }
   }, [api, bookId, limit, nextCursor, q, recordError, reviewStatus]);
 
@@ -253,6 +339,9 @@ export function useVocabulary(
       try {
         const created = await api.createVocabularyEntry(input);
         setEntries((prev) => upsertEntry(prev, created));
+        if (cacheScope !== null) {
+          invalidateSwrCache(cacheScope, "vocabulary:");
+        }
         return created;
       } catch (error) {
         recordError(error);
@@ -261,7 +350,7 @@ export function useVocabulary(
         setBusy(false);
       }
     },
-    [api, recordError],
+    [api, cacheScope, recordError],
   );
 
   const updateEntry = useCallback(
@@ -272,6 +361,9 @@ export function useVocabulary(
       try {
         const updated = await api.updateVocabularyEntry(entryId, input);
         setEntries((prev) => upsertEntry(prev, updated));
+        if (cacheScope !== null) {
+          invalidateSwrCache(cacheScope, "vocabulary:");
+        }
         return updated;
       } catch (error) {
         recordError(error);
@@ -280,7 +372,7 @@ export function useVocabulary(
         setBusy(false);
       }
     },
-    [api, recordError],
+    [api, cacheScope, recordError],
   );
 
   const deleteEntry = useCallback(
@@ -291,6 +383,9 @@ export function useVocabulary(
       try {
         const tombstone = await api.deleteVocabularyEntry(entryId);
         setEntries((prev) => applyTombstoneRemoval(prev, tombstone.publicId));
+        if (cacheScope !== null) {
+          invalidateSwrCache(cacheScope, "vocabulary:");
+        }
         return true;
       } catch (error) {
         recordError(error);
@@ -299,7 +394,7 @@ export function useVocabulary(
         setBusy(false);
       }
     },
-    [api, recordError],
+    [api, cacheScope, recordError],
   );
 
   return {
@@ -310,6 +405,7 @@ export function useVocabulary(
     nextCursor,
     loading,
     refreshing,
+    loadingMore,
     busy,
     errorMessage,
     conflict,

@@ -20,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.js";
+import { Skeleton } from "../components/ui/skeleton.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
 import type { AnnotationFilters, UseAnnotationsResult } from "./useAnnotations.js";
@@ -251,9 +252,23 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
         )}
 
         {annotations.loading && annotations.items.length === 0 ? (
-          <p className="m-0 py-8 text-[0.9375rem] text-[var(--muted-foreground)]">
-            Loading annotations…
-          </p>
+          <div className="grid grid-cols-1 gap-3.5 2xl:grid-cols-2" aria-busy="true">
+            <span className="sr-only">Loading annotations…</span>
+            {[0, 1, 2, 3].map((index) => (
+              <div
+                key={index}
+                className="flex flex-col gap-3 rounded-[20px] bg-[var(--surface-soft)] p-5 sm:p-6"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Skeleton className="h-6 w-40 max-w-[60%]" />
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                </div>
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-5/6" />
+                <Skeleton className="h-4 w-2/5" />
+              </div>
+            ))}
+          </div>
         ) : annotations.items.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2.5 rounded-[20px] bg-[var(--surface-soft)] px-6 py-14 text-center">
             <Highlighter aria-hidden="true" className="size-6 text-[var(--muted-foreground)]" />
