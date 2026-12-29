@@ -1,14 +1,19 @@
-import { createElement } from "react";
+import { type ReactElement, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { PrivacyPolicyView } from "./PrivacyPolicyView.js";
 import { TermsOfServiceView } from "./TermsOfServiceView.js";
 
 const FORBIDDEN_LABELS = [/\balpha\b/i, /\bnon-commercial\b/i, /\bindia-only\b/i, /\b18\+/i];
 
+function renderWithContext(element: ReactElement): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, element));
+}
+
 describe("legal views", () => {
   it("renders PrivacyPolicyView with wordmark, draft notice, real privacy sections, and no forbidden labels", () => {
-    const html = renderToStaticMarkup(createElement(PrivacyPolicyView));
+    const html = renderWithContext(createElement(PrivacyPolicyView));
 
     expect(html).toContain("Lector");
     expect(html).toContain("Privacy Policy");
@@ -29,7 +34,7 @@ describe("legal views", () => {
   });
 
   it("renders TermsOfServiceView with wordmark, draft notice, core sections, and no forbidden labels", () => {
-    const html = renderToStaticMarkup(createElement(TermsOfServiceView));
+    const html = renderWithContext(createElement(TermsOfServiceView));
 
     expect(html).toContain("Lector");
     expect(html).toContain("Terms of Service");
@@ -49,8 +54,8 @@ describe("legal views", () => {
 
   it("accepts an optional onBack callback without throwing during SSR", () => {
     const onBack = vi.fn();
-    const privacyHtml = renderToStaticMarkup(createElement(PrivacyPolicyView, { onBack }));
-    const termsHtml = renderToStaticMarkup(createElement(TermsOfServiceView, { onBack }));
+    const privacyHtml = renderWithContext(createElement(PrivacyPolicyView, { onBack }));
+    const termsHtml = renderWithContext(createElement(TermsOfServiceView, { onBack }));
 
     expect(privacyHtml).toContain("<button");
     expect(termsHtml).toContain("<button");
@@ -58,7 +63,7 @@ describe("legal views", () => {
   });
 
   it("uses Neo-Swiss typography, readable max width, and hairline separator slots", () => {
-    const html = renderToStaticMarkup(createElement(PrivacyPolicyView));
+    const html = renderWithContext(createElement(PrivacyPolicyView));
 
     expect(html).toContain("max-w-[840px]");
     expect(html).toContain('data-slot="reveal"');

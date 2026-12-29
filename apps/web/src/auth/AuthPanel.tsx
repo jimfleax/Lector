@@ -1,8 +1,9 @@
 import type { ThemePreference, UserProfile } from "@lector/contracts";
-import { Loader2 } from "lucide-react";
+import { FileText, Loader2, RefreshCw, Shield } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppLink } from "../AppLink.js";
+import { type ContextMenuItemDef, useContextMenu } from "../components/ui/context-menu.js";
 import {
   Select,
   SelectContent,
@@ -11,6 +12,7 @@ import {
   SelectValue,
 } from "../components/ui/select.js";
 import { getWebEnv } from "../env.js";
+import { navigateToRouteState } from "../router.js";
 import { type AuthApiClient, AuthApiError, createAuthApiClient } from "./api-client.js";
 
 export const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
@@ -313,6 +315,7 @@ export function AuthPanel({
   const googleButtonRef = useRef<HTMLDivElement | null>(null);
   const initializedClientIdRef = useRef<string | null>(null);
   const handleCredentialRef = useRef<(credential?: string) => void>(() => {});
+  const { openContextMenu } = useContextMenu();
 
   const refreshFromServer = useCallback(async () => {
     setStatus("loading");
@@ -525,6 +528,50 @@ export function AuthPanel({
 
   const containerClass = embedded ? embeddedClass : standaloneCardClass;
 
+  const handleAuthContextMenu = (event: React.MouseEvent) => {
+    const items: ContextMenuItemDef[] = [];
+    if (errorMessage !== null) {
+      items.push({
+        kind: "action",
+        id: "auth-retry",
+        label: "Retry sign-in",
+        icon: <RefreshCw className="size-4" strokeWidth={1.75} />,
+        disabled: busy,
+        onSelect: () => {
+          void handleGoogleSignIn();
+        },
+      });
+    }
+    items.push(
+      {
+        kind: "action",
+        id: "auth-privacy",
+        label: "Privacy Policy",
+        icon: <Shield className="size-4" strokeWidth={1.75} />,
+        onSelect: () => navigateToRouteState({ kind: "legal", route: "privacy" }),
+      },
+      {
+        kind: "action",
+        id: "auth-terms",
+        label: "Terms of Service",
+        icon: <FileText className="size-4" strokeWidth={1.75} />,
+        onSelect: () => navigateToRouteState({ kind: "legal", route: "terms" }),
+      },
+      {
+        kind: "action",
+        id: "auth-reload",
+        label: "Reload",
+        icon: <RefreshCw className="size-4" strokeWidth={1.75} />,
+        onSelect: () => {
+          if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
+            window.location.reload();
+          }
+        },
+      },
+    );
+    openContextMenu(event, { items, label: "Sign in" });
+  };
+
   if (view === "loading") {
     return (
       <section
@@ -617,7 +664,7 @@ export function AuthPanel({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2, ease: "easeOut" }}
-              className="w-full box-border"
+              className="w-full box-border select-text"
               style={errorBoxStyle}
             >
               {errorMessage}
@@ -630,6 +677,7 @@ export function AuthPanel({
     return (
       <section
         aria-label="Sign in to Lector"
+        onContextMenu={handleAuthContextMenu}
         className={`${containerClass} flex flex-col items-center text-center`}
       >
         <h2
@@ -731,6 +779,7 @@ export function AuthPanel({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2, ease: "easeOut" }}
+            className="select-text"
             style={errorBoxStyle}
           >
             {errorMessage}

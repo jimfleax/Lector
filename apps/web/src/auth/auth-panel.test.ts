@@ -1,8 +1,9 @@
 import type { UserProfile } from "@lector/contracts";
 import { ALPHA_POLICY_VERSION } from "@lector/domain";
-import { createElement } from "react";
+import { type ReactElement, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import {
   AuthGoogleButton,
   AuthPanel,
@@ -87,9 +88,13 @@ describe("toSafeErrorMessage", () => {
   });
 });
 
+function renderWithContext(element: ReactElement): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, element));
+}
+
 describe("AuthPanel SSR rendering", () => {
   it("renders minimal signed-out view with Google entry and legal links, without alpha/region labels", () => {
-    const html = renderToStaticMarkup(createElement(AuthPanel, { autoLoadSession: false }));
+    const html = renderWithContext(createElement(AuthPanel, { autoLoadSession: false }));
     expect(html).toContain('aria-label="Sign in to Lector"');
     expect(html).toContain("Read without distraction");
     expect(html).toContain("Sign in with Google");
@@ -108,7 +113,7 @@ describe("AuthPanel SSR rendering", () => {
   });
 
   it("renders Google entry and inline legal notice without a card wrapper when embedded", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithContext(
       createElement(AuthPanel, { autoLoadSession: false, embedded: true }),
     );
     expect(html).toContain('aria-label="Sign in to Lector"');
@@ -120,7 +125,7 @@ describe("AuthPanel SSR rendering", () => {
   });
 
   it("omits signed-out legal links when hideFootnote is true", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithContext(
       createElement(AuthPanel, { autoLoadSession: false, embedded: true, hideFootnote: true }),
     );
     expect(html).toContain("Sign in with Google");
@@ -129,7 +134,7 @@ describe("AuthPanel SSR rendering", () => {
   });
 
   it("renders ready view directly for authenticated user without age consent screen", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithContext(
       createElement(AuthPanel, {
         autoLoadSession: false,
         initialUser: makeUser({ displayName: "Meera", eligibility: {} }),
@@ -142,7 +147,7 @@ describe("AuthPanel SSR rendering", () => {
   });
 
   it("renders ready view with display name, theme preference selector, Drive skip note, and Sign out", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithContext(
       createElement(AuthPanel, {
         autoLoadSession: false,
         initialUser: makeUser({
@@ -162,7 +167,7 @@ describe("AuthPanel SSR rendering", () => {
   });
 
   it("renders dedicated Google button container when googleClientId is configured", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithContext(
       createElement(AuthPanel, {
         autoLoadSession: false,
         googleClientId: "12345.apps.googleusercontent.com",

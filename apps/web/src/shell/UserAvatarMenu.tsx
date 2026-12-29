@@ -1,6 +1,7 @@
 import type { ThemePreference, UserProfile } from "@lector/contracts";
 import { Cloud, LogOut, Monitor, Moon, Settings, Sun } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar.js";
+import { useContextMenu } from "@/components/ui/context-menu.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,6 +43,7 @@ export function UserAvatarMenu({
   const email = user?.email;
   const avatarUrl = user?.avatarUrl;
   const initials = getUserInitials(user);
+  const { openContextMenu } = useContextMenu();
 
   return (
     <DropdownMenu>
@@ -49,6 +51,80 @@ export function UserAvatarMenu({
         <button
           type="button"
           aria-label="Account menu"
+          onContextMenu={(event) => {
+            openContextMenu(event, {
+              label: "Account menu",
+              items: [
+                {
+                  kind: "submenu",
+                  id: "avatar-theme",
+                  label: "Theme",
+                  icon:
+                    theme === "dark" ? (
+                      <Moon className="size-4" strokeWidth={1.75} />
+                    ) : theme === "light" ? (
+                      <Sun className="size-4" strokeWidth={1.75} />
+                    ) : (
+                      <Monitor className="size-4" strokeWidth={1.75} />
+                    ),
+                  items: [
+                    {
+                      kind: "action",
+                      id: "avatar-theme-system",
+                      label: "System",
+                      icon: <Monitor className="size-4" strokeWidth={1.75} />,
+                      checked: theme === "system",
+                      disabled: busy,
+                      onSelect: () => onThemeChange("system"),
+                    },
+                    {
+                      kind: "action",
+                      id: "avatar-theme-light",
+                      label: "Light",
+                      icon: <Sun className="size-4" strokeWidth={1.75} />,
+                      checked: theme === "light",
+                      disabled: busy,
+                      onSelect: () => onThemeChange("light"),
+                    },
+                    {
+                      kind: "action",
+                      id: "avatar-theme-dark",
+                      label: "Dark",
+                      icon: <Moon className="size-4" strokeWidth={1.75} />,
+                      checked: theme === "dark",
+                      disabled: busy,
+                      onSelect: () => onThemeChange("dark"),
+                    },
+                  ],
+                },
+                { kind: "separator", id: "avatar-nav-separator" },
+                {
+                  kind: "action",
+                  id: "avatar-drive",
+                  label: "Go to Drive",
+                  icon: <Cloud className="size-4" strokeWidth={1.75} />,
+                  onSelect: () => onSelectTab("drive"),
+                },
+                {
+                  kind: "action",
+                  id: "avatar-settings",
+                  label: "Go to Settings",
+                  icon: <Settings className="size-4" strokeWidth={1.75} />,
+                  onSelect: () => onSelectTab("settings"),
+                },
+                { kind: "separator", id: "avatar-signout-separator" },
+                {
+                  kind: "action",
+                  id: "avatar-sign-out",
+                  label: "Sign out",
+                  icon: <LogOut className="size-4" strokeWidth={1.75} />,
+                  destructive: true,
+                  disabled: busy,
+                  onSelect: onSignOut,
+                },
+              ],
+            });
+          }}
           className="touch-hit inline-flex size-9 shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
         >
           <Avatar className="size-8">
