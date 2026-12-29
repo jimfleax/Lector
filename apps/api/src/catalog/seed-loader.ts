@@ -106,6 +106,7 @@ export function loadGutenbergSeedCatalogEntries(
       subjects: [...suggestion.interestIds],
       description: suggestion.summary,
       licenseStatus: "public_domain",
+      coverUrl: `https://www.gutenberg.org/cache/epub/${ebookId}/pg${ebookId}.cover.medium.jpg`,
       attributionUrl: `https://www.gutenberg.org/ebooks/${ebookId}`,
       attributionNotice: GUTENBERG_ATTRIBUTION_NOTICE,
       assets: buildGutenbergAssets(ebookId, verifiedAt),

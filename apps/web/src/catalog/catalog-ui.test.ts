@@ -500,22 +500,34 @@ describe("CatalogBookCard", () => {
     expect(html).toContain("<select");
   });
 
-  it("renders BookPoster monogram with zero <img> tags and safe https attribution link", () => {
+  it("renders same-origin proxied cover image for safe https coverUrl and monogram fallback otherwise", () => {
     const html = renderToStaticMarkup(
       createElement(CatalogBookCard, {
         book: makeCatalogBook({
-          coverUrl: "https://covers.example.org/1342.jpg",
+          catalogId: "cat_openlibrary_1342",
+          coverUrl: "https://covers.openlibrary.org/b/id/1342-M.jpg",
         }),
         onAddToLibrary: () => undefined,
       }),
     );
 
-    expect(html).not.toMatch(/<img\b/i);
+    expect(html).toContain("<img");
+    expect(html).toContain('src="/api/v1/catalog/items/cat_openlibrary_1342/cover"');
+    expect(html).toContain('loading="lazy"');
     expect(html).toContain("lector-book-poster");
     expect(html).toContain('href="https://www.gutenberg.org/ebooks/1342"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("Public Domain (US)");
     expect(html).toContain("Add to library");
+
+    const noCoverHtml = renderToStaticMarkup(
+      createElement(CatalogBookCard, {
+        book: makeCatalogBook(),
+        onAddToLibrary: () => undefined,
+      }),
+    );
+    expect(noCoverHtml).not.toMatch(/<img\b/i);
+    expect(noCoverHtml).toContain("lector-book-poster");
   });
 });
 

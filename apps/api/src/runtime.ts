@@ -2366,6 +2366,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
               await seededRepo.upsertMany(seedEntries);
             }
           } catch (err) {
+            catalogSeedPromise = null;
             logger.warn("catalog_seed_failed", {
               message: err instanceof Error ? err.message : String(err),
             });

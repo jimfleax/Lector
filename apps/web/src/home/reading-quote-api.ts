@@ -3,11 +3,27 @@ import { formatUtcDateKey, pickFallbackReadingQuote } from "@lector/domain";
 import { getWebEnv } from "../env.js";
 
 const QUOTE_CACHE_STORAGE_KEY = "lector.dailyReadingQuote.v1";
+const QUOTE_OFFSET_STORAGE_KEY = "lector.readingQuoteOffset.v1";
 
 function buildQuoteEndpoint(apiBaseUrl: string, refresh: boolean): string {
   const normalizedBase = apiBaseUrl.replace(/\/+$/, "");
   const suffix = refresh ? "?refresh=1" : "";
   return `${normalizedBase}/discover/quote${suffix}`;
+}
+
+export function nextFallbackQuoteOffset(): number {
+  if (typeof window === "undefined") {
+    return 1;
+  }
+  try {
+    const raw = window.localStorage.getItem(QUOTE_OFFSET_STORAGE_KEY);
+    const current = raw ? Number.parseInt(raw, 10) : 0;
+    const next = Number.isFinite(current) && current >= 0 ? current + 1 : 1;
+    window.localStorage.setItem(QUOTE_OFFSET_STORAGE_KEY, String(next));
+    return next;
+  } catch {
+    return Math.floor(Date.now() / 1000);
+  }
 }
 
 export function getInstantFallbackQuote(now: Date = new Date(), offset = 0): ReadingQuote {

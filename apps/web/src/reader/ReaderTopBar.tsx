@@ -17,9 +17,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip.js";
 import { cn } from "@/lib/utils.js";
+import { BookPoster } from "../home/BookPoster.js";
 
 export interface ReaderTopBarProps {
   readonly title: string;
+  readonly coverUrl?: string | null | undefined;
   readonly onBack: () => void;
   readonly showToc?: boolean | undefined;
   readonly tocOpen?: boolean | undefined;
@@ -46,6 +48,7 @@ const READER_ICON_BUTTON_CLASS =
 
 export function ReaderTopBar({
   title,
+  coverUrl = null,
   onBack,
   showToc = false,
   tocOpen = false,
@@ -88,6 +91,8 @@ export function ReaderTopBar({
             <span className="hidden sm:inline">Back to library</span>
           </Button>
 
+          {coverUrl ? <BookPoster title={title} coverUrl={coverUrl} size="xs" /> : null}
+
           <h1
             title={title}
             className="m-0 min-w-0 truncate font-display text-[1.0625rem] font-medium leading-none tracking-[-0.01em] text-[var(--reader-ink)] sm:text-[1.125rem]"
@@ -128,6 +133,7 @@ export function ReaderTopBar({
                   size="icon"
                   aria-label="Lookup"
                   aria-pressed={lookupOpen}
+                  data-sidebar-toggle="true"
                   onClick={onToggleLookup}
                   className={READER_ICON_BUTTON_CLASS}
                 >
@@ -147,6 +153,7 @@ export function ReaderTopBar({
                   size="icon"
                   aria-label="Annotations"
                   aria-pressed={annotationsOpen}
+                  data-sidebar-toggle="true"
                   onClick={onToggleAnnotations}
                   className={READER_ICON_BUTTON_CLASS}
                 >

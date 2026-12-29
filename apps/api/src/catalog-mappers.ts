@@ -139,6 +139,9 @@ export function toDiscoverySuggestionsFromCatalog(
       if (entry.attributionUrl.startsWith("https://")) {
         dto.sourceUrl = entry.attributionUrl;
       }
+      if (entry.coverUrl?.startsWith("https://")) {
+        dto.coverUrl = entry.coverUrl;
+      }
       return dto;
     }),
   };

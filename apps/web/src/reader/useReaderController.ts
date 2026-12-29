@@ -833,6 +833,36 @@ export function useReaderController(
   );
 
   const clearSelection = useCallback(() => {
+    if (typeof window !== "undefined") {
+      try {
+        window.getSelection?.()?.removeAllRanges();
+      } catch {
+        // Ignore selection errors.
+      }
+    }
+    const host = mountElRef.current;
+    if (host) {
+      const visit = (node: ParentNode) => {
+        const iframes = node.querySelectorAll?.("iframe") ?? [];
+        for (let i = 0; i < iframes.length; i += 1) {
+          const iframe = iframes[i] as HTMLIFrameElement | undefined;
+          try {
+            iframe?.contentDocument?.getSelection?.()?.removeAllRanges();
+          } catch {
+            // Ignore sandboxed / opaque-origin iframe errors.
+          }
+        }
+        const elements = node.querySelectorAll?.("*") ?? [];
+        for (let i = 0; i < elements.length; i += 1) {
+          const shadow = (elements[i] as { shadowRoot?: ShadowRoot | null } | undefined)
+            ?.shadowRoot;
+          if (shadow) {
+            visit(shadow);
+          }
+        }
+      };
+      visit(host);
+    }
     setSelection(null);
   }, []);
 

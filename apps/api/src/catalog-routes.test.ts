@@ -835,4 +835,77 @@ describe("Open Catalog API routes", () => {
     const parsed = DiscoverySuggestionsEnvelopeSchema.parse(await res.json());
     expect(parsed.data.suggestions.length).toBeGreaterThan(0);
   });
+
+  it("GET /catalog/items/:catalogId/cover proxies validated cover image and returns 404 when absent", async () => {
+    const sampleJpeg = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9,
+    ]);
+    const entryWithCover = makeCatalogEntry({
+      catalogId: "cat_gutenberg_cover_1",
+      coverUrl: "https://www.gutenberg.org/cache/epub/1342/pg1342.cover.medium.jpg",
+    });
+    const entryNoCover = makeCatalogEntry({
+      catalogId: "cat_gutenberg_no_cover",
+    });
+    const { app } = createCatalogHarness({
+      includeCatalogDeps: true,
+      entries: [entryWithCover, entryNoCover],
+      outboundFetcher: {
+        fetch: async () =>
+          new Response(sampleJpeg, { status: 200, headers: { "Content-Type": "image/jpeg" } }),
+      },
+    });
+
+    const okRes = await app.request("/api/v1/catalog/items/cat_gutenberg_cover_1/cover", {
+      headers: authHeaders("sess-1"),
+    });
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(okRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+
+    const missingRes = await app.request("/api/v1/catalog/items/cat_gutenberg_no_cover/cover", {
+      headers: authHeaders("sess-1"),
+    });
+    expect(missingRes.status).toBe(404);
+  });
+
+  it("GET /catalog/cover-lookup returns validated Open Library image or 204 when unmatched", async () => {
+    const sampleJpeg = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9,
+    ]);
+    const { app } = createCatalogHarness({
+      includeCatalogDeps: true,
+      outboundFetcher: {
+        fetch: async (url) => {
+          if (url.includes("openlibrary.org/search.json")) {
+            if (url.includes("Missing")) {
+              return new Response(JSON.stringify({ docs: [{}] }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+              });
+            }
+            return new Response(JSON.stringify({ docs: [{ cover_i: 4242 }] }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          return new Response(sampleJpeg, {
+            status: 200,
+            headers: { "Content-Type": "image/jpeg" },
+          });
+        },
+      },
+    });
+
+    const hitRes = await app.request("/api/v1/catalog/cover-lookup?title=Gitanjali&author=Tagore", {
+      headers: authHeaders("sess-1"),
+    });
+    expect(hitRes.status).toBe(200);
+    expect(hitRes.headers.get("Content-Type")).toBe("image/jpeg");
+
+    const missRes = await app.request("/api/v1/catalog/cover-lookup?title=Missing", {
+      headers: authHeaders("sess-1"),
+    });
+    expect(missRes.status).toBe(204);
+  });
 });

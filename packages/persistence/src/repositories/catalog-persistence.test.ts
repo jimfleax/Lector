@@ -76,8 +76,12 @@ describe("Open Catalog schemas & indexes", () => {
       expect.objectContaining({ unique: true, name: "uniq_catalog_entries_catalog_id" }),
     ]);
     expect(indexes).toContainEqual([
-      { languages: 1, subjects: 1, popularityScore: -1 },
-      expect.objectContaining({ name: "idx_catalog_entries_lang_subj_pop" }),
+      { languages: 1, popularityScore: -1 },
+      expect.objectContaining({ name: "idx_catalog_entries_lang_pop" }),
+    ]);
+    expect(indexes).toContainEqual([
+      { subjects: 1, popularityScore: -1 },
+      expect.objectContaining({ name: "idx_catalog_entries_subj_pop" }),
     ]);
     expect(indexes).toContainEqual([
       { dedupeKey: 1 },

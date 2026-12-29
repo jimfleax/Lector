@@ -10,6 +10,7 @@ import type {
 import { ArrowRight, ArrowUpRight, Library } from "lucide-react";
 import { motion } from "motion/react";
 import { CatalogBookCard } from "../catalog/CatalogBookCard.js";
+import { resolveSuggestionCoverUrl } from "../catalog/cover-url.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
 import { BookPoster } from "./BookPoster.js";
 import { DottedProgressBar } from "./DottedProgressBar.js";
@@ -29,6 +30,7 @@ export interface HomeViewProps {
   readonly lastReadBook?: BookRecord | null;
   readonly lastReadProgress?: number | null;
   readonly bookProgressById?: Readonly<Record<string, number | null>>;
+  readonly coversById?: Readonly<Record<string, string>>;
   readonly summary?: ActivityStatsSummary | null;
   readonly goals?: ReadingGoal | null;
   readonly vocabEntries?: readonly VocabularyEntry[];
@@ -55,7 +57,9 @@ export function HomeView(props: HomeViewProps) {
     lastReadBook = null,
     lastReadProgress = null,
     bookProgressById,
+    coversById,
     summary = null,
+    goals = null,
     vocabEntries = [],
     vocabHasMore = false,
     booksHasMore = false,
@@ -88,6 +92,7 @@ export function HomeView(props: HomeViewProps) {
     summary,
     vocabEntries,
     vocabHasMore,
+    ...(goals?.timezone ? { timeZone: goals.timezone } : {}),
     ...(now !== undefined ? { now } : {}),
   });
 
@@ -223,7 +228,10 @@ export function HomeView(props: HomeViewProps) {
                     className="flex w-full cursor-pointer appearance-none flex-col gap-4 rounded-[14px] border-0 bg-transparent px-3.5 py-3.5 text-left transition-colors duration-150 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] sm:flex-row sm:items-center sm:justify-between sm:gap-6"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-4">
-                      <BookPoster title={book.title} />
+                      <BookPoster
+                        title={book.title}
+                        coverUrl={coversById?.[book.publicId] ?? null}
+                      />
                       <div className="min-w-0 flex-1">
                         <span
                           className="block truncate text-[1.1rem] leading-snug text-[var(--foreground)]"
@@ -319,7 +327,11 @@ export function HomeView(props: HomeViewProps) {
                   className="flex items-center justify-between gap-4 rounded-[12px] px-2.5 py-2 font-sans text-[0.86rem] transition-colors duration-150 hover:bg-[var(--surface-hover)]"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                    <BookPoster title={item.title} size="sm" />
+                    <BookPoster
+                      title={item.title}
+                      coverUrl={resolveSuggestionCoverUrl(item)}
+                      size="sm"
+                    />
                     <div className="min-w-0 flex-1">
                       <span
                         className="block truncate text-[1rem] leading-snug text-[var(--foreground)]"

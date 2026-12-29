@@ -6,6 +6,7 @@ import { Button } from "../components/ui/button.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
 import { BookPoster } from "../home/BookPoster.js";
 import { cn } from "../lib/utils.js";
+import { resolveCatalogCoverUrl } from "./cover-url.js";
 
 export interface CatalogBookCardProps {
   readonly book: CatalogBookDto;
@@ -35,7 +36,7 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
       )}
     >
       <div className="flex min-w-0 flex-1 items-start gap-4">
-        <BookPoster title={book.title} size="md" />
+        <BookPoster title={book.title} coverUrl={resolveCatalogCoverUrl(book)} size="md" />
 
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h3

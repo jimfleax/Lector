@@ -19,6 +19,7 @@ export interface ComputeHomeMetricsInput {
   readonly summary?: ActivityStatsSummary | null;
   readonly vocabEntries?: readonly VocabularyEntry[];
   readonly vocabHasMore?: boolean;
+  readonly timeZone?: string;
   readonly now?: Date;
 }
 
@@ -46,6 +47,42 @@ export function formatLocalDateKey(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+export function formatDateKeyInTimeZone(date: Date, timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+    const year = parts.find((p) => p.type === "year")?.value;
+    const month = parts.find((p) => p.type === "month")?.value;
+    const day = parts.find((p) => p.type === "day")?.value;
+    if (year && month && day) {
+      return `${year}-${month}-${day}`;
+    }
+  } catch {
+    // Fall back to local calendar date for invalid timezones.
+  }
+  return formatLocalDateKey(date);
+}
+
+function formatTotalDurationShort(durationMs: number): string {
+  const totalMinutes = Math.round(durationMs / 60_000);
+  if (durationMs > 0 && totalMinutes === 0) {
+    return "<1m";
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hours > 0 && mins > 0) {
+    return `${hours}h ${mins}m`;
+  }
+  if (hours > 0) {
+    return `${hours}h`;
+  }
+  return `${mins}m`;
 }
 
 export function getGreetingPeriod(date: Date = new Date()): GreetingPeriod {
@@ -157,11 +194,15 @@ export function computeHomeMetrics(input: ComputeHomeMetricsInput): readonly Hom
     summary = null,
     vocabEntries = [],
     vocabHasMore = false,
+    timeZone,
     now = new Date(),
   } = input;
 
-  const todayKey = formatLocalDateKey(now);
-  const todayBucket = summary?.dailyBuckets.find((bucket) => bucket.date === todayKey);
+  // Match the backend's bucket timezone (defaults to "UTC" in @lector/domain when goals.timezone is unset).
+  const bucketTimeZone = timeZone && timeZone.trim().length > 0 ? timeZone.trim() : "UTC";
+  const bucketTodayKey = formatDateKeyInTimeZone(now, bucketTimeZone);
+  const localTodayKey = formatLocalDateKey(now);
+  const todayBucket = summary?.dailyBuckets.find((bucket) => bucket.date === bucketTodayKey);
 
   const pagesToday =
     todayBucket !== undefined
@@ -170,20 +211,21 @@ export function computeHomeMetrics(input: ComputeHomeMetricsInput): readonly Hom
         ? Math.round(summary.goalProgress.dailyPages.actual)
         : 0;
 
-  const minutesToday =
+  const todayDurationMs =
     todayBucket !== undefined
-      ? Math.round(todayBucket.durationMs / 60_000)
+      ? todayBucket.durationMs
       : summary?.goalProgress.dailyMinutes !== undefined
-        ? Math.round(summary.goalProgress.dailyMinutes.actual)
+        ? Math.max(0, summary.goalProgress.dailyMinutes.actual * 60_000)
         : 0;
 
+  const totalDurationMs = summary?.totalDurationMs ?? 0;
   const streakDays = summary?.currentStreakDays ?? 0;
 
   const activeVocab = vocabEntries.filter((entry) => entry.deletedAt == null);
   let vocabTodayCount = 0;
   for (const entry of activeVocab) {
     const createdDate = new Date(entry.createdAt);
-    if (!Number.isNaN(createdDate.getTime()) && formatLocalDateKey(createdDate) === todayKey) {
+    if (!Number.isNaN(createdDate.getTime()) && formatLocalDateKey(createdDate) === localTodayKey) {
       vocabTodayCount += 1;
     }
   }
@@ -199,11 +241,18 @@ export function computeHomeMetrics(input: ComputeHomeMetricsInput): readonly Hom
     });
   }
 
-  if (minutesToday > 0) {
+  if (todayDurationMs > 0) {
+    const roundedMinutes = Math.round(todayDurationMs / 60_000);
     lines.push({
       id: "minutes-today",
-      value: `${minutesToday}`,
-      label: minutesToday === 1 ? "min read today" : "min read today",
+      value: roundedMinutes === 0 ? "<1" : `${roundedMinutes}`,
+      label: "min read today",
+    });
+  } else if (totalDurationMs > 0) {
+    lines.push({
+      id: "minutes-total",
+      value: formatTotalDurationShort(totalDurationMs),
+      label: "read total",
     });
   }
 

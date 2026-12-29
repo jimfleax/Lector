@@ -54,6 +54,8 @@ import { LibraryView } from "./library/LibraryView.js";
 import type { LibraryApiClient } from "./library/api.js";
 import type { PersistentFileStore } from "./library/persistent-file-store.js";
 import type { SessionFileStore } from "./library/session-file-store.js";
+import { deleteAccountCoverCache } from "./library/cover-store.js";
+import { useBookCovers } from "./library/useBookCovers.js";
 import {
   hasGoogleDriveSource,
   isPersistentFileStore,
@@ -280,6 +282,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
 
   const refreshStorageStateRef = useRef<() => Promise<void>>(async () => {});
   const upsertBookRef = useRef<(book: BookRecord) => void>(() => {});
+  const extractCoverRef = useRef<(book: BookRecord, file: File) => void>(() => {});
+  const removeCoverRef = useRef<(bookId: string) => void>(() => {});
 
   const transfers = useBookTransfers({
     driveApi: fallbackDriveApi,
@@ -292,6 +296,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
 
   const handleBookImportedForUpload = useCallback(
     (book: BookRecord, file: File) => {
+      extractCoverRef.current(book, file);
       if (driveConnected && !hasGoogleDriveSource(book)) {
         void transfers.startUpload(book.publicId, file);
       }
@@ -299,11 +304,16 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     [driveConnected, transfers],
   );
 
+  const handleBookDeletedCleanup = useCallback((bookId: string) => {
+    removeCoverRef.current(bookId);
+  }, []);
+
   const library = useLibrary({
     api: libraryApi,
     fileStore,
     autoLoad: autoLoadLibrary,
     onBookImported: handleBookImportedForUpload,
+    onBookDeleted: handleBookDeletedCleanup,
     onLocalStorageChanged: () => {
       void refreshStorageStateRef.current();
     },
@@ -317,6 +327,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     onImported: (importedBook, savedFile) => {
       library.upsertBook(importedBook);
       void refreshStorageStateRef.current();
+      if (savedFile) {
+        extractCoverRef.current(importedBook, savedFile);
+      }
       if (savedFile && driveConnected && !hasGoogleDriveSource(importedBook)) {
         void transfers.startUpload(importedBook.publicId, savedFile);
       }
@@ -604,6 +617,21 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   });
   refreshStorageStateRef.current = refreshStorageState;
 
+  const bookCovers = useBookCovers({
+    accountId,
+    books: homeBooks,
+    fileStore,
+    binaryMetaById,
+    enabled: autoLoadLibrary,
+    allowRemoteLookup: autoLoadLibrary,
+  });
+  extractCoverRef.current = (book, file) => {
+    void bookCovers.extractCoverForBook(book, file);
+  };
+  removeCoverRef.current = (bookId) => {
+    void bookCovers.removeCover(bookId);
+  };
+
   const handleDownloadFromDriveForReader = useCallback(
     async (
       book: BookRecord,
@@ -633,7 +661,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         onProgress,
       });
       await refreshStorageState();
-      return (await fileStore.getFileAsync(book.publicId)) ?? null;
+      const downloaded = (await fileStore.getFileAsync(book.publicId)) ?? null;
+      if (downloaded) {
+        extractCoverRef.current(book, downloaded);
+      }
+      return downloaded;
     },
     [fallbackDriveApi, fileStore, refreshStorageState],
   );
@@ -778,6 +810,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       accountId={accountId}
                       api={libraryApi}
                       fileStore={fileStore}
+                      coverUrl={bookCovers.coversById[activeBook.publicId] ?? null}
                       onBack={() => {
                         setReaderModeActive(false);
                         onCloseBook();
@@ -790,7 +823,12 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       onConnectDrive={() => onSelectTab("drive")}
                       annotationsApi={annotationsApi}
                       vocabularyApi={vocabularyApi}
-                      {...(trackReadingActivity ? { activityApi } : {})}
+                      {...(trackReadingActivity
+                        ? {
+                            activityApi,
+                            onActivityFlushed: () => void activity.refresh(),
+                          }
+                        : {})}
                       autoLoadAnnotations={autoLoadAnnotations}
                       onRequestAi={(draft, options) => void ai.requestWithConsent(draft, options)}
                       ai={ai}
@@ -824,6 +862,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       lastReadBook={lastReadBook}
                       lastReadProgress={lastReadProgress}
                       bookProgressById={bookProgressById}
+                      coversById={bookCovers.coversById}
                       summary={activity.summary}
                       goals={activity.goals}
                       vocabEntries={homeVocab.entries}
@@ -847,6 +886,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         fileStore={fileStore}
                         library={library}
                         bookProgressById={bookProgressById}
+                        coversById={bookCovers.coversById}
                         binaryMetaById={binaryMetaById}
                         transfersByBookId={transfers.transfersByBookId}
                         driveConnected={driveConnected}
@@ -1086,6 +1126,7 @@ function AppInner({
   const clearExtraLocalData = useCallback(() => {
     if (accountId) {
       clearAccountLocalProgress(accountId);
+      void deleteAccountCoverCache(accountId);
     }
   }, [accountId]);
   const {

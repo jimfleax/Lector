@@ -431,7 +431,7 @@ describe("AI routes", () => {
     expect(parsed.data.modelId).toBe(APPROVED_ENTRY.modelId);
     expect(parsed.data.providerSlug).toBe(APPROVED_ENTRY.providerSlug);
     expect(parsed.data.retentionClass).toBe("safety_only_disclosed");
-    expect(parsed.data.remainingDailyForTask).toBe(19);
+    expect(parsed.data.remainingDailyForTask).toBe(99);
 
     const logged = JSON.stringify([
       ...logger.info.mock.calls,
@@ -505,7 +505,7 @@ describe("AI routes", () => {
 
   it("maps quota exceeded to 429 AI_QUOTA_EXCEEDED with Retry-After header", async () => {
     const { app, authHeaders } = createTestHarness({
-      usageCounts: { define: 20 },
+      usageCounts: { define: 100 },
     });
 
     const res = await app.request("/api/v1/ai/requests", {
@@ -673,11 +673,21 @@ describe("AI routes", () => {
     const parsed = AiUsageEnvelopeSchema.parse(await res.json());
     expect(parsed.data.available).toBe(true);
     expect(parsed.data.dateUtc).toBe("2026-12-28");
-    expect(parsed.data.tasks.define).toEqual({ used: 3, limit: 20, remaining: 17, cacheHits: 5 });
-    expect(parsed.data.tasks.explain).toEqual({ used: 2, limit: 10, remaining: 8, cacheHits: 0 });
-    expect(parsed.data.tasks.translate).toEqual({ used: 1, limit: 10, remaining: 9, cacheHits: 0 });
-    expect(parsed.data.tasks.summarize).toEqual({ used: 4, limit: 10, remaining: 6, cacheHits: 2 });
-    expect(parsed.data.tokens).toEqual({ used: 550, limit: 12000, remaining: 11450 });
+    expect(parsed.data.tasks.define).toEqual({ used: 3, limit: 100, remaining: 97, cacheHits: 5 });
+    expect(parsed.data.tasks.explain).toEqual({ used: 2, limit: 40, remaining: 38, cacheHits: 0 });
+    expect(parsed.data.tasks.translate).toEqual({
+      used: 1,
+      limit: 40,
+      remaining: 39,
+      cacheHits: 0,
+    });
+    expect(parsed.data.tasks.summarize).toEqual({
+      used: 4,
+      limit: 20,
+      remaining: 16,
+      cacheHits: 2,
+    });
+    expect(parsed.data.tokens).toEqual({ used: 550, limit: 100000, remaining: 99450 });
   });
 
   it("maps aiDefinition cleanly in toVocabularyEntryDto", () => {

@@ -187,6 +187,30 @@ describe("InterestPicker & DiscoverView", () => {
     expect(html).not.toMatch(/<img\b/i);
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+
+    const withCoverHtml = renderToStaticMarkup(
+      createElement(DiscoverView, {
+        taxonomy: TAXONOMY,
+        selectedInterestIds: ["classic-fiction"],
+        suggestions: [
+          {
+            id: "pg-1342",
+            title: "Pride and Prejudice",
+            authors: ["Jane Austen"],
+            summary: "A classic novel.",
+            language: "en",
+            format: "epub",
+            interestIds: ["classic-fiction"],
+            publicDomain: true,
+            sourceUrl: "https://www.gutenberg.org/ebooks/1342",
+            coverUrl: "https://www.gutenberg.org/cache/epub/1342/pg1342.cover.medium.jpg",
+          },
+        ],
+        onSaveInterests: () => undefined,
+      }),
+    );
+    expect(withCoverHtml).toContain('src="/api/v1/catalog/items/pg-1342/cover"');
+    expect(withCoverHtml).toContain('loading="lazy"');
   });
 
   it("renders trusted CatalogSuggestions and CatalogSearchPanel when catalog props are provided", () => {

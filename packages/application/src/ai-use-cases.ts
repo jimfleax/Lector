@@ -44,14 +44,14 @@ export const DEFAULT_AI_CIRCUIT_COOLDOWN_MS = 60_000;
 
 export const DEFAULT_AI_QUOTA_LIMITS: AiQuotaLimits = {
   perUserDailyTasks: {
-    define: 20,
-    explain: 10,
-    translate: 10,
-    summarize: 10,
+    define: 100,
+    explain: 40,
+    translate: 40,
+    summarize: 20,
   },
-  perUserDailyTokens: 12_000,
-  systemDailyRequests: 40,
-  systemRpm: 10,
+  perUserDailyTokens: 100_000,
+  systemDailyRequests: 1_200,
+  systemRpm: 20,
 };
 
 const TASK_MAX_OUTPUT_TOKENS: Readonly<Record<AiTask, number>> = {

@@ -133,6 +133,8 @@ export interface UseLibraryOptions {
   readonly autoLoad?: boolean;
   /** Called right after a verified book record is created and stored locally (e.g. auto-Drive upload). */
   readonly onBookImported?: (book: BookRecord, file: File) => void;
+  /** Called after a book record and its local cached binary are deleted. */
+  readonly onBookDeleted?: (bookId: string) => void;
   /** Called after any local OPFS metadata change (save, delete, attach). */
   readonly onLocalStorageChanged?: () => void;
 }
@@ -159,7 +161,14 @@ export interface UseLibraryResult {
 }
 
 export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
-  const { api, fileStore, autoLoad = true, onBookImported, onLocalStorageChanged } = options;
+  const {
+    api,
+    fileStore,
+    autoLoad = true,
+    onBookImported,
+    onBookDeleted,
+    onLocalStorageChanged,
+  } = options;
 
   const [books, setBooks] = useState<readonly BookRecord[]>([]);
   const [hasMoreBooks, setHasMoreBooks] = useState(false);
@@ -249,6 +258,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           fileStore.delete(bookId);
         }
         onLocalStorageChanged?.();
+        onBookDeleted?.(bookId);
         setBooks((prev) => prev.filter((item) => item.publicId !== bookId));
         setActiveBook((prev) => (prev?.publicId === bookId ? null : prev));
       } catch (error) {
@@ -257,7 +267,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         setBusy(false);
       }
     },
-    [api, fileStore, onLocalStorageChanged],
+    [api, fileStore, onBookDeleted, onLocalStorageChanged],
   );
 
   const createCollection = useCallback(

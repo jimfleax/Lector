@@ -5,6 +5,7 @@
  */
 export * from "./anchor-reattach.js";
 export * from "./contracts.js";
+export * from "./cover-extractor.js";
 export * from "./highlight-marks.js";
 export * from "./import-validator.js";
 export * from "./layout-scale.js";

@@ -33,6 +33,7 @@ export const DiscoverySuggestionSchema = z
     interestIds: z.array(z.string().trim().min(1).max(64)).min(1).max(20),
     publicDomain: z.boolean(),
     sourceUrl: HttpsSourceUrlSchema.optional(),
+    coverUrl: HttpsSourceUrlSchema.optional(),
   })
   .strict();
 

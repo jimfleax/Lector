@@ -59,7 +59,6 @@ import type { PersistentFileStore } from "../library/persistent-file-store.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
 import { hasGoogleDriveSource } from "../library/useBookTransfers.js";
 import { BookReviewCard } from "../reviews/BookReviewCard.js";
-import { SaveVocabForm } from "../vocabulary/SaveVocabForm.js";
 import type { VocabularyApiClient } from "../vocabulary/api.js";
 import { type UseVocabularyResult, useVocabulary } from "../vocabulary/useVocabulary.js";
 import { FontPickerPopover } from "./FontPickerPopover.js";
@@ -121,10 +120,33 @@ interface NoteDraft {
   readonly selectedText?: string;
 }
 
-interface VocabDraft {
+const MAX_VOCAB_TERM_LENGTH = 200;
+const MAX_VOCAB_CONTEXT_LENGTH = 500;
+const MAX_VOCAB_AI_DEF_LENGTH = 2000;
+
+export function buildQuickSaveVocabPayload(input: {
   readonly term: string;
-  readonly context: string;
-  readonly aiDefinition?: string;
+  readonly bookId: string;
+  readonly context?: string | undefined;
+  readonly aiDefinition?: string | undefined;
+  readonly sourceAnnotationId?: string | undefined;
+}): CreateVocabularyRequest | null {
+  const trimmedTerm = input.term.trim().slice(0, MAX_VOCAB_TERM_LENGTH);
+  if (trimmedTerm.length === 0) {
+    return null;
+  }
+  const trimmedContext = input.context?.trim().slice(0, MAX_VOCAB_CONTEXT_LENGTH);
+  const trimmedAiDef = input.aiDefinition?.trim().slice(0, MAX_VOCAB_AI_DEF_LENGTH);
+  return {
+    bookId: input.bookId,
+    term: trimmedTerm,
+    ...(trimmedContext && trimmedContext.length > 0 ? { context: trimmedContext } : {}),
+    ...(trimmedAiDef && trimmedAiDef.length > 0 ? { aiDefinition: trimmedAiDef } : {}),
+    ...(input.sourceAnnotationId !== undefined
+      ? { sourceAnnotationId: input.sourceAnnotationId }
+      : {}),
+    reviewStatus: "new",
+  };
 }
 
 interface FontCapableController {
@@ -227,11 +249,14 @@ export interface ReaderShellProps {
   readonly onBookOpened?: (book: BookRecord) => void;
   readonly onFileAttached?: (book: BookRecord, file: File) => void;
   readonly onConnectDrive?: () => void;
+  readonly coverUrl?: string | null | undefined;
   /** Optional externally-managed controller result for tests or custom shells. */
   readonly controller?: UseReaderControllerResult;
   readonly annotationsApi?: AnnotationsApiClient;
   readonly vocabularyApi?: VocabularyApiClient;
   readonly activityApi?: Pick<ActivityApiClient, "startReadingSession" | "updateReadingSession">;
+  /** Called after the activity tracker flushes a session on reader close/unmount. */
+  readonly onActivityFlushed?: () => void;
   /** Optional externally-managed annotations hook result for tests or custom shells. */
   readonly annotations?: UseAnnotationsResult;
   /** Optional externally-managed vocabulary hook result for tests or custom shells. */
@@ -258,6 +283,87 @@ export interface ReaderShellProps {
   readonly onReaderModeChange?: (active: boolean) => void;
 }
 
+export interface OutsidePointerDismissInput {
+  readonly inOverlayPortal: boolean;
+  readonly inHighlightMark: boolean;
+  readonly inSelectionStrip: boolean;
+  readonly inSidebar: boolean;
+  readonly inNoteDraft: boolean;
+  readonly inVocabDraft: boolean;
+  readonly inSidebarToggle: boolean;
+}
+
+export interface OutsidePointerDismissResult {
+  readonly dismissStrip: boolean;
+  readonly dismissSidebar: boolean;
+  readonly dismissNoteDraft: boolean;
+  readonly dismissVocabDraft: boolean;
+}
+
+/**
+ * Pure policy determining which reader overlays dismiss on an outside pointerdown event.
+ * Keeps Radix portals, interactive panels, highlight marks, and sidebar toggles stable.
+ */
+export function resolveOutsidePointerDismiss(
+  input: OutsidePointerDismissInput,
+): OutsidePointerDismissResult {
+  if (input.inOverlayPortal) {
+    return {
+      dismissStrip: false,
+      dismissSidebar: false,
+      dismissNoteDraft: false,
+      dismissVocabDraft: false,
+    };
+  }
+  const inInteractivePanel =
+    input.inSelectionStrip || input.inSidebar || input.inNoteDraft || input.inVocabDraft;
+  return {
+    dismissStrip: !inInteractivePanel && !input.inHighlightMark,
+    dismissSidebar: !inInteractivePanel && !input.inSidebarToggle,
+    dismissNoteDraft: !input.inNoteDraft,
+    dismissVocabDraft: !input.inVocabDraft,
+  };
+}
+
+/**
+ * Deselects active text ranges in the host window and any nested reader iframes
+ * (including iframes mounted inside Shadow DOM such as `<foliate-view>`).
+ */
+export function clearAllReaderTextSelections(root?: ParentNode | null): void {
+  if (typeof window !== "undefined") {
+    try {
+      window.getSelection?.()?.removeAllRanges();
+    } catch {
+      // Ignore selection API errors.
+    }
+  }
+  const startNode =
+    root ??
+    (typeof document !== "undefined" ? document.getElementById("lector-book-content") : null);
+  if (!startNode) {
+    return;
+  }
+  const visit = (node: ParentNode) => {
+    const iframes = node.querySelectorAll?.("iframe") ?? [];
+    for (let i = 0; i < iframes.length; i += 1) {
+      const iframe = iframes[i] as HTMLIFrameElement | undefined;
+      try {
+        iframe?.contentDocument?.getSelection?.()?.removeAllRanges();
+      } catch {
+        // Ignore sandboxed / opaque-origin iframe errors.
+      }
+    }
+    const elements = node.querySelectorAll?.("*") ?? [];
+    for (let i = 0; i < elements.length; i += 1) {
+      const shadow = (elements[i] as { shadowRoot?: ShadowRoot | null } | undefined)?.shadowRoot;
+      if (shadow) {
+        visit(shadow);
+      }
+    }
+  };
+  visit(startNode);
+}
+
 export function ReaderShell(props: ReaderShellProps) {
   const {
     book,
@@ -271,10 +377,12 @@ export function ReaderShell(props: ReaderShellProps) {
     onBookOpened,
     onFileAttached,
     onConnectDrive,
+    coverUrl = null,
     controller: externalController,
     annotationsApi,
     vocabularyApi,
     activityApi,
+    onActivityFlushed,
     annotations: externalAnnotations,
     vocabulary: externalVocabulary,
     autoLoadAnnotations = false,
@@ -320,6 +428,8 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const trackerRef = useRef<ActivityTracker | null>(null);
   const lastPdfPageRef = useRef<number | null>(null);
+  const onActivityFlushedRef = useRef(onActivityFlushed);
+  onActivityFlushedRef.current = onActivityFlushed;
 
   useEffect(() => {
     if (!activityApi) {
@@ -339,15 +449,44 @@ export function ReaderShell(props: ReaderShellProps) {
         tracker.setHidden(document.hidden);
       }
     };
+    let lastInteractionMs = 0;
+    const INTERACTION_THROTTLE_MS = 15_000;
+    const handleReaderInteraction = () => {
+      if (typeof document !== "undefined" && document.hidden) {
+        return;
+      }
+      const nowMs = Date.now();
+      if (nowMs - lastInteractionMs < INTERACTION_THROTTLE_MS) {
+        return;
+      }
+      lastInteractionMs = nowMs;
+      tracker.recordEvent();
+    };
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleVisibilityChange);
+      document.addEventListener("scroll", handleReaderInteraction, {
+        capture: true,
+        passive: true,
+      });
+      document.addEventListener("keydown", handleReaderInteraction, { passive: true });
+      document.addEventListener("pointerdown", handleReaderInteraction, { passive: true });
     }
 
     return () => {
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleVisibilityChange);
+        document.removeEventListener("scroll", handleReaderInteraction, { capture: true });
+        document.removeEventListener("keydown", handleReaderInteraction);
+        document.removeEventListener("pointerdown", handleReaderInteraction);
       }
-      void tracker.dispose().catch(() => {});
+      void tracker
+        .dispose()
+        .then((session) => {
+          if (session !== null) {
+            onActivityFlushedRef.current?.();
+          }
+        })
+        .catch(() => {});
       if (trackerRef.current === tracker) {
         trackerRef.current = null;
       }
@@ -550,10 +689,14 @@ export function ReaderShell(props: ReaderShellProps) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [noteText, setNoteText] = useState("");
-  const [vocabDraft, setVocabDraft] = useState<VocabDraft | null>(null);
+  const [vocabNotice, setVocabNotice] = useState<{
+    readonly kind: "saved" | "error";
+    readonly message: string;
+  } | null>(null);
+  const vocabNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectionStripRef = useRef<HTMLDivElement | null>(null);
+  const sidebarRef = useRef<HTMLDivElement | null>(null);
   const noteDraftRef = useRef<HTMLFormElement | null>(null);
-  const vocabDraftRef = useRef<HTMLDivElement | null>(null);
   const [translateTarget, setTranslateTarget] = useState<string>(() =>
     readStoredTranslateLanguage(),
   );
@@ -728,18 +871,31 @@ export function ReaderShell(props: ReaderShellProps) {
     };
   }, [hasAiIntegration, readHostDomSelection]);
 
-  // Dismiss open popovers, menus, dialogs, and draft cards on outside clicks
-  // (including clicks inside the same-origin EPUB chapter iframe).
+  const dismissSelectionStrip = useCallback(() => {
+    cancelPendingAutoLookup();
+    lookupSuppressedKeyRef.current = null;
+    clearAllReaderTextSelections();
+    controller.clearSelection();
+    controller.clearActiveDecorationClick?.();
+    setDomSelection(null);
+  }, [cancelPendingAutoLookup, controller]);
+
+  const hasStripVisibleRef = useRef(false);
+  hasStripVisibleRef.current = stripText !== null && stripText.trim() !== "";
+  const sidebarOpenRef = useRef(false);
+  sidebarOpenRef.current = sidebarOpen;
+  const isDesktopViewportRef = useRef(isDesktopViewport);
+  isDesktopViewportRef.current = isDesktopViewport;
+
+  // Dismiss open popovers, menus, dialogs, selection strip, desktop right sidebar,
+  // and draft cards on outside clicks (including inside same-origin EPUB chapter iframes).
   useEffect(() => {
     if (typeof document === "undefined" || typeof window === "undefined") {
       return;
     }
-    const isInsideOverlayPortal = (target: Node): boolean => {
-      if (!(target instanceof Element)) {
-        return false;
-      }
+    const isInsideOverlayPortal = (element: Element): boolean => {
       return (
-        target.closest(
+        element.closest(
           '[data-radix-popper-content-wrapper], [role="menu"], [role="dialog"], [role="listbox"]',
         ) !== null
       );
@@ -749,23 +905,30 @@ export function ReaderShell(props: ReaderShellProps) {
       if (!(target instanceof Node)) {
         return;
       }
-      if (isInsideOverlayPortal(target)) {
-        return;
-      }
-      if (noteDraftRef.current && !noteDraftRef.current.contains(target)) {
+      const element = target instanceof Element ? target : target.parentElement;
+      const decision = resolveOutsidePointerDismiss({
+        inOverlayPortal: element !== null && isInsideOverlayPortal(element),
+        inHighlightMark:
+          element !== null && element.closest("mark[data-lector-highlight-id]") !== null,
+        inSelectionStrip: Boolean(selectionStripRef.current?.contains(target)),
+        inSidebar: Boolean(sidebarRef.current?.contains(target)),
+        inNoteDraft: Boolean(noteDraftRef.current?.contains(target)),
+        inVocabDraft: false,
+        inSidebarToggle: element !== null && element.closest("[data-sidebar-toggle]") !== null,
+      });
+      if (decision.dismissNoteDraft && noteDraftRef.current) {
         setNoteDraft(null);
         setNoteText("");
       }
-      if (vocabDraftRef.current && !vocabDraftRef.current.contains(target)) {
-        setVocabDraft(null);
+      if (decision.dismissStrip) {
+        if (hasStripVisibleRef.current) {
+          dismissSelectionStrip();
+        } else {
+          clearAllReaderTextSelections();
+        }
       }
-      if (
-        selectionStripRef.current &&
-        !selectionStripRef.current.contains(target) &&
-        !document.getElementById("lector-book-content")?.contains(target)
-      ) {
-        setDomSelection(null);
-        controller.clearActiveDecorationClick?.();
+      if (decision.dismissSidebar && sidebarOpenRef.current && isDesktopViewportRef.current) {
+        setSidebarOpen(false);
       }
     };
     const handleIframePointerDown = () => {
@@ -775,16 +938,23 @@ export function ReaderShell(props: ReaderShellProps) {
       setShortcutsOpen(false);
       setNoteDraft(null);
       setNoteText("");
-      setVocabDraft(null);
-      controller.clearActiveDecorationClick?.();
+      if (hasStripVisibleRef.current) {
+        dismissSelectionStrip();
+      } else {
+        clearAllReaderTextSelections();
+        controller.clearActiveDecorationClick?.();
+      }
+      if (sidebarOpenRef.current && isDesktopViewportRef.current) {
+        setSidebarOpen(false);
+      }
     };
-    document.addEventListener("pointerdown", handleHostPointerDown);
+    document.addEventListener("pointerdown", handleHostPointerDown, true);
     window.addEventListener("lector-reader-iframe-pointerdown", handleIframePointerDown);
     return () => {
-      document.removeEventListener("pointerdown", handleHostPointerDown);
+      document.removeEventListener("pointerdown", handleHostPointerDown, true);
       window.removeEventListener("lector-reader-iframe-pointerdown", handleIframePointerDown);
     };
-  }, [controller.clearActiveDecorationClick]);
+  }, [controller.clearActiveDecorationClick, dismissSelectionStrip]);
 
   // Debounced context-aware auto-lookup when text selection settles
   useEffect(() => {
@@ -1048,6 +1218,65 @@ export function ReaderShell(props: ReaderShellProps) {
       });
   };
 
+  const showVocabNotice = useCallback((kind: "saved" | "error", message: string) => {
+    if (vocabNoticeTimerRef.current !== null) {
+      clearTimeout(vocabNoticeTimerRef.current);
+    }
+    setVocabNotice({ kind, message });
+    vocabNoticeTimerRef.current = setTimeout(
+      () => {
+        vocabNoticeTimerRef.current = null;
+        setVocabNotice(null);
+      },
+      kind === "saved" ? 2400 : 4000,
+    );
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (vocabNoticeTimerRef.current !== null) {
+        clearTimeout(vocabNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const quickSaveWord = useCallback(
+    (input: {
+      readonly term: string;
+      readonly context?: string | undefined;
+      readonly aiDefinition?: string | undefined;
+      readonly sourceAnnotationId?: string | undefined;
+    }) => {
+      if (!vocabularyEnabled) {
+        return;
+      }
+      const payload = buildQuickSaveVocabPayload({
+        bookId: book.publicId,
+        term: input.term,
+        context: input.context,
+        aiDefinition: input.aiDefinition ?? defaultAiDefinition,
+        sourceAnnotationId: input.sourceAnnotationId,
+      });
+      if (!payload) {
+        return;
+      }
+      void vocabulary
+        .createEntry(payload)
+        .then((created) => {
+          if (created !== null) {
+            const label = payload.term.length > 36 ? `${payload.term.slice(0, 35)}…` : payload.term;
+            showVocabNotice("saved", `Saved “${label}”`);
+          } else {
+            showVocabNotice("error", "Could not save word.");
+          }
+        })
+        .catch(() => {
+          showVocabNotice("error", "Could not save word.");
+        });
+    },
+    [book.publicId, defaultAiDefinition, showVocabNotice, vocabulary, vocabularyEnabled],
+  );
+
   const handleStartSaveWord = () => {
     if (!vocabularyEnabled) {
       return;
@@ -1061,20 +1290,17 @@ export function ReaderShell(props: ReaderShellProps) {
       ]
         .filter((part): part is string => part !== undefined && part.trim() !== "")
         .join(" ");
-      setVocabDraft({
-        term: controller.selection.text,
-        context: ctxParts || controller.selection.text,
-      });
+      const term = controller.selection.text;
       controller.clearSelection();
       setDomSelection(null);
+      quickSaveWord({ term, context: ctxParts || term });
       return;
     }
     if (activeHighlight?.selectedText) {
-      setVocabDraft({
-        term: activeHighlight.selectedText,
-        context: activeHighlight.selectedText,
-      });
+      const term = activeHighlight.selectedText;
+      const sourceAnnotationId = activeHighlight.publicId;
       controller.clearActiveDecorationClick?.();
+      quickSaveWord({ term, context: term, sourceAnnotationId });
     }
   };
 
@@ -1086,22 +1312,14 @@ export function ReaderShell(props: ReaderShellProps) {
       const ctxParts = [lookupSelection?.prefix, term, lookupSelection?.suffix]
         .filter((part): part is string => part !== undefined && part.trim() !== "")
         .join(" ");
-      setVocabDraft({
+      quickSaveWord({
         term,
         context: ctxParts || term,
         ...(aiDef !== undefined ? { aiDefinition: aiDef } : {}),
       });
     },
-    [lookupSelection, vocabularyEnabled],
+    [lookupSelection, quickSaveWord, vocabularyEnabled],
   );
-
-  const handleSaveVocab = async (input: CreateVocabularyRequest) => {
-    const created = await vocabulary.createEntry(input);
-    if (created !== null) {
-      setVocabDraft(null);
-    }
-    return created;
-  };
 
   const handleChangeTranslateLanguage = useCallback(
     (nextLang: string) => {
@@ -1158,10 +1376,6 @@ export function ReaderShell(props: ReaderShellProps) {
       setNoteText("");
       return;
     }
-    if (vocabDraft !== null) {
-      setVocabDraft(null);
-      return;
-    }
     if (activeHighlight !== null) {
       controller.clearActiveDecorationClick?.();
       return;
@@ -1185,7 +1399,6 @@ export function ReaderShell(props: ReaderShellProps) {
     shortcutsOpen,
     sidebarOpen,
     tocOpen,
-    vocabDraft,
   ]);
 
   const hasToc = controller.controls.showToc && controller.toc.length > 0;
@@ -1493,6 +1706,7 @@ export function ReaderShell(props: ReaderShellProps) {
         <div className="sticky top-0 z-20 shrink-0">
           <ReaderTopBar
             title={book.title}
+            coverUrl={coverUrl}
             onBack={handleBack}
             showToc={hasToc}
             tocOpen={tocOpen}
@@ -1751,12 +1965,7 @@ export function ReaderShell(props: ReaderShellProps) {
                       void navigator.clipboard.writeText(stripText).catch(() => {});
                     }
                   }}
-                  onDismiss={() => {
-                    cancelPendingAutoLookup();
-                    controller.clearSelection();
-                    controller.clearActiveDecorationClick?.();
-                    setDomSelection(null);
-                  }}
+                  onDismiss={dismissSelectionStrip}
                 />
               </motion.div>
             </div>
@@ -1815,26 +2024,18 @@ export function ReaderShell(props: ReaderShellProps) {
             </div>
           )}
 
-          {vocabDraft !== null && vocabularyEnabled && (
-            <div className="fixed inset-x-0 bottom-14 z-30 flex justify-center px-4">
+          {vocabNotice !== null && (
+            <div className="pointer-events-none fixed inset-x-0 bottom-14 z-30 flex justify-center px-4">
               <div
-                ref={vocabDraftRef}
-                className="w-full max-w-xl rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-4 text-[var(--reader-ink)] shadow-lg"
+                role="status"
+                aria-live="polite"
+                className={
+                  vocabNotice.kind === "saved"
+                    ? "rounded-full border border-[var(--reader-border)] bg-[var(--reader-surface)] px-4 py-1.5 font-sans text-[0.8125rem] font-medium text-[var(--reader-ink)] shadow-sm"
+                    : "rounded-full border border-[var(--destructive)]/40 bg-[var(--destructive-soft)] px-4 py-1.5 font-sans text-[0.8125rem] font-medium text-[var(--destructive)] shadow-sm"
+                }
               >
-                <SaveVocabForm
-                  initialTerm={vocabDraft.term}
-                  initialContext={vocabDraft.context}
-                  {...(vocabDraft.aiDefinition !== undefined
-                    ? { defaultAiDefinition: vocabDraft.aiDefinition }
-                    : defaultAiDefinition !== undefined
-                      ? { defaultAiDefinition }
-                      : {})}
-                  bookId={book.publicId}
-                  busy={vocabulary.busy}
-                  errorMessage={vocabulary.errorMessage}
-                  onSave={handleSaveVocab}
-                  onCancel={() => setVocabDraft(null)}
-                />
+                {vocabNotice.message}
               </div>
             </div>
           )}
@@ -1842,7 +2043,10 @@ export function ReaderShell(props: ReaderShellProps) {
 
         {/* Desktop docked unified right sidebar (Lookup / Notes / Review) */}
         {showSidebarPanel && isDesktopViewport && (
-          <div className="hidden h-full w-[360px] shrink-0 border-l border-[var(--reader-border)] lg:block">
+          <div
+            ref={sidebarRef}
+            className="hidden h-full w-[360px] shrink-0 border-l border-[var(--reader-border)] lg:block"
+          >
             <ReaderLookupSidebar
               open={sidebarOpen}
               activeTab={sidebarTab}

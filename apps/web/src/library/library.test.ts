@@ -427,6 +427,7 @@ describe("LibraryView", () => {
     expect(withProgressHtml).toContain('role="progressbar"');
     expect(withProgressHtml).toContain('aria-valuenow="60"');
     expect(withProgressHtml).toContain("60%");
+    expect(withProgressHtml).not.toContain("All books");
 
     const emptyHtml = renderToStaticMarkup(
       createElement(LibraryView, {

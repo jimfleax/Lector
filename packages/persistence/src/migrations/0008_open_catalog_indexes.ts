@@ -23,8 +23,13 @@ const REQUIRED_INDEXES: ReadonlyArray<{
   },
   {
     collection: "catalog_entries",
-    key: { languages: 1, subjects: 1, popularityScore: -1 },
-    name: "idx_catalog_entries_lang_subj_pop",
+    key: { languages: 1, popularityScore: -1 },
+    name: "idx_catalog_entries_lang_pop",
+  },
+  {
+    collection: "catalog_entries",
+    key: { subjects: 1, popularityScore: -1 },
+    name: "idx_catalog_entries_subj_pop",
   },
   {
     collection: "catalog_entries",
@@ -85,6 +90,12 @@ export const migration0008OpenCatalogIndexes: MigrationDefinition = {
   }),
 
   async up(db: MongoDb): Promise<void> {
+    const catalogCollection = db.collection("catalog_entries");
+    const existingIndexes = await catalogCollection.indexes().catch(() => []);
+    if (existingIndexes.some((idx) => idx.name === "idx_catalog_entries_lang_subj_pop")) {
+      await catalogCollection.dropIndex("idx_catalog_entries_lang_subj_pop");
+    }
+
     for (const indexSpec of REQUIRED_INDEXES) {
       const options: {
         name: string;

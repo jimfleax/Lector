@@ -2,7 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ReadingQuote } from "./ReadingQuote.js";
-import { fetchReadingQuote, getInstantFallbackQuote } from "./reading-quote-api.js";
+import {
+  fetchReadingQuote,
+  getInstantFallbackQuote,
+  nextFallbackQuoteOffset,
+} from "./reading-quote-api.js";
 
 describe("ReadingQuote", () => {
   it("renders quote, author, and work citation with quiet colophon semantics", () => {
@@ -42,6 +46,13 @@ describe("ReadingQuote", () => {
 
     expect(fallback.source).toBe("fallback");
     expect(html).toContain(fallback.author);
+  });
+
+  it("cycles fallback quotes when offset advances", () => {
+    const now = new Date("2026-12-28T12:00:00.000Z");
+    const first = getInstantFallbackQuote(now, 0);
+    const second = getInstantFallbackQuote(now, nextFallbackQuoteOffset());
+    expect(second.quote).not.toBe(first.quote);
   });
 });
 

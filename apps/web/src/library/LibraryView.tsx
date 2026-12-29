@@ -24,6 +24,8 @@ export interface LibraryViewProps {
   readonly library?: UseLibraryResult;
   /** Optional per-book reading progress (0..1) for DottedProgressBar. */
   readonly bookProgressById?: Readonly<Record<string, number | null>>;
+  /** Optional local cover thumbnail object URLs keyed by book publicId. */
+  readonly coversById?: Readonly<Record<string, string>>;
   /** Reactive OPFS binary metadata map keyed by book publicId. */
   readonly binaryMetaById?: Readonly<Record<string, BinaryMetaRecord>>;
   /** Live per-book Drive upload/download transfer state. */
@@ -67,6 +69,7 @@ export function LibraryView(props: LibraryViewProps) {
     autoLoad = true,
     library: externalLibrary,
     bookProgressById,
+    coversById,
     binaryMetaById,
     transfersByBookId,
     driveConnected = false,
@@ -221,41 +224,43 @@ export function LibraryView(props: LibraryViewProps) {
           aria-label="Collections"
           className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between"
         >
-          <div className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-[12px] bg-[var(--surface-soft)] p-1">
-            <button
-              type="button"
-              aria-pressed={library.activeCollectionId === null}
-              onClick={() => handleSelectCollection(null)}
-              className={`inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border-0 px-3 py-1.5 font-sans text-[0.8125rem] font-medium transition-[background-color,color,box-shadow] duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] ${
-                library.activeCollectionId === null
-                  ? "bg-[var(--background)] text-[var(--foreground)] shadow-xs dark:bg-[var(--surface-hover)]"
-                  : "bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              }`}
-            >
-              <span>All books</span>
-            </button>
-            {library.collections.map((collection) => {
-              const isActive = library.activeCollectionId === collection.publicId;
-              return (
-                <button
-                  key={collection.publicId}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => handleSelectCollection(collection.publicId)}
-                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border-0 px-3 py-1.5 font-sans text-[0.8125rem] font-medium transition-[background-color,color,box-shadow] duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] ${
-                    isActive
-                      ? "bg-[var(--background)] text-[var(--foreground)] shadow-xs dark:bg-[var(--surface-hover)]"
-                      : "bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                  }`}
-                >
-                  <span>{collection.name}</span>
-                  <span className="text-[0.75rem] text-[var(--muted-foreground)] tabular-nums">
-                    {collection.bookCount}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {library.collections.length > 0 && (
+            <div className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-[12px] bg-[var(--surface-soft)] p-1">
+              <button
+                type="button"
+                aria-pressed={library.activeCollectionId === null}
+                onClick={() => handleSelectCollection(null)}
+                className={`inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border-0 px-3 py-1.5 font-sans text-[0.8125rem] font-medium transition-[background-color,color,box-shadow] duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] ${
+                  library.activeCollectionId === null
+                    ? "bg-[var(--background)] text-[var(--foreground)] shadow-xs dark:bg-[var(--surface-hover)]"
+                    : "bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                }`}
+              >
+                <span>All books</span>
+              </button>
+              {library.collections.map((collection) => {
+                const isActive = library.activeCollectionId === collection.publicId;
+                return (
+                  <button
+                    key={collection.publicId}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => handleSelectCollection(collection.publicId)}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border-0 px-3 py-1.5 font-sans text-[0.8125rem] font-medium transition-[background-color,color,box-shadow] duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] ${
+                      isActive
+                        ? "bg-[var(--background)] text-[var(--foreground)] shadow-xs dark:bg-[var(--surface-hover)]"
+                        : "bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    }`}
+                  >
+                    <span>{collection.name}</span>
+                    <span className="text-[0.75rem] text-[var(--muted-foreground)] tabular-nums">
+                      {collection.bookCount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <form
             onSubmit={handleCreateCollection}
@@ -341,7 +346,10 @@ export function LibraryView(props: LibraryViewProps) {
                     <li key={book.publicId}>
                       <StaggerItem className="flex flex-col gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between sm:gap-6">
                         <div className="flex min-w-0 flex-1 items-center gap-4">
-                          <BookPoster title={book.title} />
+                          <BookPoster
+                            title={book.title}
+                            coverUrl={coversById?.[book.publicId] ?? null}
+                          />
                           <div className="min-w-0 flex-1">
                             <p
                               className="m-0 truncate text-[1.125rem] leading-snug text-[var(--foreground)]"

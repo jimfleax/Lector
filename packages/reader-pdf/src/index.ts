@@ -15,4 +15,5 @@ export const pdfCapabilities: ReaderCapabilities = {
 };
 
 export * from "./coordinates.js";
+export * from "./pdf-cover.js";
 export * from "./pdf-engine.js";

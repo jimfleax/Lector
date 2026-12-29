@@ -150,8 +150,12 @@ interface IframeDocLike extends FontCapableDocumentLike {
     | undefined;
   getSelection?(): DomSelectionLike | null;
   createRange?(): DomRangeLike;
-  addEventListener?(type: string, listener: (event: KeyEventLike) => void): void;
-  removeEventListener?(type: string, listener: (event: KeyEventLike) => void): void;
+  addEventListener?(type: string, listener: (event: KeyEventLike) => void, options?: boolean): void;
+  removeEventListener?(
+    type: string,
+    listener: (event: KeyEventLike) => void,
+    options?: boolean,
+  ): void;
 }
 
 interface PaginatorRuntimeLike {
@@ -360,10 +364,7 @@ export class FoliateEpubEngine
   private lastPaginatorAttrs: PaginatorLayoutAttrs | null = null;
   private relocateListener: ((event: Event) => void) | null = null;
   private loadListener: ((event: Event) => void) | null = null;
-  private iframeKeydownCleanup: (() => void) | null = null;
-  private iframeSelectionCleanup: (() => void) | null = null;
-  private iframePointerCleanup: (() => void) | null = null;
-  private iframeClickCleanup: (() => void) | null = null;
+  private readonly iframeDocCleanups = new Map<IframeDocLike, () => void>();
   private reflowRafId: number | null = null;
   private readonly registeredFonts = new Map<
     string,
@@ -557,17 +558,13 @@ export class FoliateEpubEngine
 
         const handleLoad = (event: Event) => {
           if (gen !== this.openGeneration) return;
-          this.iframeKeydownCleanup?.();
-          this.iframeKeydownCleanup = null;
-          this.iframeSelectionCleanup?.();
-          this.iframeSelectionCleanup = null;
-          this.iframePointerCleanup?.();
-          this.iframePointerCleanup = null;
-          this.iframeClickCleanup?.();
-          this.iframeClickCleanup = null;
           const detail = (event as CustomEvent<{ doc?: IframeDocLike; index?: number }>).detail;
           const doc = detail?.doc;
           if (!doc) return;
+          // Clean up only this doc's previous listeners so preloaded/adjacent chapter
+          // iframes never tear down pointerdown/selection listeners on the visible iframe.
+          this.iframeDocCleanups.get(doc)?.();
+          this.iframeDocCleanups.delete(doc);
           const sectionIndex =
             typeof detail?.index === "number" && Number.isFinite(detail.index)
               ? detail.index
@@ -605,9 +602,6 @@ export class FoliateEpubEngine
             }
           };
           doc.addEventListener("keydown", forwardKey);
-          this.iframeKeydownCleanup = () => {
-            doc.removeEventListener?.("keydown", forwardKey);
-          };
 
           const findHighlightMark = (target: unknown) => {
             const el = target as {
@@ -623,6 +617,18 @@ export class FoliateEpubEngine
             if (findHighlightMark(e.target)) {
               return;
             }
+            // Deselect any active iframe text selection and emit null immediately so
+            // the strip/sidebar never stay stale or reopen on the next mouseup/selectionchange.
+            try {
+              const sel = doc.getSelection?.() as { removeAllRanges?: () => void } | null;
+              sel?.removeAllRanges?.();
+            } catch {
+              // Ignore selection API errors in detached frames.
+            }
+            if (this.currentSelection !== null) {
+              this.currentSelection = null;
+              this.emit({ type: "selectionchange", selection: null });
+            }
             const win = (globalThis as { window?: GlobalWindowLike }).window;
             if (!win || typeof win.dispatchEvent !== "function") {
               return;
@@ -633,10 +639,7 @@ export class FoliateEpubEngine
                 : new Event("lector-reader-iframe-pointerdown");
             win.dispatchEvent(evt);
           };
-          doc.addEventListener("pointerdown", forwardOutsidePointerDown);
-          this.iframePointerCleanup = () => {
-            doc.removeEventListener?.("pointerdown", forwardOutsidePointerDown);
-          };
+          doc.addEventListener("pointerdown", forwardOutsidePointerDown, true);
 
           const handleHighlightClick = (e: KeyEventLike) => {
             if (gen !== this.openGeneration) {
@@ -669,9 +672,6 @@ export class FoliateEpubEngine
             });
           };
           doc.addEventListener("click", handleHighlightClick);
-          this.iframeClickCleanup = () => {
-            doc.removeEventListener?.("click", handleHighlightClick);
-          };
 
           const readSelectionFromDoc = () => {
             if (gen !== this.openGeneration || !this.archive) return;
@@ -691,7 +691,10 @@ export class FoliateEpubEngine
           for (const evtName of selectionEvents) {
             doc.addEventListener(evtName, scheduleSelectionRead as (event: KeyEventLike) => void);
           }
-          this.iframeSelectionCleanup = () => {
+          this.iframeDocCleanups.set(doc, () => {
+            doc.removeEventListener?.("keydown", forwardKey);
+            doc.removeEventListener?.("pointerdown", forwardOutsidePointerDown, true);
+            doc.removeEventListener?.("click", handleHighlightClick);
             if (selectionTimer !== null) {
               clearTimeout(selectionTimer);
               selectionTimer = null;
@@ -702,7 +705,7 @@ export class FoliateEpubEngine
                 scheduleSelectionRead as (event: KeyEventLike) => void,
               );
             }
-          };
+          });
         };
 
         paginator.addEventListener?.("relocate", handleRelocate);
@@ -919,14 +922,10 @@ export class FoliateEpubEngine
   async close(): Promise<void> {
     this.openGeneration += 1;
     this.cancelReflowProgressSync();
-    this.iframeKeydownCleanup?.();
-    this.iframeKeydownCleanup = null;
-    this.iframeSelectionCleanup?.();
-    this.iframeSelectionCleanup = null;
-    this.iframePointerCleanup?.();
-    this.iframePointerCleanup = null;
-    this.iframeClickCleanup?.();
-    this.iframeClickCleanup = null;
+    for (const cleanup of this.iframeDocCleanups.values()) {
+      cleanup();
+    }
+    this.iframeDocCleanups.clear();
     if (this.foliateView) {
       if (this.relocateListener && this.foliateView.removeEventListener) {
         this.foliateView.removeEventListener("relocate", this.relocateListener);

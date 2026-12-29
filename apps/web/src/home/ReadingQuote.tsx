@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchReadingQuote,
   getInstantFallbackQuote,
+  nextFallbackQuoteOffset,
   readCachedDailyQuote,
 } from "./reading-quote-api.js";
 
@@ -34,37 +35,39 @@ export function ReadingQuote({
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fallbackOffsetRef = useRef(0);
+  const initialQuoteTextRef = useRef(quote.quote);
 
   useEffect(() => {
     if (!autoLoad) {
       return;
     }
 
-    const cached = readCachedDailyQuote(now);
-    if (cached !== null && cached.source === "api_ninjas") {
-      setQuote(cached);
-      return;
-    }
-
     const controller = new AbortController();
     void fetchReadingQuote({
       ...(apiBaseUrl !== undefined ? { apiBaseUrl } : {}),
+      refresh: true,
       signal: controller.signal,
     })
       .then((next) => {
-        if (!controller.signal.aborted) {
-          setQuote(next);
+        if (controller.signal.aborted) {
+          return;
         }
+        if (next.quote === initialQuoteTextRef.current) {
+          setQuote(getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset()));
+          return;
+        }
+        setQuote(next);
       })
       .catch(() => {
-        // Silently keep the curated fallback quote when offline or unreachable.
+        if (!controller.signal.aborted) {
+          setQuote(getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset()));
+        }
       });
 
     return () => {
       controller.abort();
     };
-  }, [apiBaseUrl, autoLoad, now]);
+  }, [apiBaseUrl, autoLoad]);
 
   useEffect(() => {
     return () => {
@@ -85,15 +88,13 @@ export function ReadingQuote({
     })
       .then((next) => {
         if (next.quote === quote.quote) {
-          fallbackOffsetRef.current += 1;
-          setQuote(getInstantFallbackQuote(new Date(), fallbackOffsetRef.current));
+          setQuote(getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset()));
           return;
         }
         setQuote(next);
       })
       .catch(() => {
-        fallbackOffsetRef.current += 1;
-        setQuote(getInstantFallbackQuote(new Date(), fallbackOffsetRef.current));
+        setQuote(getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset()));
       })
       .finally(() => {
         setRefreshing(false);

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeHomeMetrics,
   computeProgressDotCount,
+  formatDateKeyInTimeZone,
   formatGreeting,
   formatLocalDateKey,
   getBookMonogram,
@@ -108,10 +109,22 @@ describe("home-helpers", () => {
   });
 
   it("omits zero metrics and switches vocab label when more than 10 collected today", () => {
-    const now = new Date(2026, 11, 28, 19, 0);
-    const todayKey = formatLocalDateKey(now);
-    const todayIso = new Date(2026, 11, 28, 12, 0).toISOString();
-    const yesterdayIso = new Date(2026, 11, 27, 12, 0).toISOString();
+    const now = new Date("2026-12-28T13:30:00.000Z"); // 19:00 IST
+    const todayKey = formatDateKeyInTimeZone(now, "UTC");
+    const todayIso = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      12,
+      0,
+    ).toISOString();
+    const yesterdayIso = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - 1,
+      12,
+      0,
+    ).toISOString();
 
     expect(computeHomeMetrics({ booksCount: 0, now })).toEqual([]);
 
@@ -172,5 +185,72 @@ describe("home-helpers", () => {
       value: "1",
       label: "book on the shelf",
     });
+  });
+
+  it("matches UTC dailyBuckets across the IST midnight boundary and handles sub-minute and fallback total time", () => {
+    // 2026-12-29 04:54 AM IST == 2026-12-28 23:24 UTC
+    const earlyMorningIst = new Date("2026-12-28T23:24:00.000Z");
+    const utcSummary: ActivityStatsSummary = {
+      totalDurationMs: 25_000,
+      totalSessions: 1,
+      totalPagesRead: 3,
+      totalProgressDelta: 0.05,
+      activeDays: 1,
+      currentStreakDays: 1,
+      dailyBuckets: [
+        {
+          date: "2026-12-28",
+          durationMs: 25_000,
+          sessionCount: 1,
+          pagesRead: 3,
+          progressDelta: 0.05,
+        },
+      ],
+      goalProgress: {},
+    };
+
+    const defaultUtcMetrics = computeHomeMetrics({
+      booksCount: 1,
+      summary: utcSummary,
+      now: earlyMorningIst,
+    });
+    expect(defaultUtcMetrics.find((item) => item.id === "minutes-today")).toEqual({
+      id: "minutes-today",
+      value: "<1",
+      label: "min read today",
+    });
+    expect(defaultUtcMetrics.find((item) => item.id === "pages-today")).toEqual({
+      id: "pages-today",
+      value: "3",
+      label: "pages read today",
+    });
+
+    // Explicit Asia/Kolkata timezone matches 2026-12-29 bucket instead of 2026-12-28
+    const istSummary: ActivityStatsSummary = {
+      ...utcSummary,
+      totalDurationMs: 4_500_000,
+      dailyBuckets: [
+        {
+          date: "2026-12-28",
+          durationMs: 4_500_000,
+          sessionCount: 1,
+          pagesRead: 20,
+          progressDelta: 0.2,
+        },
+      ],
+    };
+    const fallbackTotalMetrics = computeHomeMetrics({
+      booksCount: 1,
+      summary: istSummary,
+      timeZone: "Asia/Kolkata",
+      now: earlyMorningIst,
+    });
+    expect(fallbackTotalMetrics.find((item) => item.id === "minutes-today")).toBeUndefined();
+    expect(fallbackTotalMetrics.find((item) => item.id === "minutes-total")).toEqual({
+      id: "minutes-total",
+      value: "1h 15m",
+      label: "read total",
+    });
+    expect(formatLocalDateKey(new Date(2026, 11, 29, 4, 54))).toBe("2026-12-29");
   });
 });

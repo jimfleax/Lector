@@ -9,7 +9,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { HomeView } from "./HomeView.js";
-import { formatLocalDateKey } from "./home-helpers.js";
 
 const BOOK_ID_1 = "44444444-4444-4444-8444-444444444444";
 const BOOK_ID_2 = "55555555-5555-4555-8555-555555555555";
@@ -70,9 +69,9 @@ describe("HomeView", () => {
   });
 
   it("renders continuation prompt, real metrics with vocab threshold, posters, and dotted progress", () => {
-    const evening = new Date(2026, 11, 28, 19, 30);
-    const todayKey = formatLocalDateKey(evening);
-    const todayIso = new Date(2026, 11, 28, 11, 0).toISOString();
+    const evening = new Date("2026-12-28T14:00:00.000Z"); // 19:30 IST
+    const todayKey = "2026-12-28";
+    const todayIso = "2026-12-28T11:00:00.000Z";
 
     const book1 = makeBook({ fileSizeBytes: 2_000_000 });
     const book2 = makeBook({
@@ -270,5 +269,80 @@ describe("HomeView", () => {
     );
     expect(hidden).not.toContain('aria-label="Curated suggestions"');
     expect(hidden).not.toContain("Gitanjali");
+  });
+
+  it("renders proxied cover images on suggestion cards when safe https coverUrl is provided", () => {
+    const html = renderToStaticMarkup(
+      createElement(HomeView, {
+        books: [],
+        catalogSuggestions: [
+          {
+            catalogId: "cat_gutenberg_1342",
+            source: "gutenberg",
+            externalId: "1342",
+            title: "Pride and Prejudice",
+            authors: ["Jane Austen"],
+            languages: ["en"],
+            subjects: ["classic-literature"],
+            coverUrl: "https://www.gutenberg.org/cache/epub/1342/pg1342.cover.medium.jpg",
+            licenseStatus: "public_domain",
+            attributionUrl: "https://www.gutenberg.org/ebooks/1342",
+            assets: [
+              {
+                assetId: "pg-1342-epub",
+                format: "epub",
+                mimeType: "application/epub+zip",
+                deliveryMode: "stream",
+                directCorsAllowed: false,
+                requiresGeneration: false,
+                licenseLabel: "Public Domain (US)",
+                verifiedAt: ISO_NOW,
+              },
+            ],
+            alreadyInLibrary: false,
+          },
+        ],
+        personalizedHome: true,
+        onOpenBook: () => {},
+        onNavigate: () => {},
+        onAddCatalogBook: () => {},
+      }),
+    );
+
+    expect(html).toContain('src="/api/v1/catalog/items/cat_gutenberg_1342/cover"');
+    expect(html).toContain('loading="lazy"');
+  });
+
+  it("forwards goals.timezone so HomeView displays min read today for the goal timezone", () => {
+    const html = renderToStaticMarkup(
+      createElement(HomeView, {
+        books: [],
+        goals: { timezone: "Asia/Kolkata", updatedAt: ISO_NOW, revision: 1 },
+        now: new Date("2026-12-28T23:24:00.000Z"), // 2026-12-29 04:54 IST
+        summary: {
+          totalDurationMs: 600_000,
+          totalSessions: 1,
+          totalPagesRead: 5,
+          totalProgressDelta: 0.1,
+          activeDays: 1,
+          currentStreakDays: 1,
+          dailyBuckets: [
+            {
+              date: "2026-12-29",
+              durationMs: 600_000,
+              sessionCount: 1,
+              pagesRead: 5,
+              progressDelta: 0.1,
+            },
+          ],
+          goalProgress: {},
+        },
+        onOpenBook: () => {},
+        onNavigate: () => {},
+      }),
+    );
+
+    expect(html).toContain("10");
+    expect(html).toContain("min read today");
   });
 });

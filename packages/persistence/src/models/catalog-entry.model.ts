@@ -103,8 +103,12 @@ catalogEntrySchema.index(
   { unique: true, name: "uniq_catalog_entries_catalog_id" },
 );
 catalogEntrySchema.index(
-  { languages: 1, subjects: 1, popularityScore: -1 },
-  { name: "idx_catalog_entries_lang_subj_pop" },
+  { languages: 1, popularityScore: -1 },
+  { name: "idx_catalog_entries_lang_pop" },
+);
+catalogEntrySchema.index(
+  { subjects: 1, popularityScore: -1 },
+  { name: "idx_catalog_entries_subj_pop" },
 );
 catalogEntrySchema.index({ dedupeKey: 1 }, { name: "idx_catalog_entries_dedupe_key" });
 catalogEntrySchema.index(

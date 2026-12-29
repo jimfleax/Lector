@@ -26,6 +26,12 @@ import {
 import type { Context, Next } from "hono";
 import { z } from "zod";
 import { toCatalogBookDto, toCatalogDownloadManifestDto } from "./catalog-mappers.js";
+import {
+  COVER_CACHE_CONTROL,
+  buildCoverResponse,
+  fetchValidatedCoverImage,
+  lookupOpenLibraryCoverUrl,
+} from "./catalog/cover-proxy.js";
 import { CatalogOutboundError, verifyMagicBytesPrefix } from "./catalog/safe-outbound-fetcher.js";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toBookDto } from "./mappers.js";
@@ -52,6 +58,60 @@ const errorContent = {
 
 const CatalogIdParamsSchema = z.object({
   catalogId: z.string().trim().min(1).max(200),
+});
+
+const CoverLookupQuerySchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  author: z.string().trim().max(200).optional(),
+});
+
+const getCatalogItemCoverRoute = createRoute({
+  method: "get",
+  path: "/api/v1/catalog/items/{catalogId}/cover",
+  tags: ["Catalog"],
+  summary: "Proxy and validate cover art for a catalog item from an allowlisted HTTPS host",
+  request: {
+    params: CatalogIdParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Validated cover image bytes",
+      content: {
+        "image/jpeg": { schema: { type: "string", format: "binary" } },
+        "image/png": { schema: { type: "string", format: "binary" } },
+        "image/webp": { schema: { type: "string", format: "binary" } },
+        "image/gif": { schema: { type: "string", format: "binary" } },
+      },
+    },
+    401: { description: "Authentication required", content: errorContent },
+    404: { description: "Cover not found", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
+});
+
+const getCatalogCoverLookupRoute = createRoute({
+  method: "get",
+  path: "/api/v1/catalog/cover-lookup",
+  tags: ["Catalog"],
+  summary: "Lookup and proxy cover art from Open Library by book title and optional author",
+  request: {
+    query: CoverLookupQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Validated cover image bytes",
+      content: {
+        "image/jpeg": { schema: { type: "string", format: "binary" } },
+        "image/png": { schema: { type: "string", format: "binary" } },
+        "image/webp": { schema: { type: "string", format: "binary" } },
+        "image/gif": { schema: { type: "string", format: "binary" } },
+      },
+    },
+    204: { description: "No cover found for this title/author" },
+    400: { description: "Invalid query parameters", content: errorContent },
+    401: { description: "Authentication required", content: errorContent },
+    503: { description: "Service not configured", content: errorContent },
+  },
 });
 
 const getCatalogSuggestionsRoute = createRoute({
@@ -676,5 +736,76 @@ export function registerCatalogRoutes(
       },
       status,
     );
+  });
+
+  instance.openapi(getCatalogItemCoverRoute, async (c) => {
+    const ctx = await requireCatalogContext(c, helpers);
+    if (!ctx.ok) {
+      return ctx.status === 401
+        ? unauthResponse(c, resolveRequestId)
+        : unconfiguredResponse(c, resolveRequestId);
+    }
+
+    const { catalogId } = c.req.valid("param");
+    const requestId = resolveRequestId(c);
+    const entry = await ctx.deps.entryRepo.findByCatalogId(catalogId, runtime.clock.now());
+    if (!entry?.coverUrl?.startsWith("https://")) {
+      return c.json(
+        { error: { code: "NOT_FOUND" as const, message: "Cover art not found.", requestId } },
+        404,
+      );
+    }
+
+    try {
+      const image = await fetchValidatedCoverImage(ctx.deps.outboundFetcher, entry.coverUrl);
+      if (!image) {
+        return c.json(
+          { error: { code: "NOT_FOUND" as const, message: "Cover art unavailable.", requestId } },
+          404,
+        );
+      }
+      return buildCoverResponse(image);
+    } catch {
+      return c.json(
+        { error: { code: "NOT_FOUND" as const, message: "Cover art unavailable.", requestId } },
+        404,
+      );
+    }
+  });
+
+  instance.openapi(getCatalogCoverLookupRoute, async (c) => {
+    const ctx = await requireCatalogContext(c, helpers);
+    if (!ctx.ok) {
+      return ctx.status === 401
+        ? unauthResponse(c, resolveRequestId)
+        : unconfiguredResponse(c, resolveRequestId);
+    }
+
+    const { title, author } = c.req.valid("query");
+    try {
+      const coverUrl = await lookupOpenLibraryCoverUrl(ctx.deps.outboundFetcher, {
+        title,
+        ...(author !== undefined ? { author } : {}),
+      });
+      if (!coverUrl) {
+        return new Response(null, {
+          status: 204,
+          headers: { "Cache-Control": COVER_CACHE_CONTROL },
+        });
+      }
+      const image = await fetchValidatedCoverImage(ctx.deps.outboundFetcher, coverUrl);
+      if (!image) {
+        return new Response(null, {
+          status: 204,
+          headers: { "Cache-Control": COVER_CACHE_CONTROL },
+        });
+      }
+      return buildCoverResponse(image);
+    } catch {
+      return new Response(null, {
+        status: 204,
+        headers: { "Cache-Control": COVER_CACHE_CONTROL },
+      });
+    }
   });
 }

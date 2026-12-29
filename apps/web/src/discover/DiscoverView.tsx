@@ -10,6 +10,7 @@ import { useState } from "react";
 import { CatalogSearchPanel } from "../catalog/CatalogSearchPanel.js";
 import { CatalogSuggestions } from "../catalog/CatalogSuggestions.js";
 import type { CatalogSearchParams, CatalogSuggestionsParams } from "../catalog/catalog-api.js";
+import { resolveSuggestionCoverUrl } from "../catalog/cover-url.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
@@ -202,7 +203,11 @@ export function DiscoverView(props: DiscoverViewProps) {
                 return (
                   <StaggerItem key={item.id} className="h-full">
                     <article className="flex h-full items-start gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-5">
-                      <BookPoster title={item.title} size="md" />
+                      <BookPoster
+                        title={item.title}
+                        coverUrl={resolveSuggestionCoverUrl(item)}
+                        size="md"
+                      />
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <h4
                           className="m-0 text-[1.1875rem] font-medium leading-[1.25] tracking-[-0.005em] text-[var(--foreground)]"
