@@ -21,6 +21,8 @@ if (!rootElement) {
 createRoot(rootElement).render(
   <StrictMode>
     <DesktopTitleBar />
-    <App />
+    <div className="lector-app-scroll">
+      <App />
+    </div>
   </StrictMode>,
 );

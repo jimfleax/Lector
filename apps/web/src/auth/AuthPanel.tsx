@@ -25,6 +25,13 @@ export interface AuthViewState {
   readonly user: UserProfile | null;
 }
 
+export interface DesktopSignInConfig {
+  readonly busy: boolean;
+  readonly message?: string | null | undefined;
+  readonly warning?: string | null | undefined;
+  readonly onSignIn: () => void;
+}
+
 export interface AuthPanelProps {
   readonly client?: AuthApiClient;
   readonly googleClientId?: string;
@@ -38,6 +45,8 @@ export interface AuthPanelProps {
   readonly hideFootnote?: boolean;
   /** When true, renders nothing while authenticated so account actions can live in the workspace shell. */
   readonly hideWhenReady?: boolean;
+  /** When provided (Electron desktop), replaces the web GIS script flow with system-browser OAuth PKCE. */
+  readonly desktopSignIn?: DesktopSignInConfig;
 }
 
 export interface PromptMomentNotification {
@@ -294,6 +303,7 @@ export function AuthPanel({
   embedded = false,
   hideFootnote = false,
   hideWhenReady = false,
+  desktopSignIn,
 }: AuthPanelProps) {
   const apiClient = useMemo(
     () => client ?? createAuthApiClient({ baseUrl: getWebEnv().apiBaseUrl }),
@@ -391,7 +401,7 @@ export function AuthPanel({
   const trimmedClientId = googleClientId?.trim() ?? "";
 
   useEffect(() => {
-    if (view !== "signed_out" || !configured || !trimmedClientId) {
+    if (desktopSignIn !== undefined || view !== "signed_out" || !configured || !trimmedClientId) {
       setGisButtonRendered(false);
       return;
     }
@@ -439,7 +449,7 @@ export function AuthPanel({
     return () => {
       cancelled = true;
     };
-  }, [configured, ensureGoogleInitialized, trimmedClientId, view]);
+  }, [configured, desktopSignIn, ensureGoogleInitialized, trimmedClientId, view]);
 
   const handleGoogleSignIn = useCallback(async () => {
     setErrorMessage(null);
@@ -602,7 +612,30 @@ export function AuthPanel({
   }
 
   if (view === "signed_out") {
-    const innerContent = (
+    const innerContent = desktopSignIn ? (
+      <>
+        <AuthGoogleButton
+          busy={desktopSignIn.busy}
+          disabled={desktopSignIn.busy}
+          onClick={desktopSignIn.onSignIn}
+        />
+
+        {desktopSignIn.warning && (
+          <p className="mt-3 mb-0 text-center text-[0.75rem] leading-relaxed" style={noteStyle}>
+            {desktopSignIn.warning}
+          </p>
+        )}
+
+        {desktopSignIn.message && (
+          <p
+            role="alert"
+            className="mt-3 mb-0 rounded-[12px] border border-[var(--destructive)]/25 bg-[var(--destructive-soft)] px-3.5 py-2.5 text-center text-[0.8125rem] leading-snug text-[var(--destructive)]"
+          >
+            {desktopSignIn.message}
+          </p>
+        )}
+      </>
+    ) : (
       <>
         {configured && (
           <div

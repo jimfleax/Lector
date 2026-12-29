@@ -51,8 +51,6 @@ import { ReadingVideoPanel } from "./auth/ReadingVideoPanel.js";
 import { type CatalogApiClient, createCatalogApiClient } from "./catalog/catalog-api.js";
 import { reconcileCatalogBooksWithLibrary, useCatalog } from "./catalog/useCatalog.js";
 import { ErrorBoundary } from "./components/ErrorBoundary.js";
-import { Badge } from "./components/ui/badge.js";
-import { Button } from "./components/ui/button.js";
 import { type ContextMenuItemDef, ContextMenuProvider } from "./components/ui/context-menu.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./components/ui/sheet.js";
 import { TooltipProvider } from "./components/ui/tooltip.js";
@@ -1055,8 +1053,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         <div
           className={
             isReading
-              ? "flex h-dvh w-full flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
-              : "flex min-h-dvh w-full flex-col bg-[var(--background)] text-[var(--foreground)]"
+              ? "flex h-[var(--app-viewport-h,100dvh)] w-full flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
+              : "flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col bg-[var(--background)] text-[var(--foreground)]"
           }
         >
           {!isReaderModeFullBleed && (
@@ -2069,12 +2067,12 @@ function AppInner({
                 onSignOut={handleSignOut}
               />
             ) : showAuthStage ? (
-              <div className="lector-split-shell grid min-h-dvh w-full grid-cols-1 lg:grid-cols-2">
+              <div className="lector-split-shell grid h-[var(--app-viewport-h,100dvh)] w-full grid-cols-1 overflow-hidden lg:grid-cols-2">
                 <motion.main
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                  className="relative box-border flex min-h-dvh w-full flex-col px-6 py-6 sm:px-10 sm:py-8"
+                  className="relative box-border flex h-[var(--app-viewport-h,100dvh)] w-full flex-col overflow-y-auto px-6 py-6 sm:px-10 sm:py-8"
                 >
                   <header className="lector-split-wordmark">
                     <h1>Lector</h1>
@@ -2090,43 +2088,26 @@ function AppInner({
                       embedded
                       hideWhenReady
                       {...(googleClientId !== undefined ? { googleClientId } : {})}
+                      {...(desktop.bridge
+                        ? {
+                            desktopSignIn: {
+                              busy: desktop.oauthBusy,
+                              message: desktop.oauthMessage,
+                              warning:
+                                desktop.storageStatus && !desktop.storageStatus.persistentAllowed
+                                  ? (desktop.storageStatus.warning ??
+                                    "OS keyring unavailable; credentials are stored for this session only.")
+                                  : null,
+                              onSignIn: desktop.startDesktopSignIn,
+                            },
+                          }
+                        : {})}
                     />
-
-                    {desktop.bridge && (
-                      <aside
-                        role="status"
-                        className="mt-6 flex w-full max-w-[380px] flex-col items-center gap-2.5 rounded-[16px] bg-[var(--surface-soft)] px-4 py-3 text-center font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
-                      >
-                        <Badge variant="neutral" className="bg-[var(--background)]/75">
-                          Desktop ({desktop.appInfo?.signingStatus ?? "unsigned_alpha"})
-                        </Badge>
-                        {desktop.storageStatus && !desktop.storageStatus.persistentAllowed && (
-                          <p className="m-0 text-[0.75rem] leading-snug text-[var(--muted-foreground)]">
-                            {desktop.storageStatus.warning ??
-                              "OS keyring unavailable; credentials are stored for this session only."}
-                          </p>
-                        )}
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="bg-[var(--background)] hover:bg-[var(--surface-hover)]"
-                          onClick={desktop.startDesktopSignIn}
-                          disabled={desktop.oauthBusy}
-                        >
-                          Sign in with Google (Desktop)
-                        </Button>
-                        {desktop.oauthMessage && (
-                          <p className="m-0 text-[0.75rem] text-[var(--muted-foreground)]">
-                            {desktop.oauthMessage}
-                          </p>
-                        )}
-                      </aside>
-                    )}
                   </div>
                 </motion.main>
                 <aside
                   aria-hidden="true"
-                  className="hidden box-border lg:block lg:h-dvh lg:p-4 lg:pl-0"
+                  className="hidden box-border lg:block lg:h-[var(--app-viewport-h,100dvh)] lg:p-4 lg:pl-0"
                 >
                   <ReadingVideoPanel />
                 </aside>
@@ -2136,7 +2117,7 @@ function AppInner({
                 role="status"
                 aria-label="Checking Google Drive connection"
                 aria-busy="true"
-                className="flex min-h-dvh w-full flex-col bg-[var(--background)] px-5 py-6 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]"
+                className="flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col bg-[var(--background)] px-5 py-6 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]"
               >
                 <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
                   <span className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[var(--ns-accent)]">

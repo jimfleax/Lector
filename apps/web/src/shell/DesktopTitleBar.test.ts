@@ -86,10 +86,11 @@ describe("DesktopTitleBar", () => {
 
     expect(html).toContain("<header");
     expect(html).toContain("h-9");
-    expect(html).toContain("/icons/favicon-32x32.png");
+    expect(html).toContain("icons/favicon-32x32.png");
     expect(html).toContain('alt="Lector"');
     expect(html).toContain("Lector");
-    expect(html).toContain("Alpha");
+    expect(html).not.toContain("Alpha");
+    expect(html).not.toContain("unsigned_alpha");
     expect(html).toContain('aria-label="Reload"');
     expect(html).toContain('aria-label="Open Books Folder"');
     expect(html).toContain('aria-label="About Lector"');
