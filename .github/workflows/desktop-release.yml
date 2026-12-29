@@ -52,10 +52,35 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Configure public runtime environment variables
+        shell: bash
+        env:
+          RAW_VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          RAW_LECTOR_API_ORIGIN: ${{ vars.LECTOR_API_ORIGIN }}
+        run: |
+          if [[ -n "$RAW_VITE_API_BASE_URL" ]]; then
+            api_base_url="${RAW_VITE_API_BASE_URL%/}"
+          elif [[ -n "$RAW_LECTOR_API_ORIGIN" ]]; then
+            api_base_url="${RAW_LECTOR_API_ORIGIN%/}/api/v1"
+          else
+            api_base_url=""
+          fi
+          printf 'VITE_API_BASE_URL=%s\n' "$api_base_url" >> "$GITHUB_ENV"
+
       - name: Build @lector/web and dependencies
+        env:
+          LECTOR_WEB_ORIGIN: ${{ vars.LECTOR_WEB_ORIGIN }}
+          LECTOR_API_ORIGIN: ${{ vars.LECTOR_API_ORIGIN }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_PICKER_API_KEY: ${{ vars.VITE_GOOGLE_PICKER_API_KEY }}
         run: pnpm --filter @lector/web... build
 
       - name: Build @lector/desktop and dependencies
+        env:
+          LECTOR_WEB_ORIGIN: ${{ vars.LECTOR_WEB_ORIGIN }}
+          LECTOR_API_ORIGIN: ${{ vars.LECTOR_API_ORIGIN }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_PICKER_API_KEY: ${{ vars.VITE_GOOGLE_PICKER_API_KEY }}
         run: pnpm --filter @lector/desktop... build
 
       - name: Run desktop unit tests
@@ -143,10 +168,35 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Configure public runtime environment variables
+        shell: bash
+        env:
+          RAW_VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          RAW_LECTOR_API_ORIGIN: ${{ vars.LECTOR_API_ORIGIN }}
+        run: |
+          if [[ -n "$RAW_VITE_API_BASE_URL" ]]; then
+            api_base_url="${RAW_VITE_API_BASE_URL%/}"
+          elif [[ -n "$RAW_LECTOR_API_ORIGIN" ]]; then
+            api_base_url="${RAW_LECTOR_API_ORIGIN%/}/api/v1"
+          else
+            api_base_url=""
+          fi
+          printf 'VITE_API_BASE_URL=%s\n' "$api_base_url" >> "$GITHUB_ENV"
+
       - name: Build @lector/web and dependencies
+        env:
+          LECTOR_WEB_ORIGIN: ${{ vars.LECTOR_WEB_ORIGIN }}
+          LECTOR_API_ORIGIN: ${{ vars.LECTOR_API_ORIGIN }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_PICKER_API_KEY: ${{ vars.VITE_GOOGLE_PICKER_API_KEY }}
         run: pnpm --filter @lector/web... build
 
       - name: Build @lector/desktop and dependencies
+        env:
+          LECTOR_WEB_ORIGIN: ${{ vars.LECTOR_WEB_ORIGIN }}
+          LECTOR_API_ORIGIN: ${{ vars.LECTOR_API_ORIGIN }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_PICKER_API_KEY: ${{ vars.VITE_GOOGLE_PICKER_API_KEY }}
         run: pnpm --filter @lector/desktop... build
 
       - name: Package desktop artifact (unsigned alpha)
