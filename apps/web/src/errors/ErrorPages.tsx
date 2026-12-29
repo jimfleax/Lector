@@ -304,7 +304,7 @@ export function ServerErrorPage({
       role="alert"
       onBack={onBack}
       onGoHome={onGoHome}
-      {...(onRetry ? { onRetry } : {})}
+      onRetry={onRetry}
       {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
@@ -349,7 +349,7 @@ export function ServiceUnavailablePage({
       role="alert"
       onBack={onBack}
       onGoHome={onGoHome}
-      {...(onRetry ? { onRetry } : {})}
+      onRetry={onRetry}
       {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>

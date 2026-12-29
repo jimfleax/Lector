@@ -1,4 +1,4 @@
-import { type ReactElement, createElement } from "react";
+import { type ReactNode, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "../components/ErrorBoundary.js";
@@ -18,7 +18,7 @@ import {
 
 const FORBIDDEN_LABELS = [/\balpha\b/i, /\bnon-commercial\b/i, /\bindia-only\b/i, /\b18\+/i];
 
-function renderWithContext(element: ReactElement): string {
+function renderWithContext(element: ReactNode): string {
   return renderToStaticMarkup(createElement(ContextMenuProvider, null, element));
 }
 
