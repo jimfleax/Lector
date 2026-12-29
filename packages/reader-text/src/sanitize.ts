@@ -127,10 +127,73 @@ const SAFE_LINK_SCHEME_RE = /^(?:https?:|mailto:|#)/i;
 const SCHEME_PREFIX_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 const DANGEROUS_CSS_DECLARATION_RE = /(?:url\s*\(|expression\s*\(|-moz-binding|behavior\s*:)/i;
-const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g;
 const CSS_AT_RULE_BLOCK_RE = /@[a-zA-Z-][^{;]*(?:\{[\s\S]*?\}|;|$)/gi;
 const BLOCK_TAG_NEWLINE_RE =
   /<\/?(?:p|div|li|h[1-6]|blockquote|pre|tr|section|article|header|footer|dt|dd)\b[^>]*>|<(?:br|hr)\b[^>]*\/?>/gi;
+const HTML_ENTITY_RE = /&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi;
+const NAMED_HTML_ENTITIES = new Map<string, string>([
+  ["nbsp", " "],
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+]);
+
+/**
+ * Strips delimited comments in linear time using indexOf scanning.
+ * Replaces each closed comment with a single space so adjacent slices cannot
+ * re-form a comment opener; drops unclosed trailing comments to EOF.
+ */
+function stripComments(input: string, open: string, close: string): string {
+  let result = "";
+  let cursor = 0;
+  while (cursor < input.length) {
+    const start = input.indexOf(open, cursor);
+    if (start === -1) {
+      result += input.slice(cursor);
+      break;
+    }
+    result += input.slice(cursor, start);
+    const end = input.indexOf(close, start + open.length);
+    if (end === -1) {
+      break;
+    }
+    result += " ";
+    cursor = end + close.length;
+  }
+  return result;
+}
+
+function decodeHtmlEntitiesOnce(text: string): string {
+  return text.replace(HTML_ENTITY_RE, (full, entity: string) => {
+    if (entity.startsWith("#x") || entity.startsWith("#X")) {
+      const codePoint = Number.parseInt(entity.slice(2), 16);
+      if (
+        Number.isInteger(codePoint) &&
+        codePoint > 0 &&
+        codePoint <= 0x10ffff &&
+        !(codePoint >= 0xd800 && codePoint <= 0xdfff)
+      ) {
+        return String.fromCodePoint(codePoint);
+      }
+      return full;
+    }
+    if (entity.startsWith("#")) {
+      const codePoint = Number.parseInt(entity.slice(1), 10);
+      if (
+        Number.isInteger(codePoint) &&
+        codePoint > 0 &&
+        codePoint <= 0x10ffff &&
+        !(codePoint >= 0xd800 && codePoint <= 0xdfff)
+      ) {
+        return String.fromCodePoint(codePoint);
+      }
+      return full;
+    }
+    return NAMED_HTML_ENTITIES.get(entity.toLowerCase()) ?? full;
+  });
+}
 
 export interface SanitizeHtmlOptions {
   /** Optional DOM Window instance (for tests or custom environments using DOMPurify). */
@@ -209,7 +272,7 @@ export function isSafeInlineImageSrc(rawSrc: string): boolean {
 }
 
 export function sanitizeCss(css: string): string {
-  const withoutComments = css.replace(CSS_COMMENT_RE, "");
+  const withoutComments = stripComments(css, "/*", "*/");
   const withoutAtRules = withoutComments.replace(CSS_AT_RULE_BLOCK_RE, "");
   const kept: string[] = [];
 
@@ -368,7 +431,7 @@ function extractBodyIfFullDocument(html: string): string {
 function sanitizeWithFallback(rawHtml: string): string {
   let working = rawHtml;
   // Strip HTML comments and doctypes.
-  working = working.replace(/<!--[\s\S]*?-->/g, "");
+  working = stripComments(working, "<!--", "-->");
   working = working.replace(/<!DOCTYPE[^>]*>/gi, "");
 
   // Drop blocked tags together with their inner contents.
@@ -443,15 +506,8 @@ export function buildSandboxedIframeConfig(
 }
 
 export function extractPlainText(sanitizedHtml: string): string {
-  return sanitizedHtml
-    .replace(BLOCK_TAG_NEWLINE_RE, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+  const stripped = sanitizedHtml.replace(BLOCK_TAG_NEWLINE_RE, "\n").replace(/<[^>]+>/g, " ");
+  return decodeHtmlEntitiesOnce(stripped)
     .replace(/[ \t\f\v]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
