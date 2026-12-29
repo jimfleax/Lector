@@ -8,7 +8,7 @@
   "author": "Lector <dev@lector.app>",
   "desktopName": "dev.lector.desktop",
   "scripts": {
-    "build:main": "tsc -p tsconfig.main.json",
+    "build:main": "tsc -p tsconfig.main.json && node scripts/write-runtime-config.mjs",
     "build:preload": "tsc -p tsconfig.preload.json && node -e \"import('node:fs').then(fs=>{fs.rmSync('dist/preload/index.cjs',{force:true});fs.renameSync('dist/preload/index.js','dist/preload/index.cjs');})\"",
     "build:renderer": "pnpm --filter @lector/web exec vite build --base=./ --outDir=../desktop/dist/renderer --emptyOutDir",
     "build": "pnpm run build:main && pnpm run build:preload && pnpm run build:renderer",

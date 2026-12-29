@@ -4,14 +4,21 @@ import { createDesktopCredentialStore, type SafeStorageAdapter } from "@lector/p
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from "electron";
 import {
   createDesktopMainHandlers,
+  CSRF_CREDENTIAL_KEY,
+  exchangeDesktopHandoffWithApi,
   exchangeDesktopOAuthWithApi,
   registerDesktopIpcHandlers,
+  SESSION_CREDENTIAL_KEY,
 } from "./ipc-handlers.js";
+import { loadDesktopRuntimeConfig } from "./runtime-config.js";
 import { createDesktopTray } from "./tray.js";
 import {
+  clearAuthCookies,
+  configureApiOriginHeaderRewrite,
   configureDesktopCsp,
   createDesktopWindow,
   getRendererAllowedOrigin,
+  hydrateAuthCookies,
   resolveDesktopIconPath,
 } from "./window.js";
 
@@ -70,8 +77,26 @@ async function bootstrap(): Promise<void> {
   });
   const allowedOrigin = getRendererAllowedOrigin();
 
-  const apiOrigin = process.env.LECTOR_API_ORIGIN;
+  const runtimeConfig = loadDesktopRuntimeConfig();
+  const apiOrigin = runtimeConfig.apiOrigin;
+  const webOrigin = runtimeConfig.webOrigin;
   configureDesktopCsp(apiOrigin);
+  configureApiOriginHeaderRewrite({
+    apiOrigin,
+    webOrigin,
+    getMainWindowWebContentsId: () =>
+      mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.id : null,
+  });
+
+  if (credentialStore.getStorageStatus().persistentAllowed) {
+    const savedSession = credentialStore.getToken(SESSION_CREDENTIAL_KEY);
+    if (savedSession) {
+      await hydrateAuthCookies(apiOrigin, {
+        sessionToken: savedSession,
+        csrfToken: credentialStore.getToken(CSRF_CREDENTIAL_KEY),
+      });
+    }
+  }
 
   const handlers = createDesktopMainHandlers({
     libraryDir,
@@ -133,9 +158,27 @@ async function bootstrap(): Promise<void> {
       },
     },
     googleDesktopClientId: process.env.GOOGLE_DESKTOP_CLIENT_ID,
-    apiOrigin: apiOrigin ?? "",
+    webOrigin,
+    apiOrigin,
     openExternalUrl: async (url) => {
       await shell.openExternal(url);
+    },
+    onHandoffCallback: async (params) => {
+      const result = await exchangeDesktopHandoffWithApi({
+        apiOrigin,
+        code: params.code,
+        codeVerifier: params.codeVerifier,
+        redirectUri: params.redirectUri,
+        state: params.state,
+        credentialStore,
+      });
+      if (!result.ok) {
+        throw new Error(result.errorCode);
+      }
+      await hydrateAuthCookies(apiOrigin, {
+        sessionToken: result.sessionToken,
+        csrfToken: result.csrfToken,
+      });
     },
     onOAuthCallback: async (params) => {
       const result = await exchangeDesktopOAuthWithApi({
@@ -148,6 +191,23 @@ async function bootstrap(): Promise<void> {
       });
       if (!result.ok) {
         throw new Error(result.errorCode);
+      }
+      const savedSession = credentialStore.getToken(SESSION_CREDENTIAL_KEY);
+      if (savedSession) {
+        await hydrateAuthCookies(apiOrigin, {
+          sessionToken: savedSession,
+          csrfToken: credentialStore.getToken(CSRF_CREDENTIAL_KEY),
+        });
+      }
+    },
+    onClearCookies: async () => {
+      await clearAuthCookies(apiOrigin);
+    },
+    onSessionChanged: (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("auth:sessionChanged", {
+          signedIn: Boolean(status.signedIn),
+        });
       }
     },
   });

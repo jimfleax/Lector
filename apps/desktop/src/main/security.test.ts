@@ -312,6 +312,8 @@ describe("desktop preload boundary", () => {
     expect(source).toContain("isElectron: true");
     expect(source).toContain("onMaximizedChange");
     expect(source).toContain('"window:maximizedChanged"');
+    expect(source).toContain("onSessionChanged");
+    expect(source).toContain('"auth:sessionChanged"');
     expect(source).toContain("removeListener");
     expect(source).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer/);
     expect(source).not.toMatch(/\brequire\b/);
@@ -321,7 +323,7 @@ describe("desktop preload boundary", () => {
     expect(source).not.toMatch(/cb\([^)]*event/);
   });
 
-  it("exposes exact 17 allowlisted invoke methods plus isElectron and onMaximizedChange", () => {
+  it("exposes exact 17 allowlisted invoke methods plus isElectron, onMaximizedChange, and onSessionChanged", () => {
     const preloadPath = resolve(import.meta.dirname, "../preload/index.ts");
     const source = readFileSync(preloadPath, "utf8");
     const expectedMethods = [
@@ -342,6 +344,7 @@ describe("desktop preload boundary", () => {
       "closeWindow",
       "reloadWindow",
       "isMaximized",
+      "onSessionChanged",
     ];
     for (const method of expectedMethods) {
       expect(source).toContain(`${method}:`);

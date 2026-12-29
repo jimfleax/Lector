@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { createDesktopCredentialStore, type SafeStorageAdapter } from "@lector/platform-desktop";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  buildWebsiteHandoffUrl,
   createDesktopMainHandlers,
+  exchangeDesktopHandoffWithApi,
   exchangeDesktopOAuthWithApi,
   type IpcMainLike,
   registerDesktopIpcHandlers,
@@ -33,6 +35,7 @@ function setupWiredIpc(options: {
   safeStorage: SafeStorageAdapter;
   platform?: NodeJS.Platform;
   googleDesktopClientId?: string;
+  webOrigin?: string;
   apiOrigin?: string;
   openExternalUrl?: (url: string) => Promise<void> | void;
   openFolderPath?: (dirPath: string) => Promise<string>;
@@ -43,6 +46,14 @@ function setupWiredIpc(options: {
     redirectUri: string;
     state: string;
   }) => Promise<void>;
+  onHandoffCallback?: (params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    state: string;
+  }) => Promise<void>;
+  onSessionChanged?: (status: { signedIn: boolean }) => void;
+  onClearCookies?: () => Promise<void> | void;
   windowControls?: {
     minimize: () => void;
     toggleMaximize: () => boolean;
@@ -82,11 +93,15 @@ function setupWiredIpc(options: {
       signingStatus: "unsigned_alpha",
     }),
     googleDesktopClientId: options.googleDesktopClientId,
+    webOrigin: options.webOrigin,
     apiOrigin: options.apiOrigin,
     openExternalUrl: options.openExternalUrl,
     openFolderPath: options.openFolderPath,
     oauthTimeoutMs: options.oauthTimeoutMs,
     onOAuthCallback: options.onOAuthCallback,
+    onHandoffCallback: options.onHandoffCallback,
+    onSessionChanged: options.onSessionChanged,
+    onClearCookies: options.onClearCookies,
     windowControls: options.windowControls,
   });
 
@@ -660,5 +675,160 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
     expect(windowControls.toggleMaximize).toHaveBeenCalledTimes(1);
     expect(windowControls.reload).toHaveBeenCalledTimes(1);
     expect(windowControls.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("buildWebsiteHandoffUrl builds strict /desktop-auth URL with S256 PKCE params", () => {
+    const url = buildWebsiteHandoffUrl({
+      webOrigin: "https://lector.example/",
+      redirectUri: "http://127.0.0.1:49152/callback",
+      codeChallenge: "a".repeat(43),
+      state: "s".repeat(24),
+    });
+    const parsed = new URL(url);
+    expect(parsed.origin).toBe("https://lector.example");
+    expect(parsed.pathname).toBe("/desktop-auth");
+    expect(parsed.searchParams.get("redirect_uri")).toBe("http://127.0.0.1:49152/callback");
+    expect(parsed.searchParams.get("state")).toBe("s".repeat(24));
+    expect(parsed.searchParams.get("code_challenge")).toBe("a".repeat(43));
+    expect(parsed.searchParams.get("code_challenge_method")).toBe("S256");
+  });
+
+  it("exchangeDesktopHandoffWithApi parses envelope, stores tokens, and fails closed", async () => {
+    const sampleUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      status: "active",
+      email: "user@example.com",
+      displayName: "Reader",
+      interests: [],
+      preferences: {},
+      eligibility: {},
+      onboardingComplete: true,
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+    };
+    const sampleSession = {
+      sessionId: "22222222-2222-4222-8222-222222222222",
+      platform: "desktop",
+      issuedAt: "2026-12-30T00:00:00.000Z",
+      expiresAt: "2027-01-30T00:00:00.000Z",
+    };
+
+    const fetchOk = vi.fn<typeof fetch>(async () => {
+      const headers = new Headers({ "Content-Type": "application/json" });
+      headers.append(
+        "Set-Cookie",
+        "__Host-lector_session=cookie-sess-tok; Path=/; HttpOnly; Secure; SameSite=Lax",
+      );
+      return new Response(
+        JSON.stringify({
+          data: {
+            authenticated: true,
+            user: sampleUser,
+            session: sampleSession,
+            csrfToken: "csrf-handoff-1",
+            sessionToken: "body-sess-tok",
+          },
+        }),
+        { status: 200, headers },
+      );
+    });
+
+    const store = createDesktopCredentialStore({
+      adapter: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+      filePath: join(tempDir, "handoff-creds.bin"),
+      platform: "linux",
+    });
+
+    const res = await exchangeDesktopHandoffWithApi({
+      apiOrigin: "https://api.lector.example",
+      code: "c".repeat(32),
+      codeVerifier: "v".repeat(64),
+      redirectUri: "http://127.0.0.1:49152/callback",
+      state: "s".repeat(24),
+      deviceName: "Linux Desktop",
+      credentialStore: store,
+      fetchImpl: fetchOk,
+    });
+    expect(res).toEqual({
+      ok: true,
+      sessionToken: "body-sess-tok",
+      csrfToken: "csrf-handoff-1",
+    });
+    expect(store.getToken("session")).toBe("body-sess-tok");
+    expect(store.getToken("csrf")).toBe("csrf-handoff-1");
+    expect(fetchOk.mock.calls[0]?.[0]).toBe(
+      "https://api.lector.example/api/v1/auth/desktop/exchange",
+    );
+    expect(fetchOk.mock.calls[0]?.[1]?.redirect).toBe("error");
+
+    const fetchBad = vi.fn<typeof fetch>(async () => new Response("nope", { status: 401 }));
+    const badStore = createDesktopCredentialStore({
+      adapter: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+      filePath: join(tempDir, "handoff-bad.bin"),
+      platform: "linux",
+    });
+    const badRes = await exchangeDesktopHandoffWithApi({
+      apiOrigin: "https://api.lector.example",
+      code: "c".repeat(32),
+      codeVerifier: "v".repeat(64),
+      redirectUri: "http://127.0.0.1:49152/callback",
+      state: "s".repeat(24),
+      credentialStore: badStore,
+      fetchImpl: fetchBad,
+    });
+    expect(badRes).toEqual({ ok: false, errorCode: "API_EXCHANGE_FAILED" });
+    expect(badStore.getToken("session")).toBeNull();
+  });
+
+  it("startOAuth prefers website handoff over Google Desktop PKCE and emits auth:sessionChanged on sign-in and sign-out", async () => {
+    const onHandoffCallback = vi.fn(async () => {});
+    const onOAuthCallback = vi.fn(async () => {});
+    const onSessionChanged = vi.fn();
+    const onClearCookies = vi.fn(async () => {});
+    let capturedUrl = "";
+
+    const { invoke, credentialStore } = setupWiredIpc({
+      libraryDir,
+      credFile,
+      safeStorage: createMockSafeStorage({ available: true, backend: "gnome_libsecret" }),
+      googleDesktopClientId: "should-not-be-used.apps.googleusercontent.com",
+      webOrigin: "https://lector.example",
+      apiOrigin: "https://api.lector.example",
+      oauthTimeoutMs: 5_000,
+      onHandoffCallback,
+      onOAuthCallback,
+      onSessionChanged,
+      onClearCookies,
+      openExternalUrl: async (url) => {
+        capturedUrl = url;
+        const parsed = new URL(url);
+        const redirectUri = parsed.searchParams.get("redirect_uri");
+        const state = parsed.searchParams.get("state");
+        if (!redirectUri || !state) {
+          throw new Error("Missing redirect_uri or state");
+        }
+        const cb = new URL(redirectUri);
+        cb.searchParams.set("code", "h".repeat(32));
+        cb.searchParams.set("state", state);
+        const resp = await fetch(cb);
+        expect(resp.status).toBe(200);
+      },
+    });
+
+    const startRes = await invoke("auth:startOAuth");
+    expect(startRes).toEqual({ ok: true, data: { status: "completed" } });
+    expect(capturedUrl.startsWith("https://lector.example/desktop-auth?")).toBe(true);
+    expect(onHandoffCallback).toHaveBeenCalledTimes(1);
+    expect(onOAuthCallback).not.toHaveBeenCalled();
+    expect(onSessionChanged).toHaveBeenCalledWith({ signedIn: true });
+
+    credentialStore.saveToken("session", "tok-123");
+    credentialStore.saveToken("csrf", "csrf-123");
+    const outRes = await invoke("auth:signOut");
+    expect(outRes).toEqual({ ok: true, data: { signedOut: true } });
+    expect(credentialStore.getToken("session")).toBeNull();
+    expect(credentialStore.getToken("csrf")).toBeNull();
+    expect(onClearCookies).toHaveBeenCalledTimes(1);
+    expect(onSessionChanged).toHaveBeenCalledWith({ signedIn: false });
   });
 });

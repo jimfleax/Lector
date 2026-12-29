@@ -3,6 +3,7 @@ import {
   type DesktopAuthStorageStatus,
   DESKTOP_IPC_CHANNELS,
   DesktopDeleteBookRequestSchema,
+  DesktopHandoffExchangeEnvelopeSchema,
   type DesktopIpcChannel,
   DesktopImportBookBytesRequestSchema,
   DesktopImportBookRequestSchema,
@@ -120,6 +121,7 @@ export interface CreateDesktopMainHandlersOptions {
   getAppInfo: () => DesktopAppInfo | Promise<DesktopAppInfo>;
   pickBookPath?: (() => Promise<string | null>) | undefined;
   googleDesktopClientId?: string | undefined;
+  webOrigin?: string | undefined;
   apiOrigin?: string | undefined;
   openExternalUrl?: ExternalBrowserOpener | undefined;
   openFolderPath?: ((dirPath: string) => Promise<string>) | undefined;
@@ -133,11 +135,22 @@ export interface CreateDesktopMainHandlersOptions {
         state: string;
       }) => Promise<void>)
     | undefined;
+  onHandoffCallback?:
+    | ((params: {
+        code: string;
+        codeVerifier: string;
+        redirectUri: string;
+        state: string;
+      }) => Promise<void>)
+    | undefined;
+  onSessionChanged?: ((status: DesktopSessionStatus) => void) | undefined;
+  onClearCookies?: (() => Promise<void> | void) | undefined;
 }
 
-const SESSION_CREDENTIAL_KEY = "session";
-const CSRF_CREDENTIAL_KEY = "csrf";
+export const SESSION_CREDENTIAL_KEY = "session";
+export const CSRF_CREDENTIAL_KEY = "csrf";
 const DESKTOP_EXCHANGE_PATH = "/api/v1/auth/google/desktop-exchange";
+const DESKTOP_HANDOFF_EXCHANGE_PATH = "/api/v1/auth/desktop/exchange";
 const DEFAULT_API_EXCHANGE_TIMEOUT_MS = 10_000;
 const SESSION_COOKIE_NAMES = ["__Host-lector_session", "lector_session"] as const;
 
@@ -303,6 +316,116 @@ export async function exchangeDesktopOAuthWithApi(
   return { ok: true };
 }
 
+export interface BuildWebsiteHandoffUrlInput {
+  webOrigin: string;
+  redirectUri: string;
+  codeChallenge: string;
+  state: string;
+}
+
+export function buildWebsiteHandoffUrl(input: BuildWebsiteHandoffUrlInput): string {
+  const origin = validateDesktopApiOrigin(input.webOrigin);
+  if (!origin) {
+    throw new Error("Invalid webOrigin for desktop handoff");
+  }
+  const url = new URL("/desktop-auth", origin);
+  url.searchParams.set("redirect_uri", input.redirectUri);
+  url.searchParams.set("state", input.state);
+  url.searchParams.set("code_challenge", input.codeChallenge);
+  url.searchParams.set("code_challenge_method", "S256");
+  return url.toString();
+}
+
+export interface ExchangeDesktopHandoffWithApiInput {
+  apiOrigin?: string | undefined;
+  code: string;
+  codeVerifier: string;
+  redirectUri: string;
+  state: string;
+  deviceName?: string | undefined;
+  credentialStore: DesktopCredentialStore;
+  fetchImpl?: typeof fetch | undefined;
+  timeoutMs?: number | undefined;
+}
+
+export type ExchangeDesktopHandoffWithApiResult =
+  | { ok: true; sessionToken: string; csrfToken?: string }
+  | {
+      ok: false;
+      errorCode: "API_ORIGIN_NOT_CONFIGURED" | "API_EXCHANGE_FAILED" | "SESSION_TOKEN_MISSING";
+    };
+
+/**
+ * Exchanges a single-use Website->Desktop handoff code + PKCE verifier with
+ * the Lector API and saves the session + CSRF tokens into credentialStore.
+ * Never logs codes, verifiers, or tokens.
+ */
+export async function exchangeDesktopHandoffWithApi(
+  input: ExchangeDesktopHandoffWithApiInput,
+): Promise<ExchangeDesktopHandoffWithApiResult> {
+  const origin = validateDesktopApiOrigin(input.apiOrigin);
+  if (!origin) {
+    return { ok: false, errorCode: "API_ORIGIN_NOT_CONFIGURED" };
+  }
+
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const payload: Record<string, string> = {
+    code: input.code,
+    codeVerifier: input.codeVerifier,
+    redirectUri: input.redirectUri,
+    state: input.state,
+  };
+  if (input.deviceName && input.deviceName.trim().length > 0) {
+    payload.deviceName = input.deviceName.trim();
+  }
+
+  let response: Response;
+  try {
+    response = await fetchImpl(`${origin}${DESKTOP_HANDOFF_EXCHANGE_PATH}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+      redirect: "error",
+      signal: AbortSignal.timeout(input.timeoutMs ?? DEFAULT_API_EXCHANGE_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, errorCode: "API_EXCHANGE_FAILED" };
+  }
+
+  if (!response.ok) {
+    return { ok: false, errorCode: "API_EXCHANGE_FAILED" };
+  }
+
+  let json: unknown;
+  try {
+    json = await response.json();
+  } catch {
+    return { ok: false, errorCode: "API_EXCHANGE_FAILED" };
+  }
+
+  const parsed = DesktopHandoffExchangeEnvelopeSchema.safeParse(json);
+  if (!parsed.success) {
+    return { ok: false, errorCode: "API_EXCHANGE_FAILED" };
+  }
+
+  const sessionToken =
+    parsed.data.data.sessionToken ?? extractSessionTokenFromSetCookie(response.headers);
+  if (!sessionToken) {
+    return { ok: false, errorCode: "SESSION_TOKEN_MISSING" };
+  }
+
+  const csrfToken = parsed.data.data.csrfToken;
+  input.credentialStore.saveToken(SESSION_CREDENTIAL_KEY, sessionToken);
+  if (csrfToken) {
+    input.credentialStore.saveToken(CSRF_CREDENTIAL_KEY, csrfToken);
+  }
+
+  return csrfToken ? { ok: true, sessionToken, csrfToken } : { ok: true, sessionToken };
+}
+
 export function createDesktopMainHandlers(
   options: CreateDesktopMainHandlersOptions,
 ): DesktopIpcHandlers {
@@ -313,12 +436,16 @@ export function createDesktopMainHandlers(
     getAppInfo,
     pickBookPath,
     googleDesktopClientId,
+    webOrigin,
     apiOrigin,
     openExternalUrl,
     openFolderPath,
     windowControls,
     oauthTimeoutMs,
     onOAuthCallback,
+    onHandoffCallback,
+    onSessionChanged,
+    onClearCookies,
   } = options;
 
   return {
@@ -385,18 +512,24 @@ export function createDesktopMainHandlers(
     },
     getAuthStorageStatus: async () => credentialStore.getStorageStatus(),
     startOAuth: async () => {
-      const clientId = googleDesktopClientId?.trim();
-      if (!clientId || !onOAuthCallback) {
-        return {
-          status: "unconfigured",
-          errorCode: "OAUTH_NOT_CONFIGURED",
-        };
-      }
-      if (apiOrigin !== undefined && validateDesktopApiOrigin(apiOrigin) === null) {
-        return {
-          status: "unconfigured",
-          errorCode: "API_ORIGIN_NOT_CONFIGURED",
-        };
+      const validWebOrigin = validateDesktopApiOrigin(webOrigin);
+      const validApiOrigin = validateDesktopApiOrigin(apiOrigin);
+      const useHandoff = Boolean(validWebOrigin && validApiOrigin && onHandoffCallback);
+
+      if (!useHandoff) {
+        const clientId = googleDesktopClientId?.trim();
+        if (!clientId || !onOAuthCallback) {
+          return {
+            status: "unconfigured",
+            errorCode: "OAUTH_NOT_CONFIGURED",
+          };
+        }
+        if (apiOrigin !== undefined && validApiOrigin === null) {
+          return {
+            status: "unconfigured",
+            errorCode: "API_ORIGIN_NOT_CONFIGURED",
+          };
+        }
       }
 
       const pkce = generatePkcePair();
@@ -410,21 +543,34 @@ export function createDesktopMainHandlers(
       callbackPromise.catch(() => {});
 
       try {
-        const authUrl = buildGoogleDesktopAuthUrl({
-          clientId,
-          redirectUri: server.redirectUri,
-          codeChallenge: pkce.codeChallenge,
-          state,
-        });
+        const authUrl = useHandoff
+          ? buildWebsiteHandoffUrl({
+              webOrigin: validWebOrigin as string,
+              redirectUri: server.redirectUri,
+              codeChallenge: pkce.codeChallenge,
+              state,
+            })
+          : buildGoogleDesktopAuthUrl({
+              clientId: googleDesktopClientId?.trim() as string,
+              redirectUri: server.redirectUri,
+              codeChallenge: pkce.codeChallenge,
+              state,
+            });
 
         await openExternalUrl?.(authUrl);
         const callback = await callbackPromise;
-        await onOAuthCallback?.({
+        const callbackParams = {
           code: callback.code,
           codeVerifier: pkce.codeVerifier,
           redirectUri: server.redirectUri,
           state: callback.state,
-        });
+        };
+        if (useHandoff) {
+          await onHandoffCallback?.(callbackParams);
+        } else {
+          await onOAuthCallback?.(callbackParams);
+        }
+        onSessionChanged?.({ signedIn: true });
         return { status: "completed" };
       } catch {
         return {
@@ -441,6 +587,8 @@ export function createDesktopMainHandlers(
     signOut: async () => {
       credentialStore.deleteToken(SESSION_CREDENTIAL_KEY);
       credentialStore.deleteToken(CSRF_CREDENTIAL_KEY);
+      await onClearCookies?.();
+      onSessionChanged?.({ signedIn: false });
       return { signedOut: true };
     },
     minimizeWindow: async () => {

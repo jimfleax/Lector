@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BrowserWindow, screen, session, shell } from "electron";
+import { validateDesktopApiOrigin } from "./ipc-handlers.js";
 import {
   attachWindowSecurityGuards,
   buildDesktopCspHeader,
@@ -53,6 +54,111 @@ export function configureDesktopCsp(apiOrigin?: string): void {
       },
     });
   });
+}
+
+const SESSION_COOKIE_SECURE = "__Host-lector_session";
+const SESSION_COOKIE_INSECURE = "lector_session";
+const CSRF_COOKIE_SECURE = "__Host-lector_csrf";
+const CSRF_COOKIE_INSECURE = "lector_csrf";
+
+export async function hydrateAuthCookies(
+  apiOrigin: string | undefined,
+  tokens: { sessionToken: string; csrfToken?: string | null | undefined },
+): Promise<void> {
+  const validApiOrigin = validateDesktopApiOrigin(apiOrigin);
+  if (!validApiOrigin) {
+    return;
+  }
+  const parsed = new URL(validApiOrigin);
+  const isSecure = parsed.protocol === "https:";
+  const sessionName = isSecure ? SESSION_COOKIE_SECURE : SESSION_COOKIE_INSECURE;
+  const csrfName = isSecure ? CSRF_COOKIE_SECURE : CSRF_COOKIE_INSECURE;
+
+  await session.defaultSession.cookies.set({
+    url: validApiOrigin,
+    name: sessionName,
+    value: tokens.sessionToken,
+    path: "/",
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: "lax",
+  });
+
+  if (tokens.csrfToken) {
+    await session.defaultSession.cookies.set({
+      url: validApiOrigin,
+      name: csrfName,
+      value: tokens.csrfToken,
+      path: "/",
+      httpOnly: false,
+      secure: isSecure,
+      sameSite: "lax",
+    });
+  }
+}
+
+export async function clearAuthCookies(apiOrigin: string | undefined): Promise<void> {
+  const validApiOrigin = validateDesktopApiOrigin(apiOrigin);
+  if (!validApiOrigin) {
+    return;
+  }
+  const names = [
+    SESSION_COOKIE_SECURE,
+    SESSION_COOKIE_INSECURE,
+    CSRF_COOKIE_SECURE,
+    CSRF_COOKIE_INSECURE,
+  ];
+  await Promise.all(
+    names.map((name) => session.defaultSession.cookies.remove(validApiOrigin, name)),
+  );
+}
+
+export interface ApiOriginHeaderRewriteOptions {
+  apiOrigin?: string | undefined;
+  webOrigin?: string | undefined;
+  getMainWindowWebContentsId: () => number | null;
+}
+
+export function configureApiOriginHeaderRewrite(options: ApiOriginHeaderRewriteOptions): void {
+  const validApiOrigin = validateDesktopApiOrigin(options.apiOrigin);
+  const validWebOrigin = validateDesktopApiOrigin(options.webOrigin);
+  if (!validApiOrigin || !validWebOrigin) {
+    return;
+  }
+
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: [`${validApiOrigin}/*`] },
+    (details, callback) => {
+      const mainWcId = options.getMainWindowWebContentsId();
+      if (mainWcId === null || details.webContentsId !== mainWcId) {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+
+      let targetOrigin: string;
+      try {
+        targetOrigin = new URL(details.url).origin;
+      } catch {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+      if (targetOrigin !== validApiOrigin) {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+
+      const headers = { ...details.requestHeaders };
+      const existingKey = Object.keys(headers).find((k) => k.toLowerCase() === "origin");
+      const existingVal = existingKey ? headers[existingKey] : undefined;
+      if (!existingVal || existingVal === "null") {
+        if (existingKey && existingKey !== "Origin") {
+          delete headers[existingKey];
+        }
+        headers.Origin = validWebOrigin;
+      }
+      callback({ requestHeaders: headers });
+    },
+  );
 }
 
 export interface CreateDesktopWindowOptions {
