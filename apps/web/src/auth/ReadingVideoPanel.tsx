@@ -21,6 +21,14 @@ export interface AmbientVideoGateInput {
   readonly effectiveType?: string | undefined;
 }
 
+export function shouldTreatPlayErrorAsFatal(error: unknown): boolean {
+  const name =
+    error !== null && typeof error === "object" && "name" in error
+      ? String((error as { name?: unknown }).name ?? "")
+      : "";
+  return name === "NotSupportedError";
+}
+
 export function shouldEnableAmbientVideo(input: AmbientVideoGateInput): boolean {
   if (!input.isDesktop || input.prefersReducedMotion || input.saveData === true) {
     return false;
@@ -102,24 +110,46 @@ export function ReadingVideoPanel({ className = "" }: ReadingVideoPanelProps) {
 
     const syncPlayback = () => {
       applyPlaybackRate();
+      video.defaultMuted = true;
+      video.muted = true;
       if (document.hidden || userPaused) {
         video.pause();
         return;
       }
+      if (!video.paused) {
+        if (video.readyState >= 2) {
+          setVideoReady(true);
+        }
+        return;
+      }
       const playPromise = video.play();
-      if (playPromise && typeof playPromise.catch === "function") {
-        void playPromise.catch(() => {
-          setVideoFailed(true);
-        });
+      if (playPromise && typeof playPromise.then === "function") {
+        void playPromise
+          .then(() => {
+            if (!video.paused) {
+              setVideoReady(true);
+            }
+          })
+          .catch((error: unknown) => {
+            if (shouldTreatPlayErrorAsFatal(error)) {
+              setVideoFailed(true);
+            }
+          });
       }
     };
 
     syncPlayback();
     video.addEventListener("loadedmetadata", applyPlaybackRate);
+    video.addEventListener("loadeddata", syncPlayback);
+    video.addEventListener("canplay", syncPlayback);
     document.addEventListener("visibilitychange", syncPlayback);
+    window.addEventListener("focus", syncPlayback);
     return () => {
       video.removeEventListener("loadedmetadata", applyPlaybackRate);
+      video.removeEventListener("loadeddata", syncPlayback);
+      video.removeEventListener("canplay", syncPlayback);
       document.removeEventListener("visibilitychange", syncPlayback);
+      window.removeEventListener("focus", syncPlayback);
     };
   }, [userPaused, videoAllowed, videoFailed]);
 
@@ -167,7 +197,11 @@ export function ReadingVideoPanel({ className = "" }: ReadingVideoPanelProps) {
           disablePictureInPicture
           disableRemotePlayback
           onPlaying={() => setVideoReady(true)}
-          onError={() => setVideoFailed(true)}
+          onError={(event) => {
+            if (event.currentTarget.error !== null) {
+              setVideoFailed(true);
+            }
+          }}
           className="absolute inset-0 h-full w-full object-cover object-[50%_78%] transition-opacity duration-700 ease-out"
           style={{ opacity: videoReady ? 1 : 0 }}
         >

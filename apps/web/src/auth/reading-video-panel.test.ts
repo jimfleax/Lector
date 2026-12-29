@@ -6,6 +6,7 @@ import {
   READING_VIDEO_PLAYBACK_RATE,
   ReadingVideoPanel,
   shouldEnableAmbientVideo,
+  shouldTreatPlayErrorAsFatal,
 } from "./ReadingVideoPanel.js";
 
 describe("shouldEnableAmbientVideo", () => {
@@ -67,6 +68,16 @@ describe("shouldEnableAmbientVideo", () => {
         effectiveType: "2g",
       }),
     ).toBe(false);
+  });
+
+  it("treats only NotSupportedError play rejections as fatal (retries AbortError/NotAllowedError)", () => {
+    expect(shouldTreatPlayErrorAsFatal(new DOMException("aborted", "AbortError"))).toBe(false);
+    expect(shouldTreatPlayErrorAsFatal(new DOMException("blocked", "NotAllowedError"))).toBe(false);
+    expect(shouldTreatPlayErrorAsFatal(new Error("transient"))).toBe(false);
+    expect(shouldTreatPlayErrorAsFatal(undefined)).toBe(false);
+    expect(shouldTreatPlayErrorAsFatal(new DOMException("unsupported", "NotSupportedError"))).toBe(
+      true,
+    );
   });
 });
 
