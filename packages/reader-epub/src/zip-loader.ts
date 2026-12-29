@@ -237,12 +237,263 @@ function fallbackSanitizeXhtml(rawHtml: string): string {
   return out;
 }
 
+const HTML_NON_VOID_TAGS = new Set([
+  "a",
+  "abbr",
+  "address",
+  "article",
+  "aside",
+  "audio",
+  "b",
+  "bdi",
+  "bdo",
+  "blockquote",
+  "body",
+  "button",
+  "canvas",
+  "caption",
+  "cite",
+  "code",
+  "colgroup",
+  "data",
+  "datalist",
+  "dd",
+  "del",
+  "details",
+  "dfn",
+  "dialog",
+  "div",
+  "dl",
+  "dt",
+  "em",
+  "fieldset",
+  "figcaption",
+  "figure",
+  "footer",
+  "form",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "head",
+  "header",
+  "hgroup",
+  "i",
+  "iframe",
+  "ins",
+  "kbd",
+  "label",
+  "legend",
+  "li",
+  "main",
+  "map",
+  "mark",
+  "menu",
+  "meter",
+  "nav",
+  "noscript",
+  "object",
+  "ol",
+  "optgroup",
+  "option",
+  "output",
+  "p",
+  "picture",
+  "pre",
+  "progress",
+  "q",
+  "rp",
+  "rt",
+  "ruby",
+  "s",
+  "samp",
+  "search",
+  "section",
+  "select",
+  "small",
+  "span",
+  "strong",
+  "sub",
+  "summary",
+  "sup",
+  "table",
+  "tbody",
+  "td",
+  "template",
+  "tfoot",
+  "th",
+  "thead",
+  "time",
+  "title",
+  "tr",
+  "u",
+  "ul",
+  "var",
+  "video",
+]);
+
+function isTagNameChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 45 || // -
+    code === 58 // :
+  );
+}
+
+/**
+ * Expands XML self-closing non-void HTML tags (e.g. `<a id="page_14"/>`, `<span/>`)
+ * into explicit open/close pairs (`<a id="page_14"></a>`) BEFORE HTML5 parsing.
+ * DOMPurify uses `text/html` by default (and its `application/xhtml+xml` mode
+ * double-wraps whole documents), where HTML5 silently ignores the trailing `/` on
+ * non-void elements and swallows the rest of the enclosing paragraph inside `<a>`.
+ *
+ * Skips comments, CDATA, processing instructions, DOCTYPE, quoted attribute values,
+ * void HTML elements (`<br/>`, `<img/>`, `<meta/>`, ...), and foreign `<svg>`/`<math>`
+ * subtrees where XML self-closing syntax is native.
+ */
+export function expandXmlSelfClosingTags(markup: string): string {
+  if (!markup.includes("/>")) {
+    return markup;
+  }
+  const len = markup.length;
+  let out = "";
+  let i = 0;
+  let svgDepth = 0;
+  let mathDepth = 0;
+
+  while (i < len) {
+    const lt = markup.indexOf("<", i);
+    if (lt === -1) {
+      out += markup.slice(i);
+      break;
+    }
+    out += markup.slice(i, lt);
+
+    // Comments: <!-- ... -->
+    if (markup.startsWith("<!--", lt)) {
+      const end = markup.indexOf("-->", lt + 4);
+      const stop = end === -1 ? len : end + 3;
+      out += markup.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+    // CDATA: <![CDATA[ ... ]]>
+    if (markup.startsWith("<![CDATA[", lt)) {
+      const end = markup.indexOf("]]>", lt + 9);
+      const stop = end === -1 ? len : end + 3;
+      out += markup.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+    // Processing instructions: <? ... ?>
+    if (markup.startsWith("<?", lt)) {
+      const end = markup.indexOf("?>", lt + 2);
+      const stop = end === -1 ? len : end + 2;
+      out += markup.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+    // Declarations / DOCTYPE: <! ... >
+    if (markup.startsWith("<!", lt)) {
+      const end = markup.indexOf(">", lt + 2);
+      const stop = end === -1 ? len : end + 1;
+      out += markup.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+
+    let pos = lt + 1;
+    const isClosing = pos < len && markup[pos] === "/";
+    if (isClosing) {
+      pos += 1;
+    }
+    const nameStart = pos;
+    while (pos < len && isTagNameChar(markup.charCodeAt(pos))) {
+      pos += 1;
+    }
+    if (pos === nameStart) {
+      out += "<";
+      i = lt + 1;
+      continue;
+    }
+    const rawTagName = markup.slice(nameStart, pos);
+    const lowerTagName = rawTagName.toLowerCase();
+
+    // Scan forward to the closing `>` while respecting quoted attribute values
+    let quote: string | null = null;
+    while (pos < len) {
+      const ch = markup[pos];
+      if (quote !== null) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === ">") {
+        break;
+      }
+      pos += 1;
+    }
+    if (pos >= len) {
+      out += markup.slice(lt);
+      break;
+    }
+
+    const gt = pos;
+    const tagEnd = gt + 1;
+    const isForeignRootSvg = lowerTagName === "svg" || lowerTagName.endsWith(":svg");
+    const isForeignRootMath = lowerTagName === "math" || lowerTagName.endsWith(":math");
+
+    if (isClosing) {
+      if (isForeignRootSvg && svgDepth > 0) svgDepth -= 1;
+      if (isForeignRootMath && mathDepth > 0) mathDepth -= 1;
+      out += markup.slice(lt, tagEnd);
+      i = tagEnd;
+      continue;
+    }
+
+    // Check if there is a trailing `/` before `>` (outside quotes)
+    let beforeGt = gt - 1;
+    while (beforeGt > nameStart && /\s/.test(markup[beforeGt] ?? "")) {
+      beforeGt -= 1;
+    }
+    const isSelfClosing = beforeGt >= nameStart && markup[beforeGt] === "/";
+
+    if (!isSelfClosing) {
+      if (isForeignRootSvg) svgDepth += 1;
+      if (isForeignRootMath) mathDepth += 1;
+      out += markup.slice(lt, tagEnd);
+      i = tagEnd;
+      continue;
+    }
+
+    if (svgDepth === 0 && mathDepth === 0 && HTML_NON_VOID_TAGS.has(lowerTagName)) {
+      // Trim whitespace immediately before `/` so `<a id="p1" />` becomes `<a id="p1"></a>`.
+      let openEnd = beforeGt;
+      while (openEnd > nameStart && /\s/.test(markup[openEnd - 1] ?? "")) {
+        openEnd -= 1;
+      }
+      out += `${markup.slice(lt, openEnd)}></${rawTagName}>`;
+      i = tagEnd;
+      continue;
+    }
+
+    out += markup.slice(lt, tagEnd);
+    i = tagEnd;
+  }
+
+  return out;
+}
+
 /**
  * Mandatory strict XHTML sanitizer for EPUB spine items.
  * Uses DOMPurify when a DOM Window is available; falls back to a deterministic
  * headless sanitizer in Node tests without a window.
  */
 export function sanitizeEpubXhtml(rawHtml: string, domWindow?: unknown): SanitizedXhtmlResult {
+  const normalizedHtml = expandXmlSelfClosingTags(rawHtml);
   const globalWin = (globalThis as { window?: unknown }).window;
   const win = domWindow ?? globalWin;
 
@@ -273,7 +524,7 @@ export function sanitizeEpubXhtml(rawHtml: string, domWindow?: unknown): Sanitiz
             data.keepAttr = false;
           }
         });
-        const clean = purify.sanitize(rawHtml, {
+        const clean = purify.sanitize(normalizedHtml, {
           WHOLE_DOCUMENT: true,
           FORBID_TAGS: [
             "script",
@@ -375,7 +626,7 @@ export function sanitizeEpubXhtml(rawHtml: string, domWindow?: unknown): Sanitiz
   }
 
   return {
-    html: injectCspMeta(fallbackSanitizeXhtml(rawHtml)),
+    html: injectCspMeta(fallbackSanitizeXhtml(normalizedHtml)),
     sanitizerUsed: "fallback",
   };
 }
