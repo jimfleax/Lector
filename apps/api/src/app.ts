@@ -981,7 +981,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       errorResponse(c, 503, "CONFIG_UNAVAILABLE", message),
   };
 
-  registerDesktopAuthRoutes(instance, { runtime, resolveRequestId });
+  registerDesktopAuthRoutes(instance, routeHelpers);
   registerLibraryRoutes(instance, routeHelpers);
   registerAnnotationRoutes(instance, routeHelpers);
   registerVocabularyRoutes(instance, routeHelpers);

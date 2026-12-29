@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   ExternalIdentityRepository,
   GoogleIdTokenVerifier,
@@ -7,8 +7,14 @@ import type {
   UserRepository,
   UserUpdatePatch,
 } from "@lector/application";
-import { AuthenticatedSessionEnvelopeSchema, ErrorEnvelopeSchema } from "@lector/contracts";
+import {
+  AuthenticatedSessionEnvelopeSchema,
+  DesktopHandoffEnvelopeSchema,
+  DesktopHandoffExchangeEnvelopeSchema,
+  ErrorEnvelopeSchema,
+} from "@lector/contracts";
 import type { ExternalIdentityRecord, SessionRecord, UserRecord } from "@lector/domain";
+import type { DesktopAuthHandoffRecord, DesktopAuthHandoffRepository } from "@lector/persistence";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "./app.js";
 import {
@@ -413,5 +419,478 @@ describe("POST /api/v1/auth/google/desktop-exchange", () => {
     const params = new URLSearchParams(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(params.has("client_secret")).toBe(false);
     expect(params.get("redirect_uri")).toBe("http://[::1]:50123/cb");
+  });
+});
+
+function createInMemoryHandoffRepo(): {
+  repo: DesktopAuthHandoffRepository;
+  byHash: Map<string, DesktopAuthHandoffRecord>;
+} {
+  const byHash = new Map<string, DesktopAuthHandoffRecord>();
+  const repo: DesktopAuthHandoffRepository = {
+    async create(record) {
+      if (byHash.has(record.codeHash)) {
+        throw new Error("Duplicate codeHash");
+      }
+      byHash.set(record.codeHash, { ...record });
+      return { ...record };
+    },
+    async consumeByCodeHash(codeHash) {
+      const existing = byHash.get(codeHash);
+      if (!existing) {
+        return null;
+      }
+      byHash.delete(codeHash);
+      return { ...existing };
+    },
+  };
+  return { repo, byHash };
+}
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function sha256Base64Url(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("base64url");
+}
+
+async function createHandoffTestApp(options?: {
+  now?: () => Date;
+  omitHandoffRepo?: boolean;
+  userStatus?: "active" | "suspended";
+}) {
+  const stores = createInMemoryStores();
+  const handoffStore = createInMemoryHandoffRepo();
+  const loggedLines: string[] = [];
+  const logger = {
+    info: (event: string, meta?: Record<string, unknown>) => {
+      loggedLines.push(JSON.stringify({ level: "info", event, meta }));
+    },
+    warn: (event: string, meta?: Record<string, unknown>) => {
+      loggedLines.push(JSON.stringify({ level: "warn", event, meta }));
+    },
+    error: (event: string, meta?: Record<string, unknown>) => {
+      loggedLines.push(JSON.stringify({ level: "error", event, meta }));
+    },
+  };
+
+  let currentNow = new Date("2026-04-01T12:00:00.000Z");
+  const clock = { now: options?.now ?? (() => currentNow) };
+  const advanceTime = (ms: number) => {
+    currentNow = new Date(currentNow.getTime() + ms);
+  };
+
+  const user: UserRecord = {
+    publicId: randomUUID(),
+    status: options?.userStatus ?? "active",
+    displayName: "Web User",
+    email: "web@example.com",
+    interests: [],
+    preferences: {},
+    eligibility: {},
+    createdAt: currentNow,
+    updatedAt: currentNow,
+    schemaVersion: 1,
+  };
+  await stores.userRepo.create(user);
+
+  const rawSessionToken = stores.tokenService.generateRawToken();
+  const session: SessionRecord = {
+    publicId: randomUUID(),
+    tokenHash: stores.tokenService.hashToken(rawSessionToken),
+    userId: user.publicId,
+    platform: "web",
+    sessionVersion: 1,
+    issuedAt: currentNow,
+    lastUsedAt: currentNow,
+    expiresAt: new Date(currentNow.getTime() + 60 * 60 * 1000),
+  };
+  await stores.sessionRepo.create(session);
+  const csrfToken = generateOpaqueToken();
+
+  const app = createApp({
+    config: {
+      nodeEnv: "test",
+      apiBaseUrl: "http://localhost:3001",
+      webOrigin: "http://localhost:5173",
+      sessionSecret: SESSION_SECRET,
+      isSecureCookies: false,
+    },
+    userRepo: stores.userRepo,
+    identityRepo: stores.identityRepo,
+    sessionRepo: stores.sessionRepo,
+    tokenService: stores.tokenService,
+    ...(options?.omitHandoffRepo ? {} : { desktopAuthHandoffRepo: handoffStore.repo }),
+    clock,
+    idGenerator: { generate: () => randomUUID() },
+    logger,
+    rateLimiter: null,
+  });
+
+  const authCookie = `${SESSION_COOKIE_INSECURE}=${rawSessionToken}; ${CSRF_COOKIE_INSECURE}=${csrfToken}`;
+
+  return {
+    app,
+    user,
+    csrfToken,
+    authCookie,
+    handoffStore,
+    loggedLines,
+    advanceTime,
+    setUserStatus: async (status: "active" | "suspended") => {
+      const existing = await stores.userRepo.findByPublicId(user.publicId);
+      if (existing) {
+        await stores.userRepo.create({ ...existing, status });
+      }
+    },
+  };
+}
+
+const HANDOFF_STATE = "handoff-state-1234567890abcdef";
+const HANDOFF_VERIFIER = "v".repeat(64);
+const HANDOFF_CHALLENGE = sha256Base64Url(HANDOFF_VERIFIER);
+
+describe("POST /api/v1/auth/desktop/handoff and /api/v1/auth/desktop/exchange", () => {
+  it("returns 503 when handoff repo / DB is unconfigured", async () => {
+    const { app, authCookie, csrfToken } = await createHandoffTestApp({ omitHandoffRepo: true });
+
+    const handoffRes = await app.request("/api/v1/auth/desktop/handoff", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:5173",
+        Cookie: authCookie,
+        "x-csrf-token": csrfToken,
+      },
+      body: JSON.stringify({
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+        codeChallenge: HANDOFF_CHALLENGE,
+        codeChallengeMethod: "S256",
+      }),
+    });
+    expect(handoffRes.status).toBe(503);
+    expect(ErrorEnvelopeSchema.parse(await handoffRes.json()).error.code).toBe(
+      "CONFIG_UNAVAILABLE",
+    );
+
+    const exchangeRes = await app.request("/api/v1/auth/desktop/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: "a".repeat(43),
+        codeVerifier: HANDOFF_VERIFIER,
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+      }),
+    });
+    expect(exchangeRes.status).toBe(503);
+    expect(ErrorEnvelopeSchema.parse(await exchangeRes.json()).error.code).toBe(
+      "CONFIG_UNAVAILABLE",
+    );
+  });
+
+  it("returns 401 when handoff request is unauthenticated", async () => {
+    const { app, csrfToken } = await createHandoffTestApp();
+
+    const res = await app.request("/api/v1/auth/desktop/handoff", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:5173",
+        "x-csrf-token": csrfToken,
+      },
+      body: JSON.stringify({
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+        codeChallenge: HANDOFF_CHALLENGE,
+        codeChallengeMethod: "S256",
+      }),
+    });
+
+    expect(res.status).toBe(401);
+    expect(ErrorEnvelopeSchema.parse(await res.json()).error.code).toBe("UNAUTHENTICATED");
+  });
+
+  it("returns 403 when handoff CSRF check fails", async () => {
+    const { app, authCookie } = await createHandoffTestApp();
+
+    const missingHeader = await app.request("/api/v1/auth/desktop/handoff", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:5173",
+        Cookie: authCookie,
+      },
+      body: JSON.stringify({
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+        codeChallenge: HANDOFF_CHALLENGE,
+        codeChallengeMethod: "S256",
+      }),
+    });
+    expect(missingHeader.status).toBe(403);
+    expect(ErrorEnvelopeSchema.parse(await missingHeader.json()).error.code).toBe("CSRF_REJECTED");
+
+    const badOrigin = await app.request("/api/v1/auth/desktop/handoff", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://evil.example.com",
+        Cookie: authCookie,
+        "x-csrf-token": "wrong",
+      },
+      body: JSON.stringify({
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+        codeChallenge: HANDOFF_CHALLENGE,
+        codeChallengeMethod: "S256",
+      }),
+    });
+    expect(badOrigin.status).toBe(403);
+    expect(ErrorEnvelopeSchema.parse(await badOrigin.json()).error.code).toBe("CSRF_REJECTED");
+  });
+
+  it("returns 400 for non-loopback redirectUri or plain codeChallengeMethod", async () => {
+    const { app, authCookie, csrfToken } = await createHandoffTestApp();
+
+    const nonLoopback = await app.request("/api/v1/auth/desktop/handoff", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:5173",
+        Cookie: authCookie,
+        "x-csrf-token": csrfToken,
+      },
+      body: JSON.stringify({
+        redirectUri: "https://evil.example.com/callback",
+        state: HANDOFF_STATE,
+        codeChallenge: HANDOFF_CHALLENGE,
+        codeChallengeMethod: "S256",
+      }),
+    });
+    expect(nonLoopback.status).toBe(400);
+    expect(ErrorEnvelopeSchema.parse(await nonLoopback.json()).error.code).toBe("VALIDATION_ERROR");
+
+    const plainMethod = await app.request("/api/v1/auth/desktop/handoff", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:5173",
+        Cookie: authCookie,
+        "x-csrf-token": csrfToken,
+      },
+      body: JSON.stringify({
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+        codeChallenge: HANDOFF_CHALLENGE,
+        codeChallengeMethod: "plain",
+      }),
+    });
+    expect(plainMethod.status).toBe(400);
+    expect(ErrorEnvelopeSchema.parse(await plainMethod.json()).error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("mints a 120s hashed single-use code, exchanges it without browser CSRF, sets cookies, and rejects replay", async () => {
+    const { app, user, authCookie, csrfToken, handoffStore, loggedLines } =
+      await createHandoffTestApp();
+
+    const handoffRes = await app.request("/api/v1/auth/desktop/handoff", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:5173",
+        Cookie: authCookie,
+        "x-csrf-token": csrfToken,
+      },
+      body: JSON.stringify({
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+        codeChallenge: HANDOFF_CHALLENGE,
+        codeChallengeMethod: "S256",
+        deviceName: "Ubuntu Desktop",
+      }),
+    });
+
+    expect(handoffRes.status).toBe(201);
+    const handoffParsed = DesktopHandoffEnvelopeSchema.parse(await handoffRes.json());
+    const { code, expiresAt, redirectUrl } = handoffParsed.data;
+    expect(new Date(expiresAt).getTime()).toBe(
+      new Date("2026-04-01T12:00:00.000Z").getTime() + 120_000,
+    );
+
+    const parsedRedirect = new URL(redirectUrl);
+    expect(`${parsedRedirect.origin}${parsedRedirect.pathname}`).toBe(VALID_REDIRECT_URI);
+    expect(parsedRedirect.searchParams.get("code")).toBe(code);
+    expect(parsedRedirect.searchParams.get("state")).toBe(HANDOFF_STATE);
+
+    // Raw code must never be stored; only SHA-256 hex digest.
+    expect(handoffStore.byHash.has(code)).toBe(false);
+    expect(handoffStore.byHash.has(sha256Hex(code))).toBe(true);
+
+    // Pre-auth exchange (no Origin, no Cookie, no x-csrf-token).
+    const exchangeRes = await app.request("/api/v1/auth/desktop/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code,
+        codeVerifier: HANDOFF_VERIFIER,
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+        deviceName: "Ubuntu Desktop",
+      }),
+    });
+
+    expect(exchangeRes.status).toBe(200);
+    const exchangeParsed = DesktopHandoffExchangeEnvelopeSchema.parse(await exchangeRes.json());
+    expect(exchangeParsed.data.authenticated).toBe(true);
+    expect(exchangeParsed.data.user.id).toBe(user.publicId);
+    expect(exchangeParsed.data.session.platform).toBe("desktop");
+    expect(exchangeParsed.data.session.deviceLabel).toBe("Ubuntu Desktop");
+    expect(exchangeParsed.data.csrfToken).toBeTruthy();
+    expect(exchangeParsed.data.sessionToken).toBeTruthy();
+
+    const cookies = getSetCookies(exchangeRes);
+    expect(cookies.some((c) => c.startsWith(`${SESSION_COOKIE_INSECURE}=`))).toBe(true);
+    expect(cookies.some((c) => c.startsWith(`${CSRF_COOKIE_INSECURE}=`))).toBe(true);
+
+    // Replay must be rejected with 401.
+    const replayRes = await app.request("/api/v1/auth/desktop/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code,
+        codeVerifier: HANDOFF_VERIFIER,
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+      }),
+    });
+    expect(replayRes.status).toBe(401);
+
+    // Never log secrets.
+    const allLogs = loggedLines.join("\n");
+    expect(allLogs).not.toContain(code);
+    expect(allLogs).not.toContain(HANDOFF_VERIFIER);
+    expect(allLogs).not.toContain(exchangeParsed.data.sessionToken ?? "");
+    expect(allLogs).not.toContain(exchangeParsed.data.csrfToken);
+  });
+
+  it("rejects expired code, wrong state, wrong redirectUri, and wrong codeVerifier with 401", async () => {
+    const mint = async (
+      app: ReturnType<typeof createApp>,
+      authCookie: string,
+      csrfToken: string,
+    ) => {
+      const res = await app.request("/api/v1/auth/desktop/handoff", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:5173",
+          Cookie: authCookie,
+          "x-csrf-token": csrfToken,
+        },
+        body: JSON.stringify({
+          redirectUri: VALID_REDIRECT_URI,
+          state: HANDOFF_STATE,
+          codeChallenge: HANDOFF_CHALLENGE,
+          codeChallengeMethod: "S256",
+        }),
+      });
+      return DesktopHandoffEnvelopeSchema.parse(await res.json()).data.code;
+    };
+
+    const { app, authCookie, csrfToken, advanceTime } = await createHandoffTestApp();
+
+    // Expired code
+    const expiredCode = await mint(app, authCookie, csrfToken);
+    advanceTime(120_001);
+    const expiredRes = await app.request("/api/v1/auth/desktop/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: expiredCode,
+        codeVerifier: HANDOFF_VERIFIER,
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+      }),
+    });
+    expect(expiredRes.status).toBe(401);
+
+    // Wrong state
+    const badStateCode = await mint(app, authCookie, csrfToken);
+    const badStateRes = await app.request("/api/v1/auth/desktop/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: badStateCode,
+        codeVerifier: HANDOFF_VERIFIER,
+        redirectUri: VALID_REDIRECT_URI,
+        state: "wrong-state-1234567890abcdef",
+      }),
+    });
+    expect(badStateRes.status).toBe(401);
+
+    // Wrong redirectUri
+    const badRedirectCode = await mint(app, authCookie, csrfToken);
+    const badRedirectRes = await app.request("/api/v1/auth/desktop/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: badRedirectCode,
+        codeVerifier: HANDOFF_VERIFIER,
+        redirectUri: "http://127.0.0.1:49999/oauth/callback",
+        state: HANDOFF_STATE,
+      }),
+    });
+    expect(badRedirectRes.status).toBe(401);
+
+    // Wrong codeVerifier
+    const badVerifierCode = await mint(app, authCookie, csrfToken);
+    const badVerifierRes = await app.request("/api/v1/auth/desktop/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: badVerifierCode,
+        codeVerifier: "x".repeat(64),
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+      }),
+    });
+    expect(badVerifierRes.status).toBe(401);
+  });
+
+  it("rejects exchange with 403 when user is no longer active", async () => {
+    const { app, authCookie, csrfToken, setUserStatus } = await createHandoffTestApp();
+    const res = await app.request("/api/v1/auth/desktop/handoff", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:5173",
+        Cookie: authCookie,
+        "x-csrf-token": csrfToken,
+      },
+      body: JSON.stringify({
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+        codeChallenge: HANDOFF_CHALLENGE,
+        codeChallengeMethod: "S256",
+      }),
+    });
+    const code = DesktopHandoffEnvelopeSchema.parse(await res.json()).data.code;
+
+    await setUserStatus("suspended");
+
+    const exchangeRes = await app.request("/api/v1/auth/desktop/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code,
+        codeVerifier: HANDOFF_VERIFIER,
+        redirectUri: VALID_REDIRECT_URI,
+        state: HANDOFF_STATE,
+      }),
+    });
+    expect(exchangeRes.status).toBe(403);
   });
 });
