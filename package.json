@@ -12,7 +12,7 @@
     "dev": "turbo run dev",
     "dev:web": "pnpm --filter @lector/web dev",
     "dev:api": "pnpm --filter @lector/api dev",
-    "dev:desktop": "pnpm run build:desktop && pnpm --filter @lector/desktop start",
+    "dev:desktop": "node apps/desktop/scripts/run-dev.mjs",
     "electron": "pnpm --filter @lector/desktop start",
     "build": "turbo run build",
     "build:desktop": "pnpm --filter @lector/web... build && pnpm --filter @lector/desktop... build",

@@ -45,14 +45,9 @@ export function resolveDesktopIconPath(): string | null {
 }
 
 export function configureDesktopCsp(apiOrigin?: string): void {
-  const cspHeader = buildDesktopCspHeader(apiOrigin);
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        "Content-Security-Policy": [cspHeader],
-      },
-    });
+  configureDesktopNetworkHandlers({
+    apiOrigin,
+    getMainWindowWebContentsId: () => null,
   });
 }
 
@@ -60,6 +55,124 @@ const SESSION_COOKIE_SECURE = "__Host-lector_session";
 const SESSION_COOKIE_INSECURE = "lector_session";
 const CSRF_COOKIE_SECURE = "__Host-lector_csrf";
 const CSRF_COOKIE_INSECURE = "lector_csrf";
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export interface AuthTokenSnapshot {
+  readonly sessionToken?: string | null | undefined;
+  readonly csrfToken?: string | null | undefined;
+}
+
+function getHeaderKey(headers: Record<string, string>, name: string): string | undefined {
+  const lower = name.toLowerCase();
+  return Object.keys(headers).find((k) => k.toLowerCase() === lower);
+}
+
+function mergeCookieHeader(
+  existing: string | undefined,
+  entries: ReadonlyArray<readonly [string, string]>,
+): string {
+  const map = new Map<string, string>();
+  if (existing) {
+    for (const part of existing.split(";")) {
+      const idx = part.indexOf("=");
+      if (idx <= 0) continue;
+      const key = part.slice(0, idx).trim();
+      const val = part.slice(idx + 1).trim();
+      if (key) map.set(key, val);
+    }
+  }
+  for (const [key, val] of entries) {
+    map.set(key, val);
+  }
+  return Array.from(map.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join("; ");
+}
+
+export function buildApiRequestHeaders(options: {
+  readonly headers: Record<string, string>;
+  readonly method?: string | undefined;
+  readonly apiOrigin: string;
+  readonly webOrigin?: string | undefined;
+  readonly tokens?: AuthTokenSnapshot | undefined;
+}): Record<string, string> {
+  const headers = { ...options.headers };
+  const isSecure = new URL(options.apiOrigin).protocol === "https:";
+  const sessionName = isSecure ? SESSION_COOKIE_SECURE : SESSION_COOKIE_INSECURE;
+  const csrfName = isSecure ? CSRF_COOKIE_SECURE : CSRF_COOKIE_INSECURE;
+
+  if (options.webOrigin) {
+    const originKey = getHeaderKey(headers, "origin");
+    const originVal = originKey ? headers[originKey] : undefined;
+    if (!originVal || originVal === "null") {
+      if (originKey && originKey !== "Origin") {
+        delete headers[originKey];
+      }
+      headers.Origin = options.webOrigin;
+    }
+  }
+
+  const cookieEntries: Array<readonly [string, string]> = [];
+  if (options.tokens?.sessionToken) {
+    cookieEntries.push([sessionName, options.tokens.sessionToken]);
+  }
+  if (options.tokens?.csrfToken) {
+    cookieEntries.push([csrfName, options.tokens.csrfToken]);
+  }
+  if (cookieEntries.length > 0) {
+    const cookieKey = getHeaderKey(headers, "cookie");
+    const existingCookie = cookieKey ? headers[cookieKey] : undefined;
+    if (cookieKey && cookieKey !== "Cookie") {
+      delete headers[cookieKey];
+    }
+    headers.Cookie = mergeCookieHeader(existingCookie, cookieEntries);
+  }
+
+  const method = (options.method ?? "GET").toUpperCase();
+  if (MUTATING_METHODS.has(method) && options.tokens?.csrfToken) {
+    const csrfKey = getHeaderKey(headers, "x-csrf-token");
+    if (!csrfKey || !headers[csrfKey]) {
+      if (csrfKey && csrfKey !== "X-CSRF-Token") {
+        delete headers[csrfKey];
+      }
+      headers["X-CSRF-Token"] = options.tokens.csrfToken;
+    }
+  }
+
+  return headers;
+}
+
+export function rewriteApiResponseHeaders(
+  responseHeaders: Record<string, string[]>,
+  isPreflight = false,
+): Record<string, string[]> {
+  const next: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(responseHeaders)) {
+    const lower = k.toLowerCase();
+    if (
+      lower === "access-control-allow-origin" ||
+      lower === "access-control-allow-credentials" ||
+      lower === "cross-origin-resource-policy" ||
+      (isPreflight &&
+        (lower === "access-control-allow-headers" || lower === "access-control-allow-methods"))
+    ) {
+      continue;
+    }
+    next[k] = v;
+  }
+  // Renderer runs from file:// whose real origin in Chromium is "null".
+  next["Access-Control-Allow-Origin"] = ["null"];
+  next["Access-Control-Allow-Credentials"] = ["true"];
+  // Allow cover images and other API resources to load into the file:// renderer.
+  next["Cross-Origin-Resource-Policy"] = ["cross-origin"];
+  if (isPreflight) {
+    next["Access-Control-Allow-Headers"] = [
+      "Content-Type, X-CSRF-Token, X-Deletion-Resume-Token, If-None-Match",
+    ];
+    next["Access-Control-Allow-Methods"] = ["GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"];
+  }
+  return next;
+}
 
 export async function hydrateAuthCookies(
   apiOrigin: string | undefined,
@@ -117,48 +230,74 @@ export interface ApiOriginHeaderRewriteOptions {
   apiOrigin?: string | undefined;
   webOrigin?: string | undefined;
   getMainWindowWebContentsId: () => number | null;
+  getAuthTokens?: (() => AuthTokenSnapshot) | undefined;
 }
 
-export function configureApiOriginHeaderRewrite(options: ApiOriginHeaderRewriteOptions): void {
+export function configureDesktopNetworkHandlers(options: ApiOriginHeaderRewriteOptions): void {
+  const cspHeader = buildDesktopCspHeader(options.apiOrigin);
   const validApiOrigin = validateDesktopApiOrigin(options.apiOrigin);
   const validWebOrigin = validateDesktopApiOrigin(options.webOrigin);
-  if (!validApiOrigin || !validWebOrigin) {
+
+  const isAuthorizedApiRequest = (details: { url: string; webContentsId?: number }): boolean => {
+    if (!validApiOrigin) {
+      return false;
+    }
+    const mainWcId = options.getMainWindowWebContentsId();
+    if (mainWcId === null || details.webContentsId !== mainWcId) {
+      return false;
+    }
+    try {
+      return new URL(details.url).origin === validApiOrigin;
+    } catch {
+      return false;
+    }
+  };
+
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const responseHeaders = details.responseHeaders ?? {};
+    if (isAuthorizedApiRequest(details)) {
+      callback({
+        responseHeaders: rewriteApiResponseHeaders(
+          responseHeaders,
+          details.method.toUpperCase() === "OPTIONS",
+        ),
+      });
+      return;
+    }
+    callback({
+      responseHeaders: {
+        ...responseHeaders,
+        "Content-Security-Policy": [cspHeader],
+      },
+    });
+  });
+
+  if (!validApiOrigin) {
     return;
   }
 
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: [`${validApiOrigin}/*`] },
     (details, callback) => {
-      const mainWcId = options.getMainWindowWebContentsId();
-      if (mainWcId === null || details.webContentsId !== mainWcId) {
+      if (!isAuthorizedApiRequest(details)) {
         callback({ requestHeaders: details.requestHeaders });
         return;
       }
-
-      let targetOrigin: string;
-      try {
-        targetOrigin = new URL(details.url).origin;
-      } catch {
-        callback({ requestHeaders: details.requestHeaders });
-        return;
-      }
-      if (targetOrigin !== validApiOrigin) {
-        callback({ requestHeaders: details.requestHeaders });
-        return;
-      }
-
-      const headers = { ...details.requestHeaders };
-      const existingKey = Object.keys(headers).find((k) => k.toLowerCase() === "origin");
-      const existingVal = existingKey ? headers[existingKey] : undefined;
-      if (!existingVal || existingVal === "null") {
-        if (existingKey && existingKey !== "Origin") {
-          delete headers[existingKey];
-        }
-        headers.Origin = validWebOrigin;
-      }
-      callback({ requestHeaders: headers });
+      callback({
+        requestHeaders: buildApiRequestHeaders({
+          headers: details.requestHeaders,
+          method: details.method,
+          apiOrigin: validApiOrigin,
+          webOrigin: validWebOrigin ?? undefined,
+          tokens: options.getAuthTokens?.(),
+        }),
+      });
     },
   );
+}
+
+export function configureApiOriginHeaderRewrite(options: ApiOriginHeaderRewriteOptions): void {
+  configureDesktopNetworkHandlers(options);
 }
 
 export interface CreateDesktopWindowOptions {

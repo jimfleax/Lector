@@ -26,6 +26,7 @@ export function buildHardenedWebPreferences(preloadPath: string): HardenedWebPre
 
 export function buildDesktopCspHeader(apiOrigin?: string): string {
   const connectSources = ["'self'", "https://api.fontsource.org", "https://cdn.jsdelivr.net"];
+  const imgSources = ["'self'", "data:", "blob:", "https:"];
   if (apiOrigin) {
     let parsed: URL;
     try {
@@ -37,6 +38,9 @@ export function buildDesktopCspHeader(apiOrigin?: string): string {
       throw new Error("Unsupported apiOrigin protocol for CSP header");
     }
     connectSources.push(parsed.origin);
+    if (parsed.protocol === "http:") {
+      imgSources.push(parsed.origin);
+    }
   }
 
   return [
@@ -45,7 +49,7 @@ export function buildDesktopCspHeader(apiOrigin?: string): string {
     "object-src 'none'",
     "base-uri 'self'",
     "frame-ancestors 'none'",
-    "img-src 'self' data: blob:",
+    `img-src ${imgSources.join(" ")}`,
     "media-src 'self' data: blob:",
     "font-src 'self' data: blob:",
     "style-src 'self' 'unsafe-inline'",
