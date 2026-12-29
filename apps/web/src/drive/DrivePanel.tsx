@@ -13,6 +13,7 @@ import {
 export interface DrivePanelProps {
   readonly drive: UseDriveState;
   readonly books: readonly BookRecord[];
+  readonly driveLoading?: boolean;
   readonly onOpenBook?: (book: BookRecord) => void;
   readonly onBookImported?: (book: BookRecord) => void;
   readonly onBookDownloaded?: (book: BookRecord) => void;
@@ -51,6 +52,7 @@ export function DrivePanel(props: DrivePanelProps) {
   const {
     drive,
     books,
+    driveLoading = false,
     onOpenBook,
     onBookImported,
     onBookDownloaded,
@@ -66,18 +68,24 @@ export function DrivePanel(props: DrivePanelProps) {
 
   const statusValue = drive.status?.status ?? "disconnected";
   const isConfigured = drive.isConfigured !== false;
+  const isCheckingDrive = driveLoading || (drive.isLoading && drive.status === null);
   const isConnected =
-    isConfigured && statusValue === "connected" && Boolean(drive.status?.hasRequiredScope);
+    isConfigured &&
+    !isCheckingDrive &&
+    statusValue === "connected" &&
+    Boolean(drive.status?.hasRequiredScope);
   const isRevocationPending =
     statusValue === "revocation_pending" || Boolean(drive.status?.revocationPending);
-  const actionsDisabled = !isConnected || drive.isBusy || drive.isLoading;
-  const connectDisabled = !isConfigured || drive.isBusy || drive.isLoading;
+  const actionsDisabled = !isConnected || drive.isBusy || drive.isLoading || isCheckingDrive;
+  const connectDisabled = !isConfigured || drive.isBusy || drive.isLoading || isCheckingDrive;
   const pickerDisabled = actionsDisabled || !drive.pickerConfigured;
-  const disabledActionHint = !isConfigured
-    ? "Google Drive is currently unavailable"
-    : !isConnected
-      ? "Connect Google Drive to use this action"
-      : undefined;
+  const disabledActionHint = isCheckingDrive
+    ? "Connecting to Google Drive…"
+    : !isConfigured
+      ? "Google Drive is currently unavailable"
+      : !isConnected
+        ? "Connect Google Drive to use this action"
+        : undefined;
 
   const progress = drive.downloadProgress;
   const progressFraction =
@@ -194,7 +202,17 @@ export function DrivePanel(props: DrivePanelProps) {
           </div>
         )}
 
-        {!isConfigured && (
+        {isCheckingDrive && (
+          <p
+            role="status"
+            className="m-0 rounded-[14px] bg-[var(--background)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
+          >
+            Connecting to Google Drive… Drive actions will unlock once connected. Local books remain
+            available.
+          </p>
+        )}
+
+        {!isCheckingDrive && !isConfigured && (
           <p
             role="status"
             className="m-0 rounded-[14px] bg-[var(--background)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
@@ -204,13 +222,22 @@ export function DrivePanel(props: DrivePanelProps) {
           </p>
         )}
 
-        {isConfigured && drive.error && (
-          <p
+        {isConfigured && !isCheckingDrive && drive.error && (
+          <div
             role="alert"
-            className="m-0 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] text-[var(--destructive)]"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] text-[var(--destructive)]"
           >
-            {drive.error}
-          </p>
+            <p className="m-0">{drive.error}</p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={drive.isBusy || drive.isLoading}
+              onClick={() => void drive.refreshStatus()}
+            >
+              Retry connection
+            </Button>
+          </div>
         )}
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -275,7 +302,7 @@ export function DrivePanel(props: DrivePanelProps) {
           </Button>
         </div>
 
-        {!isConnected && isConfigured && (
+        {!isCheckingDrive && !isConnected && isConfigured && (
           <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
             Connect Google Drive to enable cloud folder setup, picker import, downloads, uploads,
             and Drive file deletion. Local books still open normally.

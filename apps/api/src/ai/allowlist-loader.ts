@@ -9,6 +9,7 @@ import {
   getEligibleAiEntriesForTask,
   validateAiAllowlist,
 } from "@lector/domain";
+import { bundledAiAllowlistJson } from "../config-data.js";
 
 const ALLOWED_HOST_SET: ReadonlySet<string> = new Set(ALLOWED_AI_BASE_URL_HOSTS);
 const SAFE_CLOUDFLARE_ACCOUNT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -51,6 +52,18 @@ export function loadAiAllowlistFromFile(
   }
 
   const validation = validateAiAllowlist(parsed, now);
+  if (!validation.ok) {
+    throw new Error(`Invalid AI allowlist: ${validation.reason}`);
+  }
+  return validation.value;
+}
+
+/**
+ * Validates and returns the statically bundled default AI allowlist against `now`.
+ * Works reliably in serverless runtimes without filesystem path assumptions.
+ */
+export function loadDefaultAiAllowlist(now: Date = new Date()): AiAllowlist {
+  const validation = validateAiAllowlist(bundledAiAllowlistJson, now);
   if (!validation.ok) {
     throw new Error(`Invalid AI allowlist: ${validation.reason}`);
   }

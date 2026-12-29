@@ -128,8 +128,8 @@ import {
 import {
   createDisabledAiAllowlist,
   createStaticAiAllowlistProvider,
-  defaultAllowlistPath,
   loadAiAllowlistFromFile,
+  loadDefaultAiAllowlist,
 } from "./ai/allowlist-loader.js";
 import { ModelCooldownTracker, WaterfallAiClient } from "./ai/waterfall-client.js";
 import {
@@ -2258,10 +2258,10 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     const config = getConfig();
     let allowlist: AiAllowlist;
     try {
-      allowlist = loadAiAllowlistFromFile(
-        config.aiAllowlistPath ?? defaultAllowlistPath(),
-        clock.now(),
-      );
+      allowlist =
+        config.aiAllowlistPath !== undefined
+          ? loadAiAllowlistFromFile(config.aiAllowlistPath, clock.now())
+          : loadDefaultAiAllowlist(clock.now());
     } catch {
       allowlist = createDisabledAiAllowlist();
     }

@@ -701,6 +701,42 @@ describe("ReaderShell Phase 3 wiring", () => {
     expect(html).toContain('data-testid="reader-surface"');
   });
 
+  it("surfaces annotation errors in ReaderShell even when the annotations panel is closed", () => {
+    const annotations: UseAnnotationsResult = {
+      items: [],
+      filters: { bookId: BOOK_ID },
+      nextCursor: null,
+      loading: false,
+      loadingMore: false,
+      busy: false,
+      errorMessage: "Unable to complete the annotation request. Please try again.",
+      setFilters: () => {},
+      clearError: () => {},
+      load: async () => {},
+      loadMore: async () => {},
+      createAnnotation: async () => null,
+      updateAnnotation: async () => null,
+      deleteAnnotation: async () => false,
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(ReaderShell, {
+        book: makeBook(),
+        api: makeStubLibraryApi(),
+        fileStore: createSessionFileStore(),
+        onBack: () => {},
+        annotations,
+        defaultShowAnnotations: false,
+        controller: makeController(),
+      }),
+    );
+
+    expect(html).not.toContain('aria-label="Annotations"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Unable to complete the annotation request. Please try again.");
+    expect(html).toContain("Dismiss");
+  });
+
   it("keeps reader-surface mounted (hidden) when missingFile is true", () => {
     const html = renderToStaticMarkup(
       createElement(ReaderShell, {

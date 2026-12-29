@@ -7,6 +7,7 @@ import {
   normalizeCatalogTitle,
   validateDiscoveryCatalog,
 } from "@lector/domain";
+import { bundledDiscoveryCatalogJson } from "../config-data.js";
 
 const GUTENBERG_EBOOK_URL_RE = /^https:\/\/www\.gutenberg\.org\/ebooks\/(\d+)\/?$/;
 const GUTENBERG_LICENSE_LABEL = "Public Domain (US)";
@@ -65,21 +66,25 @@ function buildGutenbergAssets(ebookId: string, verifiedAt: string): readonly Cat
  * Never emits `gutendex.com` URLs.
  */
 export function loadGutenbergSeedCatalogEntries(
-  filePath: string = defaultCatalogSeedPath(),
+  filePath?: string,
   options?: { readonly verifiedAt?: string | undefined },
 ): CatalogEntry[] {
-  let rawText: string;
-  try {
-    rawText = readFileSync(filePath, "utf8");
-  } catch {
-    throw new Error(`Failed to read discovery catalog seed file at ${filePath}`);
-  }
-
   let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
-    throw new Error(`Invalid JSON in discovery catalog seed file at ${filePath}`);
+  if (filePath === undefined) {
+    parsed = bundledDiscoveryCatalogJson;
+  } else {
+    let rawText: string;
+    try {
+      rawText = readFileSync(filePath, "utf8");
+    } catch {
+      throw new Error(`Failed to read discovery catalog seed file at ${filePath}`);
+    }
+
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      throw new Error(`Invalid JSON in discovery catalog seed file at ${filePath}`);
+    }
   }
 
   const catalog = validateDiscoveryCatalog(parsed);

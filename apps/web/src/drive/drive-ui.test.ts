@@ -404,4 +404,44 @@ describe("DrivePanel", () => {
       expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Open Google Picker<\/button>/);
     }
   });
+
+  it("holds up Drive-requiring actions while driveLoading is true while keeping Open enabled", () => {
+    const drive = makeDriveState({
+      status: null,
+      isLoading: true,
+      error: null,
+    });
+    const html = renderToStaticMarkup(
+      createElement(DrivePanel, {
+        drive,
+        driveLoading: true,
+        books: [makeBook({ title: "Local Classic" })],
+        onOpenBook: () => {},
+      }),
+    );
+
+    expect(html).toContain('role="status"');
+    expect(html).toMatch(/Connecting to Google Drive/i);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ensure Lector folder<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Open Google Picker<\/button>/);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Open<\/button>/);
+  });
+
+  it("shows Retry connection button when Drive status fails to load", () => {
+    const drive = makeDriveState({
+      status: null,
+      isLoading: false,
+      isConfigured: true,
+      error: "Unable to reach Google Drive right now. Local reading still works normally.",
+    });
+    const html = renderToStaticMarkup(
+      createElement(DrivePanel, {
+        drive,
+        books: [],
+      }),
+    );
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Retry connection");
+  });
 });

@@ -32,6 +32,11 @@ export interface LibraryViewProps {
   readonly transfersByBookId?: Readonly<Record<string, BookTransferState>>;
   /** Whether Google Drive is connected for auto-backup/backfill actions. */
   readonly driveConnected?: boolean;
+  /** Whether Google Drive connection status is still loading asynchronously. */
+  readonly driveLoading?: boolean;
+  /** Error message when Google Drive connection failed asynchronously. */
+  readonly driveError?: string | null;
+  readonly onRetryDrive?: () => void;
   readonly onRetryUpload?: (bookId: string) => void;
   readonly onCancelTransfer?: (bookId: string) => void;
   readonly onBackUpLocalBooks?: () => void;
@@ -73,6 +78,9 @@ export function LibraryView(props: LibraryViewProps) {
     binaryMetaById,
     transfersByBookId,
     driveConnected = false,
+    driveLoading = false,
+    driveError = null,
+    onRetryDrive,
     onRetryUpload,
     onCancelTransfer,
     onBackUpLocalBooks,
@@ -215,6 +223,34 @@ export function LibraryView(props: LibraryViewProps) {
             className="rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
           >
             {library.errorMessage}
+          </div>
+        </Reveal>
+      )}
+
+      {driveLoading && (
+        <Reveal duration={0.24} yOffset={4}>
+          <div
+            role="status"
+            className="rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--muted-foreground)]"
+          >
+            Connecting to Google Drive… Cloud backup and remote book downloads will be ready
+            shortly.
+          </div>
+        </Reveal>
+      )}
+
+      {!driveLoading && driveError && (
+        <Reveal duration={0.24} yOffset={4}>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+          >
+            <span>{driveError}</span>
+            {onRetryDrive && (
+              <Button type="button" variant="secondary" size="sm" onClick={onRetryDrive}>
+                Retry connection
+              </Button>
+            )}
           </div>
         </Reveal>
       )}

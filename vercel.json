@@ -18,6 +18,10 @@
   },
   "rewrites": [
     { "source": "/api/(.*)", "destination": { "service": "api" } },
+    {
+      "source": "/((?!assets/|media/|.*\\.[a-zA-Z0-9]+$).*)",
+      "destination": "/index.html"
+    },
     { "source": "/(.*)", "destination": { "service": "web" } }
   ],
   "headers": [

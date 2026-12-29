@@ -42,6 +42,7 @@ import { DriveConnectStep } from "./drive/DriveConnectStep.js";
 import { DriveOnboardingPage } from "./drive/DriveOnboardingPage.js";
 import { DrivePanel } from "./drive/DrivePanel.js";
 import { type DriveApiClient, createDriveApiClient } from "./drive/api.js";
+import { clearDriveAccessHint, readDriveAccessHint } from "./drive/drive-access-hint.js";
 import { downloadDriveBook } from "./drive/drive-downloader.js";
 import { type DrivePickerLoader, createDrivePickerLoader } from "./drive/picker-loader.js";
 import { type UseDriveState, useDrive } from "./drive/useDrive.js";
@@ -120,6 +121,7 @@ export interface AppWorkspaceProps {
   readonly driveApi?: DriveApiClient;
   readonly drivePickerLoader?: DrivePickerLoader;
   readonly drive?: UseDriveState;
+  readonly driveLoading?: boolean;
   readonly aiApi?: AiApiClient;
   readonly localAiCache?: LocalAiCache;
   readonly ai?: UseAiResult;
@@ -185,6 +187,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     driveApi,
     drivePickerLoader,
     drive: externalDrive,
+    driveLoading: externalDriveLoading,
     aiApi,
     localAiCache,
     ai: externalAi,
@@ -233,6 +236,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   const persistentStore = isPersistentFileStore(fileStore) ? fileStore : undefined;
   const internalDrive = useDrive({
     driveApi: fallbackDriveApi,
+    accountId,
     ...(persistentStore !== undefined ? { fileStore: persistentStore } : {}),
     pickerLoader: fallbackDrivePickerLoader,
     autoLoad: externalDrive ? false : autoLoadDrive,
@@ -266,10 +270,21 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   });
   const ai = externalAi ?? internalAi;
 
+  const driveLoading =
+    externalDriveLoading ??
+    (autoLoadDrive &&
+      drive.status === null &&
+      drive.error === null &&
+      (externalDrive ? drive.isLoading : true));
+  const driveError = drive.status === null && drive.error !== null ? drive.error : null;
   const driveConnected =
+    !driveLoading &&
     drive.isConfigured !== false &&
     drive.status?.status === "connected" &&
     Boolean(drive.status.hasRequiredScope);
+  const handleRetryDrive = useCallback(() => {
+    void drive.refreshStatus();
+  }, [drive]);
 
   const effectiveRetentionDays: OfflineRetentionDays =
     propRetentionDays ??
@@ -319,6 +334,20 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     },
   });
   upsertBookRef.current = library.upsertBook;
+
+  // Refresh library when a sync cycle completes so books and Google Drive sources
+  // added on other devices become visible immediately.
+  const lastObservedSyncAtRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autoLoadLibrary || !sync.lastSyncAt) {
+      return;
+    }
+    if (lastObservedSyncAtRef.current === sync.lastSyncAt) {
+      return;
+    }
+    lastObservedSyncAtRef.current = sync.lastSyncAt;
+    void library.refresh();
+  }, [autoLoadLibrary, library.refresh, sync.lastSyncAt]);
 
   const catalog = useCatalog({
     apiClient: fallbackCatalogApi,
@@ -817,6 +846,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       }}
                       onReaderModeChange={setReaderModeActive}
                       driveConnected={driveConnected}
+                      driveLoading={driveLoading}
+                      driveError={driveError}
+                      onRetryDrive={handleRetryDrive}
                       onDownloadFromDrive={handleDownloadFromDriveForReader}
                       onBookOpened={handleBookOpenedInReader}
                       onFileAttached={handleBookImportedForUpload}
@@ -890,6 +922,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         binaryMetaById={binaryMetaById}
                         transfersByBookId={transfers.transfersByBookId}
                         driveConnected={driveConnected}
+                        driveLoading={driveLoading}
+                        driveError={driveError}
+                        onRetryDrive={handleRetryDrive}
                         onRetryUpload={(bookId) => void transfers.retryUpload(bookId)}
                         onCancelTransfer={(bookId) => transfers.cancel(bookId)}
                         onBackUpLocalBooks={() => void transfers.backUpLocalBooks(library.books)}
@@ -922,23 +957,25 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                     </div>
                   ) : activeTab === "drive" ? (
                     <div className="mx-auto w-full max-w-[1200px]">
-                      {(!drive.status || drive.status.status === "disconnected") && (
-                        <DriveConnectStep
-                          busy={drive.isBusy || drive.isLoading}
-                          error={drive.error}
-                          unavailable={drive.isConfigured === false}
-                          onConnect={() => {
-                            void drive.beginConnect().then((res) => {
-                              if (res && typeof window !== "undefined") {
-                                window.location.assign(res.authorizationUrl);
-                              }
-                            });
-                          }}
-                          onSkip={() => onSelectTab("library")}
-                        />
-                      )}
+                      {!driveLoading &&
+                        (!drive.status || drive.status.status === "disconnected") && (
+                          <DriveConnectStep
+                            busy={drive.isBusy || drive.isLoading}
+                            error={drive.error}
+                            unavailable={drive.isConfigured === false}
+                            onConnect={() => {
+                              void drive.beginConnect().then((res) => {
+                                if (res && typeof window !== "undefined") {
+                                  window.location.assign(res.authorizationUrl);
+                                }
+                              });
+                            }}
+                            onSkip={() => onSelectTab("library")}
+                          />
+                        )}
                       <DrivePanel
                         drive={drive}
+                        driveLoading={driveLoading}
                         books={homeBooks}
                         onOpenBook={onOpenBook}
                         onBookImported={() => void library.refresh()}
@@ -1126,6 +1163,7 @@ function AppInner({
   const clearExtraLocalData = useCallback(() => {
     if (accountId) {
       clearAccountLocalProgress(accountId);
+      clearDriveAccessHint(accountId);
       void deleteAccountCoverCache(accountId);
     }
   }, [accountId]);
@@ -1143,10 +1181,14 @@ function AppInner({
 
   const drive = useDrive({
     driveApi,
+    accountId,
     fileStore,
     pickerLoader: drivePickerLoader,
     autoLoad: authView === "ready" && resolvedAutoLoadDrive,
   });
+
+  const hasStoredDriveAccess =
+    drive.hasStoredDriveAccess === true || readDriveAccessHint(accountId) === true;
 
   const {
     driveOnboardingSkipped,
@@ -1273,7 +1315,9 @@ function AppInner({
     navigateToRouteState({ kind: "legal", route: "privacy" });
   }, []);
 
-  const driveCheckPending =
+  // When we already know Google Drive access is present for this account, do not
+  // block the splash screen waiting for Drive status; load Drive asynchronously instead.
+  const driveStatusPending =
     authView === "ready" &&
     resolvedAutoLoadDrive &&
     !driveOnboardingSkipped &&
@@ -1281,12 +1325,16 @@ function AppInner({
     drive.error === null &&
     driveCallbackError === null;
 
+  const driveCheckPending = !hasStoredDriveAccess && driveStatusPending;
+
   const showDriveOnboarding =
     authView === "ready" &&
     resolvedAutoLoadDrive &&
     !driveOnboardingSkipped &&
-    !driveCheckPending &&
-    drive.status?.status !== "connected";
+    !driveStatusPending &&
+    (drive.status !== null
+      ? drive.status.status !== "connected"
+      : !hasStoredDriveAccess && drive.error !== null);
 
   const isAppReady =
     legalRoute !== null ||
@@ -1565,6 +1613,7 @@ function AppInner({
               driveApi={driveApi}
               drivePickerLoader={drivePickerLoader}
               drive={drive}
+              driveLoading={resolvedAutoLoadDrive && drive.status === null && drive.error === null}
               aiApi={aiApi}
               discoverApi={discoverApi}
               catalogApi={catalogApi}

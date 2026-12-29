@@ -315,6 +315,8 @@ export interface UseReaderControllerOptions {
   readonly pdfWorkerSrc?: string;
   readonly onActivityEvent?: (event: ReaderActivityEvent) => void;
   readonly driveConnected?: boolean;
+  readonly driveLoading?: boolean;
+  readonly driveError?: string | null;
   readonly onDownloadFromDrive?: (
     book: BookRecord,
     signal: AbortSignal,
@@ -328,6 +330,7 @@ export interface UseReaderControllerResult {
   readonly status:
     | "idle"
     | "loading"
+    | "waiting_for_drive"
     | "downloading"
     | "download_error"
     | "ready"
@@ -377,6 +380,8 @@ export function useReaderController(
     pdfWorkerSrc,
     onActivityEvent,
     driveConnected = false,
+    driveLoading = false,
+    driveError = null,
     onDownloadFromDrive,
     onBookOpened,
     onFileAttached,
@@ -389,6 +394,7 @@ export function useReaderController(
   const downloadAbortRef = useRef<AbortController | null>(null);
   const isRestoringProgressRef = useRef(false);
   const openSeqRef = useRef(0);
+  const hasResolvedLocalFileRef = useRef(false);
   const onActivityEventRef = useRef(onActivityEvent);
   onActivityEventRef.current = onActivityEvent;
   const onDownloadFromDriveRef = useRef(onDownloadFromDrive);
@@ -397,6 +403,12 @@ export function useReaderController(
   onBookOpenedRef.current = onBookOpened;
   const onFileAttachedRef = useRef(onFileAttached);
   onFileAttachedRef.current = onFileAttached;
+  const driveConnectedRef = useRef(driveConnected);
+  driveConnectedRef.current = driveConnected;
+  const driveLoadingRef = useRef(driveLoading);
+  driveLoadingRef.current = driveLoading;
+  const driveErrorRef = useRef(driveError);
+  driveErrorRef.current = driveError;
 
   const [status, setStatus] = useState<UseReaderControllerResult["status"]>(() => {
     if (!resolveSessionBookFile(book.publicId, fileStore).missingFile) {
@@ -405,8 +417,13 @@ export function useReaderController(
     if (isPersistentFileStore(fileStore) && fileStore.backend === "opfs") {
       return "loading";
     }
-    if (driveConnected && hasGoogleDriveSource(book) && onDownloadFromDrive) {
-      return "loading";
+    if (hasGoogleDriveSource(book) && onDownloadFromDrive) {
+      if (driveLoading) {
+        return "waiting_for_drive";
+      }
+      if (driveConnected) {
+        return "loading";
+      }
     }
     return "missing_file";
   });
@@ -490,10 +507,23 @@ export function useReaderController(
       resolvedFile = (await fileStore.getFileAsync(book.publicId).catch(() => undefined)) ?? null;
     }
 
-    // 3. Auto-download from Google Drive when missing locally.
+    // 3. Wait for Google Drive connection if still loading asynchronously.
     if (
       !resolvedFile &&
-      driveConnected &&
+      hasGoogleDriveSource(book) &&
+      onDownloadFromDriveRef.current &&
+      driveLoadingRef.current
+    ) {
+      hasResolvedLocalFileRef.current = false;
+      setStatus("waiting_for_drive");
+      setCapabilities(EMPTY_CAPABILITIES);
+      return;
+    }
+
+    // 4. Auto-download from Google Drive when missing locally.
+    if (
+      !resolvedFile &&
+      driveConnectedRef.current &&
       hasGoogleDriveSource(book) &&
       onDownloadFromDriveRef.current
     ) {
@@ -536,11 +566,13 @@ export function useReaderController(
     }
 
     if (!resolvedFile) {
+      hasResolvedLocalFileRef.current = false;
       setStatus("missing_file");
       setCapabilities(EMPTY_CAPABILITIES);
       return;
     }
 
+    hasResolvedLocalFileRef.current = true;
     setStatus("loading");
 
     const scheduler = createProgressSyncScheduler(api, debounceMs, undefined, accountId);
@@ -685,11 +717,35 @@ export function useReaderController(
     book,
     close,
     debounceMs,
-    driveConnected,
     engineFactory,
     fileStore,
     pdfWorkerSrc,
   ]);
+
+  // When Google Drive finishes loading asynchronously and the book has no local copy,
+  // automatically re-run open() so it downloads and opens seamlessly.
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  useEffect(() => {
+    if (hasResolvedLocalFileRef.current) {
+      return;
+    }
+    if (!hasGoogleDriveSource(book) || !onDownloadFromDriveRef.current) {
+      return;
+    }
+    const currentStatus = statusRef.current;
+    if (
+      currentStatus === "waiting_for_drive" &&
+      !driveLoading
+    ) {
+      void open();
+    } else if (
+      driveConnected &&
+      (currentStatus === "missing_file" || currentStatus === "download_error")
+    ) {
+      void open();
+    }
+  }, [book, driveConnected, driveError, driveLoading, open]);
 
   useEffect(() => {
     void open();

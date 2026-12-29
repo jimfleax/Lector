@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { DiscoveryCatalogPort } from "@lector/application";
 import { type DiscoveryCatalog, validateDiscoveryCatalog } from "@lector/domain";
+import { bundledDiscoveryCatalogJson } from "../config-data.js";
 
 /**
  * Resolves the default `config/discovery-catalog.json` path relative to this module.
@@ -37,16 +38,19 @@ export function loadDiscoveryCatalogFromFile(
 }
 
 /**
- * Creates a cached `DiscoveryCatalogPort` backed by a validated catalog loaded from disk.
+ * Creates a cached `DiscoveryCatalogPort` backed by a validated catalog.
+ * When `filePath` is omitted, uses the statically bundled catalog JSON so it works
+ * reliably in serverless runtimes without filesystem path assumptions.
  */
-export function createFileDiscoveryCatalogPort(
-  filePath: string = defaultDiscoveryCatalogPath(),
-): DiscoveryCatalogPort {
+export function createFileDiscoveryCatalogPort(filePath?: string): DiscoveryCatalogPort {
   let cached: DiscoveryCatalog | undefined;
   return {
     getCatalog() {
       if (cached === undefined) {
-        cached = loadDiscoveryCatalogFromFile(filePath);
+        cached =
+          filePath === undefined
+            ? validateDiscoveryCatalog(bundledDiscoveryCatalogJson)
+            : loadDiscoveryCatalogFromFile(filePath);
       }
       return cached;
     },

@@ -241,6 +241,9 @@ export interface ReaderShellProps {
   readonly onBack: () => void;
   readonly pdfWorkerSrc?: string;
   readonly driveConnected?: boolean;
+  readonly driveLoading?: boolean;
+  readonly driveError?: string | null;
+  readonly onRetryDrive?: () => void;
   readonly onDownloadFromDrive?: (
     book: BookRecord,
     signal: AbortSignal,
@@ -373,6 +376,9 @@ export function ReaderShell(props: ReaderShellProps) {
     onBack,
     pdfWorkerSrc,
     driveConnected = false,
+    driveLoading = false,
+    driveError = null,
+    onRetryDrive,
     onDownloadFromDrive,
     onBookOpened,
     onFileAttached,
@@ -520,6 +526,8 @@ export function ReaderShell(props: ReaderShellProps) {
     fileStore,
     onActivityEvent: handleActivityEvent,
     driveConnected,
+    driveLoading,
+    driveError,
     ...(onDownloadFromDrive !== undefined ? { onDownloadFromDrive } : {}),
     ...(onBookOpened !== undefined ? { onBookOpened } : {}),
     ...(onFileAttached !== undefined ? { onFileAttached } : {}),
@@ -1762,7 +1770,14 @@ export function ReaderShell(props: ReaderShellProps) {
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {controller.status === "downloading" ? (
+          {controller.status === "waiting_for_drive" ? (
+            <section
+              aria-label="Connecting to Google Drive"
+              className="mx-auto my-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-center text-[var(--reader-ink)] sm:p-8"
+            >
+              <SplashLoadingBar label="Connecting to Google Drive to load this book…" />
+            </section>
+          ) : controller.status === "downloading" ? (
             <section
               aria-label="Downloading book from Google Drive"
               className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-[var(--reader-ink)] sm:p-8"
@@ -1817,9 +1832,11 @@ export function ReaderShell(props: ReaderShellProps) {
               <p className="m-0 font-sans text-[0.9375rem] leading-relaxed text-[var(--reader-ink)]">
                 {controller.status === "download_error"
                   ? "We couldn't download this book from Google Drive right now. You can retry the download or re-select the local file."
-                  : hasGoogleDriveSource(book) && !driveConnected
-                    ? "This book is backed up in Google Drive. Connect Google Drive to download it automatically, or re-select the local file."
-                    : "This book file is not stored on this device. Re-select the local "}
+                  : hasGoogleDriveSource(book) && driveError && !driveConnected
+                    ? "We couldn't connect to Google Drive to load this book. Retry connecting or re-select the local file."
+                    : hasGoogleDriveSource(book) && !driveConnected
+                      ? "This book is backed up in Google Drive. Connect Google Drive to download it automatically, or re-select the local file."
+                      : "This book file is not stored on this device. Re-select the local "}
                 {controller.status !== "download_error" &&
                   !(hasGoogleDriveSource(book) && !driveConnected) && (
                     <>
@@ -1829,11 +1846,18 @@ export function ReaderShell(props: ReaderShellProps) {
                   )}
               </p>
               {(controller.status === "download_error" ||
-                (hasGoogleDriveSource(book) && !driveConnected && onConnectDrive)) && (
+                (hasGoogleDriveSource(book) &&
+                  !driveConnected &&
+                  (onRetryDrive || onConnectDrive))) && (
                 <div className="flex flex-wrap items-center gap-2">
                   {controller.status === "download_error" && (
                     <Button variant="default" size="sm" onClick={() => void controller.open()}>
                       Retry download
+                    </Button>
+                  )}
+                  {hasGoogleDriveSource(book) && !driveConnected && driveError && onRetryDrive && (
+                    <Button variant="default" size="sm" onClick={onRetryDrive}>
+                      Retry Drive connection
                     </Button>
                   )}
                   {hasGoogleDriveSource(book) && !driveConnected && onConnectDrive && (

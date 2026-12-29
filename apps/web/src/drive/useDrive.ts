@@ -19,6 +19,7 @@ import {
   type DriveDownloadResult,
   downloadDriveBook,
 } from "./drive-downloader.js";
+import { readDriveAccessHint, writeDriveAccessHint } from "./drive-access-hint.js";
 import { type DrivePickerLoader, DrivePickerError } from "./picker-loader.js";
 
 export const REVOCATION_PENDING_MESSAGE =
@@ -97,6 +98,7 @@ export function toSafeDriveErrorMessage(error: unknown): string {
 
 export interface UseDriveOptions {
   readonly driveApi: DriveApiClient;
+  readonly accountId?: string | null;
   readonly fileStore?: PersistentFileStore;
   readonly pickerLoader?: DrivePickerLoader;
   readonly autoLoad?: boolean;
@@ -111,6 +113,7 @@ export interface UseDriveState {
   readonly downloadProgress: DriveDownloadProgress | null;
   readonly pickerConfigured: boolean;
   readonly isConfigured?: boolean;
+  readonly hasStoredDriveAccess?: boolean;
   refreshStatus(): Promise<DriveStatusData | null>;
   beginConnect(
     input?: Omit<DriveConnectBeginRequest, "mode">,
@@ -146,7 +149,7 @@ export interface UseDriveState {
 }
 
 export function useDrive(options: UseDriveOptions): UseDriveState {
-  const { driveApi, fileStore, pickerLoader, autoLoad = false } = options;
+  const { driveApi, accountId = null, fileStore, pickerLoader, autoLoad = false } = options;
 
   const [status, setStatus] = useState<DriveStatusData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -155,6 +158,13 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
   const [revocationPendingMessage, setRevocationPendingMessage] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<DriveDownloadProgress | null>(null);
   const [isConfigured, setIsConfigured] = useState<boolean>(true);
+  const [hasStoredDriveAccess, setHasStoredDriveAccess] = useState<boolean>(
+    () => readDriveAccessHint(accountId) === true,
+  );
+
+  useEffect(() => {
+    setHasStoredDriveAccess(readDriveAccessHint(accountId) === true);
+  }, [accountId]);
 
   const downloadAbortRef = useRef<AbortController | null>(null);
 
@@ -170,15 +180,21 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
     return true;
   }, [isConfigured, status]);
 
-  const applyStatus = useCallback((next: DriveStatusData) => {
-    setIsConfigured(true);
-    setStatus(next);
-    if (next.status === "revocation_pending" || next.revocationPending) {
-      setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
-    } else {
-      setRevocationPendingMessage(null);
-    }
-  }, []);
+  const applyStatus = useCallback(
+    (next: DriveStatusData) => {
+      setIsConfigured(true);
+      setStatus(next);
+      const hasAccess = next.status === "connected" && Boolean(next.hasRequiredScope);
+      setHasStoredDriveAccess(hasAccess);
+      writeDriveAccessHint(accountId, hasAccess);
+      if (next.status === "revocation_pending" || next.revocationPending) {
+        setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
+      } else {
+        setRevocationPendingMessage(null);
+      }
+    },
+    [accountId],
+  );
 
   const refreshStatus = useCallback(async (): Promise<DriveStatusData | null> => {
     setIsLoading(true);
@@ -437,6 +453,8 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
       } else {
         setRevocationPendingMessage(null);
       }
+      setHasStoredDriveAccess(false);
+      writeDriveAccessHint(accountId, false);
       setStatus((prev) =>
         prev
           ? {
@@ -453,7 +471,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
     } finally {
       setIsBusy(false);
     }
-  }, [driveApi]);
+  }, [accountId, driveApi]);
 
   const retryRevoke = useCallback(async (): Promise<DriveDisconnectResponseData | null> => {
     setIsBusy(true);
@@ -465,6 +483,8 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
       } else {
         setRevocationPendingMessage(null);
       }
+      setHasStoredDriveAccess(false);
+      writeDriveAccessHint(accountId, false);
       setStatus((prev) =>
         prev
           ? {
@@ -481,7 +501,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
     } finally {
       setIsBusy(false);
     }
-  }, [driveApi]);
+  }, [accountId, driveApi]);
 
   const deleteManagedFile = useCallback(
     async (
@@ -525,6 +545,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
     downloadProgress,
     pickerConfigured: pickerLoader?.isConfigured() ?? false,
     isConfigured,
+    hasStoredDriveAccess,
     refreshStatus,
     beginConnect,
     completeConnect,
