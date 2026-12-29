@@ -72,6 +72,10 @@ import { PrivacyPolicyView } from "./legal/PrivacyPolicyView.js";
 import { TermsOfServiceView } from "./legal/TermsOfServiceView.js";
 import { LibraryView } from "./library/LibraryView.js";
 import type { LibraryApiClient } from "./library/api.js";
+import {
+  createDesktopPersistentFileStore,
+  getDesktopFileStoreBridge,
+} from "./library/desktop-persistent-file-store.js";
 import type { PersistentFileStore } from "./library/persistent-file-store.js";
 import type { SessionFileStore } from "./library/session-file-store.js";
 import { deleteAccountCoverCache } from "./library/cover-store.js";
@@ -1546,6 +1550,11 @@ function AppInner({
     getIdbStore,
     clearLocalData: handleClearLocalData,
   } = useAccountStorage(accountId, clearExtraLocalData);
+  const desktopFileStore = useMemo(() => {
+    const desktopStoreBridge = getDesktopFileStoreBridge();
+    return desktopStoreBridge ? createDesktopPersistentFileStore(desktopStoreBridge) : null;
+  }, []);
+  const effectiveFileStore = desktopFileStore ?? fileStore;
 
   const sync = useSync({
     api: syncApi,
@@ -1592,7 +1601,7 @@ function AppInner({
   const drive = useDrive({
     driveApi,
     accountId,
-    fileStore,
+    fileStore: effectiveFileStore,
     pickerLoader: drivePickerLoader,
     autoLoad: authView === "ready" && resolvedAutoLoadDrive,
   });
@@ -2241,7 +2250,7 @@ function AppInner({
                 onClearLocalData={handleClearLocalData}
                 {...(localAiCache !== undefined ? { localAiCache } : {})}
                 accountId={authUser?.id ?? null}
-                fileStore={fileStore}
+                fileStore={effectiveFileStore}
                 autoLoadSync={resolvedAutoLoadSync}
                 autoLoadDrive={resolvedAutoLoadDrive}
                 autoLoadAi={resolvedAutoLoadAi}
