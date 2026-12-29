@@ -330,13 +330,9 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         inFlightFingerprintsRef.current.add(normalizedFingerprint);
         lockedFingerprint = normalizedFingerprint;
 
-        const { book } = await runBookImportPipeline(
-          file,
-          api,
-          fileStore,
-          async () => validated,
-          { fingerprintIndex },
-        );
+        const { book } = await runBookImportPipeline(file, api, fileStore, async () => validated, {
+          fingerprintIndex,
+        });
         lastBooksSignatureRef.current = null;
         setBooks((prev) => [book, ...prev.filter((item) => item.publicId !== book.publicId)]);
         onLocalStorageChanged?.();

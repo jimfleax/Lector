@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
+  AuthGoogleButton,
   AuthPanel,
   GOOGLE_SIGN_IN_BUTTON_OPTIONS,
   type GoogleAccountsIdApi,
@@ -169,6 +170,24 @@ describe("AuthPanel SSR rendering", () => {
     );
     expect(html).toContain('data-testid="google-signin-button-container"');
     expect(html).toContain("Sign in with Google");
+  });
+
+  it("renders spinner and Signing in label in AuthGoogleButton when busy", () => {
+    const idleHtml = renderToStaticMarkup(
+      createElement(AuthGoogleButton, { busy: false, disabled: false, onClick: () => {} }),
+    );
+    expect(idleHtml).toContain("Sign in with Google");
+    expect(idleHtml).not.toContain("Signing in…");
+    expect(idleHtml).not.toContain("animate-spin");
+
+    const busyHtml = renderToStaticMarkup(
+      createElement(AuthGoogleButton, { busy: true, disabled: true, onClick: () => {} }),
+    );
+    expect(busyHtml).toContain("Signing in…");
+    expect(busyHtml).toContain("animate-spin");
+    expect(busyHtml).toContain('aria-busy="true"');
+    expect(busyHtml).toContain("disabled");
+    expect(busyHtml).not.toContain("Sign in with Google");
   });
 });
 

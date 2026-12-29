@@ -17,7 +17,7 @@ import { AppShell } from "@lector/ui";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRoute } from "./AppLink.js";
-import { SplashScreen, useLoaderSettled } from "./SplashScreen.js";
+import { SplashLoadingBar, SplashScreen, useLoaderSettled } from "./SplashScreen.js";
 import { ActivityView } from "./activity/ActivityView.js";
 import { GoalsEditor } from "./activity/GoalsEditor.js";
 import type { ActivityApiClient } from "./activity/api.js";
@@ -1189,6 +1189,7 @@ function AppInner({
   const [accountBusy, setAccountBusy] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
   const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [pendingPostAuthDriveCheck, setPendingPostAuthDriveCheck] = useState(false);
   const desktop = useDesktopBridge();
   const route = useRoute();
   const [tabOverride, setTabOverride] = useState<AppTab | undefined>(initialTab);
@@ -1375,12 +1376,16 @@ function AppInner({
     }
     if (prevView === "ready" && view === "signed_out") {
       setWorkspaceReady(false);
+      setPendingPostAuthDriveCheck(false);
       setActiveBook(null);
       setMissingBookId(null);
       setTabOverride(undefined);
       navigateToRouteState({ kind: "app", tab: "home", bookId: null }, { replace: true });
+    } else if (prevView === "signed_out" && view === "ready") {
+      setPendingPostAuthDriveCheck(true);
     } else if (view !== "ready") {
       setWorkspaceReady(false);
+      setPendingPostAuthDriveCheck(false);
     }
   }, []);
 
@@ -1408,7 +1413,18 @@ function AppInner({
     drive.error === null &&
     driveCallbackError === null;
 
+  useEffect(() => {
+    if (pendingPostAuthDriveCheck && !driveStatusPending) {
+      setPendingPostAuthDriveCheck(false);
+    }
+  }, [driveStatusPending, pendingPostAuthDriveCheck]);
+
   const driveCheckPending = !hasStoredDriveAccess && driveStatusPending;
+
+  const showDriveCheck =
+    !showSplash &&
+    driveStatusPending &&
+    (pendingPostAuthDriveCheck || !hasStoredDriveAccess);
 
   const showDriveOnboarding =
     authView === "ready" &&
@@ -1647,6 +1663,27 @@ function AppInner({
               >
                 <ReadingVideoPanel />
               </aside>
+            </div>
+          ) : showDriveCheck ? (
+            <div
+              aria-label="Checking Google Drive connection"
+              aria-busy="true"
+              className="flex min-h-svh w-full flex-col bg-[var(--background)] px-5 py-6 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]"
+            >
+              <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
+                <span className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[var(--ns-accent)]">
+                  Lector
+                </span>
+              </header>
+              <main className="mx-auto flex w-full max-w-[680px] flex-1 flex-col items-center justify-center py-10 text-center">
+                <SplashLoadingBar
+                  label="Checking Google Drive…"
+                  color="var(--ns-accent)"
+                  trackColor="var(--dot-inactive)"
+                  labelColor="var(--muted-foreground)"
+                  width={120}
+                />
+              </main>
             </div>
           ) : showDriveOnboarding ? (
             <DriveOnboardingPage

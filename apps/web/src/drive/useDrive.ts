@@ -162,11 +162,20 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
     () => readDriveAccessHint(accountId) === true,
   );
 
+  const downloadAbortRef = useRef<AbortController | null>(null);
+  const prevAccountIdRef = useRef<string | null>(accountId);
+
   useEffect(() => {
+    if (prevAccountIdRef.current !== accountId) {
+      prevAccountIdRef.current = accountId;
+      downloadAbortRef.current?.abort();
+      setStatus(null);
+      setError(null);
+      setRevocationPendingMessage(null);
+      setIsConfigured(true);
+    }
     setHasStoredDriveAccess(readDriveAccessHint(accountId) === true);
   }, [accountId]);
-
-  const downloadAbortRef = useRef<AbortController | null>(null);
 
   const ensureDriveReady = useCallback((): boolean => {
     if (!isConfigured) {

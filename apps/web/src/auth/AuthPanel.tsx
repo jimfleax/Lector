@@ -1,4 +1,5 @@
 import type { ThemePreference, UserProfile } from "@lector/contracts";
+import { Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppLink } from "../AppLink.js";
@@ -240,6 +241,37 @@ function GoogleMark() {
         d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58Z"
       />
     </svg>
+  );
+}
+
+export interface AuthGoogleButtonProps {
+  readonly busy: boolean;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+}
+
+export function AuthGoogleButton({ busy, disabled, onClick }: AuthGoogleButtonProps) {
+  return (
+    <button
+      type="button"
+      className="lector-auth-google-btn inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border px-4 py-2.5 text-[0.9rem] font-medium tracking-[0.005em] appearance-none box-border disabled:cursor-wait disabled:opacity-90"
+      onClick={onClick}
+      disabled={disabled}
+      aria-busy={busy || undefined}
+      aria-live={busy ? "polite" : undefined}
+    >
+      {busy ? (
+        <>
+          <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden="true" />
+          <span>Signing in…</span>
+        </>
+      ) : (
+        <>
+          <GoogleMark />
+          <span>Sign in with Google</span>
+        </>
+      )}
+    </button>
   );
 }
 
@@ -522,21 +554,17 @@ export function AuthPanel({
           <div
             ref={googleButtonRef}
             data-testid="google-signin-button-container"
-            className="flex w-full justify-center"
-            style={{ minHeight: gisButtonRendered && !gisFallbackVisible ? 44 : 0 }}
+            className={busy ? "hidden" : "flex w-full justify-center"}
+            style={{ minHeight: !busy && gisButtonRendered && !gisFallbackVisible ? 44 : 0 }}
           />
         )}
 
-        {(!configured || !gisButtonRendered || gisFallbackVisible) && (
-          <button
-            type="button"
-            className="lector-auth-google-btn inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border px-4 py-2.5 text-[0.9rem] font-medium tracking-[0.005em] appearance-none box-border"
-            onClick={() => void handleGoogleSignIn()}
+        {(!configured || !gisButtonRendered || gisFallbackVisible || busy) && (
+          <AuthGoogleButton
+            busy={busy}
             disabled={busy || !configured}
-          >
-            <GoogleMark />
-            <span>Sign in with Google</span>
-          </button>
+            onClick={() => void handleGoogleSignIn()}
+          />
         )}
 
         {!configured && (

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 import { openIdbStore } from "./idb-store.js";
@@ -196,6 +197,6 @@ describe("OpfsBinaryStore (temp -> validate -> promote + eviction safety)", () =
     const subHash = await computeSha256Hex(subview);
     const standaloneHash = await computeSha256Hex(standalone);
     expect(subHash).toBe(standaloneHash);
-    expect(subHash).toBe("b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9");
+    expect(subHash).toBe(createHash("sha256").update("hello-world").digest("hex"));
   });
 });

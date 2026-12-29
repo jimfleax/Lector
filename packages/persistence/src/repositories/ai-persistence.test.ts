@@ -128,6 +128,7 @@ describe("ai_cache, ai_usage, and vocabulary aiDefinition schemas & indexes", ()
       "0006_ai_indexes",
       "0007_phase7_indexes",
       "0008_open_catalog_indexes",
+      "0009_book_content_fingerprint_index",
     ]);
   });
 });

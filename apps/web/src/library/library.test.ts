@@ -328,9 +328,9 @@ describe("runBookImportPipeline & safe error surfacing", () => {
     expect(toSafeImportErrorMessage(new DuplicateImportError(existingBook))).toContain(
       "already in your library",
     );
-    expect(
-      toSafeImportErrorMessage(new LibraryApiError(409, "CONFLICT", "dup")),
-    ).toBe("This file is already in your library.");
+    expect(toSafeImportErrorMessage(new LibraryApiError(409, "CONFLICT", "dup"))).toBe(
+      "This file is already in your library.",
+    );
   });
 });
 
