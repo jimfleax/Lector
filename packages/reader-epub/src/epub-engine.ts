@@ -165,13 +165,21 @@ interface IframeDocLike extends FontCapableDocumentLike {
   ): void;
 }
 
+interface PaginatorLocationLike {
+  readonly index?: number;
+  readonly fraction?: number;
+  readonly size?: number;
+  readonly cfi?: string;
+}
+
 interface PaginatorRuntimeLike {
   style?: Record<string, string> | undefined;
+  lastLocation?: PaginatorLocationLike | null | undefined;
   setAttribute?(name: string, value: string): void;
   setStyles?(css: string): void;
   render?(): void;
   open(book: unknown): Promise<void>;
-  goTo?(target: { index?: number; anchor?: unknown; fraction?: number }): Promise<void>;
+  goTo?(target: string | { index?: number; anchor?: unknown; fraction?: number }): Promise<void>;
   prev?(distance?: number): Promise<void>;
   next?(distance?: number): Promise<void>;
   addEventListener?(type: string, listener: (event: Event) => void): void;
@@ -297,8 +305,15 @@ export function resolvePaginatorLayoutAttrs(
   };
 }
 
+const SANS_FONT_RE =
+  /sans|inter|roboto|helvetica|arial|lato|work sans|source sans|noto sans|atkinson|opendyslexic|lexend|system-ui/i;
+
+function resolveFontFallback(fontFamily: string): "serif" | "sans-serif" {
+  return SANS_FONT_RE.test(fontFamily) ? "sans-serif" : "serif";
+}
+
 function buildPresentationCss(settings: ReaderPresentationSettings): string {
-  const decls: string[] = [];
+  const decls: string[] = ["-webkit-font-smoothing: antialiased;"];
   const rules: string[] = [];
   const palette = settings.theme !== undefined ? resolveReaderTheme(settings.theme) : null;
   if (palette !== null) {
@@ -313,43 +328,71 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
     );
   }
   const safeFont = sanitizeFontFamily(settings.fontFamily);
-  if (safeFont) {
-    decls.push(`font-family: "${safeFont}" !important;`);
+  const fontFallback = safeFont ? resolveFontFallback(safeFont) : null;
+  if (safeFont && fontFallback) {
+    decls.push(`font-family: "${safeFont}", ${fontFallback} !important;`);
   }
   if (settings.fontSize !== undefined) {
-    decls.push(`font-size: ${settings.fontSize}px;`);
+    decls.push(`font-size: ${settings.fontSize}px !important;`);
   }
   if (settings.lineHeight !== undefined) {
-    decls.push(`line-height: ${settings.lineHeight};`);
+    decls.push(`line-height: ${settings.lineHeight} !important;`);
   }
   if (settings.letterSpacing !== undefined) {
-    decls.push(`letter-spacing: ${settings.letterSpacing}em;`);
+    decls.push(`letter-spacing: ${settings.letterSpacing}em !important;`);
   }
   if (settings.textAlign === "left" || settings.textAlign === "justify") {
-    decls.push(`text-align: ${settings.textAlign};`);
+    decls.push(`text-align: ${settings.textAlign} !important;`);
+    if (settings.textAlign === "justify") {
+      decls.push("hyphens: auto;", "overflow-wrap: break-word;");
+    }
   }
   if (decls.length > 0) {
     rules.push(`body { ${decls.join(" ")} }`);
   }
+  rules.push("img, svg { max-width: 100%; height: auto; }");
   if (palette !== null) {
+    const codeBg = palette.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.05)";
     // Override embedded EPUB stylesheets that hardcode dark text or white backgrounds,
     // while keeping `<mark data-lector-highlight-id>` untouched.
     rules.push(
       `body p, body div, body span, body li, body blockquote, body section, body article, body h1, body h2, body h3, body h4, body h5, body h6, body dt, body dd, body figcaption, body td, body th { color: ${palette.ink} !important; background-color: transparent !important; }`,
+      `body code, body pre, body kbd, body samp { color: ${palette.ink} !important; background-color: ${codeBg} !important; }`,
       `body a, body a:link, body a:visited { color: ${palette.accent} !important; }`,
     );
   }
-  if (safeFont) {
+  if (safeFont && fontFallback) {
     // Override embedded EPUB stylesheets on common text containers while leaving
     // monospace code/pre elements untouched.
     rules.push(
-      `body p, body div, body span, body li, body blockquote, body section, body article, body h1, body h2, body h3, body h4, body h5, body h6 { font-family: "${safeFont}" !important; }`,
+      `body p, body div, body span:not(pre span):not(code span):not(kbd span):not(samp span), body li, body blockquote, body section, body article, body h1, body h2, body h3, body h4, body h5, body h6 { font-family: "${safeFont}", ${fontFallback} !important; }`,
+      `body pre, body code, body kbd, body samp, body pre span, body code span { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important; }`,
     );
   }
   rules.push(
     "mark[data-lector-highlight-id] { color: inherit !important; border-radius: 2px; padding: 0; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: filter 120ms ease; } mark[data-lector-highlight-id]:hover { filter: brightness(0.95); }",
   );
   return rules.join(" ");
+}
+
+function resolveFractionFromDetail(detail: PaginatorLocationLike): number {
+  if (typeof detail.fraction !== "number" || !Number.isFinite(detail.fraction)) {
+    return 0;
+  }
+  if (
+    typeof detail.size === "number" &&
+    Number.isFinite(detail.size) &&
+    detail.size > 0 &&
+    detail.size < 1
+  ) {
+    // foliate-js emits fraction = (page - 1) / textPages and size = 1 / textPages,
+    // while scrollToAnchor restores page = round(anchor * (textPages - 1)) + 1.
+    // Rescale to (page - 1) / (textPages - 1) so reopen lands on the exact page.
+    const pageZeroBased = detail.fraction / detail.size;
+    const maxZeroBased = 1 / detail.size - 1;
+    return maxZeroBased > 0 ? clampUnit(pageZeroBased / maxZeroBased) : 0;
+  }
+  return clampUnit(detail.fraction);
 }
 
 export class FoliateEpubEngine
@@ -388,6 +431,7 @@ export class FoliateEpubEngine
       readonly descriptors?: FontFaceDescriptorsLike;
     }
   >();
+  private loadedFontsByDoc = new WeakMap<FontCapableDocumentLike, Set<string>>();
   private suppressRelocate = false;
   private openGeneration = 0;
 
@@ -610,33 +654,9 @@ export class FoliateEpubEngine
 
         const handleRelocate = (event: Event) => {
           if (this.suppressRelocate || !this.archive || gen !== this.openGeneration) return;
-          const detail = (
-            event as CustomEvent<{
-              index?: number;
-              fraction?: number;
-              size?: number;
-              cfi?: string;
-            }>
-          ).detail;
+          const detail = (event as CustomEvent<PaginatorLocationLike>).detail;
           if (!detail || typeof detail.index !== "number") return;
-          let frac = 0;
-          if (typeof detail.fraction === "number" && Number.isFinite(detail.fraction)) {
-            if (
-              typeof detail.size === "number" &&
-              Number.isFinite(detail.size) &&
-              detail.size > 0 &&
-              detail.size < 1
-            ) {
-              // foliate-js emits fraction = (page - 1) / textPages and size = 1 / textPages,
-              // while scrollToAnchor restores page = round(anchor * (textPages - 1)) + 1.
-              // Rescale to (page - 1) / (textPages - 1) so reopen lands on the exact page.
-              const pageZeroBased = detail.fraction / detail.size;
-              const maxZeroBased = 1 / detail.size - 1;
-              frac = maxZeroBased > 0 ? clampUnit(pageZeroBased / maxZeroBased) : 0;
-            } else {
-              frac = clampUnit(detail.fraction);
-            }
-          }
+          const frac = resolveFractionFromDetail(detail);
           this.currentLocation = this.buildLocator(detail.index, frac, detail.cfi);
           this.emit({ type: "locationchange", locator: this.currentLocation });
         };
@@ -646,6 +666,13 @@ export class FoliateEpubEngine
           const detail = (event as CustomEvent<{ doc?: IframeDocLike; index?: number }>).detail;
           const doc = detail?.doc;
           if (!doc) return;
+          // Prune disconnected chapter iframe documents so long books don't leak memory.
+          for (const [trackedDoc, cleanup] of this.iframeDocCleanups) {
+            if (trackedDoc !== doc && !trackedDoc.defaultView) {
+              cleanup();
+              this.iframeDocCleanups.delete(trackedDoc);
+            }
+          }
           // Clean up only this doc's previous listeners so preloaded/adjacent chapter
           // iframes never tear down pointerdown/selection listeners on the visible iframe.
           this.iframeDocCleanups.get(doc)?.();
@@ -702,18 +729,6 @@ export class FoliateEpubEngine
             if (findHighlightMark(e.target)) {
               return;
             }
-            // Deselect any active iframe text selection and emit null immediately so
-            // the strip/sidebar never stay stale or reopen on the next mouseup/selectionchange.
-            try {
-              const sel = doc.getSelection?.() as { removeAllRanges?: () => void } | null;
-              sel?.removeAllRanges?.();
-            } catch {
-              // Ignore selection API errors in detached frames.
-            }
-            if (this.currentSelection !== null) {
-              this.currentSelection = null;
-              this.emit({ type: "selectionchange", selection: null });
-            }
             const win = (globalThis as { window?: GlobalWindowLike }).window;
             if (!win || typeof win.dispatchEvent !== "function") {
               return;
@@ -763,19 +778,28 @@ export class FoliateEpubEngine
             this.syncIframeSelection(doc, sectionIndex);
           };
           let selectionTimer: ReturnType<typeof setTimeout> | null = null;
-          const scheduleSelectionRead = () => {
+          const scheduleSelectionRead = (delayMs = 0) => {
             if (selectionTimer !== null) {
               clearTimeout(selectionTimer);
             }
             selectionTimer = setTimeout(() => {
               selectionTimer = null;
               readSelectionFromDoc();
-            }, 0);
+            }, delayMs);
           };
+          const handleImmediateSelectionEvent = () => scheduleSelectionRead(0);
+          const handleSelectionChange = () => scheduleSelectionRead(50);
           const selectionEvents = ["mouseup", "pointerup", "touchend", "keyup"] as const;
           for (const evtName of selectionEvents) {
-            doc.addEventListener(evtName, scheduleSelectionRead as (event: KeyEventLike) => void);
+            doc.addEventListener(
+              evtName,
+              handleImmediateSelectionEvent as (event: KeyEventLike) => void,
+            );
           }
+          doc.addEventListener(
+            "selectionchange",
+            handleSelectionChange as (event: KeyEventLike) => void,
+          );
           this.iframeDocCleanups.set(doc, () => {
             doc.removeEventListener?.("keydown", forwardKey);
             doc.removeEventListener?.("pointerdown", forwardOutsidePointerDown, true);
@@ -787,9 +811,13 @@ export class FoliateEpubEngine
             for (const evtName of selectionEvents) {
               doc.removeEventListener?.(
                 evtName,
-                scheduleSelectionRead as (event: KeyEventLike) => void,
+                handleImmediateSelectionEvent as (event: KeyEventLike) => void,
               );
             }
+            doc.removeEventListener?.(
+              "selectionchange",
+              handleSelectionChange as (event: KeyEventLike) => void,
+            );
           });
         };
 
@@ -1031,21 +1059,28 @@ export class FoliateEpubEngine
       this.foliateView = null;
       this.lastPaginatorAttrs = null;
     }
-    if (this.foliateBook) {
-      this.foliateBook.destroy?.();
+    try {
+      if (this.foliateBook) {
+        this.foliateBook.destroy?.();
+      }
+    } catch {
+      // Ignore foliate-js book destroy errors so archive/state cleanup always runs.
+    } finally {
       this.foliateBook = null;
+      if (this.archive) {
+        this.archive.revokeAll();
+        this.archive = null;
+      }
+      this.registeredFonts.clear();
+      this.loadedFontsByDoc = new WeakMap();
+      this.metricsIndex = null;
+      this.currentSpineIndex = 0;
+      this.currentLocalProgression = 0;
+      this.currentLocation = null;
+      this.currentSelection = null;
+      this.decorations = [];
+      this._capabilities = { ...epubCapabilities };
     }
-    if (this.archive) {
-      this.archive.revokeAll();
-      this.archive = null;
-    }
-    this.metricsIndex = null;
-    this.currentSpineIndex = 0;
-    this.currentLocalProgression = 0;
-    this.currentLocation = null;
-    this.currentSelection = null;
-    this.decorations = [];
-    this._capabilities = { ...epubCapabilities };
   }
 
   async goTo(anchor: ReaderAnchor): Promise<void> {
@@ -1103,7 +1138,13 @@ export class FoliateEpubEngine
     if (this.foliateView?.goTo) {
       this.suppressRelocate = true;
       try {
-        await this.foliateView.goTo({ index: targetIndex, anchor: localProg });
+        const target = payload.cfi ? payload.cfi : { index: targetIndex, anchor: localProg };
+        await this.foliateView.goTo(target);
+        const actual = this.foliateView.lastLocation;
+        if (actual && typeof actual.index === "number") {
+          const frac = resolveFractionFromDetail(actual);
+          this.currentLocation = this.buildLocator(actual.index, frac, actual.cfi ?? payload.cfi);
+        }
       } finally {
         this.suppressRelocate = false;
       }
@@ -1284,12 +1325,19 @@ export class FoliateEpubEngine
     if (typeof FontFaceCtor !== "function") {
       return false;
     }
+    let loadedKeys = this.loadedFontsByDoc.get(doc);
+    if (!loadedKeys) {
+      loadedKeys = new Set();
+      this.loadedFontsByDoc.set(doc, loadedKeys);
+    }
     let loadedAny = false;
-    for (const entry of this.registeredFonts.values()) {
+    for (const [cacheKey, entry] of this.registeredFonts.entries()) {
+      if (loadedKeys.has(cacheKey)) continue;
       try {
         const face = new FontFaceCtor(entry.family, entry.data.slice(0), entry.descriptors);
         await face.load();
         doc.fonts.add(face);
+        loadedKeys.add(cacheKey);
         loadedAny = true;
       } catch {
         // Ignore individual font registration failures in restricted docs.
@@ -1337,11 +1385,22 @@ export class FoliateEpubEngine
     let loadedAny = false;
     for (const doc of docs) {
       if (!doc.fonts) continue;
-      const DocFontFace = doc.defaultView?.FontFace ?? FontFaceCtor;
-      const face = new DocFontFace(safeFamily, storedBuffer.slice(0), descriptors);
-      await face.load();
-      doc.fonts.add(face);
-      loadedAny = true;
+      let loadedKeys = this.loadedFontsByDoc.get(doc);
+      if (!loadedKeys) {
+        loadedKeys = new Set();
+        this.loadedFontsByDoc.set(doc, loadedKeys);
+      }
+      if (loadedKeys.has(cacheKey)) continue;
+      try {
+        const DocFontFace = doc.defaultView?.FontFace ?? FontFaceCtor;
+        const face = new DocFontFace(safeFamily, storedBuffer.slice(0), descriptors);
+        await face.load();
+        doc.fonts.add(face);
+        loadedKeys.add(cacheKey);
+        loadedAny = true;
+      } catch {
+        // Ignore restricted/detached iframe font load failures.
+      }
     }
     if (loadedAny) {
       this.scheduleReflowProgressSync();

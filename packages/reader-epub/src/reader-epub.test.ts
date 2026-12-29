@@ -442,22 +442,28 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
       }
     };
     try {
+      const mockDoc = { fonts: { add: (f: unknown) => addedFaces.push(f) } };
       internal.foliateView = {
         setStyles: (css) => {
           lastCss = css;
         },
         setAttribute: () => {},
         render: () => {},
-        getContents: () => [{ doc: { fonts: { add: (f) => addedFaces.push(f) } } }],
+        getContents: () => [{ doc: mockDoc }],
       };
 
       await engine.applyPresentation({ fontFamily: "Lora" });
-      expect(lastCss).toContain('font-family: "Lora" !important;');
+      expect(lastCss).toContain('font-family: "Lora", serif !important;');
       expect(lastCss).toContain("body p");
+      expect(lastCss).toContain("body pre, body code, body kbd, body samp");
 
       await engine.registerFontFace("Lora", new Uint8Array([1, 2, 3]).buffer, { weight: "400" });
       expect(addedFaces).toHaveLength(1);
       expect(internal.registeredFonts.has("Lora|400|normal")).toBe(true);
+
+      // Re-registering the same font into the same doc must not reload it redundantly.
+      await engine.registerFontFace("Lora", new Uint8Array([1, 2, 3]).buffer, { weight: "400" });
+      expect(addedFaces).toHaveLength(1);
     } finally {
       if (originalFontFace === undefined) {
         delete (globalThis as { FontFace?: unknown }).FontFace;
@@ -493,5 +499,178 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
 
     await engine.close();
     expect(engine.getMetricsIndex()).toBeNull();
+  });
+
+  it("emits theme rules for code/pre, font fallbacks, justify hyphenation, img sizing, and !important typography", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub2-minimal.epub"));
+
+    let lastCss = "";
+    const internal = engine as unknown as {
+      foliateView: { setStyles: (css: string) => void } | null;
+    };
+    internal.foliateView = {
+      setStyles: (css) => {
+        lastCss = css;
+      },
+    };
+
+    await engine.applyPresentation({
+      theme: "matte-charcoal",
+      fontFamily: "Inter",
+      fontSize: 20,
+      lineHeight: 1.7,
+      letterSpacing: 0.03,
+      textAlign: "justify",
+    });
+
+    expect(lastCss).toContain("-webkit-font-smoothing: antialiased;");
+    expect(lastCss).toContain('font-family: "Inter", sans-serif !important;');
+    expect(lastCss).toContain("font-size: 20px !important;");
+    expect(lastCss).toContain("line-height: 1.7 !important;");
+    expect(lastCss).toContain("letter-spacing: 0.03em !important;");
+    expect(lastCss).toContain("text-align: justify !important;");
+    expect(lastCss).toContain("hyphens: auto;");
+    expect(lastCss).toContain("overflow-wrap: break-word;");
+    expect(lastCss).toContain("img, svg { max-width: 100%; height: auto; }");
+    expect(lastCss).toContain("body code, body pre, body kbd, body samp");
+    expect(lastCss).toContain("background-color: rgba(255, 255, 255, 0.08) !important;");
+    expect(lastCss).toContain("body span:not(pre span):not(code span)");
+    expect(lastCss).toContain("ui-monospace");
+
+    await engine.close();
+  });
+
+  it("goTo prefers payload.cfi when present and adopts post-jump lastLocation", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub3-reflow-nested-toc.epub"));
+
+    const goToTargets: unknown[] = [];
+    const internal = engine as unknown as {
+      foliateView: {
+        goTo: (target: unknown) => Promise<void>;
+        lastLocation?: { index?: number; fraction?: number; size?: number; cfi?: string } | null;
+      } | null;
+    };
+    internal.foliateView = {
+      goTo: async (target) => {
+        goToTargets.push(target);
+      },
+      lastLocation: { index: 1, fraction: 0.5, size: 0.25, cfi: "epubcfi(/6/4!/4/2)" },
+    };
+
+    await engine.goTo({
+      format: "epub",
+      version: 1,
+      payload: { kind: "epub", cfi: "epubcfi(/6/4!/4/1)", progression: 0.2 },
+    });
+    expect(goToTargets).toEqual(["epubcfi(/6/4!/4/1)"]);
+
+    const loc = await engine.getCurrentLocation();
+    expect(loc?.native.kind).toBe("epub");
+    if (loc?.native.kind === "epub") {
+      expect(loc.native.cfi).toBe("epubcfi(/6/4!/4/2)");
+    }
+
+    await engine.close();
+  });
+
+  it("close() survives foliateBook.destroy() throwing and still revokes blobs and clears registeredFonts", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub2-minimal.epub"));
+    const archive = engine.getArchive();
+    archive?.createBlobUrl("<p>x</p>", "application/xhtml+xml");
+
+    const internal = engine as unknown as {
+      foliateBook: { destroy: () => void } | null;
+      registeredFonts: Map<string, unknown>;
+    };
+    internal.registeredFonts.set("Lora|400|normal", { family: "Lora", data: new ArrayBuffer(0) });
+    internal.foliateBook = {
+      destroy: () => {
+        throw new Error("destroy boom");
+      },
+    };
+
+    await expect(engine.close()).resolves.toBeUndefined();
+    expect(archive?.getActiveBlobCount()).toBe(0);
+    expect(archive?.getRevokedCount()).toBe(1);
+    expect(internal.registeredFonts.size).toBe(0);
+    expect(await engine.getCurrentLocation()).toBeNull();
+  });
+
+  it("registerFontFace isolates per-iframe load failures without rejecting", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub2-minimal.epub"));
+
+    const originalFontFace = (globalThis as { FontFace?: unknown }).FontFace;
+    let calls = 0;
+    const addedFaces: unknown[] = [];
+    (globalThis as { FontFace?: unknown }).FontFace = class FlakyFontFace {
+      async load() {
+        calls += 1;
+        if (calls === 1) throw new Error("restricted iframe");
+        return this;
+      }
+    };
+    try {
+      const internal = engine as unknown as {
+        foliateView: {
+          getContents: () => Array<{ doc: { fonts: { add: (f: unknown) => void } } }>;
+        } | null;
+      };
+      internal.foliateView = {
+        getContents: () => [
+          { doc: { fonts: { add: (f) => addedFaces.push(f) } } },
+          { doc: { fonts: { add: (f) => addedFaces.push(f) } } },
+        ],
+      };
+
+      await expect(
+        engine.registerFontFace("Lora", new Uint8Array([1, 2]).buffer),
+      ).resolves.toBeUndefined();
+      expect(calls).toBe(2);
+      expect(addedFaces).toHaveLength(1);
+    } finally {
+      if (originalFontFace === undefined) {
+        delete (globalThis as { FontFace?: unknown }).FontFace;
+      } else {
+        (globalThis as { FontFace?: unknown }).FontFace = originalFontFace;
+      }
+      await engine.close();
+    }
+  });
+
+  it("zip-loader enforces entry-count and uncompressed-size caps and caches sanitized non-spine assets", async () => {
+    await expect(
+      loadValidatedEpubArchive(loadFixtureSource("epub3-reflow-nested-toc.epub"), {
+        maxEntries: 1,
+      }),
+    ).rejects.toThrow(/maximum entry count/);
+
+    await expect(
+      loadValidatedEpubArchive(loadFixtureSource("epub3-reflow-nested-toc.epub"), {
+        maxTotalUncompressedBytes: 16,
+      }),
+    ).rejects.toThrow(/maximum uncompressed size/);
+
+    const archive = await loadValidatedEpubArchive(
+      loadFixtureSource("epub3-reflow-nested-toc.epub"),
+    );
+    const nonSpineHtml = archive.entries.find(
+      (entry) =>
+        /\.(xhtml|html|htm|svg)$/i.test(entry.filename) &&
+        !archive.spine.some((s) => s.href.toLowerCase() === entry.filename.toLowerCase()),
+    );
+    expect(nonSpineHtml).toBeDefined();
+    if (nonSpineHtml) {
+      const first = await archive.loadText(nonSpineHtml.filename);
+      const second = await archive.loadText(nonSpineHtml.filename);
+      const blob = await archive.loadBlob(nonSpineHtml.filename);
+      expect(first).not.toBeNull();
+      expect(second).toBe(first);
+      expect(await blob?.text()).toBe(first);
+    }
+    archive.revokeAll();
   });
 });

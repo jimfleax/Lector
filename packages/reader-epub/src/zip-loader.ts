@@ -21,6 +21,9 @@ const EXTERNAL_URL_RE = /^(?:https?:|\/\/|ftp:)/i;
 const UNSAFE_SCHEME_RE = /^(?:javascript|vbscript|data):/i;
 const UNSAFE_CSS_RE = /url\s*\(|expression\s*\(|@import\b/i;
 
+export const MAX_EPUB_ENTRY_COUNT = 10_000;
+export const MAX_EPUB_TOTAL_UNCOMPRESSED_BYTES = 250 * 1024 * 1024;
+
 export interface SanitizedXhtmlResult {
   readonly html: string;
   readonly sanitizerUsed: "dompurify" | "fallback";
@@ -81,6 +84,10 @@ export interface ValidatedEpubArchive {
 export interface EpubLoaderOptions {
   /** Optional DOM Window for DOMPurify in test environments (e.g. jsdom/happy-dom). */
   readonly domWindow?: unknown;
+  /** Optional maximum archive entry count (defaults to MAX_EPUB_ENTRY_COUNT). */
+  readonly maxEntries?: number;
+  /** Optional maximum total uncompressed bytes (defaults to MAX_EPUB_TOTAL_UNCOMPRESSED_BYTES). */
+  readonly maxTotalUncompressedBytes?: number;
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
@@ -684,10 +691,39 @@ export async function loadValidatedEpubArchive(
     throw new Error(`Expected EPUB source, got ${validated.format}`);
   }
 
-  const rawEntries = unzipSync(bytes);
+  const maxEntries = options.maxEntries ?? MAX_EPUB_ENTRY_COUNT;
+  const maxTotalUncompressedBytes =
+    options.maxTotalUncompressedBytes ?? MAX_EPUB_TOTAL_UNCOMPRESSED_BYTES;
+  let entryCount = 0;
+  let declaredUncompressedBytes = 0;
+
+  const rawEntries = unzipSync(bytes, {
+    filter(info) {
+      entryCount += 1;
+      if (entryCount > maxEntries) {
+        throw new Error(`EPUB archive exceeds maximum entry count (${maxEntries})`);
+      }
+      if (Number.isFinite(info.originalSize) && info.originalSize > 0) {
+        declaredUncompressedBytes += info.originalSize;
+        if (declaredUncompressedBytes > maxTotalUncompressedBytes) {
+          throw new Error(
+            `EPUB archive exceeds maximum uncompressed size (${maxTotalUncompressedBytes} bytes)`,
+          );
+        }
+      }
+      return true;
+    },
+  });
+  let actualUncompressedBytes = 0;
   const entryMap = new Map<string, Uint8Array>();
   const lowerMap = new Map<string, Uint8Array>();
   for (const [name, data] of Object.entries(rawEntries)) {
+    actualUncompressedBytes += data.byteLength;
+    if (actualUncompressedBytes > maxTotalUncompressedBytes) {
+      throw new Error(
+        `EPUB archive exceeds maximum uncompressed size (${maxTotalUncompressedBytes} bytes)`,
+      );
+    }
     entryMap.set(name, data);
     lowerMap.set(name.toLowerCase(), data);
   }
@@ -792,6 +828,15 @@ export async function loadValidatedEpubArchive(
   };
 
   const spineByLower = new Map(spine.map((s) => [s.href.toLowerCase(), s]));
+  const sanitizedAssetCache = new Map<string, string>();
+  const getSanitizedAsset = (name: string, raw: Uint8Array): string => {
+    const key = name.toLowerCase();
+    const cached = sanitizedAssetCache.get(key);
+    if (cached !== undefined) return cached;
+    const clean = sanitizeEpubXhtml(decodeUtf8(raw), options.domWindow).html;
+    sanitizedAssetCache.set(key, clean);
+    return clean;
+  };
 
   const endMs = typeof performance !== "undefined" ? performance.now() : Date.now();
   const parseMs = Math.max(0, Math.round((endMs - startMs) * 100) / 100);
@@ -813,11 +858,10 @@ export async function loadValidatedEpubArchive(
       if (spineItem) return spineItem.sanitizedHtml;
       const raw = getBytes(name);
       if (!raw) return null;
-      const text = decodeUtf8(raw);
       if (/\.(xhtml|html|htm|svg)$/i.test(name)) {
-        return sanitizeEpubXhtml(text, options.domWindow).html;
+        return getSanitizedAsset(name, raw);
       }
-      return text;
+      return decodeUtf8(raw);
     },
     async loadBlob(name: string, type?: string): Promise<Blob | null> {
       const spineItem = spineByLower.get(name.toLowerCase());
@@ -827,7 +871,7 @@ export async function loadValidatedEpubArchive(
       const raw = getBytes(name);
       if (!raw) return null;
       if (/\.(xhtml|html|htm|svg)$/i.test(name)) {
-        const clean = sanitizeEpubXhtml(decodeUtf8(raw), options.domWindow).html;
+        const clean = getSanitizedAsset(name, raw);
         return new Blob([clean], { type: type ?? "application/xhtml+xml" });
       }
       if (/\.js$/i.test(name)) {
