@@ -397,7 +397,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                               size="sm"
                               disabled={annotations.busy}
                               onClick={() => onJumpToAnchor(annotation)}
-                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-10"
                             >
                               <CornerDownRight aria-hidden="true" className="size-3.5" />
                               Jump
@@ -410,7 +410,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                               size="sm"
                               disabled={annotations.busy}
                               onClick={() => startEdit(annotation)}
-                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-10"
                             >
                               <Pencil aria-hidden="true" className="size-3.5" />
                               Edit
@@ -423,7 +423,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                               size="sm"
                               disabled={annotations.busy}
                               onClick={() => void annotations.deleteAnnotation(annotation.publicId)}
-                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)] pointer-coarse:min-h-10"
                             >
                               <Trash2 aria-hidden="true" className="size-3.5" />
                               Delete

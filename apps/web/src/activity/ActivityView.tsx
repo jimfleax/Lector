@@ -127,6 +127,7 @@ interface DailyBucketsChartProps {
 function DailyBucketsChart({ buckets }: DailyBucketsChartProps) {
   const [isClient, setIsClient] = useState(false);
   const [metric, setMetric] = useState<ChartMetric>("minutes");
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   useEffect(() => {
     setIsClient(true);
@@ -139,6 +140,9 @@ function DailyBucketsChart({ buckets }: DailyBucketsChartProps) {
     pages: bucket.pagesRead,
     sessionCount: bucket.sessionCount,
   }));
+
+  const selectedDatum =
+    selectedDate !== null ? (data.find((datum) => datum.date === selectedDate) ?? null) : null;
 
   const maxVal = Math.max(
     1,
@@ -203,7 +207,19 @@ function DailyBucketsChart({ buckets }: DailyBucketsChartProps) {
                 cursor={{ fill: "var(--surface-hover)", opacity: 0.65, radius: 6 }}
                 content={<DailyActivityTooltip metric={metric} />}
               />
-              <Bar dataKey={metric} fill={fillColor} radius={[6, 6, 2, 2]} maxBarSize={36} />
+              <Bar
+                dataKey={metric}
+                fill={fillColor}
+                radius={[6, 6, 2, 2]}
+                maxBarSize={36}
+                cursor="pointer"
+                onClick={(_barData, index) => {
+                  const clicked = typeof index === "number" ? data[index] : undefined;
+                  if (clicked) {
+                    setSelectedDate((current) => (current === clicked.date ? null : clicked.date));
+                  }
+                }}
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -234,6 +250,43 @@ function DailyBucketsChart({ buckets }: DailyBucketsChartProps) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {selectedDatum !== null && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--background)] px-3.5 py-2.5 font-sans text-[0.8125rem] tabular-nums"
+        >
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[var(--muted-foreground)]">
+            <span className="font-medium text-[var(--foreground)]">{selectedDatum.date}</span>
+            <span>
+              {metric === "minutes"
+                ? `${selectedDatum.minutes} min`
+                : `${selectedDatum.pages} pages`}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {metric === "minutes"
+                ? `${selectedDatum.pages} pages`
+                : `${selectedDatum.minutes} min`}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {selectedDatum.sessionCount}{" "}
+              {selectedDatum.sessionCount === 1 ? "session" : "sessions"}
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setSelectedDate(null)}
+            className="h-7 px-2 text-[0.75rem] pointer-coarse:min-h-9"
+          >
+            Clear
+          </Button>
         </div>
       )}
     </div>

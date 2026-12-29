@@ -93,7 +93,7 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
                 href={safeAttributionUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[var(--ns-accent)] underline-offset-4 hover:underline"
+                className="inline-flex items-center gap-1 text-[var(--ns-accent)] underline-offset-4 hover:underline pointer-coarse:py-2"
               >
                 Source attribution
                 <ArrowUpRight className="size-3.5" aria-hidden="true" />
@@ -114,7 +114,7 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
             >
               <SelectTrigger
                 aria-label="Format"
-                className="h-8 w-[5.5rem] rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums"
+                className="h-8 w-auto min-w-[5.5rem] rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums pointer-coarse:min-h-10"
               >
                 <SelectValue />
               </SelectTrigger>

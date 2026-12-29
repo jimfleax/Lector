@@ -161,7 +161,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
                   data-color={color}
                   data-active={isActive ? "true" : undefined}
                   onClick={() => onHighlight(color)}
-                  className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 transition-[background-color,transform,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] disabled:pointer-events-none disabled:opacity-45 ${
+                  className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 transition-[background-color,transform,box-shadow] duration-150 pointer-coarse:min-h-9 pointer-coarse:min-w-9 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] disabled:pointer-events-none disabled:opacity-45 ${
                     isActive
                       ? "scale-105 bg-[var(--surface-hover)] ring-2 ring-[var(--ns-accent)]"
                       : `bg-transparent hover:scale-105 hover:bg-[var(--surface-hover)] hover:ring-2 ${swatch.ring}`
@@ -182,7 +182,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
               disabled={disabled}
               aria-label="Remove highlight"
               onClick={onDelete}
-              className="size-7 rounded-full text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+              className="size-7 rounded-full text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)] pointer-coarse:min-h-9 pointer-coarse:min-w-9"
             >
               <Trash2 aria-hidden="true" className="size-3.5" />
             </Button>
@@ -196,7 +196,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
             size="sm"
             disabled={disabled}
             onClick={onAddNote}
-            className="h-7 rounded-full px-2.5 text-[0.75rem]"
+            className="h-7 rounded-full px-2.5 text-[0.75rem] pointer-coarse:min-h-9"
           >
             <MessageSquarePlus aria-hidden="true" className="size-3.5" />
             Add Note
@@ -211,7 +211,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
           size="sm"
           disabled={disabled}
           onClick={onSaveWord}
-          className="h-7 rounded-full px-2.5 text-[0.75rem]"
+          className="h-7 rounded-full px-2.5 text-[0.75rem] pointer-coarse:min-h-9"
         >
           <BookmarkPlus aria-hidden="true" className="size-3.5" />
           Save Word
@@ -228,7 +228,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
               size="sm"
               disabled={aiBusy}
               onClick={onDefine}
-              className="h-7 rounded-full px-2.5 text-[0.75rem]"
+              className="h-7 rounded-full px-2.5 text-[0.75rem] pointer-coarse:min-h-9"
             >
               <BookOpenText aria-hidden="true" className="size-3.5" />
               Define
@@ -241,7 +241,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
               size="sm"
               disabled={aiBusy}
               onClick={onExplain}
-              className="h-7 rounded-full px-2.5 text-[0.75rem]"
+              className="h-7 rounded-full px-2.5 text-[0.75rem] pointer-coarse:min-h-9"
             >
               <Sparkles aria-hidden="true" className="size-3.5" />
               Explain
@@ -258,7 +258,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
               variant="ghost"
               size="icon"
               aria-label="More selection actions"
-              className="size-7 rounded-full text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              className="size-7 rounded-full text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-9 pointer-coarse:min-w-9"
             >
               <MoreHorizontal aria-hidden="true" className="size-3.5" />
             </Button>
@@ -300,7 +300,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
             disabled={disabled}
             aria-label="Dismiss selection"
             onClick={onDismiss}
-            className="size-7 rounded-full text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            className="size-7 rounded-full text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-9 pointer-coarse:min-w-9"
           >
             <X aria-hidden="true" className="size-3.5" />
             <span className="sr-only">Close</span>

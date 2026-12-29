@@ -182,7 +182,7 @@ export function ReadingVideoPanel({ className = "" }: ReadingVideoPanelProps) {
           type="button"
           aria-label={userPaused ? "Play background video" : "Pause background video"}
           onClick={() => setUserPaused((paused) => !paused)}
-          className="lector-video-control absolute right-4 bottom-4 z-10 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-sm"
+          className="touch-hit lector-video-control absolute right-4 bottom-4 z-10 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-sm"
         >
           {userPaused ? (
             <Play size={14} aria-hidden="true" />

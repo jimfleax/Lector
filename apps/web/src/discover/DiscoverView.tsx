@@ -241,7 +241,7 @@ export function DiscoverView(props: DiscoverViewProps) {
                               href={safeUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[var(--ns-accent)] underline-offset-4 hover:underline"
+                              className="inline-flex items-center gap-1 text-[var(--ns-accent)] underline-offset-4 hover:underline pointer-coarse:py-2"
                             >
                               View public-domain source
                               <ArrowUpRight className="size-3.5" aria-hidden="true" />
