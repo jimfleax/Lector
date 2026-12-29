@@ -477,6 +477,54 @@ describe("audit regression fixes", () => {
     expect(normalComment).toContain("<p>after</p>");
   });
 
+  it("strips CSS at-rules linearly without ReDoS on repeated '@-' or '@-{{' inputs", () => {
+    const startDash = performance.now();
+    expect(sanitizeCss("@-".repeat(20_000))).toBe("");
+    expect(performance.now() - startDash).toBeLessThan(200);
+
+    const startOpenBrace = performance.now();
+    expect(sanitizeCss(`${"@-{{".repeat(20_000)}; color: red;`)).toBe("color: red");
+    expect(performance.now() - startOpenBrace).toBeLessThan(200);
+
+    const startTrailingBrace = performance.now();
+    expect(sanitizeCss(`${"@-".repeat(20_000)}{`)).toBe("");
+    expect(performance.now() - startTrailingBrace).toBeLessThan(200);
+
+    expect(
+      sanitizeCss("@import url(https://evil.invalid/a.css); color: blue; font-size: 16px;"),
+    ).toBe("color: blue; font-size: 16px");
+    expect(sanitizeCss("@media screen { color: red; } font-size: 14px;")).toBe("font-size: 14px");
+    expect(sanitizeCss('color: green; @charset "utf-8"; font-weight: bold;')).toBe(
+      "color: green; font-weight: bold",
+    );
+    expect(sanitizeCss("color: red; @trailing")).toBe("color: red");
+    expect(sanitizeCss("@a { @b; color: red; font-size: 12px;")).toBe("font-size: 12px");
+  });
+
+  it("strips HTML doctypes linearly without ReDoS on repeated '<!doctype' inputs", () => {
+    const unclosed = "<!doctype".repeat(20_000);
+    const startUnclosed = performance.now();
+    const unclosedResult = sanitizeHtml(unclosed);
+    expect(performance.now() - startUnclosed).toBeLessThan(200);
+    expect(unclosedResult.sanitizerUsed).toBe("fallback");
+    expect(unclosedResult.html).toBe(unclosed);
+
+    const mixed = `<p>ok</p>${unclosed}`;
+    const startMixed = performance.now();
+    const mixedResult = sanitizeHtml(mixed);
+    expect(performance.now() - startMixed).toBeLessThan(200);
+    expect(mixedResult.sanitizerUsed).toBe("fallback");
+    expect(mixedResult.html).toContain("<p>ok</p>");
+
+    expect(sanitizeHtml("<!DOCTYPE html><p>Hello</p>").html).toBe("<p>Hello</p>");
+    expect(
+      sanitizeHtml('<!doctype html PUBLIC "-//W3C//DTD HTML 4.01//EN"><p>World</p>').html,
+    ).toBe("<p>World</p>");
+    expect(sanitizeHtml("<!doctype html><!DOCTYPE xml><p>Two</p>").html).toBe("<p>Two</p>");
+    // Ensures ASCII case-insensitive matching does not drift indices on length-changing Unicode (İ).
+    expect(sanitizeHtml("İ<!DoCtYpE html><p>Unicode</p>").html).toBe("İ<p>Unicode</p>");
+  });
+
   it("decodes HTML entities in a single pass without double-unescaping", () => {
     expect(extractPlainText("<p>&amp;lt;script&amp;gt;</p>")).toBe("&lt;script&gt;");
     expect(extractPlainText("<p>&amp;#60; &amp;#x3c; &amp;amp;</p>")).toBe("&#60; &#x3c; &amp;");
