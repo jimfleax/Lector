@@ -448,6 +448,47 @@ describe("audit regression fixes", () => {
     expect(text).toBe("Title\n\nFirst\nLine\n\nSecond");
   });
 
+  it("strips CSS and HTML comments linearly without ReDoS or re-formed openers", () => {
+    const cssRedos = `color: red; /*${"a/*".repeat(20_000)}`;
+    const cssStart = performance.now();
+    const cleanedCss = sanitizeCss(cssRedos);
+    expect(performance.now() - cssStart).toBeLessThan(200);
+    expect(cleanedCss).toBe("color: red");
+    expect(sanitizeCss("color: red; / /*x*/ * font-size: 16px;")).not.toContain("/*");
+    expect(sanitizeCss("/* drop */ color: blue; /* inner */ font-size: 14px;")).toBe(
+      "color: blue; font-size: 14px",
+    );
+
+    const htmlRedos = `<p>ok</p><!--${"<!--".repeat(20_000)}`;
+    const htmlStart = performance.now();
+    const cleanedHtml = sanitizeHtml(htmlRedos).html;
+    expect(performance.now() - htmlStart).toBeLessThan(200);
+    expect(cleanedHtml).toBe("<p>ok</p>");
+
+    const nestedComment = sanitizeHtml("<p>a</p><!<!--x-->--<p>b</p>").html;
+    expect(nestedComment).not.toContain("<!--");
+    expect(nestedComment).toContain("<p>a</p>");
+    expect(nestedComment).toContain("<p>b</p>");
+
+    const normalComment = sanitizeHtml("<p>before</p><!-- secret --><p>after</p>").html;
+    expect(normalComment).not.toContain("secret");
+    expect(normalComment).not.toContain("<!--");
+    expect(normalComment).toContain("<p>before</p>");
+    expect(normalComment).toContain("<p>after</p>");
+  });
+
+  it("decodes HTML entities in a single pass without double-unescaping", () => {
+    expect(extractPlainText("<p>&amp;lt;script&amp;gt;</p>")).toBe("&lt;script&gt;");
+    expect(extractPlainText("<p>&amp;#60; &amp;#x3c; &amp;amp;</p>")).toBe("&#60; &#x3c; &amp;");
+    expect(extractPlainText("<p>&lt;b&gt;&quot;hi&quot;&nbsp;&#39;yo&#39;&apos;!&apos;</p>")).toBe(
+      `<b>"hi" 'yo''!'`,
+    );
+    expect(extractPlainText("<p>&#60;&#x3E;&unknown;&constructor;</p>")).toBe(
+      "<>&unknown;&constructor;",
+    );
+    expect(extractPlainText("<p>&#0; &#x110000; &#xD800;</p>")).toBe("&#0; &#x110000; &#xD800;");
+  });
+
   it("snaps splitIntoChunks and sliceTxtWindow boundaries off UTF-16 low surrogates", () => {
     const text = "ab😀cd"; // '😀' is at indices 2 (high) and 3 (low)
     const chunks = splitIntoChunks(text, 3);
