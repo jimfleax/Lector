@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toBookReviewDto } from "./phase7-mappers.js";
 import type { ResolvedPhase7Deps } from "./runtime.js";
+import { setPrivateRevalidateHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -162,6 +163,7 @@ export function registerReviewRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
     return c.json(
       { data: review === null ? null : toBookReviewDto(review), meta: { requestId } },
       200,

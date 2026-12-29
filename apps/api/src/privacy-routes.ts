@@ -8,6 +8,7 @@ import {
 import type { Context, Next } from "hono";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import type { ResolvedPhase7Deps } from "./runtime.js";
+import { setNoStoreHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -146,6 +147,7 @@ export function registerPrivacyRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setNoStoreHeaders(c);
     return c.json({ data: privacy, meta: { requestId } }, 200);
   });
 

@@ -17,6 +17,7 @@ import {
 } from "@lector/contracts";
 import type { Context, Next } from "hono";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
+import { setNoStoreHeaders, setPrivateRevalidateHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -416,6 +417,7 @@ export function registerAiRoutes(
       clock: runtime.clock,
     });
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
 
     return c.json(
       {
@@ -465,6 +467,7 @@ export function registerAiRoutes(
       sessionCheck.active.actor,
     );
     const requestId = resolveRequestId(c);
+    setNoStoreHeaders(c);
 
     return c.json(
       {

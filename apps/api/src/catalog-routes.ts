@@ -36,6 +36,7 @@ import { CatalogOutboundError, verifyMagicBytesPrefix } from "./catalog/safe-out
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toBookDto } from "./mappers.js";
 import type { ResolvedCatalogDeps } from "./runtime.js";
+import { PUBLIC_CATALOG_CACHE, respondWithJsonEtag } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -127,6 +128,7 @@ const getCatalogSuggestionsRoute = createRoute({
       description: "Open Catalog suggestions (never calls live upstream providers)",
       content: { "application/json": { schema: CatalogSuggestionsEnvelopeSchema } },
     },
+    304: { description: "Not modified" },
     400: { description: "Invalid filter", content: errorContent },
     401: { description: "Authentication required", content: errorContent },
     415: { description: "Unsupported format", content: errorContent },
@@ -147,6 +149,7 @@ const getCatalogSearchRoute = createRoute({
       description: "Federated search results (supports partial provider degradation)",
       content: { "application/json": { schema: CatalogSearchEnvelopeSchema } },
     },
+    304: { description: "Not modified" },
     400: { description: "Invalid search query", content: errorContent },
     401: { description: "Authentication required", content: errorContent },
     415: { description: "Unsupported format", content: errorContent },
@@ -393,7 +396,8 @@ export function registerCatalogRoutes(
       },
     );
 
-    return c.json(
+    return respondWithJsonEtag(
+      c,
       {
         data: {
           items: result.items.map(toCatalogBookDto),
@@ -411,8 +415,8 @@ export function registerCatalogRoutes(
           nextCursor: result.nextCursor,
         },
       },
-      200,
-    );
+      PUBLIC_CATALOG_CACHE,
+    ) as never;
   });
 
   instance.openapi(getCatalogSearchRoute, async (c) => {
@@ -456,7 +460,8 @@ export function registerCatalogRoutes(
       },
     );
 
-    return c.json(
+    return respondWithJsonEtag(
+      c,
       {
         data: {
           items: result.items.map(toCatalogBookDto),
@@ -475,8 +480,8 @@ export function registerCatalogRoutes(
           nextCursor: result.nextCursor,
         },
       },
-      200,
-    );
+      PUBLIC_CATALOG_CACHE,
+    ) as never;
   });
 
   instance.openapi(getCatalogDownloadRoute, async (c) => {

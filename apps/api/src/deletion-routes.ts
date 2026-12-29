@@ -17,6 +17,7 @@ import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.
 import { toDeletionStatusDataDto, toStartDeletionResponseDataDto } from "./phase7-mappers.js";
 import { shouldUseSecureCookies } from "./runtime.js";
 import { getSessionCookieName, parseCookies } from "./security/index.js";
+import { setNoStoreHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -229,6 +230,7 @@ export function registerDeletionRoutes(
   });
 
   instance.openapi(getDeletionStatusRoute, async (c) => {
+    setNoStoreHeaders(c);
     const deps = await runtime.resolvePhase7Deps();
     if (deps === null) {
       return unconfiguredResponse(c, resolveRequestId);

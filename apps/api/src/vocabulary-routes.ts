@@ -20,6 +20,7 @@ import { z } from "zod";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toTombstoneDeleteDto, toVocabularyEntryDto } from "./phase3-mappers.js";
 import type { ResolvedPhase3Deps } from "./runtime.js";
+import { setPrivateRevalidateHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -240,6 +241,7 @@ export function registerVocabularyRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
     return c.json(
       {
         data: page.items.map(toVocabularyEntryDto),

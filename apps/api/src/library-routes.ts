@@ -49,6 +49,7 @@ import {
   toReadingProgressDto,
 } from "./mappers.js";
 import type { AppConfig, LazyRuntime, ResolvedAuthDeps, ResolvedLibraryDeps } from "./runtime.js";
+import { setPrivateRevalidateHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -601,6 +602,7 @@ export function registerLibraryRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
     return c.json(
       {
         data: page.items.map(toBookDto),
@@ -678,6 +680,7 @@ export function registerLibraryRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
     return c.json(
       {
         data: toBookDto(book),
@@ -774,6 +777,7 @@ export function registerLibraryRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
     return c.json(
       {
         data: prefs === null ? toDefaultBookPreferencesDto(book) : toBookPreferencesDto(prefs),
@@ -857,6 +861,7 @@ export function registerLibraryRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
     return c.json(
       {
         data: page.items.map(toCollectionDto),
@@ -1050,6 +1055,7 @@ export function registerLibraryRoutes(
     );
 
     const requestId = resolveRequestId(c);
+    setPrivateRevalidateHeaders(c);
     return c.json(
       {
         data:

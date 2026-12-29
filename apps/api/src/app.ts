@@ -38,6 +38,11 @@ import { registerReviewRoutes } from "./review-routes.js";
 import { registerSyncRoutes } from "./sync-routes.js";
 import { registerVocabularyRoutes } from "./vocabulary-routes.js";
 import {
+  PUBLIC_OPENAPI_CACHE,
+  respondWithJsonEtag,
+  setNoStoreHeaders,
+} from "./security/cache-headers.js";
+import {
   type CreateAppDeps,
   createLazyRuntime,
   isStrictProduction,
@@ -516,6 +521,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   });
 
   instance.openapi(healthLiveRoute, (c) => {
+    setNoStoreHeaders(c);
     const requestId = resolveRequestId(c);
     return c.json(
       {
@@ -532,6 +538,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   });
 
   instance.openapi(healthReadyRoute, async (c) => {
+    setNoStoreHeaders(c);
     const requestId = resolveRequestId(c);
     const config = runtime.getConfig();
     const dbStatus = await runtime.checkDatabaseHealth(DB_PING_TIMEOUT_MS);
@@ -584,6 +591,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   });
 
   instance.openapi(healthAliasRoute, (c) => {
+    setNoStoreHeaders(c);
     const requestId = resolveRequestId(c);
     return c.json(
       {
@@ -733,6 +741,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   });
 
   instance.openapi(authSessionRoute, async (c) => {
+    setNoStoreHeaders(c);
     const authDeps = await runtime.resolveAuthDeps();
     if (authDeps === null) {
       return errorResponse(
@@ -897,6 +906,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   });
 
   instance.openapi(getMeRoute, async (c) => {
+    setNoStoreHeaders(c);
     const sessionCheck = await requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;
@@ -986,7 +996,10 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   registerDeletionRoutes(instance, routeHelpers);
   registerPrivacyRoutes(instance, routeHelpers);
 
-  instance.doc("/api/v1/openapi.json", OPENAPI_DOCUMENT_CONFIG);
+  instance.get("/api/v1/openapi.json", (c) => {
+    const doc = instance.getOpenAPI31Document(OPENAPI_DOCUMENT_CONFIG);
+    return respondWithJsonEtag(c, doc, PUBLIC_OPENAPI_CACHE);
+  });
 
   return instance;
 }
