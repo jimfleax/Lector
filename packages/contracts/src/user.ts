@@ -77,6 +77,7 @@ export const UserPreferencesSchema = z
     offlineRetentionDays: OfflineRetentionDaysSchema.optional(),
     progressMetric: ProgressDisplayMetricSchema.optional(),
     readingSpeedWpm: ReadingSpeedWpmSchema.optional(),
+    driveAutoUpload: z.boolean().optional(),
   })
   .strict();
 

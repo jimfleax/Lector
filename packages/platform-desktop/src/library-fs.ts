@@ -8,6 +8,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   unlinkSync,
@@ -47,6 +48,27 @@ export interface ImportBookOptions {
   now?: Date;
   title?: string;
   author?: string;
+}
+
+export interface ImportBookBytesInput {
+  originalFilename: string;
+  bytes: Uint8Array;
+  title?: string;
+  author?: string;
+}
+
+export interface DesktopFormatStorageBucket {
+  count: number;
+  bytes: number;
+}
+
+export interface DesktopLibraryInfo {
+  libraryDir: string;
+  userDataDir: string;
+  bookCount: number;
+  totalBytes: number;
+  userDataBytes: number;
+  byFormat: Record<DesktopBookFormat, DesktopFormatStorageBucket>;
 }
 
 export const DEFAULT_MAX_BOOK_BYTES = 50 * 1024 * 1024;
@@ -211,37 +233,38 @@ function findDuplicateBook(
   return null;
 }
 
-export function importBookFromPath(
-  libraryDir: string,
-  sourcePath: string,
-  options: ImportBookOptions = {},
-): DesktopLibraryBook {
-  if (typeof libraryDir !== "string" || libraryDir.trim().length === 0) {
-    throw new Error("libraryDir must be a non-empty string");
+function assertSafeOriginalFilename(filename: string): string {
+  if (typeof filename !== "string" || filename.length === 0 || filename.length > 255) {
+    throw new Error("Invalid originalFilename: expected 1..255 character string");
   }
-  if (typeof sourcePath !== "string" || sourcePath.trim().length === 0) {
-    throw new Error("sourcePath must be a non-empty string");
+  assertNoNullBytes(filename, "originalFilename");
+  if (filename.includes("/") || filename.includes("\\")) {
+    throw new Error("Invalid originalFilename: path separators are not allowed");
   }
-  assertNoNullBytes(libraryDir, "libraryDir");
-  assertNoNullBytes(sourcePath, "sourcePath");
+  if (filename === "." || filename === "..") {
+    throw new Error("Invalid originalFilename: relative directory segments are not allowed");
+  }
+  return filename;
+}
 
+function writeBookBytesAtomically(
+  libraryDir: string,
+  bytes: Uint8Array,
+  originalFilename: string,
+  format: DesktopBookFormat,
+  options: ImportBookOptions,
+): DesktopLibraryBook {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BOOK_BYTES;
   if (!Number.isInteger(maxBytes) || maxBytes < 0) {
     throw new Error("maxBytes must be a non-negative integer");
   }
-
-  const ext = extname(sourcePath).toLowerCase();
-  if (!ALLOWED_BOOK_EXTENSIONS.includes(ext as (typeof ALLOWED_BOOK_EXTENSIONS)[number])) {
-    throw new Error(
-      `Unsupported file extension "${ext || "(none)"}". Allowed: ${ALLOWED_BOOK_EXTENSIONS.join(", ")}`,
-    );
+  if (bytes.byteLength > maxBytes) {
+    throw new Error(`File size ${bytes.byteLength} exceeds maxBytes limit of ${maxBytes}`);
   }
-  const format = ext.slice(1) as DesktopBookFormat;
 
   const bookId = options.bookId ?? randomUUID();
   assertValidBookId(bookId);
 
-  const bytes = readRegularFileNoFollow(sourcePath, maxBytes);
   const expectedHash = sha256Hex(bytes);
 
   const manifest = readManifest(libraryDir);
@@ -275,7 +298,7 @@ export function importBookFromPath(
 
   const entry: DesktopLibraryBook = {
     bookId,
-    originalFilename: sanitizeOriginalFilename(sourcePath, format),
+    originalFilename,
     format,
     sizeBytes: bytes.byteLength,
     sha256: expectedHash,
@@ -289,6 +312,131 @@ export function importBookFromPath(
   writeManifest(libraryDir, nextBooks);
 
   return entry;
+}
+
+export function importBookFromPath(
+  libraryDir: string,
+  sourcePath: string,
+  options: ImportBookOptions = {},
+): DesktopLibraryBook {
+  if (typeof libraryDir !== "string" || libraryDir.trim().length === 0) {
+    throw new Error("libraryDir must be a non-empty string");
+  }
+  if (typeof sourcePath !== "string" || sourcePath.trim().length === 0) {
+    throw new Error("sourcePath must be a non-empty string");
+  }
+  assertNoNullBytes(libraryDir, "libraryDir");
+  assertNoNullBytes(sourcePath, "sourcePath");
+
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BOOK_BYTES;
+  if (!Number.isInteger(maxBytes) || maxBytes < 0) {
+    throw new Error("maxBytes must be a non-negative integer");
+  }
+
+  const ext = extname(sourcePath).toLowerCase();
+  if (!ALLOWED_BOOK_EXTENSIONS.includes(ext as (typeof ALLOWED_BOOK_EXTENSIONS)[number])) {
+    throw new Error(
+      `Unsupported file extension "${ext || "(none)"}". Allowed: ${ALLOWED_BOOK_EXTENSIONS.join(", ")}`,
+    );
+  }
+  const format = ext.slice(1) as DesktopBookFormat;
+
+  const bytes = readRegularFileNoFollow(sourcePath, maxBytes);
+  return writeBookBytesAtomically(
+    libraryDir,
+    bytes,
+    sanitizeOriginalFilename(sourcePath, format),
+    format,
+    options,
+  );
+}
+
+export function importBookFromBytes(
+  libraryDir: string,
+  input: ImportBookBytesInput,
+  options: ImportBookOptions = {},
+): DesktopLibraryBook {
+  if (typeof libraryDir !== "string" || libraryDir.trim().length === 0) {
+    throw new Error("libraryDir must be a non-empty string");
+  }
+  assertNoNullBytes(libraryDir, "libraryDir");
+
+  const safeFilename = assertSafeOriginalFilename(input.originalFilename);
+  const ext = extname(safeFilename).toLowerCase();
+  if (!ALLOWED_BOOK_EXTENSIONS.includes(ext as (typeof ALLOWED_BOOK_EXTENSIONS)[number])) {
+    throw new Error(
+      `Unsupported file extension "${ext || "(none)"}". Allowed: ${ALLOWED_BOOK_EXTENSIONS.join(", ")}`,
+    );
+  }
+  const format = ext.slice(1) as DesktopBookFormat;
+
+  return writeBookBytesAtomically(libraryDir, input.bytes, safeFilename, format, {
+    ...options,
+    ...(input.title !== undefined ? { title: input.title } : {}),
+    ...(input.author !== undefined ? { author: input.author } : {}),
+  });
+}
+
+export function getDirectorySizeBytes(dirPath: string): number {
+  if (typeof dirPath !== "string" || dirPath.length === 0 || dirPath.includes("\0")) {
+    return 0;
+  }
+  let total = 0;
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = readdirSync(dirPath, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) {
+      continue;
+    }
+    const fullPath = join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      total += getDirectorySizeBytes(fullPath);
+      continue;
+    }
+    if (entry.isFile()) {
+      try {
+        const stat = lstatSync(fullPath);
+        if (!stat.isSymbolicLink() && stat.isFile()) {
+          total += stat.size;
+        }
+      } catch {
+        // Ignore entries deleted or unreadable mid-walk.
+      }
+    }
+  }
+  return total;
+}
+
+export function getLibraryInfo(libraryDir: string, userDataDir?: string): DesktopLibraryInfo {
+  const books = listLibraryBooks(libraryDir);
+  const byFormat: Record<DesktopBookFormat, DesktopFormatStorageBucket> = {
+    txt: { count: 0, bytes: 0 },
+    epub: { count: 0, bytes: 0 },
+    pdf: { count: 0, bytes: 0 },
+    html: { count: 0, bytes: 0 },
+  };
+  let totalBytes = 0;
+  for (const book of books) {
+    totalBytes += book.sizeBytes;
+    if (ALLOWED_FORMATS.has(book.format)) {
+      byFormat[book.format].count += 1;
+      byFormat[book.format].bytes += book.sizeBytes;
+    }
+  }
+  const effectiveUserDataDir = userDataDir ?? libraryDir;
+  return {
+    libraryDir,
+    userDataDir: effectiveUserDataDir,
+    bookCount: books.length,
+    totalBytes,
+    userDataBytes: getDirectorySizeBytes(effectiveUserDataDir),
+    byFormat,
+  };
 }
 
 export function listLibraryBooks(libraryDir: string): DesktopLibraryBook[] {
