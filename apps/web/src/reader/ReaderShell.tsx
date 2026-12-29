@@ -18,12 +18,22 @@ import {
   normalizeViewportRect,
 } from "@lector/reader-core";
 import {
+  Bookmark,
+  BookmarkPlus,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Compass,
+  Copy,
+  Highlighter,
   Keyboard,
+  Languages,
+  List,
+  Maximize2,
+  MessageSquarePlus,
   Minimize2,
   MoreHorizontal,
+  Sparkles,
   Star,
   Type,
 } from "lucide-react";
@@ -31,6 +41,7 @@ import { motion } from "motion/react";
 import {
   type ChangeEvent,
   type FormEvent,
+  type MouseEvent as ReactMouseEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -49,6 +60,7 @@ import {
 import type { AiDraftRequest, RequestAiOptions, UseAiResult } from "../ai/useAi.js";
 import { AnnotationPanel } from "../annotations/AnnotationPanel.js";
 import {
+  HIGHLIGHT_COLOR_STYLES,
   type SelectableHighlightColor,
   SelectionPopover,
   computeFloatingStripPosition,
@@ -56,6 +68,12 @@ import {
 import type { AnnotationsApiClient } from "../annotations/api.js";
 import { type UseAnnotationsResult, useAnnotations } from "../annotations/useAnnotations.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -140,6 +158,14 @@ const NOOP_VOCABULARY_API: VocabularyApiClient = {
 
 const MIN_FONT_SIZE = 10;
 const MAX_FONT_SIZE = 40;
+
+const HIGHLIGHT_MENU_COLORS: readonly SelectableHighlightColor[] = [
+  "yellow",
+  "green",
+  "blue",
+  "pink",
+  "purple",
+];
 
 interface NoteDraft {
   readonly location: AnnotationRecord["location"];
@@ -447,6 +473,7 @@ export function ReaderShell(props: ReaderShellProps) {
   } = props;
 
   const readerRootRef = useRef<HTMLElement | null>(null);
+  const { openContextMenu, openContextMenuAt } = useContextMenu();
   const prefs = useReaderPreferences();
   const fullscreen = useFullscreen(readerRootRef);
   const themeVars = useMemo(
@@ -1806,6 +1833,355 @@ export function ReaderShell(props: ReaderShellProps) {
     };
   }, [stripRect]);
 
+  const selectionMenuActionsRef = useRef({
+    handleHighlight,
+    handleStartNote,
+    handleStartSaveWord,
+  });
+  selectionMenuActionsRef.current = {
+    handleHighlight,
+    handleStartNote,
+    handleStartSaveWord,
+  };
+
+  const buildReaderCanvasMenuItems = useCallback(
+    (selectedText: string | null): ContextMenuItemDef[] => {
+      const trimmed = selectedText?.trim() ?? "";
+      const items: ContextMenuItemDef[] = [];
+
+      if (trimmed !== "") {
+        if (annotationsEnabled && (controller.selection !== null || isEditingHighlight)) {
+          items.push({
+            kind: "submenu",
+            id: "reader-highlight-submenu",
+            label: "Highlight",
+            icon: <Highlighter className="size-4" strokeWidth={1.9} />,
+            items: HIGHLIGHT_MENU_COLORS.map((color) => ({
+              kind: "action" as const,
+              id: `reader-highlight-${color}`,
+              label: color.charAt(0).toUpperCase() + color.slice(1),
+              icon: (
+                <span
+                  aria-hidden="true"
+                  className={`size-2.5 rounded-full ${HIGHLIGHT_COLOR_STYLES[color].dot}`}
+                />
+              ),
+              checked: isEditingHighlight && activeHighlightColor === color,
+              onSelect: () => selectionMenuActionsRef.current.handleHighlight(color),
+            })),
+          });
+          items.push({
+            kind: "action",
+            id: "reader-add-note",
+            label: "Add note",
+            icon: <MessageSquarePlus className="size-4" strokeWidth={1.9} />,
+            onSelect: () => selectionMenuActionsRef.current.handleStartNote(),
+          });
+        }
+        if (
+          vocabularyEnabled &&
+          (controller.selection !== null || Boolean(activeHighlight?.selectedText))
+        ) {
+          items.push({
+            kind: "action",
+            id: "reader-save-word",
+            label: "Save word",
+            icon: <BookmarkPlus className="size-4" strokeWidth={1.9} />,
+            onSelect: () => selectionMenuActionsRef.current.handleStartSaveWord(),
+          });
+        }
+        if (hasAiIntegration) {
+          items.push(
+            {
+              kind: "action",
+              id: "reader-ai-define",
+              label: "Define",
+              icon: <BookOpen className="size-4" strokeWidth={1.9} />,
+              onSelect: () =>
+                dispatchAiRequest("define", trimmed, activeSelectionPrefix, activeSelectionSuffix, {
+                  allowRememberedConsent: true,
+                }),
+            },
+            {
+              kind: "action",
+              id: "reader-ai-explain",
+              label: "Explain",
+              icon: <Sparkles className="size-4" strokeWidth={1.9} />,
+              onSelect: () =>
+                dispatchAiRequest(
+                  "explain",
+                  trimmed,
+                  activeSelectionPrefix,
+                  activeSelectionSuffix,
+                  { allowRememberedConsent: true },
+                ),
+            },
+            {
+              kind: "action",
+              id: "reader-ai-translate",
+              label: "Translate",
+              icon: <Languages className="size-4" strokeWidth={1.9} />,
+              onSelect: () =>
+                dispatchAiRequest(
+                  "translate",
+                  trimmed,
+                  activeSelectionPrefix,
+                  activeSelectionSuffix,
+                  { allowRememberedConsent: true },
+                ),
+            },
+            {
+              kind: "action",
+              id: "reader-ai-summarize",
+              label: "Summarize",
+              icon: <Sparkles className="size-4" strokeWidth={1.9} />,
+              onSelect: () =>
+                dispatchAiRequest(
+                  "summarize",
+                  trimmed,
+                  activeSelectionPrefix,
+                  activeSelectionSuffix,
+                  { allowRememberedConsent: true },
+                ),
+            },
+          );
+        }
+        items.push({
+          kind: "action",
+          id: "copy-selection",
+          label: "Copy",
+          icon: <Copy className="size-4" strokeWidth={1.9} />,
+          shortcut: "Ctrl+C",
+          onSelect: () => {
+            cancelPendingAutoLookup();
+            void copyTextToClipboard(trimmed);
+          },
+        });
+        items.push({ kind: "separator", id: "reader-selection-sep" });
+      }
+
+      if (annotationsEnabled) {
+        items.push({
+          kind: "action",
+          id: "reader-bookmark-location",
+          label: "Bookmark location",
+          icon: <Bookmark className="size-4" strokeWidth={1.9} />,
+          onSelect: handleBookmark,
+        });
+      }
+      if (controller.metricsIndex) {
+        items.push({
+          kind: "action",
+          id: "reader-jump-location",
+          label: book.format === "pdf" ? "Go to page…" : "Jump to location…",
+          icon: <Compass className="size-4" strokeWidth={1.9} />,
+          onSelect: () => setJumpDialogOpen(true),
+        });
+      }
+      items.push({
+        kind: "action",
+        id: "reader-toggle-mode",
+        label: prefs.readerMode ? "Exit Reader Mode" : "Reader Mode",
+        icon: <Minimize2 className="size-4" strokeWidth={1.9} />,
+        checked: prefs.readerMode,
+        onSelect: prefs.toggleReaderMode,
+      });
+      if (fullscreen.isSupported) {
+        items.push({
+          kind: "action",
+          id: "reader-toggle-fullscreen",
+          label: fullscreen.isFullscreen ? "Exit Fullscreen" : "Fullscreen",
+          icon: <Maximize2 className="size-4" strokeWidth={1.9} />,
+          checked: fullscreen.isFullscreen,
+          onSelect: () => {
+            void fullscreen.toggleFullscreen();
+          },
+        });
+      }
+      if (hasToc) {
+        items.push({
+          kind: "action",
+          id: "reader-toggle-toc",
+          label: "Table of contents",
+          icon: <List className="size-4" strokeWidth={1.9} />,
+          checked: tocOpen,
+          onSelect: handleToggleToc,
+        });
+      }
+      if (annotationsEnabled) {
+        items.push({
+          kind: "action",
+          id: "reader-toggle-annotations",
+          label: "Annotations",
+          icon: <Highlighter className="size-4" strokeWidth={1.9} />,
+          checked: showAnnotations,
+          onSelect: handleToggleAnnotations,
+        });
+      }
+      items.push({
+        kind: "action",
+        id: "reader-shortcuts",
+        label: "Shortcuts",
+        icon: <Keyboard className="size-4" strokeWidth={1.9} />,
+        onSelect: () => setShortcutsOpen(true),
+      });
+
+      return items;
+    },
+    [
+      activeHighlight?.selectedText,
+      activeHighlightColor,
+      activeSelectionPrefix,
+      activeSelectionSuffix,
+      annotationsEnabled,
+      book.format,
+      cancelPendingAutoLookup,
+      controller.metricsIndex,
+      controller.selection,
+      dispatchAiRequest,
+      fullscreen,
+      handleBookmark,
+      handleToggleAnnotations,
+      handleToggleToc,
+      hasAiIntegration,
+      hasToc,
+      isEditingHighlight,
+      prefs.readerMode,
+      prefs.toggleReaderMode,
+      showAnnotations,
+      tocOpen,
+      vocabularyEnabled,
+    ],
+  );
+
+  const buildReaderCanvasMenuItemsRef = useRef(buildReaderCanvasMenuItems);
+  buildReaderCanvasMenuItemsRef.current = buildReaderCanvasMenuItems;
+  const activeSelectionTextRef = useRef<string | null>(stripText);
+  activeSelectionTextRef.current = stripText;
+
+  const handleSurfaceContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (shouldAllowNativeContextMenu(event.target)) {
+        return;
+      }
+      const hostSelection =
+        typeof window !== "undefined" ? (window.getSelection?.()?.toString().trim() ?? "") : "";
+      const selectedText = hostSelection || activeSelectionTextRef.current;
+      const items = buildReaderCanvasMenuItems(selectedText);
+      openContextMenu(event, { items, label: "Reader" });
+    },
+    [buildReaderCanvasMenuItems, openContextMenu],
+  );
+
+  // Bridge <foliate-view> EPUB shadow-DOM iframe contextmenu events to the host context menu.
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const host = surfaceRef.current ?? document.getElementById("lector-book-content");
+    if (!host) {
+      return;
+    }
+    const cleanups = new Map<HTMLIFrameElement, () => void>();
+    const observedRoots = new WeakSet<ParentNode>();
+    const observers: MutationObserver[] = [];
+
+    const attachToIframe = (iframe: HTMLIFrameElement) => {
+      if (cleanups.has(iframe)) {
+        return;
+      }
+      const bindDoc = () => {
+        let doc: Document | null = null;
+        try {
+          doc = iframe.contentDocument;
+        } catch {
+          return;
+        }
+        if (!doc) {
+          return;
+        }
+        const onContextMenu = (event: MouseEvent) => {
+          if (shouldAllowNativeContextMenu(event.target)) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          let iframeSelected = "";
+          try {
+            iframeSelected = doc?.getSelection?.()?.toString().trim() ?? "";
+          } catch {
+            iframeSelected = "";
+          }
+          const rect = iframe.getBoundingClientRect();
+          const x = rect.left + event.clientX;
+          const y = rect.top + event.clientY;
+          const selectedText = iframeSelected || activeSelectionTextRef.current;
+          const items = buildReaderCanvasMenuItemsRef.current(selectedText);
+          openContextMenuAt({ x, y }, { items, label: "Reader" });
+        };
+        doc.addEventListener("contextmenu", onContextMenu);
+        cleanups.set(iframe, () => {
+          try {
+            doc?.removeEventListener("contextmenu", onContextMenu);
+          } catch {
+            // Ignore detached or opaque-origin iframe errors.
+          }
+        });
+      };
+
+      const onLoad = () => {
+        const prev = cleanups.get(iframe);
+        prev?.();
+        cleanups.delete(iframe);
+        bindDoc();
+      };
+      iframe.addEventListener("load", onLoad);
+      bindDoc();
+      const prevCleanup = cleanups.get(iframe);
+      cleanups.set(iframe, () => {
+        iframe.removeEventListener("load", onLoad);
+        prevCleanup?.();
+      });
+    };
+
+    const scan = (root: ParentNode) => {
+      if (!observedRoots.has(root) && typeof MutationObserver !== "undefined") {
+        observedRoots.add(root);
+        const observer = new MutationObserver(() => {
+          scan(root);
+        });
+        observer.observe(root, { childList: true, subtree: true });
+        observers.push(observer);
+      }
+      const iframes = root.querySelectorAll?.("iframe") ?? [];
+      for (let i = 0; i < iframes.length; i += 1) {
+        const iframe = iframes[i] as HTMLIFrameElement | undefined;
+        if (iframe) {
+          attachToIframe(iframe);
+        }
+      }
+      const elements = root.querySelectorAll?.("*") ?? [];
+      for (let i = 0; i < elements.length; i += 1) {
+        const shadow = (elements[i] as { shadowRoot?: ShadowRoot | null } | undefined)?.shadowRoot;
+        if (shadow) {
+          scan(shadow);
+        }
+      }
+    };
+
+    scan(host);
+
+    return () => {
+      for (const observer of observers) {
+        observer.disconnect();
+      }
+      for (const cleanup of cleanups.values()) {
+        cleanup();
+      }
+      cleanups.clear();
+    };
+  }, [openContextMenuAt]);
+
   const showSidebarPanel =
     (hasAiIntegration || annotationsEnabled || onSaveReview !== undefined) && sidebarOpen;
 
@@ -2295,12 +2671,15 @@ export function ReaderShell(props: ReaderShellProps) {
           )}
 
           {/* Keep embedded EPUB/PDF surface isolated from Tailwind resets */}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu handler for reader surface */}
           <div
             ref={handleSurfaceRef}
             id="lector-book-content"
             data-testid="reader-surface"
+            data-selectable="true"
             hidden={controller.missingFile}
-            className="touch-pan-y"
+            onContextMenu={handleSurfaceContextMenu}
+            className="select-text touch-pan-y"
             style={{
               flex: 1,
               minHeight: 0,

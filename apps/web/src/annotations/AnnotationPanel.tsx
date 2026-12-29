@@ -1,8 +1,14 @@
 import type { AnnotationRecord } from "@lector/contracts";
-import { AlertTriangle, CornerDownRight, Pencil, RefreshCw, Trash2 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { AlertTriangle, Copy, CornerDownRight, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { type FormEvent, type MouseEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
@@ -44,8 +50,94 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
     onRepairAnchor,
   } = props;
 
+  const { openContextMenu } = useContextMenu();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
+
+  const handleAnnotationContextMenu = (
+    event: MouseEvent<HTMLLIElement>,
+    annotation: AnnotationRecord,
+    isUnresolved: boolean,
+    isDeleted: boolean,
+  ) => {
+    if (shouldAllowNativeContextMenu(event.target)) {
+      return;
+    }
+    const items: ContextMenuItemDef[] = [];
+    if (onJumpToAnchor !== undefined) {
+      items.push({
+        kind: "action",
+        id: `ann-jump-${annotation.publicId}`,
+        label: "Jump to anchor",
+        icon: <CornerDownRight className="size-4" strokeWidth={1.9} />,
+        disabled: busy,
+        onSelect: () => onJumpToAnchor(annotation),
+      });
+    }
+    if (onUpdateNote !== undefined && !isDeleted) {
+      items.push({
+        kind: "action",
+        id: `ann-edit-${annotation.publicId}`,
+        label: "Edit note",
+        icon: <Pencil className="size-4" strokeWidth={1.9} />,
+        disabled: busy,
+        onSelect: () => startEdit(annotation),
+      });
+    }
+    if (annotation.selectedText !== undefined && annotation.selectedText !== "") {
+      const quote = annotation.selectedText;
+      items.push({
+        kind: "action",
+        id: `ann-copy-quote-${annotation.publicId}`,
+        label: "Copy quote",
+        icon: <Copy className="size-4" strokeWidth={1.9} />,
+        onSelect: () => {
+          void copyTextToClipboard(quote);
+        },
+      });
+    }
+    if (annotation.note !== undefined && annotation.note !== "") {
+      const note = annotation.note;
+      items.push({
+        kind: "action",
+        id: `ann-copy-note-${annotation.publicId}`,
+        label: "Copy note",
+        icon: <Copy className="size-4" strokeWidth={1.9} />,
+        onSelect: () => {
+          void copyTextToClipboard(note);
+        },
+      });
+    }
+    if (isUnresolved && onRepairAnchor !== undefined) {
+      items.push({
+        kind: "action",
+        id: `ann-repair-${annotation.publicId}`,
+        label: "Repair anchor",
+        icon: <AlertTriangle className="size-4" strokeWidth={1.9} />,
+        disabled: busy,
+        onSelect: () => onRepairAnchor(annotation),
+      });
+    }
+    if (onDelete !== undefined && !isDeleted) {
+      if (items.length > 0) {
+        items.push({ kind: "separator", id: `ann-sep-${annotation.publicId}` });
+      }
+      items.push({
+        kind: "action",
+        id: `ann-delete-${annotation.publicId}`,
+        label: "Delete",
+        icon: <Trash2 className="size-4" strokeWidth={1.9} />,
+        destructive: true,
+        disabled: busy,
+        onSelect: () => {
+          void onDelete(annotation.publicId);
+        },
+      });
+    }
+    if (items.length > 0) {
+      openContextMenu(event, { items, label: "Annotation actions" });
+    }
+  };
 
   const startEdit = (annotation: AnnotationRecord) => {
     setEditingId(annotation.publicId);
@@ -142,6 +234,9 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
             return (
               <li
                 key={annotation.publicId}
+                onContextMenu={(event) =>
+                  handleAnnotationContextMenu(event, annotation, isUnresolved, isDeleted)
+                }
                 className="flex flex-col gap-2.5 rounded-[16px] bg-[var(--surface-soft)] p-4 transition-colors duration-150 hover:bg-[var(--surface-hover)]"
               >
                 <div className="flex flex-wrap items-center gap-2 font-sans text-[0.75rem] tabular-nums">
@@ -181,7 +276,8 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
 
                 {annotation.selectedText !== undefined && annotation.selectedText !== "" && (
                   <blockquote
-                    className={`m-0 border-l-2 pl-3 font-[family-name:var(--font-serif)] text-[1.0625rem] leading-[1.55] text-[var(--foreground)] ${
+                    data-selectable="true"
+                    className={`m-0 select-text border-l-2 pl-3 font-[family-name:var(--font-serif)] text-[1.0625rem] leading-[1.55] text-[var(--foreground)] ${
                       colorStyle?.quoteBorder ?? "border-l-[var(--border)]"
                     }`}
                   >
@@ -226,7 +322,10 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
                 ) : (
                   annotation.note !== undefined &&
                   annotation.note !== "" && (
-                    <p className="m-0 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
+                    <p
+                      data-selectable="true"
+                      className="m-0 select-text font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
+                    >
                       {annotation.note}
                     </p>
                   )

@@ -1,16 +1,23 @@
 import type { AnnotationRecord, AnnotationType } from "@lector/contracts";
 import {
   AlertTriangle,
+  Copy,
   CornerDownRight,
   Highlighter,
   Pencil,
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type MouseEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Checkbox } from "../components/ui/checkbox.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import { Input } from "../components/ui/input.js";
 import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
 import {
@@ -41,8 +48,94 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
   const { annotations, books, onJumpToAnchor, onRepairAnchor } = props;
   const { filters } = annotations;
 
+  const { openContextMenu } = useContextMenu();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
+
+  const handleAnnotationContextMenu = (
+    event: MouseEvent<HTMLLIElement>,
+    annotation: AnnotationRecord,
+    isUnresolved: boolean,
+    isDeleted: boolean,
+  ) => {
+    if (shouldAllowNativeContextMenu(event.target)) {
+      return;
+    }
+    const items: ContextMenuItemDef[] = [];
+    if (onJumpToAnchor !== undefined) {
+      items.push({
+        kind: "action",
+        id: `review-ann-jump-${annotation.publicId}`,
+        label: "Jump to anchor",
+        icon: <CornerDownRight className="size-4" strokeWidth={1.9} />,
+        disabled: annotations.busy,
+        onSelect: () => onJumpToAnchor(annotation),
+      });
+    }
+    if (!isDeleted) {
+      items.push({
+        kind: "action",
+        id: `review-ann-edit-${annotation.publicId}`,
+        label: "Edit note",
+        icon: <Pencil className="size-4" strokeWidth={1.9} />,
+        disabled: annotations.busy,
+        onSelect: () => startEdit(annotation),
+      });
+    }
+    if (annotation.selectedText !== undefined && annotation.selectedText !== "") {
+      const quote = annotation.selectedText;
+      items.push({
+        kind: "action",
+        id: `review-ann-copy-quote-${annotation.publicId}`,
+        label: "Copy quote",
+        icon: <Copy className="size-4" strokeWidth={1.9} />,
+        onSelect: () => {
+          void copyTextToClipboard(quote);
+        },
+      });
+    }
+    if (annotation.note !== undefined && annotation.note !== "") {
+      const note = annotation.note;
+      items.push({
+        kind: "action",
+        id: `review-ann-copy-note-${annotation.publicId}`,
+        label: "Copy note",
+        icon: <Copy className="size-4" strokeWidth={1.9} />,
+        onSelect: () => {
+          void copyTextToClipboard(note);
+        },
+      });
+    }
+    if (isUnresolved && onRepairAnchor !== undefined) {
+      items.push({
+        kind: "action",
+        id: `review-ann-repair-${annotation.publicId}`,
+        label: "Repair anchor",
+        icon: <AlertTriangle className="size-4" strokeWidth={1.9} />,
+        disabled: annotations.busy,
+        onSelect: () => onRepairAnchor(annotation),
+      });
+    }
+    if (!isDeleted) {
+      if (items.length > 0) {
+        items.push({ kind: "separator", id: `review-ann-sep-${annotation.publicId}` });
+      }
+      items.push({
+        kind: "action",
+        id: `review-ann-delete-${annotation.publicId}`,
+        label: "Delete",
+        icon: <Trash2 className="size-4" strokeWidth={1.9} />,
+        destructive: true,
+        disabled: annotations.busy,
+        onSelect: () => {
+          void annotations.deleteAnnotation(annotation.publicId);
+        },
+      });
+    }
+    if (items.length > 0) {
+      openContextMenu(event, { items, label: "Annotation actions" });
+    }
+  };
 
   const bookTitleById = new Map((books ?? []).map((book) => [book.publicId, book.title]));
 
@@ -291,7 +384,13 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                     : undefined;
 
                 return (
-                  <li key={annotation.publicId} className="h-full">
+                  <li
+                    key={annotation.publicId}
+                    className="h-full"
+                    onContextMenu={(event) =>
+                      handleAnnotationContextMenu(event, annotation, isUnresolved, isDeleted)
+                    }
+                  >
                     <StaggerItem className="flex h-full flex-col gap-3 rounded-[20px] bg-[var(--surface-soft)] p-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:p-6">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         <strong className="font-[family-name:var(--font-serif)] text-[1.1875rem] font-medium leading-snug text-[var(--foreground)]">
@@ -335,7 +434,8 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
 
                       {annotation.selectedText !== undefined && annotation.selectedText !== "" && (
                         <blockquote
-                          className={`m-0 border-l-2 pl-4 font-[family-name:var(--font-serif)] text-[1.125rem] leading-[1.6] text-[var(--foreground)] ${
+                          data-selectable="true"
+                          className={`m-0 select-text border-l-2 pl-4 font-[family-name:var(--font-serif)] text-[1.125rem] leading-[1.6] text-[var(--foreground)] ${
                             colorStyle?.quoteBorder ?? "border-l-[var(--border)]"
                           }`}
                         >
@@ -380,7 +480,10 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                       ) : (
                         annotation.note !== undefined &&
                         annotation.note !== "" && (
-                          <p className="m-0 font-sans text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]">
+                          <p
+                            data-selectable="true"
+                            className="m-0 select-text font-sans text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]"
+                          >
                             {annotation.note}
                           </p>
                         )

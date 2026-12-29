@@ -7,6 +7,7 @@ import type {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { SaveVocabForm } from "./SaveVocabForm.js";
 import { VocabularyView } from "./VocabularyView.js";
 import { VocabularyApiError, type VocabularyApiClient, createVocabularyApiClient } from "./api.js";
@@ -240,10 +241,14 @@ describe("VocabularyView", () => {
 
   it("renders empty state when there are no vocabulary entries", () => {
     const html = renderToStaticMarkup(
-      createElement(VocabularyView, {
-        api: makeMockApi(),
-        vocabulary: baseHook,
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(VocabularyView, {
+          api: makeMockApi(),
+          vocabulary: baseHook,
+        }),
+      ),
     );
 
     expect(html).toContain("No vocabulary entries yet");
@@ -252,22 +257,30 @@ describe("VocabularyView", () => {
 
   it("renders loading and error/conflict states", () => {
     const loadingHtml = renderToStaticMarkup(
-      createElement(VocabularyView, {
-        api: makeMockApi(),
-        vocabulary: { ...baseHook, loading: true },
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(VocabularyView, {
+          api: makeMockApi(),
+          vocabulary: { ...baseHook, loading: true },
+        }),
+      ),
     );
     expect(loadingHtml).toContain("Loading vocabulary");
 
     const errorHtml = renderToStaticMarkup(
-      createElement(VocabularyView, {
-        api: makeMockApi(),
-        vocabulary: {
-          ...baseHook,
-          conflict: true,
-          errorMessage: "This entry was updated elsewhere. Refresh and try again.",
-        },
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(VocabularyView, {
+          api: makeMockApi(),
+          vocabulary: {
+            ...baseHook,
+            conflict: true,
+            errorMessage: "This entry was updated elsewhere. Refresh and try again.",
+          },
+        }),
+      ),
     );
     expect(errorHtml).toContain('role="alert"');
     expect(errorHtml).toContain("This entry was updated elsewhere. Refresh and try again.");
@@ -290,15 +303,19 @@ describe("VocabularyView", () => {
     });
 
     const html = renderToStaticMarkup(
-      createElement(VocabularyView, {
-        api: makeMockApi(),
-        vocabulary: {
-          ...baseHook,
-          q: "ephem",
-          entries: [entry1, entry2],
-          nextCursor: "next-page-cursor",
-        },
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(VocabularyView, {
+          api: makeMockApi(),
+          vocabulary: {
+            ...baseHook,
+            q: "ephem",
+            entries: [entry1, entry2],
+            nextCursor: "next-page-cursor",
+          },
+        }),
+      ),
     );
 
     expect(html).toContain("Ephemeral");
@@ -326,13 +343,17 @@ describe("VocabularyView", () => {
     });
 
     const html = renderToStaticMarkup(
-      createElement(VocabularyView, {
-        api: makeMockApi(),
-        vocabulary: {
-          ...baseHook,
-          entries: [entry],
-        },
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(VocabularyView, {
+          api: makeMockApi(),
+          vocabulary: {
+            ...baseHook,
+            entries: [entry],
+          },
+        }),
+      ),
     );
 
     expect(html).toContain("AI definition (unverified)");
@@ -350,18 +371,24 @@ describe("VocabularyView", () => {
     });
 
     const html = renderToStaticMarkup(
-      createElement(VocabularyView, {
-        api: makeMockApi(),
-        vocabulary: {
-          ...baseHook,
-          entries: [entry],
-          nextCursor: "cursor-2",
-        },
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(VocabularyView, {
+          api: makeMockApi(),
+          vocabulary: {
+            ...baseHook,
+            entries: [entry],
+            nextCursor: "cursor-2",
+          },
+        }),
+      ),
     );
 
     expect(html).toContain('aria-label="Vocabulary"');
     expect(html).toContain('aria-label="Saved vocabulary terms"');
+    expect(html).toContain('data-selectable="true"');
+    expect(html).toContain("select-text");
     expect(html).toContain('id="vocab-search"');
     expect(html).toContain('id="vocab-filter-status"');
     expect(html).toContain('data-slot="toggle-group"');

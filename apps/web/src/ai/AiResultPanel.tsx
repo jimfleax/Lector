@@ -1,6 +1,13 @@
 import type { AiResponseData } from "@lector/contracts";
+import { BookmarkPlus, Copy, X } from "lucide-react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 
 export interface AiResultPanelProps {
   readonly result: AiResponseData;
@@ -39,12 +46,50 @@ function getCacheBadgeVariant(result: AiResponseData): "accent" | "neutral" | "s
 
 export function AiResultPanel(props: AiResultPanelProps) {
   const { result, onSaveToVocabulary, onClose } = props;
+  const { openContextMenu } = useContextMenu();
   const cacheLabel = getCacheBadgeLabel(result);
   const cacheVariant = getCacheBadgeVariant(result);
+
+  const handleContextMenu = (event: React.MouseEvent<HTMLElement>) => {
+    if (shouldAllowNativeContextMenu(event.target)) {
+      return;
+    }
+    const items: ContextMenuItemDef[] = [
+      {
+        kind: "action",
+        id: "ai-copy-output",
+        label: "Copy output",
+        icon: <Copy className="size-4" strokeWidth={1.9} />,
+        onSelect: () => {
+          void copyTextToClipboard(result.outputText);
+        },
+      },
+      ...(onSaveToVocabulary
+        ? [
+            {
+              kind: "action" as const,
+              id: "ai-save-vocabulary",
+              label: "Save to vocabulary",
+              icon: <BookmarkPlus className="size-4" strokeWidth={1.9} />,
+              onSelect: () => onSaveToVocabulary(result),
+            },
+          ]
+        : []),
+      {
+        kind: "action",
+        id: "ai-close",
+        label: "Close",
+        icon: <X className="size-4" strokeWidth={1.9} />,
+        onSelect: onClose,
+      },
+    ];
+    openContextMenu(event, { items, label: "AI result" });
+  };
 
   return (
     <section
       aria-label="AI result"
+      onContextMenu={handleContextMenu}
       className="flex flex-col gap-3 rounded-[18px] bg-[var(--surface-soft)] p-4 sm:p-5"
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -54,7 +99,10 @@ export function AiResultPanel(props: AiResultPanelProps) {
         <Badge variant={cacheVariant}>{cacheLabel}</Badge>
       </header>
 
-      <pre className="m-0 whitespace-pre-wrap break-words rounded-[12px] bg-[var(--background)]/80 p-3.5 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
+      <pre
+        data-selectable="true"
+        className="m-0 select-text whitespace-pre-wrap break-words rounded-[12px] bg-[var(--background)]/80 p-3.5 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]"
+      >
         {result.outputText}
       </pre>
 
