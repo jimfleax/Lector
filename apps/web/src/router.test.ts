@@ -484,4 +484,36 @@ describe("router", () => {
     expect(parseRouteState("/privacy")).toEqual({ kind: "legal", route: "privacy" });
     expect(parseRouteState("/terms")).toEqual({ kind: "legal", route: "terms" });
   });
+
+  it("parses /desktop-auth in history mode, preserves query params in URL, and rejects it in hash mode", () => {
+    const query =
+      "?redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2Fcallback&state=abcdefghijklmnop&code_challenge=" +
+      "a".repeat(43) +
+      "&code_challenge_method=S256";
+    const webWin = createMockWindow({
+      protocol: "https:",
+      pathname: "/desktop-auth",
+      search: query,
+    });
+    expect(getRouteSnapshot(webWin.win)).toEqual({ kind: "desktop-auth" });
+    expect(webWin.win.location.search).toBe(query);
+    expect(formatRoutePath({ kind: "desktop-auth" })).toBe("/desktop-auth");
+    expect(parseRouteState("/desktop-auth")).toEqual({ kind: "desktop-auth" });
+    expect(parseRouteState(`/desktop-auth${query}`)).toEqual({ kind: "desktop-auth" });
+
+    // Trailing slash in history mode
+    expect(parseRouteState("/desktop-auth/")).toEqual({ kind: "desktop-auth" });
+
+    // Hash mode (Electron file://) must NOT treat #/desktop-auth as desktop-auth handoff route
+    const electronWin = createMockWindow({
+      protocol: "file:",
+      pathname: "/app/dist/renderer/index.html",
+      hash: "#/desktop-auth",
+    });
+    expect(getRouteSnapshot(electronWin.win)).toEqual({
+      kind: "error",
+      code: "404",
+      requestedPath: "/desktop-auth",
+    });
+  });
 });

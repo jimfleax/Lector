@@ -1,17 +1,23 @@
 import type { DesktopAppInfo, DesktopAuthStorageStatus } from "@lector/contracts";
-import { useCallback, useEffect, useState } from "react";
-import { type LectorDesktopBridge, getDesktopBridge } from "../desktop-bridge.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type DesktopSessionStatus,
+  type LectorDesktopBridge,
+  getDesktopBridge,
+} from "../desktop-bridge.js";
 
 /**
  * Encapsulates optional Electron desktop bridge metadata and desktop Google OAuth flow.
  * Returns `bridge: null` in regular browsers with zero extra DOM or side effects.
  */
-export function useDesktopBridge() {
+export function useDesktopBridge(onSessionChanged?: (status: DesktopSessionStatus) => void) {
   const [bridge] = useState<LectorDesktopBridge | null>(() => getDesktopBridge());
   const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
   const [storageStatus, setStorageStatus] = useState<DesktopAuthStorageStatus | null>(null);
   const [oauthBusy, setOauthBusy] = useState(false);
   const [oauthMessage, setOauthMessage] = useState<string | null>(null);
+  const onSessionChangedRef = useRef(onSessionChanged);
+  onSessionChangedRef.current = onSessionChanged;
 
   useEffect(() => {
     if (!bridge) {
@@ -39,6 +45,18 @@ export function useDesktopBridge() {
     };
   }, [bridge]);
 
+  useEffect(() => {
+    if (!bridge?.onSessionChanged) {
+      return;
+    }
+    return bridge.onSessionChanged((status) => {
+      if (status.signedIn) {
+        setOauthMessage(null);
+      }
+      onSessionChangedRef.current?.(status);
+    });
+  }, [bridge]);
+
   const startDesktopSignIn = useCallback(() => {
     if (!bridge || oauthBusy) {
       return;
@@ -52,7 +70,9 @@ export function useDesktopBridge() {
           setOauthMessage("Desktop sign-in failed. Please try again.");
           return;
         }
-        if (res.data.status === "unconfigured") {
+        if (res.data.status === "completed") {
+          setOauthMessage(null);
+        } else if (res.data.status === "unconfigured") {
           setOauthMessage("Desktop Google sign-in is not configured in this build.");
         } else if (res.data.status === "failed") {
           setOauthMessage("Desktop Google sign-in failed. Please try again.");

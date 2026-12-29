@@ -52,6 +52,7 @@ export interface LectorDesktopBridge {
   reloadWindow?(): Promise<DesktopIpcResult<void> | void>;
   isMaximized?(): Promise<DesktopIpcResult<{ isMaximized: boolean }>>;
   onMaximizedChange?(cb: (isMaximized: boolean) => void): () => void;
+  onSessionChanged?(cb: (status: DesktopSessionStatus) => void): () => void;
 }
 
 interface WindowWithDesktopBridge {
