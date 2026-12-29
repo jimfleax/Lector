@@ -35,7 +35,7 @@ export function AiConsentDialogBody({
         <h3 className="m-0 font-sans text-[0.75rem] font-medium uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
           Text to send
         </h3>
-        <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
+        <pre className="m-0 max-h-[min(40dvh,14rem)] overflow-auto whitespace-pre-wrap break-words font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
           {pendingConsent.snippetPreview}
         </pre>
         {pendingConsent.isTruncated && (
@@ -78,7 +78,7 @@ export function AiConsentDialog(props: AiConsentDialogProps) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent className="max-w-[32rem]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-[32rem] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Confirm AI request ({pendingConsent.draft.task})</DialogTitle>
           <DialogDescription className="sr-only">

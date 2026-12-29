@@ -157,7 +157,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
           size="sm"
           disabled={busy}
           onClick={onRequestPersist}
-          className="bg-[var(--background)] hover:bg-[var(--surface-hover)]"
+          className="bg-[var(--background)] hover:bg-[var(--surface-hover)] pointer-coarse:min-h-10"
         >
           Request persistent storage
         </Button>
@@ -168,7 +168,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
             size="sm"
             disabled={busy}
             onClick={onRunCleanup}
-            className="bg-[var(--background)] hover:bg-[var(--surface-hover)]"
+            className="bg-[var(--background)] hover:bg-[var(--surface-hover)] pointer-coarse:min-h-10"
           >
             Clean up now
           </Button>
@@ -225,7 +225,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                   {needsReselect && (
                     <label
                       className={cn(
-                        "inline-flex h-8 cursor-pointer items-center justify-center rounded-[12px] bg-[var(--background)] px-3 font-sans text-[0.8125rem] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ns-accent)]",
+                        "inline-flex h-8 cursor-pointer items-center justify-center rounded-[12px] bg-[var(--background)] px-3 font-sans text-[0.8125rem] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] pointer-coarse:min-h-10 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ns-accent)]",
                         busy && "pointer-events-none opacity-50",
                       )}
                     >
@@ -251,7 +251,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                     size="sm"
                     disabled={busy}
                     onClick={() => onClearCachedFile(entry.publicId)}
-                    className="text-[var(--muted-foreground)] hover:text-[var(--destructive)]"
+                    className="text-[var(--muted-foreground)] hover:text-[var(--destructive)] pointer-coarse:min-h-10"
                   >
                     Clear cached file
                   </Button>

@@ -74,7 +74,7 @@ export function BookReviewCard(props: BookReviewCardProps) {
                   tabIndex={-1}
                   disabled={saving}
                   onClick={() => setRating(value)}
-                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[8px] border-0 bg-transparent p-0 transition-colors hover:bg-[var(--surface-hover)] disabled:pointer-events-none disabled:opacity-50"
+                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[8px] border-0 bg-transparent p-0 transition-colors hover:bg-[var(--surface-hover)] pointer-coarse:min-h-10 pointer-coarse:min-w-10 disabled:pointer-events-none disabled:opacity-50"
                 >
                   <Star
                     className={
@@ -103,7 +103,7 @@ export function BookReviewCard(props: BookReviewCardProps) {
               <SelectTrigger
                 id={`review-rating-${bookId}`}
                 aria-label="Rating"
-                className="h-8 w-[5.5rem] rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums"
+                className="h-8 w-[5.5rem] rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums pointer-coarse:min-h-10 pointer-coarse:text-base"
               >
                 <SelectValue>{rating} / 5</SelectValue>
               </SelectTrigger>

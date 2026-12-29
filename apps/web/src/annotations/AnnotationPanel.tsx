@@ -243,7 +243,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
                         size="sm"
                         disabled={busy}
                         onClick={() => onJumpToAnchor(annotation)}
-                        className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                        className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-10"
                       >
                         <CornerDownRight aria-hidden="true" className="size-3" />
                         Jump
@@ -256,7 +256,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
                         size="sm"
                         disabled={busy}
                         onClick={() => startEdit(annotation)}
-                        className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                        className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-10"
                       >
                         <Pencil aria-hidden="true" className="size-3" />
                         Edit
@@ -269,7 +269,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
                         size="sm"
                         disabled={busy}
                         onClick={() => void onDelete(annotation.publicId)}
-                        className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+                        className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)] pointer-coarse:min-h-10"
                       >
                         <Trash2 aria-hidden="true" className="size-3" />
                         Delete

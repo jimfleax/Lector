@@ -310,6 +310,12 @@ export function DrivePanel(props: DrivePanelProps) {
           </Button>
         </div>
 
+        {disabledActionHint && (
+          <p className="m-0 hidden text-[0.75rem] leading-relaxed text-[var(--muted-foreground)] hover-none:block">
+            {disabledActionHint}
+          </p>
+        )}
+
         {!isCheckingDrive && !isConnected && isConfigured && (
           <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
             Connect Google Drive to enable cloud folder setup, picker import, downloads, uploads,
@@ -383,6 +389,12 @@ export function DrivePanel(props: DrivePanelProps) {
         </div>
 
         <Separator />
+
+        {books.length > 0 && disabledActionHint && (
+          <p className="m-0 hidden text-[0.75rem] leading-relaxed text-[var(--muted-foreground)] hover-none:block">
+            {disabledActionHint}
+          </p>
+        )}
 
         {books.length === 0 ? (
           <p className="m-0 py-2 text-[0.9375rem] text-[var(--muted-foreground)]">
@@ -469,7 +481,7 @@ export function DrivePanel(props: DrivePanelProps) {
                             <label
                               title={disabledActionHint}
                               aria-disabled={actionsDisabled || undefined}
-                              className={`inline-flex h-8 shrink-0 items-center justify-center rounded-[12px] bg-[var(--background)] px-3 font-sans text-[0.8125rem] font-medium whitespace-nowrap text-[var(--foreground)] transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ns-accent)] ${
+                              className={`inline-flex h-8 shrink-0 items-center justify-center rounded-[12px] bg-[var(--background)] px-3 font-sans text-[0.8125rem] font-medium whitespace-nowrap text-[var(--foreground)] transition-colors duration-150 max-sm:h-auto max-sm:min-h-9 max-sm:py-1.5 max-sm:text-center max-sm:whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-10 pointer-coarse:py-2 pointer-coarse:text-center pointer-coarse:whitespace-normal focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ns-accent)] ${
                                 actionsDisabled
                                   ? "cursor-default opacity-50"
                                   : "cursor-pointer hover:bg-[var(--surface-hover)]"
