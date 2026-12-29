@@ -330,7 +330,22 @@ describe("useAi / createAiController", () => {
     expect(setSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("handles 429 and 503 gracefully without throwing and preserves pendingConsent for retry", async () => {
+  it("handles 429 and 503 gracefully without throwing, persists consent, and does not re-prompt on failure", async () => {
+    const store = new Map<string, string>();
+    const storage: Storage = {
+      get length() {
+        return store.size;
+      },
+      clear: () => store.clear(),
+      getItem: (key) => store.get(key) ?? null,
+      key: (index) => [...store.keys()][index] ?? null,
+      removeItem: (key) => {
+        store.delete(key);
+      },
+      setItem: (key, value) => {
+        store.set(key, value);
+      },
+    };
     const fetchFn = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -348,26 +363,99 @@ describe("useAi / createAiController", () => {
           }),
           { status: 503, headers: { "Content-Type": "application/json" } },
         ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: "AI_UNAVAILABLE", message: "Still down", requestId: REQ_ID },
+          }),
+          { status: 503, headers: { "Content-Type": "application/json" } },
+        ),
       );
     const client = createAiApiClient({ baseUrl: "/api/v1", fetchFn });
-    const controller = createAiController({ apiClient: client });
+    const controller = createAiController({ apiClient: client, storage });
 
-    await controller.requestWithConsent({
-      requestId: REQ_ID,
-      task: "explain",
-      selectedText: "Some passage.",
-    });
+    await controller.requestWithConsent(
+      {
+        requestId: REQ_ID,
+        task: "explain",
+        selectedText: "Some passage.",
+      },
+      { allowRememberedConsent: true },
+    );
+
+    expect(controller.pendingConsent).not.toBeNull();
 
     const firstAttempt = await controller.confirmConsentAndSend();
     expect(firstAttempt).toBeNull();
     expect(controller.error?.status).toBe(429);
     expect(controller.error?.retryAfterSeconds).toBe(30);
-    expect(controller.pendingConsent).not.toBeNull();
+    expect(controller.acceptedConsentVersion).toBe(AI_CONSENT_VERSION);
+    expect(controller.pendingConsent).toBeNull();
 
     const secondAttempt = await controller.confirmConsentAndSend();
     expect(secondAttempt).toBeNull();
     expect(controller.error?.status).toBe(503);
+    expect(controller.pendingConsent).toBeNull();
+
+    // New session with the same persisted storage skips the consent prompt even on failure.
+    const reloaded = createAiController({ apiClient: client, storage });
+    expect(reloaded.acceptedConsentVersion).toBe(AI_CONSENT_VERSION);
+    await reloaded.requestWithConsent(
+      {
+        requestId: REQ_ID,
+        task: "explain",
+        selectedText: "Another passage.",
+      },
+      { allowRememberedConsent: true },
+    );
+    expect(reloaded.error?.status).toBe(503);
+    expect(reloaded.pendingConsent).toBeNull();
+  });
+
+  it("clears persisted consent and re-prompts when server responds with AI_CONSENT_REQUIRED", async () => {
+    const store = new Map<string, string>();
+    const storage: Storage = {
+      get length() {
+        return store.size;
+      },
+      clear: () => store.clear(),
+      getItem: (key) => store.get(key) ?? null,
+      key: (index) => [...store.keys()][index] ?? null,
+      removeItem: (key) => {
+        store.delete(key);
+      },
+      setItem: (key, value) => {
+        store.set(key, value);
+      },
+    };
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "AI_CONSENT_REQUIRED",
+            message: "Consent version outdated",
+            requestId: REQ_ID,
+          },
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const client = createAiApiClient({ baseUrl: "/api/v1", fetchFn });
+    const controller = createAiController({ apiClient: client, storage });
+
+    await controller.requestWithConsent({
+      requestId: REQ_ID,
+      task: "define",
+      selectedText: "ephemeral",
+    });
+
+    const result = await controller.confirmConsentAndSend();
+    expect(result).toBeNull();
+    expect(controller.error?.code).toBe("AI_CONSENT_REQUIRED");
+    expect(controller.acceptedConsentVersion).toBeNull();
     expect(controller.pendingConsent).not.toBeNull();
+    expect(storage.length).toBe(0);
   });
 });
 

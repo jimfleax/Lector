@@ -4440,6 +4440,21 @@
                                     }
                                   ]
                                 },
+                                "progressMetric": {
+                                  "enum": [
+                                    "percentage",
+                                    "location",
+                                    "time-left-in-chapter",
+                                    "time-left-in-book",
+                                    "page"
+                                  ],
+                                  "type": "string"
+                                },
+                                "readingSpeedWpm": {
+                                  "maximum": 900,
+                                  "minimum": 60,
+                                  "type": "integer"
+                                },
                                 "theme": {
                                   "enum": [
                                     "light",
@@ -4948,6 +4963,21 @@
                                       "type": "object"
                                     }
                                   ]
+                                },
+                                "progressMetric": {
+                                  "enum": [
+                                    "percentage",
+                                    "location",
+                                    "time-left-in-chapter",
+                                    "time-left-in-book",
+                                    "page"
+                                  ],
+                                  "type": "string"
+                                },
+                                "readingSpeedWpm": {
+                                  "maximum": 900,
+                                  "minimum": 60,
+                                  "type": "integer"
                                 },
                                 "theme": {
                                   "enum": [
@@ -5636,6 +5666,21 @@
                                         }
                                       ]
                                     },
+                                    "progressMetric": {
+                                      "enum": [
+                                        "percentage",
+                                        "location",
+                                        "time-left-in-chapter",
+                                        "time-left-in-book",
+                                        "page"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "readingSpeedWpm": {
+                                      "maximum": 900,
+                                      "minimum": 60,
+                                      "type": "integer"
+                                    },
                                     "theme": {
                                       "enum": [
                                         "light",
@@ -5962,6 +6007,21 @@
                                       "type": "object"
                                     }
                                   ]
+                                },
+                                "progressMetric": {
+                                  "enum": [
+                                    "percentage",
+                                    "location",
+                                    "time-left-in-chapter",
+                                    "time-left-in-book",
+                                    "page"
+                                  ],
+                                  "type": "string"
+                                },
+                                "readingSpeedWpm": {
+                                  "maximum": 900,
+                                  "minimum": 60,
+                                  "type": "integer"
                                 },
                                 "theme": {
                                   "enum": [
@@ -9278,6 +9338,50 @@
                           "minimum": 0,
                           "type": "number"
                         },
+                        "readingSpeed": {
+                          "additionalProperties": false,
+                          "nullable": true,
+                          "properties": {
+                            "emaWpm": {
+                              "maximum": 900,
+                              "minimum": 60,
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "globalBaselineWpm": {
+                              "maximum": 900,
+                              "minimum": 60,
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "recentWpms": {
+                              "items": {
+                                "maximum": 900,
+                                "minimum": 60,
+                                "type": "number"
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "sampleCount": {
+                              "maximum": 1000000,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "updatedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "emaWpm",
+                            "recentWpms",
+                            "sampleCount",
+                            "globalBaselineWpm",
+                            "updatedAt"
+                          ],
+                          "type": "object"
+                        },
                         "theme": {
                           "enum": [
                             "light",
@@ -9540,6 +9644,50 @@
                     "minimum": 0,
                     "type": "number"
                   },
+                  "readingSpeed": {
+                    "additionalProperties": false,
+                    "nullable": true,
+                    "properties": {
+                      "emaWpm": {
+                        "maximum": 900,
+                        "minimum": 60,
+                        "nullable": true,
+                        "type": "number"
+                      },
+                      "globalBaselineWpm": {
+                        "maximum": 900,
+                        "minimum": 60,
+                        "nullable": true,
+                        "type": "number"
+                      },
+                      "recentWpms": {
+                        "items": {
+                          "maximum": 900,
+                          "minimum": 60,
+                          "type": "number"
+                        },
+                        "maxItems": 20,
+                        "type": "array"
+                      },
+                      "sampleCount": {
+                        "maximum": 1000000,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "updatedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "emaWpm",
+                      "recentWpms",
+                      "sampleCount",
+                      "globalBaselineWpm",
+                      "updatedAt"
+                    ],
+                    "type": "object"
+                  },
                   "theme": {
                     "enum": [
                       "light",
@@ -9604,6 +9752,50 @@
                           "maximum": 120,
                           "minimum": 0,
                           "type": "number"
+                        },
+                        "readingSpeed": {
+                          "additionalProperties": false,
+                          "nullable": true,
+                          "properties": {
+                            "emaWpm": {
+                              "maximum": 900,
+                              "minimum": 60,
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "globalBaselineWpm": {
+                              "maximum": 900,
+                              "minimum": 60,
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "recentWpms": {
+                              "items": {
+                                "maximum": 900,
+                                "minimum": 60,
+                                "type": "number"
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "sampleCount": {
+                              "maximum": 1000000,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "updatedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "emaWpm",
+                            "recentWpms",
+                            "sampleCount",
+                            "globalBaselineWpm",
+                            "updatedAt"
+                          ],
+                          "type": "object"
                         },
                         "theme": {
                           "enum": [
@@ -11920,6 +12112,366 @@
         "summary": "Create or update the authenticated user's private review for a book",
         "tags": [
           "Reviews"
+        ]
+      }
+    },
+    "/api/v1/catalog/cover-lookup": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "title",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Validated cover image bytes"
+          },
+          "204": {
+            "description": "No cover found for this title/author"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid query parameters"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service not configured"
+          }
+        },
+        "summary": "Lookup and proxy cover art from Open Library by book title and optional author",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/items/{catalogId}/cover": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalogId",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Validated cover image bytes"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Cover not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service not configured"
+          }
+        },
+        "summary": "Proxy and validate cover art for a catalog item from an allowlisted HTTPS host",
+        "tags": [
+          "Catalog"
         ]
       }
     },
@@ -16742,6 +17294,11 @@
                                 "maxItems": 20,
                                 "minItems": 1,
                                 "type": "array"
+                              },
+                              "coverUrl": {
+                                "format": "uri",
+                                "maxLength": 2048,
+                                "type": "string"
                               },
                               "format": {
                                 "maxLength": 32,
@@ -24987,6 +25544,21 @@
                                 }
                               ]
                             },
+                            "progressMetric": {
+                              "enum": [
+                                "percentage",
+                                "location",
+                                "time-left-in-chapter",
+                                "time-left-in-book",
+                                "page"
+                              ],
+                              "type": "string"
+                            },
+                            "readingSpeedWpm": {
+                              "maximum": 900,
+                              "minimum": 60,
+                              "type": "integer"
+                            },
                             "theme": {
                               "enum": [
                                 "light",
@@ -25280,6 +25852,21 @@
                           }
                         ]
                       },
+                      "progressMetric": {
+                        "enum": [
+                          "percentage",
+                          "location",
+                          "time-left-in-chapter",
+                          "time-left-in-book",
+                          "page"
+                        ],
+                        "type": "string"
+                      },
+                      "readingSpeedWpm": {
+                        "maximum": 900,
+                        "minimum": 60,
+                        "type": "integer"
+                      },
                       "theme": {
                         "enum": [
                           "light",
@@ -25427,6 +26014,21 @@
                                   "type": "object"
                                 }
                               ]
+                            },
+                            "progressMetric": {
+                              "enum": [
+                                "percentage",
+                                "location",
+                                "time-left-in-chapter",
+                                "time-left-in-book",
+                                "page"
+                              ],
+                              "type": "string"
+                            },
+                            "readingSpeedWpm": {
+                              "maximum": 900,
+                              "minimum": 60,
+                              "type": "integer"
                             },
                             "theme": {
                               "enum": [

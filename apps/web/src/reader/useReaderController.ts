@@ -15,6 +15,7 @@ import {
   type ReaderPresentationSettings,
   type ReaderSelection,
   type ReadingSpeedEstimator,
+  type ReadingSpeedSnapshot,
   type ReadingSpeedState,
   type TocItem,
   ONE_COLUMN_LAYOUT_SCALE,
@@ -367,6 +368,11 @@ export interface UseReaderControllerOptions {
   ) => Promise<File | null>;
   readonly onBookOpened?: (book: BookRecord) => void;
   readonly onFileAttached?: (book: BookRecord, file: File) => void;
+  readonly remoteGlobalReadingSpeedWpm?: number | undefined;
+  readonly onReadingSpeedUpdated?:
+    | ((snapshot: ReadingSpeedSnapshot, calibratedGlobalWpm?: number) => void)
+    | undefined;
+  readonly onReadingSpeedReset?: (() => void) | undefined;
 }
 
 export interface UseReaderControllerResult {
@@ -389,6 +395,7 @@ export interface UseReaderControllerResult {
   readonly positionMetrics?: PositionMetrics | null | undefined;
   readonly readingSpeed?: ReadingSpeedState | undefined;
   readonly resetReadingSpeed?: (() => void) | undefined;
+  readonly applyReadingSpeedSnapshot?: ((snapshot: ReadingSpeedSnapshot) => void) | undefined;
   readonly toc: readonly TocItem[];
   readonly selection: ReaderSelection | null;
   readonly activeDecorationClick?: ReaderDecorationClick | null | undefined;
@@ -432,7 +439,17 @@ export function useReaderController(
     onDownloadFromDrive,
     onBookOpened,
     onFileAttached,
+    remoteGlobalReadingSpeedWpm,
+    onReadingSpeedUpdated,
+    onReadingSpeedReset,
   } = options;
+
+  const onReadingSpeedUpdatedRef = useRef(onReadingSpeedUpdated);
+  onReadingSpeedUpdatedRef.current = onReadingSpeedUpdated;
+  const onReadingSpeedResetRef = useRef(onReadingSpeedReset);
+  onReadingSpeedResetRef.current = onReadingSpeedReset;
+  const remoteGlobalWpmRef = useRef(remoteGlobalReadingSpeedWpm);
+  remoteGlobalWpmRef.current = remoteGlobalReadingSpeedWpm;
 
   const engineRef = useRef<ReaderEngine | null>(null);
   const unsubscribeRef = useRef<(() => void) | null>(null);
@@ -485,10 +502,11 @@ export function useReaderController(
   const speedEstimatorRef = useRef<ReadingSpeedEstimator | null>(null);
   const createEstimatorForBook = useCallback(() => {
     const snapshot = readBookReadingSpeed(book.publicId, accountId);
-    const globalBaselineWpm = readGlobalReadingSpeedWpm(accountId);
+    const localGlobal = readGlobalReadingSpeedWpm(accountId);
+    const globalBaselineWpm = localGlobal ?? remoteGlobalWpmRef.current;
     return createReadingSpeedEstimator({
       ...(snapshot ? { snapshot } : {}),
-      ...(globalBaselineWpm !== null ? { globalBaselineWpm } : {}),
+      ...(globalBaselineWpm !== undefined ? { globalBaselineWpm } : {}),
     });
   }, [accountId, book.publicId]);
   if (speedEstimatorRef.current === null) {
@@ -685,16 +703,19 @@ export function useReaderController(
         });
         if (!result.accepted) return;
         const nextState = estimator.getState();
-        writeBookReadingSpeed(book.publicId, estimator.toSnapshot(), accountId);
+        const snapshot = estimator.toSnapshot();
+        writeBookReadingSpeed(book.publicId, snapshot, accountId);
+        let calibratedGlobalWpm: number | undefined;
         if (nextState.status === "calibrated") {
           const prevGlobal = readGlobalReadingSpeedWpm(accountId);
-          const nextGlobal =
+          calibratedGlobalWpm =
             prevGlobal !== null
               ? Math.round(prevGlobal * 0.7 + nextState.effectiveWpm * 0.3)
               : nextState.effectiveWpm;
-          writeGlobalReadingSpeedWpm(nextGlobal, accountId);
+          writeGlobalReadingSpeedWpm(calibratedGlobalWpm, accountId);
         }
         setReadingSpeed(nextState);
+        onReadingSpeedUpdatedRef.current?.(snapshot, calibratedGlobalWpm);
       },
       shouldSyncProgress: () => !isRestoringProgressRef.current,
       onActivityEvent: (event) => {
@@ -1056,7 +1077,23 @@ export function useReaderController(
       estimator.reset();
       setReadingSpeed(estimator.getState());
     }
+    onReadingSpeedResetRef.current?.();
   }, [accountId, book.publicId]);
+
+  const applyReadingSpeedSnapshot = useCallback(
+    (snapshot: ReadingSpeedSnapshot) => {
+      writeBookReadingSpeed(book.publicId, snapshot, accountId);
+      const nextEstimator = createReadingSpeedEstimator({
+        snapshot,
+        ...(snapshot.globalBaselineWpm !== null
+          ? { globalBaselineWpm: snapshot.globalBaselineWpm }
+          : {}),
+      });
+      speedEstimatorRef.current = nextEstimator;
+      setReadingSpeed(nextEstimator.getState());
+    },
+    [accountId, book.publicId],
+  );
 
   return {
     status,
@@ -1070,6 +1107,7 @@ export function useReaderController(
     positionMetrics,
     readingSpeed,
     resetReadingSpeed,
+    applyReadingSpeedSnapshot,
     toc,
     selection,
     activeDecorationClick,

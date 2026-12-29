@@ -496,3 +496,37 @@ describe("ReadingProgressSchema and UpsertReadingProgressRequestSchema", () => {
     ).toBe(false);
   });
 });
+
+describe("BookPreferences readingSpeed sync schema", () => {
+  it("accepts valid readingSpeed snapshot, null reset, and rejects out-of-range WPM", () => {
+    const validSpeed = {
+      emaWpm: 268.4,
+      recentWpms: [255, 265, 270],
+      sampleCount: 3,
+      globalBaselineWpm: 260,
+      updatedAt: VALID_TIMESTAMP,
+    };
+    expect(UpdateBookPreferencesRequestSchema.safeParse({ readingSpeed: validSpeed }).success).toBe(
+      true,
+    );
+    expect(UpdateBookPreferencesRequestSchema.safeParse({ readingSpeed: null }).success).toBe(true);
+    expect(
+      BookPreferencesSchema.safeParse({
+        bookId: VALID_BOOK_UUID,
+        format: "epub",
+        readingSpeed: validSpeed,
+        updatedAt: VALID_TIMESTAMP,
+      }).success,
+    ).toBe(true);
+    expect(
+      UpdateBookPreferencesRequestSchema.safeParse({
+        readingSpeed: { ...validSpeed, emaWpm: 1200 },
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateBookPreferencesRequestSchema.safeParse({
+        readingSpeed: { ...validSpeed, recentWpms: Array.from({ length: 21 }, () => 250) },
+      }).success,
+    ).toBe(false);
+  });
+});

@@ -197,6 +197,7 @@ export function toBookPreferencesRecord(
     theme?: BookPreferencesRecord["theme"];
     pdfZoom?: number;
     pdfPageFit?: BookPreferencesRecord["pdfPageFit"];
+    readingSpeed?: BookPreferencesRecord["readingSpeed"];
     updatedAt: Date;
   } = {
     ownerId: doc.ownerId,
@@ -227,6 +228,19 @@ export function toBookPreferencesRecord(
   }
   if (doc.pdfPageFit !== undefined) {
     record.pdfPageFit = doc.pdfPageFit;
+  }
+  if (doc.readingSpeed === null) {
+    record.readingSpeed = null;
+  } else if (doc.readingSpeed !== undefined && doc.readingSpeed.updatedAt instanceof Date) {
+    record.readingSpeed = {
+      emaWpm: doc.readingSpeed.emaWpm ?? null,
+      recentWpms: Array.isArray(doc.readingSpeed.recentWpms)
+        ? [...doc.readingSpeed.recentWpms]
+        : [],
+      sampleCount: doc.readingSpeed.sampleCount ?? 0,
+      globalBaselineWpm: doc.readingSpeed.globalBaselineWpm ?? null,
+      updatedAt: new Date(doc.readingSpeed.updatedAt.getTime()),
+    };
   }
   return record;
 }

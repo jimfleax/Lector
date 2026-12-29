@@ -103,6 +103,7 @@ describe("phase 3 Mongoose schemas & indexes", () => {
       "0007_phase7_indexes",
       "0008_open_catalog_indexes",
       "0009_book_content_fingerprint_index",
+      "0010_reading_metrics_preferences",
     ]);
   });
 });

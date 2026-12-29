@@ -378,3 +378,26 @@ describe("HealthDataSchema checks status union (A3)", () => {
     ).toBe(false);
   });
 });
+
+describe("UserPreferencesSchema reading metrics fields", () => {
+  it("accepts valid progressMetric and readingSpeedWpm and rejects invalid values", () => {
+    for (const metric of [
+      "percentage",
+      "location",
+      "time-left-in-chapter",
+      "time-left-in-book",
+      "page",
+    ] as const) {
+      expect(
+        UserPreferencesSchema.safeParse({
+          progressMetric: metric,
+          readingSpeedWpm: 250,
+        }).success,
+      ).toBe(true);
+    }
+    expect(UserPreferencesSchema.safeParse({ progressMetric: "words" }).success).toBe(false);
+    expect(UserPreferencesSchema.safeParse({ readingSpeedWpm: 59 }).success).toBe(false);
+    expect(UserPreferencesSchema.safeParse({ readingSpeedWpm: 901 }).success).toBe(false);
+    expect(UserPreferencesSchema.safeParse({ readingSpeedWpm: 250.5 }).success).toBe(false);
+  });
+});

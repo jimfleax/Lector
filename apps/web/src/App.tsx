@@ -105,6 +105,10 @@ export interface AppWorkspaceProps {
   readonly offlineRetentionSaving?: boolean;
   readonly offlineRetentionError?: string | null;
   readonly onSaveOfflineRetentionDays?: (days: OfflineRetentionDays) => void;
+  readonly onSyncUserReadingPreferences?: (patch: {
+    readonly progressMetric?: UserProfile["preferences"]["progressMetric"];
+    readonly readingSpeedWpm?: number;
+  }) => void;
   readonly onSignOut?: () => void;
   readonly activeTab: AppTab;
   readonly onSelectTab: (tab: AppTab) => void;
@@ -175,6 +179,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     offlineRetentionSaving = false,
     offlineRetentionError = null,
     onSaveOfflineRetentionDays,
+    onSyncUserReadingPreferences,
     onSignOut = () => {},
     activeTab,
     onSelectTab,
@@ -913,6 +918,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       reviewError={reviewError}
                       onLoadReview={handleLoadReview}
                       onSaveReview={handleSaveReview}
+                      remoteProgressMetric={user?.preferences.progressMetric}
+                      remoteReadingSpeedWpm={user?.preferences.readingSpeedWpm}
+                      onSyncUserReadingPreferences={onSyncUserReadingPreferences}
                     />
                   ) : missingBookId ? (
                     <BookNotFoundView
@@ -1422,9 +1430,7 @@ function AppInner({
   const driveCheckPending = !hasStoredDriveAccess && driveStatusPending;
 
   const showDriveCheck =
-    !showSplash &&
-    driveStatusPending &&
-    (pendingPostAuthDriveCheck || !hasStoredDriveAccess);
+    !showSplash && driveStatusPending && (pendingPostAuthDriveCheck || !hasStoredDriveAccess);
 
   const showDriveOnboarding =
     authView === "ready" &&
@@ -1536,6 +1542,32 @@ function AppInner({
         });
     },
     [accountBusy, authApi, authUser],
+  );
+
+  const handleSyncUserReadingPreferences = useCallback(
+    (patch: {
+      readonly progressMetric?: NonNullable<typeof authUser>["preferences"]["progressMetric"];
+      readonly readingSpeedWpm?: number;
+    }) => {
+      if (!authUser) {
+        return;
+      }
+      void authApi
+        .updateMe({
+          preferences: {
+            ...authUser.preferences,
+            ...(patch.progressMetric !== undefined ? { progressMetric: patch.progressMetric } : {}),
+            ...(patch.readingSpeedWpm !== undefined
+              ? { readingSpeedWpm: patch.readingSpeedWpm }
+              : {}),
+          },
+        })
+        .then((updated) => {
+          setAuthUser(updated);
+        })
+        .catch(() => {});
+    },
+    [authApi, authUser],
   );
 
   const handleSignOut = useCallback(() => {
@@ -1714,6 +1746,7 @@ function AppInner({
               offlineRetentionSaving={offlineRetentionSaving}
               offlineRetentionError={offlineRetentionError}
               onSaveOfflineRetentionDays={handleSaveOfflineRetentionDays}
+              onSyncUserReadingPreferences={handleSyncUserReadingPreferences}
               onSignOut={handleSignOut}
               activeTab={activeTab}
               onSelectTab={handleSelectTab}

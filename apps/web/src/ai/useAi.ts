@@ -368,11 +368,22 @@ export function createAiController(
         return null;
       }
       activeAbortController = null;
-      // Non-blocking error: preserve pendingConsent so user can retry or cancel.
+      const structuredError = toAiStructuredError(err);
+      const needsReconsent = structuredError.code === "AI_CONSENT_REQUIRED";
+      const consentAlreadyAccepted =
+        !needsReconsent &&
+        state.acceptedConsentVersion !== null &&
+        state.acceptedConsentVersion === pending.consentVersion;
+      if (needsReconsent) {
+        clearAcceptedAiConsentVersion(storage);
+      }
+      // Non-blocking error: only keep pendingConsent if consent has not been accepted yet
+      // or the server explicitly requires re-consent for a newer policy version.
       update({
-        error: toAiStructuredError(err),
+        error: structuredError,
         streamingText: "",
-        pendingConsent: pending,
+        pendingConsent: consentAlreadyAccepted ? null : pending,
+        ...(needsReconsent ? { acceptedConsentVersion: null } : {}),
         loading: false,
       });
       return null;

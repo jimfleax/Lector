@@ -10,13 +10,22 @@ import {
   DEFAULT_SELECTION_CONTEXT_CHARS,
   type ProgressDisplayMetric,
   type ReaderDecoration,
+  type ReadingSpeedSnapshot,
   type SelectionViewportRect,
   extractSelectionContextFromDomText,
   formatProgressMetric,
   getNextProgressMetric,
   normalizeViewportRect,
 } from "@lector/reader-core";
-import { ChevronLeft, ChevronRight, Keyboard, Minimize2, MoreHorizontal, Star } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Keyboard,
+  Minimize2,
+  MoreHorizontal,
+  Star,
+} from "lucide-react";
 import { motion } from "motion/react";
 import {
   type ChangeEvent,
@@ -69,12 +78,17 @@ import { FontPickerPopover } from "./FontPickerPopover.js";
 import { ReaderBottomBar } from "./ReaderBottomBar.js";
 import {
   fromBookTheme,
+  fromContractReadingSpeed,
+  pickNewerReadingSpeedSnapshot,
   syncBookPreferencesToServer,
+  syncReadingSpeedToServer,
   toPresentationPatch,
   toUpdateBookPreferencesPayload,
 } from "./book-preferences-sync.js";
+import { JumpToLocationDialog } from "./JumpToLocationDialog.js";
 import { ReaderDisplayPopover } from "./ReaderDisplayPopover.js";
 import { ReaderLookupSidebar, type ReaderSidebarTab } from "./ReaderLookupSidebar.js";
+import { readBookReadingSpeed } from "./reading-speed-store.js";
 import { ReaderShortcutsDialog } from "./ReaderShortcutsDialog.js";
 import { ReaderTopBar } from "./ReaderTopBar.js";
 import {
@@ -295,6 +309,17 @@ export interface ReaderShellProps {
   readonly onSaveReview?: (bookId: string, input: UpsertBookReviewRequest) => void;
   /** Optional callback notifying the workspace shell when Reader Mode changes. */
   readonly onReaderModeChange?: (active: boolean) => void;
+  /** Optional synced progress metric preference from the authenticated user profile. */
+  readonly remoteProgressMetric?: ProgressDisplayMetric | undefined;
+  /** Optional synced global baseline WPM from the authenticated user profile. */
+  readonly remoteReadingSpeedWpm?: number | undefined;
+  /** Optional callback to persist synced user-level reading preferences via PATCH /users/me. */
+  readonly onSyncUserReadingPreferences?:
+    | ((patch: {
+        readonly progressMetric?: ProgressDisplayMetric;
+        readonly readingSpeedWpm?: number;
+      }) => void)
+    | undefined;
 }
 
 export interface OutsidePointerDismissInput {
@@ -414,6 +439,9 @@ export function ReaderShell(props: ReaderShellProps) {
     onLoadReview,
     onSaveReview,
     onReaderModeChange,
+    remoteProgressMetric,
+    remoteReadingSpeedWpm,
+    onSyncUserReadingPreferences,
   } = props;
 
   const readerRootRef = useRef<HTMLElement | null>(null);
@@ -530,6 +558,57 @@ export function ReaderShell(props: ReaderShellProps) {
     }
   }, []);
 
+  const speedSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onSyncUserReadingPrefsRef = useRef(onSyncUserReadingPreferences);
+  onSyncUserReadingPrefsRef.current = onSyncUserReadingPreferences;
+
+  const handleReadingSpeedUpdated = useCallback(
+    (snapshot: ReadingSpeedSnapshot, calibratedGlobalWpm?: number) => {
+      if (calibratedGlobalWpm !== undefined) {
+        onSyncUserReadingPrefsRef.current?.({ readingSpeedWpm: calibratedGlobalWpm });
+      }
+      if (typeof api.updateBookPreferences !== "function") {
+        return;
+      }
+      if (speedSyncTimerRef.current !== null) {
+        clearTimeout(speedSyncTimerRef.current);
+      }
+      const updateBookPrefs = api.updateBookPreferences.bind(api);
+      speedSyncTimerRef.current = setTimeout(() => {
+        speedSyncTimerRef.current = null;
+        void syncReadingSpeedToServer(
+          { updateBookPreferences: updateBookPrefs },
+          book.publicId,
+          snapshot,
+        );
+      }, 2_000);
+    },
+    [api, book.publicId],
+  );
+
+  const handleReadingSpeedReset = useCallback(() => {
+    if (speedSyncTimerRef.current !== null) {
+      clearTimeout(speedSyncTimerRef.current);
+      speedSyncTimerRef.current = null;
+    }
+    if (typeof api.updateBookPreferences === "function") {
+      void syncReadingSpeedToServer(
+        { updateBookPreferences: api.updateBookPreferences.bind(api) },
+        book.publicId,
+        null,
+      );
+    }
+  }, [api, book.publicId]);
+
+  useEffect(() => {
+    return () => {
+      if (speedSyncTimerRef.current !== null) {
+        clearTimeout(speedSyncTimerRef.current);
+        speedSyncTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const internalController = useReaderController({
     book,
     accountId,
@@ -539,12 +618,37 @@ export function ReaderShell(props: ReaderShellProps) {
     driveConnected,
     driveLoading,
     driveError,
+    remoteGlobalReadingSpeedWpm: remoteReadingSpeedWpm,
+    onReadingSpeedUpdated: handleReadingSpeedUpdated,
+    onReadingSpeedReset: handleReadingSpeedReset,
     ...(onDownloadFromDrive !== undefined ? { onDownloadFromDrive } : {}),
     ...(onBookOpened !== undefined ? { onBookOpened } : {}),
     ...(onFileAttached !== undefined ? { onFileAttached } : {}),
     ...(pdfWorkerSrc !== undefined ? { pdfWorkerSrc } : {}),
   });
   const controller = externalController ?? internalController;
+
+  const lastHydratedRemoteMetricRef = useRef<ProgressDisplayMetric | undefined>(undefined);
+  useEffect(() => {
+    if (
+      remoteProgressMetric !== undefined &&
+      remoteProgressMetric !== lastHydratedRemoteMetricRef.current
+    ) {
+      lastHydratedRemoteMetricRef.current = remoteProgressMetric;
+      if (remoteProgressMetric !== prefs.progressMetric) {
+        prefs.setProgressMetric(remoteProgressMetric);
+      }
+    }
+  }, [prefs, remoteProgressMetric]);
+
+  const handleSelectProgressMetric = useCallback(
+    (nextMetric: ProgressDisplayMetric) => {
+      lastHydratedRemoteMetricRef.current = nextMetric;
+      prefs.setProgressMetric(nextMetric);
+      onSyncUserReadingPrefsRef.current?.({ progressMetric: nextMetric });
+    },
+    [prefs],
+  );
 
   const lastSyncedThemeRef = useRef<ReaderThemeId | null>(null);
   useEffect(() => {
@@ -611,6 +715,23 @@ export function ReaderShell(props: ReaderShellProps) {
             remote.fontFamily,
           ),
         );
+        const localSpeed = readBookReadingSpeed(book.publicId, accountId);
+        const remoteSpeed = fromContractReadingSpeed(remote.readingSpeed);
+        const merged = pickNewerReadingSpeedSnapshot(localSpeed, remoteSpeed);
+        if (merged.winner === "remote" && merged.snapshot) {
+          current.controller.applyReadingSpeedSnapshot?.(merged.snapshot);
+        } else if (
+          merged.winner === "local" &&
+          merged.snapshot &&
+          !remoteSpeed &&
+          typeof api.updateBookPreferences === "function"
+        ) {
+          void syncReadingSpeedToServer(
+            { updateBookPreferences: api.updateBookPreferences.bind(api) },
+            book.publicId,
+            merged.snapshot,
+          );
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -623,7 +744,7 @@ export function ReaderShell(props: ReaderShellProps) {
     return () => {
       cancelled = true;
     };
-  }, [api, book.publicId, externalController]);
+  }, [accountId, api, book.publicId, externalController]);
 
   useEffect(() => {
     const updateBookPreferences = api.updateBookPreferences;
@@ -795,6 +916,7 @@ export function ReaderShell(props: ReaderShellProps) {
     defaultShowAnnotations ? "annotations" : "lookup",
   );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [jumpDialogOpen, setJumpDialogOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [noteText, setNoteText] = useState("");
   const [vocabNotice, setVocabNotice] = useState<{
@@ -1518,6 +1640,7 @@ export function ReaderShell(props: ReaderShellProps) {
     onPrevPage: controller.controls.showPagination ? () => void controller.stepPage(-1) : undefined,
     onGoStart: firstTocItem ? () => void controller.goTo(firstTocItem.anchor) : undefined,
     onGoEnd: lastTocItem ? () => void controller.goTo(lastTocItem.anchor) : undefined,
+    onGoToLocation: controller.metricsIndex ? () => setJumpDialogOpen(true) : undefined,
     onToggleReaderMode: prefs.toggleReaderMode,
     onToggleFullscreen: () => void fullscreen.toggleFullscreen(),
     onToggleToc: hasToc ? handleToggleToc : undefined,
@@ -1605,8 +1728,8 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const handleCycleProgressMetric = useCallback(() => {
     const next = getNextProgressMetric(prefs.progressMetric, availableProgressMetrics);
-    prefs.setProgressMetric(next);
-  }, [availableProgressMetrics, prefs]);
+    handleSelectProgressMetric(next);
+  }, [availableProgressMetrics, handleSelectProgressMetric, prefs.progressMetric]);
 
   const showTopBar = !prefs.readerMode || prefs.pinPrefs.pinTopBar;
   const showBottomBar = !prefs.readerMode || prefs.pinPrefs.pinBottomBar;
@@ -1777,7 +1900,7 @@ export function ReaderShell(props: ReaderShellProps) {
       onChangeAutoLookup={hasAiIntegration ? prefs.setAutoLookup : undefined}
       progressMetric={prefs.progressMetric}
       availableProgressMetrics={availableProgressMetrics}
-      onChangeProgressMetric={prefs.setProgressMetric}
+      onChangeProgressMetric={handleSelectProgressMetric}
       readingSpeed={
         controller.metricsIndex?.hasWordCounts || controller.positionMetrics?.hasWordCounts
           ? controller.readingSpeed
@@ -1826,6 +1949,15 @@ export function ReaderShell(props: ReaderShellProps) {
         sideOffset={8}
         className="min-w-44 border border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
       >
+        {controller.metricsIndex && (
+          <DropdownMenuItem
+            onSelect={() => setJumpDialogOpen(true)}
+            className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+          >
+            <Compass className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+            <span>{book.format === "pdf" ? "Go to page…" : "Go to location…"}</span>
+          </DropdownMenuItem>
+        )}
         {onSaveReview !== undefined && (
           <DropdownMenuItem
             onSelect={handleOpenReview}
@@ -2358,6 +2490,15 @@ export function ReaderShell(props: ReaderShellProps) {
         )}
 
       <ReaderShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <JumpToLocationDialog
+        open={jumpDialogOpen}
+        onOpenChange={setJumpDialogOpen}
+        format={book.format}
+        metricsIndex={controller.metricsIndex}
+        currentLocation={controller.positionMetrics?.location}
+        currentPage={controller.positionMetrics?.page}
+        onJump={(anchor) => void controller.goTo(anchor)}
+      />
     </section>
   );
 }

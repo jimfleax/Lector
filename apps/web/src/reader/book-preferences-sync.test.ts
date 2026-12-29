@@ -2,8 +2,11 @@ import type { BookPreferences } from "@lector/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   fromBookTheme,
+  fromContractReadingSpeed,
+  pickNewerReadingSpeedSnapshot,
   syncBookPreferencesToServer,
   toBookTheme,
+  toContractReadingSpeed,
   toPresentationPatch,
   toUpdateBookPreferencesPayload,
 } from "./book-preferences-sync.js";
@@ -116,5 +119,45 @@ describe("book-preferences-sync", () => {
       { fontSize: 18 },
     );
     expect(failed).toBe(false);
+  });
+
+  it("converts and merges ReadingSpeedSnapshot across devices using updatedAt timestamps", () => {
+    const older = {
+      emaWpm: 240,
+      recentWpms: [235, 245],
+      sampleCount: 2,
+      globalBaselineWpm: 238,
+      updatedAt: "2026-12-29T08:00:00.000Z",
+    };
+    const newer = {
+      emaWpm: 278.5,
+      recentWpms: [270, 280, 285],
+      sampleCount: 3,
+      globalBaselineWpm: 265,
+      updatedAt: "2026-12-29T10:00:00.000Z",
+    };
+
+    const dto = toContractReadingSpeed(newer);
+    expect(dto).toEqual(newer);
+    expect(fromContractReadingSpeed(dto)).toEqual(newer);
+    expect(fromContractReadingSpeed(null)).toBeNull();
+    expect(toContractReadingSpeed(null)).toBeNull();
+
+    expect(pickNewerReadingSpeedSnapshot(older, newer)).toEqual({
+      winner: "remote",
+      snapshot: newer,
+    });
+    expect(pickNewerReadingSpeedSnapshot(newer, older)).toEqual({
+      winner: "local",
+      snapshot: newer,
+    });
+    expect(pickNewerReadingSpeedSnapshot(null, older)).toEqual({
+      winner: "remote",
+      snapshot: older,
+    });
+    expect(pickNewerReadingSpeedSnapshot(older, null)).toEqual({
+      winner: "local",
+      snapshot: older,
+    });
   });
 });

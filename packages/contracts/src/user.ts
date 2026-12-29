@@ -13,6 +13,18 @@ export const ThemePreferenceSchema = z.enum(["light", "dark", "system"]);
 
 export type ThemePreference = z.infer<typeof ThemePreferenceSchema>;
 
+export const ProgressDisplayMetricSchema = z.enum([
+  "percentage",
+  "location",
+  "time-left-in-chapter",
+  "time-left-in-book",
+  "page",
+]);
+
+export type ProgressDisplayMetricDto = z.infer<typeof ProgressDisplayMetricSchema>;
+
+export const ReadingSpeedWpmSchema = z.number().int().min(60).max(900);
+
 export const OfflineRetentionDaysSchema = z.union([
   z.literal(3),
   z.literal(7),
@@ -63,6 +75,8 @@ export const UserPreferencesSchema = z
     defaultReaderSettings: ReaderSettingsSchema.optional(),
     privacy: PrivacyPreferencesSchema.optional(),
     offlineRetentionDays: OfflineRetentionDaysSchema.optional(),
+    progressMetric: ProgressDisplayMetricSchema.optional(),
+    readingSpeedWpm: ReadingSpeedWpmSchema.optional(),
   })
   .strict();
 

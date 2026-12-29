@@ -1,8 +1,10 @@
 import type { ActivityStatsSummary, BookRecord, VocabularyEntry } from "@lector/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  computeBookLengthWeight,
   computeHomeMetrics,
   computeProgressDotCount,
+  computeShelfLengthScale,
   formatDateKeyInTimeZone,
   formatGreeting,
   formatLocalDateKey,
@@ -93,10 +95,46 @@ describe("home-helpers", () => {
     ]);
   });
 
-  it("scales progress dots proportionally with fileSizeBytes", () => {
+  it("scales progress dots proportionally with format weighting and shelf-relative damping", () => {
+    // Missing/invalid sizes fall back calmly to default.
     expect(computeProgressDotCount(undefined)).toBe(14);
-    expect(computeProgressDotCount(5_000)).toBe(10);
-    expect(computeProgressDotCount(50_000_000)).toBe(28);
+    expect(computeProgressDotCount(0)).toBe(14);
+
+    // Format-aware weights prevent PDFs/HTML boilerplate from artificially dwarfing TXT/EPUB novels.
+    const txtWeight = computeBookLengthWeight(300_000, "txt");
+    const pdfWeight = computeBookLengthWeight(300_000, "pdf");
+    const epubWeight = computeBookLengthWeight(300_000, "epub");
+    expect(epubWeight).toBeGreaterThan(txtWeight);
+    expect(txtWeight).toBeGreaterThan(pdfWeight);
+
+    // Explicit shelf scale spreads genuinely diverse ebooks clearly across MIN..MAX dots.
+    const shelf = [
+      makeBook({ publicId: "b1", format: "epub", fileSizeBytes: 50_000 }),
+      makeBook({ publicId: "b2", format: "epub", fileSizeBytes: 300_000 }),
+      makeBook({ publicId: "b3", format: "epub", fileSizeBytes: 1_800_000 }),
+    ];
+    const shelfScale = computeShelfLengthScale(shelf);
+    const shortDots = computeProgressDotCount(50_000, { format: "epub", shelfScale });
+    const midDots = computeProgressDotCount(300_000, { format: "epub", shelfScale });
+    const longDots = computeProgressDotCount(1_800_000, { format: "epub", shelfScale });
+    expect(shortDots).toBe(6);
+    expect(longDots).toBe(26);
+    expect(midDots).toBeGreaterThan(shortDots + 4);
+    expect(longDots).toBeGreaterThan(midDots + 4);
+
+    // Nearly identical books stay visually similar (damped, never artificially exaggerated).
+    const similarShelf = [
+      makeBook({ publicId: "s1", format: "epub", fileSizeBytes: 400_000 }),
+      makeBook({ publicId: "s2", format: "epub", fileSizeBytes: 440_000 }),
+    ];
+    const similarScale = computeShelfLengthScale(similarShelf);
+    const simA = computeProgressDotCount(400_000, { format: "epub", shelfScale: similarScale });
+    const simB = computeProgressDotCount(440_000, { format: "epub", shelfScale: similarScale });
+    expect(Math.abs(simB - simA)).toBeLessThanOrEqual(2);
+
+    // Standalone fallback still scales monotonically and respects min/max bounds.
+    expect(computeProgressDotCount(5_000)).toBe(6);
+    expect(computeProgressDotCount(50_000_000)).toBe(26);
     expect(computeProgressDotCount(2_000_000)).toBeGreaterThan(computeProgressDotCount(100_000));
   });
 

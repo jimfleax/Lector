@@ -18,6 +18,7 @@ import { DottedProgressBar } from "./DottedProgressBar.js";
 import { ReadingQuote } from "./ReadingQuote.js";
 import {
   computeHomeMetrics,
+  computeShelfLengthScale,
   extractFirstName,
   getEmptyReadingPrompt,
   getGreetingPeriod,
@@ -82,6 +83,7 @@ export function HomeView(props: HomeViewProps) {
 
   const sortedBooks = sortBooksForHome(books);
   const visibleBooks = sortedBooks.slice(0, MAX_HOME_BOOKS);
+  const shelfScale = computeShelfLengthScale(visibleBooks);
   const greetingPeriod = getGreetingPeriod(now);
   const greetingPrefix =
     greetingPeriod === "morning"
@@ -275,6 +277,8 @@ export function HomeView(props: HomeViewProps) {
                         title={book.title}
                         progress={progress}
                         fileSizeBytes={book.fileSizeBytes}
+                        format={book.format}
+                        shelfScale={shelfScale}
                       />
                     </div>
                   </button>

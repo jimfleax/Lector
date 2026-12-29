@@ -2,7 +2,9 @@ import {
   ALPHA_POLICY_VERSION,
   type DevicePlatform,
   type ExternalIdentityRecord,
+  isProgressDisplayMetric,
   isSessionActive,
+  isValidReadingSpeedWpm,
   type SessionRecord,
   type UserPreferences,
   type UserRecord,
@@ -381,6 +383,19 @@ export async function updateMyProfile(
   ) {
     throw new ValidationError("offlineRetentionDays must be one of 3, 7, 14, or 30");
   }
+  if (
+    input.preferences?.progressMetric !== undefined &&
+    !isProgressDisplayMetric(input.preferences.progressMetric)
+  ) {
+    throw new ValidationError("progressMetric must be a supported progress display metric");
+  }
+  if (
+    input.preferences?.readingSpeedWpm !== undefined &&
+    (!isValidReadingSpeedWpm(input.preferences.readingSpeedWpm) ||
+      !Number.isInteger(input.preferences.readingSpeedWpm))
+  ) {
+    throw new ValidationError("readingSpeedWpm must be an integer between 60 and 900");
+  }
 
   const mergedPreferences: UserPreferences | undefined =
     input.preferences !== undefined
@@ -405,6 +420,14 @@ export async function updateMyProfile(
             input.preferences.offlineRetentionDays !== undefined
               ? input.preferences.offlineRetentionDays
               : existing.preferences.offlineRetentionDays,
+          progressMetric:
+            input.preferences.progressMetric !== undefined
+              ? input.preferences.progressMetric
+              : existing.preferences.progressMetric,
+          readingSpeedWpm:
+            input.preferences.readingSpeedWpm !== undefined
+              ? input.preferences.readingSpeedWpm
+              : existing.preferences.readingSpeedWpm,
         }
       : undefined;
 

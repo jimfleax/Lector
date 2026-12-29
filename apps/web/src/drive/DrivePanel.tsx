@@ -1,10 +1,17 @@
 import type { BookRecord, BookSource } from "@lector/contracts";
+import { Cloud } from "lucide-react";
 import { useState } from "react";
 import { Badge, type BadgeProps } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Reveal, StaggerItem, StaggerList } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip.js";
 import {
   REVOCATION_PENDING_MESSAGE,
   type UseDriveState,
@@ -382,156 +389,179 @@ export function DrivePanel(props: DrivePanelProps) {
             No books available yet.
           </p>
         ) : (
-          <StaggerList>
-            <ul className="m-0 flex list-none flex-col gap-1 p-0">
-              {books.map((book) => {
-                const driveSource = findDriveSource(book);
-                const driveFileId = driveSource?.driveFileId;
-                const isLectorManaged = driveSource?.isLectorManaged === true;
-                const isConfirmingDelete =
-                  isLectorManaged &&
-                  driveFileId !== undefined &&
-                  pendingDeleteFileId === driveFileId;
+          <TooltipProvider delayDuration={200}>
+            <StaggerList>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {books.map((book) => {
+                  const driveSource = findDriveSource(book);
+                  const driveFileId = driveSource?.driveFileId;
+                  const isLectorManaged = driveSource?.isLectorManaged === true;
+                  const driveIconLabel = isLectorManaged
+                    ? "In Google Drive (Lector-managed)"
+                    : "In Google Drive (linked)";
+                  const isConfirmingDelete =
+                    isLectorManaged &&
+                    driveFileId !== undefined &&
+                    pendingDeleteFileId === driveFileId;
 
-                return (
-                  <li key={book.publicId}>
-                    <StaggerItem className="flex flex-col gap-3 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)]">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="font-serif text-[1.1875rem] leading-snug font-normal text-[var(--foreground)]">
-                            {book.title}
-                          </span>
-                          <span className="text-[0.8125rem] text-[var(--muted-foreground)] tabular-nums">
-                            ({book.format}
-                            {driveSource
-                              ? isLectorManaged
-                                ? " · Lector-managed Drive file"
-                                : " · Picked Drive file"
-                              : " · Local book"}
-                            )
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {onOpenBook && (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => onOpenBook(book)}
-                            >
-                              Open
-                            </Button>
-                          )}
-
-                          {driveSource && (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              disabled={actionsDisabled}
-                              title={disabledActionHint}
-                              onClick={() => handleDownloadBook(book)}
-                            >
-                              Download to offline
-                            </Button>
-                          )}
-
-                          <label
-                            title={disabledActionHint}
-                            aria-disabled={actionsDisabled || undefined}
-                            className={`inline-flex h-8 shrink-0 items-center justify-center rounded-[12px] bg-[var(--background)] px-3 font-sans text-[0.8125rem] font-medium whitespace-nowrap text-[var(--foreground)] transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ns-accent)] ${
-                              actionsDisabled
-                                ? "cursor-default opacity-50"
-                                : "cursor-pointer hover:bg-[var(--surface-hover)]"
-                            }`}
-                          >
-                            Upload local book to Drive
-                            <input
-                              type="file"
-                              accept=".epub,.pdf,.txt,.html,.htm"
-                              disabled={actionsDisabled}
-                              className="sr-only"
-                              onChange={(event) => {
-                                const file = event.target.files?.[0];
-                                event.target.value = "";
-                                if (file) {
-                                  void drive.uploadBook(book.publicId, file, file.name);
-                                }
-                              }}
-                            />
-                          </label>
-
-                          {isLectorManaged && driveFileId && !isConfirmingDelete && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={actionsDisabled}
-                              title={disabledActionHint}
-                              className="text-[var(--destructive)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
-                              onClick={() => {
-                                setPendingDeleteFileId(driveFileId);
-                                setConfirmDeleteChecked(false);
-                              }}
-                            >
-                              Delete Drive file
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-
-                      {isConfirmingDelete && driveFileId && (
-                        <fieldset
-                          aria-label={`Confirm deletion of ${book.title}`}
-                          className="m-0 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border-0 bg-[var(--destructive-soft)] px-3.5 py-3"
-                        >
-                          <div className="flex items-center gap-2 text-[0.8125rem] text-[var(--destructive)]">
-                            <Checkbox
-                              id={`drive-confirm-delete-${driveFileId}`}
-                              checked={confirmDeleteChecked}
-                              onCheckedChange={(checked) =>
-                                setConfirmDeleteChecked(checked === true)
-                              }
-                              className="border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
-                            />
-                            <label
-                              htmlFor={`drive-confirm-delete-${driveFileId}`}
-                              className="cursor-pointer"
-                            >
-                              I confirm deleting this Lector-managed Drive file
-                            </label>
+                  return (
+                    <li key={book.publicId}>
+                      <StaggerItem className="flex flex-col gap-3 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)]">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex min-w-0 flex-col gap-1">
+                            <span className="font-serif text-[1.1875rem] leading-snug font-normal text-[var(--foreground)]">
+                              {book.title}
+                            </span>
+                            <div className="flex items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
+                              <Badge variant="neutral" className="bg-[var(--background)]/75">
+                                {book.format.toUpperCase()}
+                              </Badge>
+                              {driveSource && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <span
+                                      role="img"
+                                      aria-label={driveIconLabel}
+                                      className="inline-flex items-center"
+                                    >
+                                      <Cloud
+                                        className={
+                                          isLectorManaged
+                                            ? "size-3.5 shrink-0 text-[var(--ns-accent)]"
+                                            : "size-3.5 shrink-0 text-[var(--muted-foreground)]"
+                                        }
+                                        strokeWidth={1.75}
+                                        aria-hidden="true"
+                                      />
+                                    </span>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">{driveIconLabel}</TooltipContent>
+                                </Tooltip>
+                              )}
+                            </div>
                           </div>
+
                           <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="sm"
-                              disabled={actionsDisabled || !confirmDeleteChecked}
-                              onClick={() => handleConfirmDelete(driveFileId)}
+                            {onOpenBook && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onOpenBook(book)}
+                              >
+                                Open
+                              </Button>
+                            )}
+
+                            {driveSource && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={actionsDisabled}
+                                title={disabledActionHint}
+                                onClick={() => handleDownloadBook(book)}
+                              >
+                                Download to offline
+                              </Button>
+                            )}
+
+                            <label
+                              title={disabledActionHint}
+                              aria-disabled={actionsDisabled || undefined}
+                              className={`inline-flex h-8 shrink-0 items-center justify-center rounded-[12px] bg-[var(--background)] px-3 font-sans text-[0.8125rem] font-medium whitespace-nowrap text-[var(--foreground)] transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ns-accent)] ${
+                                actionsDisabled
+                                  ? "cursor-default opacity-50"
+                                  : "cursor-pointer hover:bg-[var(--surface-hover)]"
+                              }`}
                             >
-                              Confirm delete
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setPendingDeleteFileId(null);
-                                setConfirmDeleteChecked(false);
-                              }}
-                            >
-                              Cancel
-                            </Button>
+                              Upload local book to Drive
+                              <input
+                                type="file"
+                                accept=".epub,.pdf,.txt,.html,.htm"
+                                disabled={actionsDisabled}
+                                className="sr-only"
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0];
+                                  event.target.value = "";
+                                  if (file) {
+                                    void drive.uploadBook(book.publicId, file, file.name);
+                                  }
+                                }}
+                              />
+                            </label>
+
+                            {isLectorManaged && driveFileId && !isConfirmingDelete && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={actionsDisabled}
+                                title={disabledActionHint}
+                                className="text-[var(--destructive)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+                                onClick={() => {
+                                  setPendingDeleteFileId(driveFileId);
+                                  setConfirmDeleteChecked(false);
+                                }}
+                              >
+                                Delete Drive file
+                              </Button>
+                            )}
                           </div>
-                        </fieldset>
-                      )}
-                    </StaggerItem>
-                  </li>
-                );
-              })}
-            </ul>
-          </StaggerList>
+                        </div>
+
+                        {isConfirmingDelete && driveFileId && (
+                          <fieldset
+                            aria-label={`Confirm deletion of ${book.title}`}
+                            className="m-0 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border-0 bg-[var(--destructive-soft)] px-3.5 py-3"
+                          >
+                            <div className="flex items-center gap-2 text-[0.8125rem] text-[var(--destructive)]">
+                              <Checkbox
+                                id={`drive-confirm-delete-${driveFileId}`}
+                                checked={confirmDeleteChecked}
+                                onCheckedChange={(checked) =>
+                                  setConfirmDeleteChecked(checked === true)
+                                }
+                                className="border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
+                              />
+                              <label
+                                htmlFor={`drive-confirm-delete-${driveFileId}`}
+                                className="cursor-pointer"
+                              >
+                                I confirm deleting this Lector-managed Drive file
+                              </label>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                disabled={actionsDisabled || !confirmDeleteChecked}
+                                onClick={() => handleConfirmDelete(driveFileId)}
+                              >
+                                Confirm delete
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setPendingDeleteFileId(null);
+                                  setConfirmDeleteChecked(false);
+                                }}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          </fieldset>
+                        )}
+                      </StaggerItem>
+                    </li>
+                  );
+                })}
+              </ul>
+            </StaggerList>
+          </TooltipProvider>
         )}
       </Reveal>
     </section>

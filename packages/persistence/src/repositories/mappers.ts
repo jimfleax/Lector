@@ -1,10 +1,12 @@
-import type {
-  ExternalIdentityRecord,
-  PublicId,
-  SessionRecord,
-  UserEligibility,
-  UserPreferences,
-  UserRecord,
+import {
+  type ExternalIdentityRecord,
+  isProgressDisplayMetric,
+  isValidReadingSpeedWpm,
+  type PublicId,
+  type SessionRecord,
+  type UserEligibility,
+  type UserPreferences,
+  type UserRecord,
 } from "@lector/domain";
 import type {
   ExternalIdentityDoc,
@@ -24,6 +26,8 @@ function mapPreferences(doc: UserPreferencesDoc | undefined): UserPreferences {
     defaultReaderSettings?: Readonly<Record<string, unknown>>;
     privacy?: Readonly<Record<string, boolean>>;
     offlineRetentionDays?: UserPreferences["offlineRetentionDays"];
+    progressMetric?: UserPreferences["progressMetric"];
+    readingSpeedWpm?: number;
   } = {};
   if (doc.theme !== undefined) {
     prefs.theme = doc.theme;
@@ -44,6 +48,12 @@ function mapPreferences(doc: UserPreferencesDoc | undefined): UserPreferences {
     doc.offlineRetentionDays === 30
   ) {
     prefs.offlineRetentionDays = doc.offlineRetentionDays;
+  }
+  if (isProgressDisplayMetric(doc.progressMetric)) {
+    prefs.progressMetric = doc.progressMetric;
+  }
+  if (isValidReadingSpeedWpm(doc.readingSpeedWpm)) {
+    prefs.readingSpeedWpm = Math.round(doc.readingSpeedWpm);
   }
   return prefs;
 }

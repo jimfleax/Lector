@@ -1,4 +1,4 @@
-import type { ThemePreference, UserStatus } from "@lector/domain";
+import type { ProgressDisplayMetric, ThemePreference, UserStatus } from "@lector/domain";
 import mongoose, { Schema, type Model, type Types } from "mongoose";
 
 export interface UserPreferencesDoc {
@@ -7,6 +7,8 @@ export interface UserPreferencesDoc {
   defaultReaderSettings?: Record<string, unknown>;
   privacy?: Record<string, boolean>;
   offlineRetentionDays?: 3 | 7 | 14 | 30;
+  progressMetric?: ProgressDisplayMetric;
+  readingSpeedWpm?: number;
 }
 
 export interface UserEligibilityDoc {
@@ -36,6 +38,11 @@ const userPreferencesSchema = new Schema<UserPreferencesDoc>(
     defaultReaderSettings: { type: Schema.Types.Mixed },
     privacy: { type: Schema.Types.Mixed },
     offlineRetentionDays: { type: Number, enum: [3, 7, 14, 30] },
+    progressMetric: {
+      type: String,
+      enum: ["percentage", "location", "time-left-in-chapter", "time-left-in-book", "page"],
+    },
+    readingSpeedWpm: { type: Number, min: 60, max: 900 },
   },
   { _id: false },
 );

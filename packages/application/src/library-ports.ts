@@ -2,6 +2,7 @@ import type {
   BookCover,
   BookFormat,
   BookPreferencesRecord,
+  BookReadingSpeed,
   BookRecord,
   CollectionMembershipRecord,
   CollectionRecord,
@@ -61,6 +62,7 @@ export interface BookPreferencesUpdatePatch {
   readonly theme?: ThemePreference | undefined;
   readonly pdfZoom?: number | undefined;
   readonly pdfPageFit?: "width" | "page" | "custom" | undefined;
+  readonly readingSpeed?: BookReadingSpeed | null | undefined;
   readonly updatedAt: Date;
 }
 

@@ -53,6 +53,12 @@ export function toUserProfile(user: UserRecord): UserProfile {
   if (user.preferences.offlineRetentionDays !== undefined) {
     preferences.offlineRetentionDays = user.preferences.offlineRetentionDays;
   }
+  if (user.preferences.progressMetric !== undefined) {
+    preferences.progressMetric = user.preferences.progressMetric;
+  }
+  if (user.preferences.readingSpeedWpm !== undefined) {
+    preferences.readingSpeedWpm = user.preferences.readingSpeedWpm;
+  }
 
   const eligibility: UserProfile["eligibility"] = {};
   if (user.eligibility.adultAttestedAt !== undefined) {
@@ -210,6 +216,17 @@ export function toBookPreferencesDto(record: BookPreferencesRecord): BookPrefere
   }
   if (record.theme !== undefined) {
     dto.theme = record.theme;
+  }
+  if (record.readingSpeed === null) {
+    dto.readingSpeed = null;
+  } else if (record.readingSpeed !== undefined) {
+    dto.readingSpeed = {
+      emaWpm: record.readingSpeed.emaWpm,
+      recentWpms: [...record.readingSpeed.recentWpms],
+      sampleCount: record.readingSpeed.sampleCount,
+      globalBaselineWpm: record.readingSpeed.globalBaselineWpm,
+      updatedAt: record.readingSpeed.updatedAt.toISOString(),
+    };
   }
 
   return dto;

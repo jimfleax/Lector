@@ -20,6 +20,7 @@ export class MongoBookPreferencesRepository implements BookPreferencesRepository
       format: patch.format,
       updatedAt: patch.updatedAt,
     };
+    const unsetFields: Record<string, ""> = {};
     if (patch.epubLayout !== undefined) {
       setFields.epubLayout = patch.epubLayout;
     }
@@ -44,12 +45,31 @@ export class MongoBookPreferencesRepository implements BookPreferencesRepository
     if (patch.pdfPageFit !== undefined) {
       setFields.pdfPageFit = patch.pdfPageFit;
     }
+    if (patch.readingSpeed === null) {
+      unsetFields.readingSpeed = "";
+    } else if (patch.readingSpeed !== undefined) {
+      setFields.readingSpeed = {
+        emaWpm: patch.readingSpeed.emaWpm,
+        recentWpms: [...patch.readingSpeed.recentWpms],
+        sampleCount: patch.readingSpeed.sampleCount,
+        globalBaselineWpm: patch.readingSpeed.globalBaselineWpm,
+        updatedAt: patch.readingSpeed.updatedAt,
+      };
+    }
 
-    const updated = await BookPreferencesModel.findOneAndUpdate(
-      { ownerId, bookId },
-      { $set: setFields, $setOnInsert: { ownerId, bookId } },
-      { upsert: true, returnDocument: "after", runValidators: true },
-    )
+    const updateDoc: Record<string, unknown> = {
+      $set: setFields,
+      $setOnInsert: { ownerId, bookId },
+    };
+    if (Object.keys(unsetFields).length > 0) {
+      updateDoc.$unset = unsetFields;
+    }
+
+    const updated = await BookPreferencesModel.findOneAndUpdate({ ownerId, bookId }, updateDoc, {
+      upsert: true,
+      returnDocument: "after",
+      runValidators: true,
+    })
       .lean<BookPreferencesDoc>()
       .exec();
     if (updated === null) {

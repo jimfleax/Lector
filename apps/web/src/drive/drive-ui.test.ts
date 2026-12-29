@@ -341,6 +341,8 @@ describe("DrivePanel", () => {
       }),
     );
     expect(nonManagedHtml).toContain("Picked External Book");
+    expect(nonManagedHtml).toContain('aria-label="In Google Drive (linked)"');
+    expect(nonManagedHtml).not.toContain("Picked Drive file");
     expect(nonManagedHtml).not.toContain("Delete Drive file");
     expect(nonManagedHtml).not.toContain("Confirm delete");
 
@@ -367,6 +369,8 @@ describe("DrivePanel", () => {
       }),
     );
     expect(managedDefaultHtml).toContain("Delete Drive file");
+    expect(managedDefaultHtml).toContain('aria-label="In Google Drive (Lector-managed)"');
+    expect(managedDefaultHtml).not.toContain("Lector-managed Drive file");
   });
 
   it("renders Upload local book to Drive control for local books", () => {
@@ -382,6 +386,7 @@ describe("DrivePanel", () => {
     );
 
     expect(html).toContain("Local EPUB");
+    expect(html).not.toContain("Local book");
     expect(html).toContain("Upload local book to Drive");
     expect(html).toContain('type="file"');
   });

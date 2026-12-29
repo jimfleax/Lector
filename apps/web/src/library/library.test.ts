@@ -374,6 +374,105 @@ describe("LibraryView", () => {
     expect(html).toContain("DRM-protected or encrypted books cannot be imported in Lector.");
   });
 
+  it("shows Drive connectivity as an icon only without redundant filler badges", () => {
+    const api = createLibraryApiClient({ baseUrl: "/api/v1" });
+    const fileStore = createSessionFileStore();
+    const driveBook = makeBook({
+      publicId: BOOK_ID,
+      title: "Gitanjali",
+      fileSizeBytes: 2_400_000,
+      status: "want_to_read",
+      sources: [
+        {
+          kind: "google_drive",
+          driveFileId: "drive-123",
+          importedAt: ISO_NOW,
+        },
+      ],
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(LibraryView, {
+        api,
+        fileStore,
+        onOpenBook: () => {},
+        library: {
+          books: [driveBook],
+          hasMoreBooks: false,
+          collections: [],
+          activeCollectionId: null,
+          activeBook: null,
+          loading: false,
+          busy: false,
+          errorMessage: null,
+          setActiveCollectionId: () => {},
+          setActiveBook: () => {},
+          upsertBook: () => {},
+          clearError: () => {},
+          refresh: async () => {},
+          importFile: async () => null,
+          deleteBook: async () => {},
+          createCollection: async () => null,
+          attachFileForBook: async () => false,
+          hasSessionFile: () => false,
+        },
+      }),
+    );
+
+    expect(html).toContain('aria-label="In Google Drive (cloud only)"');
+    expect(html).not.toContain("In Drive");
+    expect(html).not.toContain("Cloud only");
+    expect(html).not.toContain("Saved offline");
+    expect(html).not.toContain("Pinned offline");
+    expect(html).not.toContain("want to read");
+    expect(html).not.toContain("2.3 MB");
+    expect(html).not.toContain("File needed to open");
+  });
+
+  it("hides redundant reading status badge when progress dots are already shown", () => {
+    const api = createLibraryApiClient({ baseUrl: "/api/v1" });
+    const fileStore = createSessionFileStore();
+    const readingBook = makeBook({
+      status: "reading",
+      sources: [{ kind: "google_drive", driveFileId: "drive-456", importedAt: ISO_NOW }],
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(LibraryView, {
+        api,
+        fileStore,
+        onOpenBook: () => {},
+        bookProgressById: { [BOOK_ID]: 0.45 },
+        library: {
+          books: [readingBook],
+          hasMoreBooks: false,
+          collections: [],
+          activeCollectionId: null,
+          activeBook: null,
+          loading: false,
+          busy: false,
+          errorMessage: null,
+          setActiveCollectionId: () => {},
+          setActiveBook: () => {},
+          upsertBook: () => {},
+          clearError: () => {},
+          refresh: async () => {},
+          importFile: async () => null,
+          deleteBook: async () => {},
+          createCollection: async () => null,
+          attachFileForBook: async () => false,
+          hasSessionFile: () => true,
+        },
+      }),
+    );
+
+    expect(html).toContain('aria-label="In Google Drive"');
+    expect(html).toContain("45%");
+    expect(html).not.toContain("In Drive");
+    expect(html).not.toContain("Pinned offline");
+    expect(html).not.toContain(">reading<");
+  });
+
   it("preserves accessibility contracts, Neo-Swiss shelf styling, BookPoster, and omits external images", () => {
     const api = createLibraryApiClient({ baseUrl: "/api/v1" });
     const fileStore = createSessionFileStore();
@@ -420,6 +519,8 @@ describe("LibraryView", () => {
     expect(html).toContain("tabular-nums");
     expect(html).toContain("TXT");
     expect(html).toContain("reading");
+    expect(html).not.toContain("Pinned offline");
+    expect(html).not.toContain("Saved offline");
     expect(html).not.toContain("<img");
     expect(html).not.toContain("File needed to open");
     expect(html).not.toContain("border:1px solid #d4d4d8");
@@ -465,6 +566,10 @@ describe("LibraryView", () => {
     expect(withProgressHtml).toContain('aria-valuenow="60"');
     expect(withProgressHtml).toContain("60%");
     expect(withProgressHtml).not.toContain("All books");
+    expect(withProgressHtml).not.toContain("49 KB");
+    expect(withProgressHtml).not.toContain("Saved offline");
+    expect(withProgressHtml).not.toContain("Pinned offline");
+    expect(withProgressHtml).not.toContain("want to read");
 
     const emptyHtml = renderToStaticMarkup(
       createElement(LibraryView, {

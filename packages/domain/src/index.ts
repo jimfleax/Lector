@@ -6,7 +6,7 @@
  * browser globals, or external provider SDKs.
  */
 
-import type { BookFormat, PublicId, ThemePreference } from "./library.js";
+import type { BookFormat, ProgressDisplayMetric, PublicId, ThemePreference } from "./library.js";
 
 export * from "./activity.js";
 export * from "./ai.js";
@@ -66,6 +66,8 @@ export interface UserPreferences {
   readonly defaultReaderSettings?: Readonly<Record<string, unknown>> | undefined;
   readonly privacy?: Readonly<Record<string, boolean>> | undefined;
   readonly offlineRetentionDays?: OfflineRetentionDays | undefined;
+  readonly progressMetric?: ProgressDisplayMetric | undefined;
+  readonly readingSpeedWpm?: number | undefined;
 }
 
 /**

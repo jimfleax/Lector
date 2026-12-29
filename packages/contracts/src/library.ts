@@ -59,6 +59,20 @@ export const BookThemeSchema = z.enum(["light", "dark", "sepia", "system"]);
 
 export type BookTheme = z.infer<typeof BookThemeSchema>;
 
+const ReadingSpeedValueSchema = z.number().finite().min(60).max(900);
+
+export const BookReadingSpeedSchema = z
+  .object({
+    emaWpm: ReadingSpeedValueSchema.nullable(),
+    recentWpms: z.array(ReadingSpeedValueSchema).max(20),
+    sampleCount: z.number().int().min(0).max(1_000_000),
+    globalBaselineWpm: ReadingSpeedValueSchema.nullable(),
+    updatedAt: z.string().datetime(),
+  })
+  .strict();
+
+export type BookReadingSpeedDto = z.infer<typeof BookReadingSpeedSchema>;
+
 const Sha256HexSchema = z.string().regex(/^[a-fA-F0-9]{64}$/, {
   message: "contentFingerprint must be a 64-character SHA-256 hex digest",
 });
@@ -181,6 +195,7 @@ export const BookPreferencesSchema = z
     lineHeight: z.number().min(1).max(3).optional(),
     margin: z.number().min(0).max(120).optional(),
     theme: BookThemeSchema.optional(),
+    readingSpeed: BookReadingSpeedSchema.nullable().optional(),
     updatedAt: z.string().datetime(),
   })
   .strict();
@@ -199,6 +214,7 @@ export const UpdateBookPreferencesRequestSchema = z
     lineHeight: z.number().min(1).max(3).optional(),
     margin: z.number().min(0).max(120).optional(),
     theme: BookThemeSchema.optional(),
+    readingSpeed: BookReadingSpeedSchema.nullable().optional(),
   })
   .strict();
 

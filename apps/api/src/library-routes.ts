@@ -813,6 +813,18 @@ export function registerLibraryRoutes(
         lineHeight: body.lineHeight,
         margins: body.margin,
         theme: body.theme,
+        readingSpeed:
+          body.readingSpeed === null
+            ? null
+            : body.readingSpeed !== undefined
+              ? {
+                  emaWpm: body.readingSpeed.emaWpm,
+                  recentWpms: [...body.readingSpeed.recentWpms],
+                  sampleCount: body.readingSpeed.sampleCount,
+                  globalBaselineWpm: body.readingSpeed.globalBaselineWpm,
+                  updatedAt: new Date(body.readingSpeed.updatedAt),
+                }
+              : undefined,
       },
     );
 

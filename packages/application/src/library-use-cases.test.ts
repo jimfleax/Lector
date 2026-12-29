@@ -201,6 +201,7 @@ class InMemoryBookPreferencesRepository implements BookPreferencesRepository {
       theme: patch.theme !== undefined ? patch.theme : existing?.theme,
       pdfZoom: patch.pdfZoom !== undefined ? patch.pdfZoom : existing?.pdfZoom,
       pdfPageFit: patch.pdfPageFit !== undefined ? patch.pdfPageFit : existing?.pdfPageFit,
+      readingSpeed: patch.readingSpeed !== undefined ? patch.readingSpeed : existing?.readingSpeed,
       updatedAt: patch.updatedAt,
     };
     this.items.set(this.key(ownerId, bookId), record);
@@ -615,11 +616,42 @@ describe("library use cases", () => {
 
     const saved = await updateBookPreferences(
       { books: h.books, preferences: h.preferences, clock: h.clock, logger: h.logger },
-      { actor: alice, bookId: book.publicId, epubLayout: "paginated", theme: "dark", fontSize: 16 },
+      {
+        actor: alice,
+        bookId: book.publicId,
+        epubLayout: "paginated",
+        theme: "dark",
+        fontSize: 16,
+        readingSpeed: {
+          emaWpm: 265,
+          recentWpms: [260, 270],
+          sampleCount: 2,
+          globalBaselineWpm: 250,
+          updatedAt: new Date("2026-12-29T10:00:00.000Z"),
+        },
+      },
     );
     expect(saved.epubLayout).toBe("paginated");
     expect(saved.theme).toBe("dark");
     expect(saved.format).toBe("epub");
+    expect(saved.readingSpeed?.emaWpm).toBe(265);
+
+    await expect(
+      updateBookPreferences(
+        { books: h.books, preferences: h.preferences, clock: h.clock, logger: h.logger },
+        {
+          actor: alice,
+          bookId: book.publicId,
+          readingSpeed: {
+            emaWpm: 1500,
+            recentWpms: [1500],
+            sampleCount: 1,
+            globalBaselineWpm: null,
+            updatedAt: new Date("2026-12-29T10:00:00.000Z"),
+          },
+        },
+      ),
+    ).rejects.toThrow(/60 and 900/);
 
     await expect(
       getBookPreferences(

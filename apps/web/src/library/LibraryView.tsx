@@ -9,8 +9,15 @@ import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primit
 import { Progress } from "../components/ui/progress.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../components/ui/tooltip.js";
 import { BookPoster } from "../home/BookPoster.js";
 import { DottedProgressBar } from "../home/DottedProgressBar.js";
+import { computeShelfLengthScale } from "../home/home-helpers.js";
 import type { LibraryApiClient } from "./api.js";
 import type { PersistentFileStore } from "./persistent-file-store.js";
 import type { SessionFileStore } from "./session-file-store.js";
@@ -52,20 +59,6 @@ function getStatusBadgeVariant(status: BookRecord["status"]): "accent" | "succes
     return "success";
   }
   return "neutral";
-}
-
-function formatFileSize(bytes: number | undefined): string | null {
-  if (bytes === undefined || !Number.isFinite(bytes) || bytes <= 0) {
-    return null;
-  }
-  if (bytes < 1024) {
-    return `${Math.round(bytes)} B`;
-  }
-  const kb = bytes / 1024;
-  if (kb < 1024) {
-    return `${Math.round(kb)} KB`;
-  }
-  return `${(kb / 1024).toFixed(1)} MB`;
 }
 
 export function LibraryView(props: LibraryViewProps) {
@@ -353,163 +346,182 @@ export function LibraryView(props: LibraryViewProps) {
               </p>
             </div>
           ) : (
-            <StaggerList>
-              <ul aria-label="Books" className="m-0 flex list-none flex-col gap-2 p-0">
-                {library.books.map((book) => {
-                  const meta = binaryMetaById?.[book.publicId];
-                  const hasLocalFile =
-                    library.hasSessionFile(book.publicId) || meta?.status === "downloaded";
-                  const inDrive = hasGoogleDriveSource(book);
-                  const transfer = transfersByBookId?.[book.publicId];
-                  const isUploading =
-                    transfer?.status === "in_progress" && transfer.kind === "upload";
-                  const uploadFailed =
-                    (transfer?.status === "failed" || transfer?.status === "cancelled") &&
-                    transfer.kind === "upload";
-                  const uploadPercent =
-                    transfer?.fraction !== null && transfer?.fraction !== undefined
-                      ? Math.round(transfer.fraction * 100)
-                      : null;
-                  const progress = bookProgressById?.[book.publicId] ?? null;
-                  const sizeLabel = formatFileSize(book.fileSizeBytes);
-                  const statusLabel = book.status.replace(/_/g, " ");
+            <TooltipProvider delayDuration={200}>
+              {(() => {
+                const shelfScale = computeShelfLengthScale(library.books);
+                return (
+                  <StaggerList>
+                    <ul aria-label="Books" className="m-0 flex list-none flex-col gap-2 p-0">
+                      {library.books.map((book) => {
+                        const meta = binaryMetaById?.[book.publicId];
+                        const hasLocalFile =
+                          library.hasSessionFile(book.publicId) || meta?.status === "downloaded";
+                        const inDrive = hasGoogleDriveSource(book);
+                        const driveLabel = hasLocalFile
+                          ? "In Google Drive"
+                          : "In Google Drive (cloud only)";
+                        const transfer = transfersByBookId?.[book.publicId];
+                        const isUploading =
+                          transfer?.status === "in_progress" && transfer.kind === "upload";
+                        const uploadFailed =
+                          (transfer?.status === "failed" || transfer?.status === "cancelled") &&
+                          transfer.kind === "upload";
+                        const uploadPercent =
+                          transfer?.fraction !== null && transfer?.fraction !== undefined
+                            ? Math.round(transfer.fraction * 100)
+                            : null;
+                        const progress = bookProgressById?.[book.publicId] ?? null;
+                        const hasProgress = progress !== null && progress !== undefined;
+                        const showStatusBadge =
+                          book.status !== "want_to_read" &&
+                          !(book.status === "reading" && hasProgress);
+                        const statusLabel = book.status.replace(/_/g, " ");
 
-                  return (
-                    <li key={book.publicId}>
-                      <StaggerItem className="flex flex-col gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-                        <div className="flex min-w-0 flex-1 items-center gap-4">
-                          <BookPoster
-                            title={book.title}
-                            coverUrl={coversById?.[book.publicId] ?? null}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p
-                              className="m-0 truncate text-[1.125rem] leading-snug text-[var(--foreground)]"
-                              style={{ fontFamily: "var(--font-serif)" }}
-                            >
-                              {book.title}
-                            </p>
-                            {book.authors.length > 0 && (
-                              <p className="m-0 mt-0.5 truncate font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
-                                {book.authors.join(", ")}
-                              </p>
-                            )}
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-                              <Badge variant="neutral" className="bg-[var(--background)]/75">
-                                {book.format.toUpperCase()}
-                              </Badge>
-                              <Badge variant={getStatusBadgeVariant(book.status)}>
-                                {statusLabel}
-                              </Badge>
-                              {sizeLabel !== null && (
-                                <span className="px-1 tabular-nums">{sizeLabel}</span>
-                              )}
-                              {hasLocalFile && (
-                                <Badge variant="success">
-                                  {book.status === "reading" ? "Pinned offline" : "Saved offline"}
-                                </Badge>
-                              )}
-                              {inDrive && (
-                                <Badge variant="neutral" className="inline-flex items-center gap-1">
-                                  <Cloud
-                                    className="size-3 shrink-0"
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  <span>In Drive</span>
-                                </Badge>
-                              )}
-                              {isUploading && (
-                                <Badge variant="accent">
-                                  Uploading…{uploadPercent !== null ? ` ${uploadPercent}%` : ""}
-                                </Badge>
-                              )}
-                              {uploadFailed && <Badge variant="warning">Upload failed</Badge>}
-                              {!hasLocalFile && inDrive && (
-                                <Badge variant="neutral">Cloud only</Badge>
-                              )}
-                              {!hasLocalFile && !inDrive && (
-                                <Badge variant="warning">File needed to open</Badge>
-                              )}
-                            </div>
-
-                            {isUploading && (
-                              <div className="mt-2 flex max-w-[320px] items-center gap-2">
-                                <Progress
-                                  aria-label={`Uploading ${book.title} to Google Drive`}
-                                  value={uploadPercent ?? 15}
-                                  max={100}
-                                  className="h-1.5 flex-1"
+                        return (
+                          <li key={book.publicId}>
+                            <StaggerItem className="flex flex-col gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                              <div className="flex min-w-0 flex-1 items-center gap-4">
+                                <BookPoster
+                                  title={book.title}
+                                  coverUrl={coversById?.[book.publicId] ?? null}
                                 />
-                                {onCancelTransfer && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onCancelTransfer(book.publicId)}
-                                    className="cursor-pointer border-0 bg-transparent p-0 font-sans text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                                <div className="min-w-0 flex-1">
+                                  <p
+                                    className="m-0 truncate text-[1.125rem] leading-snug text-[var(--foreground)]"
+                                    style={{ fontFamily: "var(--font-serif)" }}
                                   >
-                                    Cancel
-                                  </button>
-                                )}
-                              </div>
-                            )}
+                                    {book.title}
+                                  </p>
+                                  {book.authors.length > 0 && (
+                                    <p className="m-0 mt-0.5 truncate font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+                                      {book.authors.join(", ")}
+                                    </p>
+                                  )}
+                                  <div className="mt-2 flex flex-wrap items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
+                                    <Badge variant="neutral" className="bg-[var(--background)]/75">
+                                      {book.format.toUpperCase()}
+                                    </Badge>
+                                    {showStatusBadge && (
+                                      <Badge variant={getStatusBadgeVariant(book.status)}>
+                                        {statusLabel}
+                                      </Badge>
+                                    )}
+                                    {inDrive && (
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <span
+                                            role="img"
+                                            aria-label={driveLabel}
+                                            className="inline-flex items-center text-[var(--muted-foreground)]"
+                                          >
+                                            <Cloud
+                                              className={
+                                                hasLocalFile
+                                                  ? "size-3.5 shrink-0 text-[var(--ns-accent)]"
+                                                  : "size-3.5 shrink-0 opacity-75"
+                                              }
+                                              strokeWidth={1.75}
+                                              aria-hidden="true"
+                                            />
+                                          </span>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">{driveLabel}</TooltipContent>
+                                      </Tooltip>
+                                    )}
+                                    {isUploading && (
+                                      <Badge variant="accent">
+                                        Uploading…
+                                        {uploadPercent !== null ? ` ${uploadPercent}%` : ""}
+                                      </Badge>
+                                    )}
+                                    {uploadFailed && <Badge variant="warning">Upload failed</Badge>}
+                                    {!hasLocalFile && !inDrive && (
+                                      <Badge variant="warning">File needed to open</Badge>
+                                    )}
+                                  </div>
 
-                            {uploadFailed && transfer?.errorMessage && (
-                              <div className="mt-2 flex flex-wrap items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-                                <span>{transfer.errorMessage}</span>
-                                {driveConnected && onRetryUpload && (
-                                  <button
+                                  {isUploading && (
+                                    <div className="mt-2 flex max-w-[320px] items-center gap-2">
+                                      <Progress
+                                        aria-label={`Uploading ${book.title} to Google Drive`}
+                                        value={uploadPercent ?? 15}
+                                        max={100}
+                                        className="h-1.5 flex-1"
+                                      />
+                                      {onCancelTransfer && (
+                                        <button
+                                          type="button"
+                                          onClick={() => onCancelTransfer(book.publicId)}
+                                          className="cursor-pointer border-0 bg-transparent p-0 font-sans text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                                        >
+                                          Cancel
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {uploadFailed && transfer?.errorMessage && (
+                                    <div className="mt-2 flex flex-wrap items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
+                                      <span>{transfer.errorMessage}</span>
+                                      {driveConnected && onRetryUpload && (
+                                        <button
+                                          type="button"
+                                          onClick={() => onRetryUpload(book.publicId)}
+                                          className="cursor-pointer border-0 bg-transparent p-0 font-medium text-[var(--ns-accent)] underline underline-offset-2"
+                                        >
+                                          Retry upload
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex shrink-0 flex-wrap items-center gap-3 pl-[56px] sm:flex-nowrap sm:gap-4 sm:pl-0">
+                                {hasProgress && (
+                                  <DottedProgressBar
+                                    title={book.title}
+                                    progress={progress}
+                                    fileSizeBytes={book.fileSizeBytes}
+                                    format={book.format}
+                                    shelfScale={shelfScale}
+                                  />
+                                )}
+                                <div className="flex items-center gap-1.5">
+                                  <Button
                                     type="button"
-                                    onClick={() => onRetryUpload(book.publicId)}
-                                    className="cursor-pointer border-0 bg-transparent p-0 font-medium text-[var(--ns-accent)] underline underline-offset-2"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => onOpenBook(book)}
                                   >
-                                    Retry upload
-                                  </button>
-                                )}
+                                    Open
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={library.busy}
+                                    onClick={() => void library.deleteBook(book.publicId)}
+                                    className="text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+                                  >
+                                    <Trash2
+                                      className="size-3.5 shrink-0"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                    <span>Delete</span>
+                                  </Button>
+                                </div>
                               </div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 flex-wrap items-center gap-3 pl-[56px] sm:flex-nowrap sm:gap-4 sm:pl-0">
-                          {progress !== null && progress !== undefined && (
-                            <DottedProgressBar
-                              title={book.title}
-                              progress={progress}
-                              fileSizeBytes={book.fileSizeBytes}
-                            />
-                          )}
-                          <div className="flex items-center gap-1.5">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => onOpenBook(book)}
-                            >
-                              Open
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={library.busy}
-                              onClick={() => void library.deleteBook(book.publicId)}
-                              className="text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
-                            >
-                              <Trash2
-                                className="size-3.5 shrink-0"
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                              <span>Delete</span>
-                            </Button>
-                          </div>
-                        </div>
-                      </StaggerItem>
-                    </li>
-                  );
-                })}
-              </ul>
-            </StaggerList>
+                            </StaggerItem>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </StaggerList>
+                );
+              })()}
+            </TooltipProvider>
           )}
         </div>
       </Reveal>

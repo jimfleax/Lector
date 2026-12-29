@@ -66,6 +66,45 @@ export interface BookRecord {
 
 export type EpubLayoutPreference = "paginated" | "scroll";
 
+export const PROGRESS_DISPLAY_METRICS = [
+  "percentage",
+  "location",
+  "time-left-in-chapter",
+  "time-left-in-book",
+  "page",
+] as const;
+
+export type ProgressDisplayMetric = (typeof PROGRESS_DISPLAY_METRICS)[number];
+
+export const DEFAULT_PROGRESS_DISPLAY_METRIC: ProgressDisplayMetric = "percentage";
+
+export const MIN_READING_SPEED_WPM = 60;
+export const MAX_READING_SPEED_WPM = 900;
+export const MAX_READING_SPEED_SAMPLES = 20;
+
+export function isProgressDisplayMetric(value: unknown): value is ProgressDisplayMetric {
+  return (
+    typeof value === "string" && (PROGRESS_DISPLAY_METRICS as readonly string[]).includes(value)
+  );
+}
+
+export function isValidReadingSpeedWpm(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= MIN_READING_SPEED_WPM &&
+    value <= MAX_READING_SPEED_WPM
+  );
+}
+
+export interface BookReadingSpeed {
+  readonly emaWpm: number | null;
+  readonly recentWpms: readonly number[];
+  readonly sampleCount: number;
+  readonly globalBaselineWpm: number | null;
+  readonly updatedAt: Date;
+}
+
 export interface BookPreferencesRecord {
   readonly ownerId: PublicId;
   readonly bookId: PublicId;
@@ -78,6 +117,7 @@ export interface BookPreferencesRecord {
   readonly theme?: ThemePreference | undefined;
   readonly pdfZoom?: number | undefined;
   readonly pdfPageFit?: "width" | "page" | "custom" | undefined;
+  readonly readingSpeed?: BookReadingSpeed | null | undefined;
   readonly updatedAt: Date;
 }
 

@@ -69,6 +69,12 @@ export class MongoUserRepository implements UserRepository {
       if (patch.preferences.offlineRetentionDays !== undefined) {
         setFields["preferences.offlineRetentionDays"] = patch.preferences.offlineRetentionDays;
       }
+      if (patch.preferences.progressMetric !== undefined) {
+        setFields["preferences.progressMetric"] = patch.preferences.progressMetric;
+      }
+      if (patch.preferences.readingSpeedWpm !== undefined) {
+        setFields["preferences.readingSpeedWpm"] = patch.preferences.readingSpeedWpm;
+      }
     }
     if (patch.eligibility !== undefined) {
       if (patch.eligibility.adultAttestedAt !== undefined) {

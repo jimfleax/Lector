@@ -1,5 +1,15 @@
-import type { BookPreferences, BookTheme, UpdateBookPreferencesRequest } from "@lector/contracts";
-import type { ReaderPresentationSettings } from "@lector/reader-core";
+import type {
+  BookPreferences,
+  BookReadingSpeedDto,
+  BookTheme,
+  UpdateBookPreferencesRequest,
+} from "@lector/contracts";
+import {
+  MAX_VALID_WPM,
+  MIN_VALID_WPM,
+  type ReaderPresentationSettings,
+  type ReadingSpeedSnapshot,
+} from "@lector/reader-core";
 import type { LibraryApiClient } from "../library/api.js";
 import type { ReaderThemeId } from "./reader-themes.js";
 
@@ -104,4 +114,83 @@ export async function syncBookPreferencesToServer(
   } catch {
     return false;
   }
+}
+
+function isValidWpm(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= MIN_VALID_WPM &&
+    value <= MAX_VALID_WPM
+  );
+}
+
+export function toContractReadingSpeed(
+  snapshot: ReadingSpeedSnapshot | null | undefined,
+): BookReadingSpeedDto | null {
+  if (!snapshot) {
+    return null;
+  }
+  const parsedTime = Date.parse(snapshot.updatedAt);
+  const updatedAt = Number.isFinite(parsedTime)
+    ? new Date(parsedTime).toISOString()
+    : new Date().toISOString();
+  return {
+    emaWpm: isValidWpm(snapshot.emaWpm) ? snapshot.emaWpm : null,
+    recentWpms: snapshot.recentWpms.filter(isValidWpm).slice(-20),
+    sampleCount: Math.max(0, Math.floor(snapshot.sampleCount)),
+    globalBaselineWpm: isValidWpm(snapshot.globalBaselineWpm) ? snapshot.globalBaselineWpm : null,
+    updatedAt,
+  };
+}
+
+export function fromContractReadingSpeed(
+  dto: BookReadingSpeedDto | null | undefined,
+): ReadingSpeedSnapshot | null {
+  if (!dto) {
+    return null;
+  }
+  return {
+    emaWpm: isValidWpm(dto.emaWpm) ? dto.emaWpm : null,
+    recentWpms: dto.recentWpms.filter(isValidWpm).slice(-20),
+    sampleCount: Math.max(0, Math.floor(dto.sampleCount)),
+    globalBaselineWpm: isValidWpm(dto.globalBaselineWpm) ? dto.globalBaselineWpm : null,
+    updatedAt: dto.updatedAt,
+  };
+}
+
+export interface ReadingSpeedMergeResult {
+  readonly winner: "local" | "remote" | "none";
+  readonly snapshot: ReadingSpeedSnapshot | null;
+}
+
+export function pickNewerReadingSpeedSnapshot(
+  local: ReadingSpeedSnapshot | null | undefined,
+  remote: ReadingSpeedSnapshot | null | undefined,
+): ReadingSpeedMergeResult {
+  if (!local && !remote) {
+    return { winner: "none", snapshot: null };
+  }
+  if (!local && remote) {
+    return { winner: "remote", snapshot: remote };
+  }
+  if (local && !remote) {
+    return { winner: "local", snapshot: local };
+  }
+  const localMs = Date.parse((local as ReadingSpeedSnapshot).updatedAt);
+  const remoteMs = Date.parse((remote as ReadingSpeedSnapshot).updatedAt);
+  if (Number.isFinite(remoteMs) && (!Number.isFinite(localMs) || remoteMs > localMs)) {
+    return { winner: "remote", snapshot: remote as ReadingSpeedSnapshot };
+  }
+  return { winner: "local", snapshot: local as ReadingSpeedSnapshot };
+}
+
+export async function syncReadingSpeedToServer(
+  api: Pick<LibraryApiClient, "updateBookPreferences">,
+  bookId: string,
+  snapshot: ReadingSpeedSnapshot | null,
+): Promise<boolean> {
+  return syncBookPreferencesToServer(api, bookId, {
+    readingSpeed: toContractReadingSpeed(snapshot),
+  });
 }

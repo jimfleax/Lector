@@ -5,6 +5,7 @@ export type ReaderShortcutAction =
   | "prev-page"
   | "go-start"
   | "go-end"
+  | "go-to-location"
   | "toggle-reader-mode"
   | "toggle-fullscreen"
   | "toggle-toc"
@@ -89,6 +90,9 @@ export function classifyReaderKeyEvent(event: ReaderKeyEventLike): ReaderShortcu
       return "go-start";
     case "End":
       return "go-end";
+    case "g":
+    case "G":
+      return "go-to-location";
     case "r":
     case "R":
       return "toggle-reader-mode";
@@ -122,6 +126,7 @@ export interface ReaderShortcutHandlers {
   readonly onPrevPage?: (() => void) | undefined;
   readonly onGoStart?: (() => void) | undefined;
   readonly onGoEnd?: (() => void) | undefined;
+  readonly onGoToLocation?: (() => void) | undefined;
   readonly onToggleReaderMode?: (() => void) | undefined;
   readonly onToggleFullscreen?: (() => void) | undefined;
   readonly onToggleToc?: (() => void) | undefined;
@@ -154,6 +159,10 @@ function dispatchShortcut(action: ReaderShortcutAction, handlers: ReaderShortcut
     case "go-end":
       if (!handlers.onGoEnd) return false;
       handlers.onGoEnd();
+      return true;
+    case "go-to-location":
+      if (!handlers.onGoToLocation) return false;
+      handlers.onGoToLocation();
       return true;
     case "toggle-reader-mode":
       if (!handlers.onToggleReaderMode) return false;
@@ -246,6 +255,12 @@ export const READER_SHORTCUT_SPECS: readonly ReaderShortcutSpec[] = [
   },
   { action: "go-start", group: "Navigation", label: "Go to start", keys: ["Home"] },
   { action: "go-end", group: "Navigation", label: "Go to end", keys: ["End"] },
+  {
+    action: "go-to-location",
+    group: "Navigation",
+    label: "Go to location / page",
+    keys: ["G"],
+  },
   {
     action: "toggle-reader-mode",
     group: "Reading & panels",

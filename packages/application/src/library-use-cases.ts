@@ -2,12 +2,15 @@ import {
   type BookCover,
   type BookFormat,
   type BookPreferencesRecord,
+  type BookReadingSpeed,
   type BookRecord,
   type BookSource,
   type CollectionMembershipRecord,
   type CollectionRecord,
   type EpubLayoutPreference,
   isAlphaFormat,
+  isValidReadingSpeedWpm,
+  MAX_READING_SPEED_SAMPLES,
   normalizeContentFingerprint,
   type PublicId,
   type ReadingProgressRecord,
@@ -372,6 +375,40 @@ export interface UpdateBookPreferencesInput {
   readonly theme?: ThemePreference | undefined;
   readonly pdfZoom?: number | undefined;
   readonly pdfPageFit?: "width" | "page" | "custom" | undefined;
+  readonly readingSpeed?: BookReadingSpeed | null | undefined;
+}
+
+function validateReadingSpeed(readingSpeed: BookReadingSpeed | null | undefined): void {
+  if (readingSpeed === undefined || readingSpeed === null) {
+    return;
+  }
+  if (readingSpeed.emaWpm !== null && !isValidReadingSpeedWpm(readingSpeed.emaWpm)) {
+    throw new ValidationError("readingSpeed.emaWpm must be between 60 and 900");
+  }
+  if (
+    readingSpeed.globalBaselineWpm !== null &&
+    !isValidReadingSpeedWpm(readingSpeed.globalBaselineWpm)
+  ) {
+    throw new ValidationError("readingSpeed.globalBaselineWpm must be between 60 and 900");
+  }
+  if (
+    !Array.isArray(readingSpeed.recentWpms) ||
+    readingSpeed.recentWpms.length > MAX_READING_SPEED_SAMPLES ||
+    !readingSpeed.recentWpms.every(isValidReadingSpeedWpm)
+  ) {
+    throw new ValidationError(
+      `readingSpeed.recentWpms must contain at most ${MAX_READING_SPEED_SAMPLES} values between 60 and 900`,
+    );
+  }
+  if (!Number.isInteger(readingSpeed.sampleCount) || readingSpeed.sampleCount < 0) {
+    throw new ValidationError("readingSpeed.sampleCount must be a non-negative integer");
+  }
+  if (
+    !(readingSpeed.updatedAt instanceof Date) ||
+    !Number.isFinite(readingSpeed.updatedAt.getTime())
+  ) {
+    throw new ValidationError("readingSpeed.updatedAt must be a valid date");
+  }
 }
 
 export async function updateBookPreferences(
@@ -389,6 +426,7 @@ export async function updateBookPreferences(
   validatePositiveFinite(input.lineHeight, "lineHeight");
   validatePositiveFinite(input.pdfZoom, "pdfZoom");
   validateNonNegativeFinite(input.margins, "margins");
+  validateReadingSpeed(input.readingSpeed);
 
   const patch: BookPreferencesUpdatePatch = {
     format: book.format,
@@ -400,6 +438,7 @@ export async function updateBookPreferences(
     theme: input.theme,
     pdfZoom: input.pdfZoom,
     pdfPageFit: input.pdfPageFit,
+    readingSpeed: input.readingSpeed,
     updatedAt: deps.clock.now(),
   };
 

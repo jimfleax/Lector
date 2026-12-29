@@ -117,10 +117,13 @@ describe("Workspace shell components", () => {
         title: "Gitanjali",
         progress: 0.65,
         fileSizeBytes: 500_000,
+        format: "epub",
       }),
     );
     expect(progressHtml).toContain('role="progressbar"');
     expect(progressHtml).toContain('aria-valuenow="65"');
     expect(progressHtml).toContain("65%");
+    expect(progressHtml).toContain("justify-end");
+    expect(progressHtml).toContain("sm:size-[5px]");
   });
 });

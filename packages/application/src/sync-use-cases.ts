@@ -20,7 +20,9 @@ import {
   isSyncConflictResolutionChoice,
   isSyncEntityType,
   isSyncOperationType,
+  isValidReadingSpeedWpm,
   isVocabReviewStatus,
+  MAX_READING_SPEED_SAMPLES,
   nextRevision,
   normalizeContentFingerprint,
   normalizeTerm,
@@ -1128,6 +1130,37 @@ async function applyBookPreferencesOp(
   if (typeof rawFormat !== "string" || !isAlphaFormat(rawFormat)) {
     return { status: "rejected", reason: "INVALID_FORMAT" };
   }
+  let readingSpeedPatch: BookPreferencesUpdatePatch["readingSpeed"];
+  if (op.payload.readingSpeed === null) {
+    readingSpeedPatch = null;
+  } else if (op.payload.readingSpeed && typeof op.payload.readingSpeed === "object") {
+    const rs = op.payload.readingSpeed as Record<string, unknown>;
+    const emaOk = rs.emaWpm === null || isValidReadingSpeedWpm(rs.emaWpm);
+    const globalOk = rs.globalBaselineWpm === null || isValidReadingSpeedWpm(rs.globalBaselineWpm);
+    const recentOk =
+      Array.isArray(rs.recentWpms) &&
+      rs.recentWpms.length <= MAX_READING_SPEED_SAMPLES &&
+      rs.recentWpms.every(isValidReadingSpeedWpm);
+    const countOk =
+      typeof rs.sampleCount === "number" && Number.isInteger(rs.sampleCount) && rs.sampleCount >= 0;
+    const parsedUpdatedAt = typeof rs.updatedAt === "string" ? new Date(rs.updatedAt) : null;
+    if (
+      emaOk &&
+      globalOk &&
+      recentOk &&
+      countOk &&
+      parsedUpdatedAt !== null &&
+      Number.isFinite(parsedUpdatedAt.getTime())
+    ) {
+      readingSpeedPatch = {
+        emaWpm: rs.emaWpm as number | null,
+        recentWpms: [...(rs.recentWpms as number[])],
+        sampleCount: rs.sampleCount as number,
+        globalBaselineWpm: rs.globalBaselineWpm as number | null,
+        updatedAt: parsedUpdatedAt,
+      };
+    }
+  }
   const patch: BookPreferencesUpdatePatch = {
     format: rawFormat,
     ...(op.payload.epubLayout === "paginated" || op.payload.epubLayout === "scroll"
@@ -1146,6 +1179,7 @@ async function applyBookPreferencesOp(
     op.payload.pdfPageFit === "custom"
       ? { pdfPageFit: op.payload.pdfPageFit }
       : {}),
+    ...(readingSpeedPatch !== undefined ? { readingSpeed: readingSpeedPatch } : {}),
     updatedAt: now,
   };
   await deps.bookPreferences.upsert(ownerId, op.entityPublicId, patch);

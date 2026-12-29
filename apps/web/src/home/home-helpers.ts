@@ -1,4 +1,9 @@
-import type { ActivityStatsSummary, BookRecord, VocabularyEntry } from "@lector/contracts";
+import type {
+  ActivityStatsSummary,
+  BookFormat,
+  BookRecord,
+  VocabularyEntry,
+} from "@lector/contracts";
 
 export type GreetingPeriod = "morning" | "afternoon" | "evening";
 
@@ -23,10 +28,39 @@ export interface ComputeHomeMetricsInput {
   readonly now?: Date;
 }
 
-const MIN_PROGRESS_DOTS = 10;
+const MIN_PROGRESS_DOTS = 6;
 const DEFAULT_PROGRESS_DOTS = 14;
-const MAX_PROGRESS_DOTS = 28;
+const MAX_PROGRESS_DOTS = 26;
 const VOCAB_TODAY_THRESHOLD = 10;
+
+/**
+ * Rough format multipliers to convert raw file size into comparable text-length
+ * weight when persisted word/page counts are unavailable on the shelf.
+ * PDFs embed fixed layout/fonts, HTML has markup overhead, and EPUB zips text.
+ */
+const FORMAT_BYTE_WEIGHT: Readonly<Record<BookFormat, number>> = {
+  epub: 1.4,
+  txt: 1,
+  html: 0.55,
+  pdf: 0.25,
+};
+
+const STANDALONE_MIN_WEIGHT = 25_000;
+const STANDALONE_MAX_WEIGHT = 4_000_000;
+const DAMPING_FULL_SPAN_LOG = Math.log10(8);
+
+export interface ShelfLengthScale {
+  readonly minLog: number;
+  readonly maxLog: number;
+  readonly spanFactor: number;
+  readonly bookCount: number;
+}
+
+export interface ProgressDotCountOptions {
+  readonly format?: BookFormat | undefined;
+  readonly lengthUnits?: number | undefined;
+  readonly shelfScale?: ShelfLengthScale | null | undefined;
+}
 
 const POSTER_PALETTES: readonly BookPosterPalette[] = [
   { bg: "#dfe6f2", fg: "#263f6e" },
@@ -142,14 +176,78 @@ export function sortBooksForHome(books: readonly BookRecord[]): readonly BookRec
   });
 }
 
-export function computeProgressDotCount(fileSizeBytes?: number): number {
+export function computeBookLengthWeight(
+  fileSizeBytes?: number,
+  format?: BookFormat,
+  lengthUnits?: number,
+): number | null {
+  if (lengthUnits !== undefined && Number.isFinite(lengthUnits) && lengthUnits > 0) {
+    return lengthUnits;
+  }
   if (fileSizeBytes === undefined || !Number.isFinite(fileSizeBytes) || fileSizeBytes <= 0) {
+    return null;
+  }
+  const factor = format ? FORMAT_BYTE_WEIGHT[format] : 1;
+  return Math.max(1, fileSizeBytes * factor);
+}
+
+/**
+ * Builds a shelf-relative log scale across the visible books.
+ * Uses a damping factor so two nearly identical books stay visually close,
+ * while a real short-story-to-epic spread (≥ ~8× ratio) fills MIN..MAX dots.
+ */
+export function computeShelfLengthScale(
+  books: readonly Pick<BookRecord, "fileSizeBytes" | "format">[],
+): ShelfLengthScale | null {
+  const logs: number[] = [];
+  for (const book of books) {
+    const weight = computeBookLengthWeight(book.fileSizeBytes, book.format);
+    if (weight !== null) {
+      logs.push(Math.log10(weight));
+    }
+  }
+  if (logs.length < 2) {
+    return null;
+  }
+  const minLog = Math.min(...logs);
+  const maxLog = Math.max(...logs);
+  const span = maxLog - minLog;
+  if (!Number.isFinite(span) || span <= 0) {
+    return null;
+  }
+  const spanFactor = Math.min(1, span / DAMPING_FULL_SPAN_LOG);
+  return {
+    minLog,
+    maxLog,
+    spanFactor,
+    bookCount: logs.length,
+  };
+}
+
+export function computeProgressDotCount(
+  fileSizeBytes?: number,
+  options?: ProgressDotCountOptions,
+): number {
+  const weight = computeBookLengthWeight(fileSizeBytes, options?.format, options?.lengthUnits);
+  if (weight === null) {
     return DEFAULT_PROGRESS_DOTS;
   }
-  // Log scale from ~10 KB (10 dots) up to ~20 MB+ (28 dots).
-  const minLog = Math.log10(10_000);
-  const maxLog = Math.log10(20_000_000);
-  const ratio = Math.min(1, Math.max(0, (Math.log10(fileSizeBytes) - minLog) / (maxLog - minLog)));
+  const logWeight = Math.log10(weight);
+  const shelfScale = options?.shelfScale;
+  if (shelfScale && shelfScale.maxLog > shelfScale.minLog) {
+    const normalized = Math.min(
+      1,
+      Math.max(0, (logWeight - shelfScale.minLog) / (shelfScale.maxLog - shelfScale.minLog)),
+    );
+    const fullSpreadDots = MIN_PROGRESS_DOTS + normalized * (MAX_PROGRESS_DOTS - MIN_PROGRESS_DOTS);
+    return Math.round(
+      DEFAULT_PROGRESS_DOTS + (fullSpreadDots - DEFAULT_PROGRESS_DOTS) * shelfScale.spanFactor,
+    );
+  }
+  // Standalone fallback calibrated for typical ebooks (~25 KB .. ~4 MB adjusted weight).
+  const minLog = Math.log10(STANDALONE_MIN_WEIGHT);
+  const maxLog = Math.log10(STANDALONE_MAX_WEIGHT);
+  const ratio = Math.min(1, Math.max(0, (logWeight - minLog) / (maxLog - minLog)));
   return Math.round(MIN_PROGRESS_DOTS + ratio * (MAX_PROGRESS_DOTS - MIN_PROGRESS_DOTS));
 }
 
