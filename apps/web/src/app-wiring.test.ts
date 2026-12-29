@@ -16,6 +16,7 @@ import type { AnnotationsApiClient } from "./annotations/api.js";
 import type { UseAnnotationsResult } from "./annotations/useAnnotations.js";
 import type { LibraryApiClient } from "./library/api.js";
 import { createSessionFileStore } from "./library/session-file-store.js";
+import { ContextMenuProvider } from "./components/ui/context-menu.js";
 import { ReaderShell } from "./reader/ReaderShell.js";
 import {
   EMPTY_CAPABILITIES,
@@ -614,13 +615,17 @@ describe("App wiring", () => {
 describe("ReaderShell Phase 3 wiring", () => {
   it("remains backward-compatible when Phase 3 API clients are omitted", () => {
     const html = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book: makeBook(),
-        api: makeStubLibraryApi(),
-        fileStore: createSessionFileStore(),
-        onBack: () => {},
-        controller: makeController(),
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book: makeBook(),
+          api: makeStubLibraryApi(),
+          fileStore: createSessionFileStore(),
+          onBack: () => {},
+          controller: makeController(),
+        }),
+      ),
     );
 
     expect(html).toContain('data-testid="reader-surface"');
@@ -666,31 +671,35 @@ describe("ReaderShell Phase 3 wiring", () => {
     };
 
     const html = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book: makeBook(),
-        api: makeStubLibraryApi(),
-        fileStore: createSessionFileStore(),
-        onBack: () => {},
-        annotations,
-        vocabulary,
-        defaultShowAnnotations: true,
-        controller: makeController({
-          selection: {
-            text: "ephemeral",
-            locator: {
-              format: "txt",
-              engine: "text",
-              progression: 0.25,
-              native: {
-                kind: "txt",
-                startOffset: 10,
-                endOffset: 19,
-                textQuote: { exact: "ephemeral" },
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book: makeBook(),
+          api: makeStubLibraryApi(),
+          fileStore: createSessionFileStore(),
+          onBack: () => {},
+          annotations,
+          vocabulary,
+          defaultShowAnnotations: true,
+          controller: makeController({
+            selection: {
+              text: "ephemeral",
+              locator: {
+                format: "txt",
+                engine: "text",
+                progression: 0.25,
+                native: {
+                  kind: "txt",
+                  startOffset: 10,
+                  endOffset: 19,
+                  textQuote: { exact: "ephemeral" },
+                },
               },
             },
-          },
+          }),
         }),
-      }),
+      ),
     );
 
     expect(html).toContain("Bookmark");
@@ -720,15 +729,19 @@ describe("ReaderShell Phase 3 wiring", () => {
     };
 
     const html = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book: makeBook(),
-        api: makeStubLibraryApi(),
-        fileStore: createSessionFileStore(),
-        onBack: () => {},
-        annotations,
-        defaultShowAnnotations: false,
-        controller: makeController(),
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book: makeBook(),
+          api: makeStubLibraryApi(),
+          fileStore: createSessionFileStore(),
+          onBack: () => {},
+          annotations,
+          defaultShowAnnotations: false,
+          controller: makeController(),
+        }),
+      ),
     );
 
     expect(html).not.toContain('<aside aria-label="Annotations"');
@@ -739,15 +752,19 @@ describe("ReaderShell Phase 3 wiring", () => {
 
   it("keeps reader-surface mounted (hidden) when missingFile is true", () => {
     const html = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book: makeBook(),
-        api: makeStubLibraryApi(),
-        fileStore: createSessionFileStore(),
-        onBack: () => {},
-        annotationsApi: makeStubAnnotationsApi(),
-        vocabularyApi: makeStubVocabularyApi(),
-        controller: makeController({ status: "missing_file", missingFile: true }),
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book: makeBook(),
+          api: makeStubLibraryApi(),
+          fileStore: createSessionFileStore(),
+          onBack: () => {},
+          annotationsApi: makeStubAnnotationsApi(),
+          vocabularyApi: makeStubVocabularyApi(),
+          controller: makeController({ status: "missing_file", missingFile: true }),
+        }),
+      ),
     );
 
     expect(html).toContain('data-testid="reader-surface"');
@@ -806,25 +823,33 @@ describe("Phase 6 AI wiring", () => {
     };
 
     const withoutAi = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book: makeBook(),
-        api: makeStubLibraryApi(),
-        fileStore: createSessionFileStore(),
-        onBack: () => {},
-        controller: makeController({ selection }),
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book: makeBook(),
+          api: makeStubLibraryApi(),
+          fileStore: createSessionFileStore(),
+          onBack: () => {},
+          controller: makeController({ selection }),
+        }),
+      ),
     );
     expect(withoutAi).not.toContain(">Define<");
 
     const withAi = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book: makeBook(),
-        api: makeStubLibraryApi(),
-        fileStore: createSessionFileStore(),
-        onBack: () => {},
-        controller: makeController({ selection }),
-        onRequestAi: () => {},
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book: makeBook(),
+          api: makeStubLibraryApi(),
+          fileStore: createSessionFileStore(),
+          onBack: () => {},
+          controller: makeController({ selection }),
+          onRequestAi: () => {},
+        }),
+      ),
     );
     expect(withAi).toContain('role="toolbar"');
     expect(withAi).toContain("Define");
@@ -919,35 +944,43 @@ describe("Phase 6 AI wiring", () => {
 describe("Phase 7 wiring", () => {
   it("mounts optional BookReviewCard inside the ReaderShell overflow Sheet drawer only when onSaveReview is provided", () => {
     const withoutReview = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book: makeBook(),
-        api: makeStubLibraryApi(),
-        fileStore: createSessionFileStore(),
-        onBack: () => {},
-        controller: makeController(),
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book: makeBook(),
+          api: makeStubLibraryApi(),
+          fileStore: createSessionFileStore(),
+          onBack: () => {},
+          controller: makeController(),
+        }),
+      ),
     );
     expect(withoutReview).not.toContain("Private — only visible to you");
 
     const withReview = renderToStaticMarkup(
-      createElement(ReaderShell, {
-        book: makeBook(),
-        api: makeStubLibraryApi(),
-        fileStore: createSessionFileStore(),
-        onBack: () => {},
-        controller: makeController(),
-        review: {
-          publicId: "99999999-9999-4999-8999-999999999999",
-          bookId: BOOK_ID,
-          rating: 4,
-          note: "Thoughtful essay.",
-          isPrivate: true,
-          schemaVersion: 1,
-          createdAt: ISO_NOW,
-          updatedAt: ISO_NOW,
-        },
-        onSaveReview: () => {},
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book: makeBook(),
+          api: makeStubLibraryApi(),
+          fileStore: createSessionFileStore(),
+          onBack: () => {},
+          controller: makeController(),
+          review: {
+            publicId: "99999999-9999-4999-8999-999999999999",
+            bookId: BOOK_ID,
+            rating: 4,
+            note: "Thoughtful essay.",
+            isPrivate: true,
+            schemaVersion: 1,
+            createdAt: ISO_NOW,
+            updatedAt: ISO_NOW,
+          },
+          onSaveReview: () => {},
+        }),
+      ),
     );
     // In v2 Reading Studio, BookReviewCard lives inside an overlay Sheet drawer
     // (accessible via the "More reader options" overflow menu) so it does not
