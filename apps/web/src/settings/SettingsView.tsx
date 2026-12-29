@@ -17,7 +17,9 @@ import {
 } from "@/components/ui/context-menu.js";
 import { Reveal } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
+import { Switch } from "@/components/ui/switch.js";
 import { DeleteAccountPanel } from "./DeleteAccountPanel.js";
+import { DesktopStoragePanel } from "./DesktopStoragePanel.js";
 import { ExportPanel } from "./ExportPanel.js";
 import { OfflineRetentionPanel } from "./OfflineRetentionPanel.js";
 import { PrivacyPanel } from "./PrivacyPanel.js";
@@ -43,6 +45,11 @@ export interface SettingsViewProps {
   readonly offlineRetentionSaving?: boolean;
   readonly offlineRetentionError?: string | null;
   readonly onSaveOfflineRetentionDays?: (days: OfflineRetentionDays) => void;
+  readonly driveConnected?: boolean;
+  readonly driveAutoUpload?: boolean;
+  readonly driveAutoUploadSaving?: boolean;
+  readonly driveAutoUploadError?: string | null;
+  readonly onDriveAutoUploadChange?: (enabled: boolean) => void;
 }
 
 export function SettingsView(props: SettingsViewProps) {
@@ -59,6 +66,11 @@ export function SettingsView(props: SettingsViewProps) {
     offlineRetentionSaving = false,
     offlineRetentionError = null,
     onSaveOfflineRetentionDays,
+    driveConnected = false,
+    driveAutoUpload = true,
+    driveAutoUploadSaving = false,
+    driveAutoUploadError = null,
+    onDriveAutoUploadChange,
   } = props;
 
   const [privacy, setPrivacy] = useState<PrivacySettings>(
@@ -258,16 +270,76 @@ export function SettingsView(props: SettingsViewProps) {
         </Reveal>
 
         {onSaveOfflineRetentionDays && (
-          <Reveal delay={0.06} className="h-full">
+          <Reveal delay={0.06} className="flex h-full flex-col gap-6">
             <OfflineRetentionPanel
               retentionDays={offlineRetentionDays}
               saving={offlineRetentionSaving}
               error={offlineRetentionError}
               onSave={onSaveOfflineRetentionDays}
             />
+            <DesktopStoragePanel />
           </Reveal>
         )}
       </div>
+
+      {!onSaveOfflineRetentionDays && (
+        <DesktopStoragePanel />
+      )}
+
+      {onDriveAutoUploadChange && (
+        <Reveal delay={0.07}>
+          <section
+            aria-labelledby="drive-sync-settings-heading"
+            className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+          >
+            <div className="flex flex-col gap-1">
+              <h3
+                id="drive-sync-settings-heading"
+                className="m-0 font-display text-[1.5rem] font-normal leading-snug text-[var(--foreground)]"
+              >
+                Google Drive sync
+              </h3>
+              <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+                Control whether newly imported books are automatically backed up to Google Drive.
+              </p>
+            </div>
+
+            <div className="flex items-start justify-between gap-6">
+              <label
+                htmlFor="settings-drive-auto-upload"
+                className="flex flex-1 cursor-pointer flex-col gap-1"
+              >
+                <strong className="font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
+                  Auto-upload imported books to Google Drive
+                </strong>
+                <span className="font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
+                  {driveConnected
+                    ? "Applies when Google Drive is connected. Turn off to keep imported books local unless you back them up manually."
+                    : "Applies when Google Drive is connected. Connect Google Drive from the Drive tab to start backing up books."}
+                </span>
+              </label>
+              <Switch
+                id="settings-drive-auto-upload"
+                name="driveAutoUpload"
+                checked={driveAutoUpload}
+                disabled={driveAutoUploadSaving}
+                onCheckedChange={onDriveAutoUploadChange}
+                className="mt-0.5 shrink-0"
+              />
+            </div>
+
+            {driveAutoUploadError && (
+              <p
+                role="alert"
+                data-selectable="true"
+                className="select-text m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+              >
+                {driveAutoUploadError}
+              </p>
+            )}
+          </section>
+        </Reveal>
+      )}
 
       <Separator />
 

@@ -126,6 +126,10 @@ export interface AppWorkspaceProps {
   readonly offlineRetentionSaving?: boolean;
   readonly offlineRetentionError?: string | null;
   readonly onSaveOfflineRetentionDays?: (days: OfflineRetentionDays) => void;
+  readonly driveAutoUpload?: boolean;
+  readonly driveAutoUploadSaving?: boolean;
+  readonly driveAutoUploadError?: string | null;
+  readonly onDriveAutoUploadChange?: (enabled: boolean) => void;
   readonly onSyncUserReadingPreferences?: (patch: {
     readonly progressMetric?: UserProfile["preferences"]["progressMetric"];
     readonly readingSpeedWpm?: number;
@@ -200,6 +204,10 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     offlineRetentionSaving = false,
     offlineRetentionError = null,
     onSaveOfflineRetentionDays,
+    driveAutoUpload: propDriveAutoUpload,
+    driveAutoUploadSaving = false,
+    driveAutoUploadError = null,
+    onDriveAutoUploadChange,
     onSyncUserReadingPreferences,
     onSignOut = () => {},
     activeTab,
@@ -342,14 +350,56 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     },
   });
 
+  const driveAutoUploadEnabled =
+    propDriveAutoUpload ?? (user?.preferences.driveAutoUpload !== false);
+
+  const mirrorImportedBookToDesktop = useCallback((book: BookRecord, file: File) => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const desktopCandidate = (window as { lectorDesktop?: unknown }).lectorDesktop;
+    if (typeof desktopCandidate !== "object" || desktopCandidate === null) {
+      return;
+    }
+    const importBookBytes = (desktopCandidate as { importBookBytes?: unknown }).importBookBytes;
+    if (typeof importBookBytes !== "function") {
+      return;
+    }
+    void file
+      .arrayBuffer()
+      .then((buffer) => {
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        }
+        const contentBase64 = btoa(binary);
+        const originalFilename =
+          book.originalFileName && book.originalFileName.trim().length > 0
+            ? book.originalFileName
+            : file.name || `${book.publicId}.${book.format}`;
+        return (importBookBytes as (input: Record<string, unknown>) => Promise<unknown>)({
+          originalFilename,
+          contentBase64,
+          ...(book.title ? { title: book.title } : {}),
+          ...(book.authors[0] ? { author: book.authors[0] } : {}),
+        });
+      })
+      .catch(() => {
+        // Best-effort local desktop mirror; never block normal import flow.
+      });
+  }, []);
+
   const handleBookImportedForUpload = useCallback(
     (book: BookRecord, file: File) => {
       extractCoverRef.current(book, file);
-      if (driveConnected && !hasGoogleDriveSource(book)) {
+      mirrorImportedBookToDesktop(book, file);
+      if (driveConnected && driveAutoUploadEnabled && !hasGoogleDriveSource(book)) {
         void transfers.startUpload(book.publicId, file);
       }
     },
-    [driveConnected, transfers],
+    [driveAutoUploadEnabled, driveConnected, mirrorImportedBookToDesktop, transfers],
   );
 
   const unmarkCatalogBookRef = useRef<(bookId: string) => void>(() => {});
@@ -393,8 +443,14 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       void refreshStorageStateRef.current();
       if (savedFile) {
         extractCoverRef.current(importedBook, savedFile);
+        mirrorImportedBookToDesktop(importedBook, savedFile);
       }
-      if (savedFile && driveConnected && !hasGoogleDriveSource(importedBook)) {
+      if (
+        savedFile &&
+        driveConnected &&
+        driveAutoUploadEnabled &&
+        !hasGoogleDriveSource(importedBook)
+      ) {
         void transfers.startUpload(importedBook.publicId, savedFile);
       }
     },
@@ -1304,6 +1360,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                           offlineRetentionSaving={offlineRetentionSaving}
                           offlineRetentionError={offlineRetentionError}
                           {...(onSaveOfflineRetentionDays ? { onSaveOfflineRetentionDays } : {})}
+                          driveConnected={driveConnected}
+                          driveAutoUpload={driveAutoUploadEnabled}
+                          driveAutoUploadSaving={driveAutoUploadSaving}
+                          driveAutoUploadError={driveAutoUploadError}
+                          {...(onDriveAutoUploadChange ? { onDriveAutoUploadChange } : {})}
                         />
                       </div>
                     ) : (
@@ -1749,6 +1810,39 @@ function AppInner({
     [authApi, authUser, offlineRetentionSaving],
   );
 
+  const currentDriveAutoUpload = authUser?.preferences.driveAutoUpload !== false;
+  const [driveAutoUploadSaving, setDriveAutoUploadSaving] = useState(false);
+  const [driveAutoUploadError, setDriveAutoUploadError] = useState<string | null>(null);
+
+  const handleDriveAutoUploadChange = useCallback(
+    (enabled: boolean) => {
+      if (!authUser || driveAutoUploadSaving) {
+        return;
+      }
+      setDriveAutoUploadSaving(true);
+      setDriveAutoUploadError(null);
+      void authApi
+        .updateMe({
+          preferences: {
+            ...authUser.preferences,
+            driveAutoUpload: enabled,
+          },
+        })
+        .then((updated) => {
+          setAuthUser(updated);
+        })
+        .catch((err) => {
+          setDriveAutoUploadError(
+            err instanceof Error ? err.message : "Failed to save Drive auto-upload preference.",
+          );
+        })
+        .finally(() => {
+          setDriveAutoUploadSaving(false);
+        });
+    },
+    [authApi, authUser, driveAutoUploadSaving],
+  );
+
   const handleThemeChange = useCallback(
     (nextTheme: ThemePreference) => {
       if (!authUser || accountBusy) {
@@ -2089,6 +2183,10 @@ function AppInner({
                 offlineRetentionSaving={offlineRetentionSaving}
                 offlineRetentionError={offlineRetentionError}
                 onSaveOfflineRetentionDays={handleSaveOfflineRetentionDays}
+                driveAutoUpload={currentDriveAutoUpload}
+                driveAutoUploadSaving={driveAutoUploadSaving}
+                driveAutoUploadError={driveAutoUploadError}
+                onDriveAutoUploadChange={handleDriveAutoUploadChange}
                 onSyncUserReadingPreferences={handleSyncUserReadingPreferences}
                 onSignOut={handleSignOut}
                 activeTab={activeTab}
