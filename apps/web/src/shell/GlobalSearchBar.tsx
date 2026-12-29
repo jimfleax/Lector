@@ -176,7 +176,7 @@ export function GlobalSearchBar({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.14 }}
-                className="inline-flex size-9 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                className="touch-hit inline-flex size-9 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
               >
                 <Search className="size-[18px]" strokeWidth={1.75} aria-hidden="true" />
               </motion.button>
@@ -207,7 +207,7 @@ export function GlobalSearchBar({
                   type="button"
                   aria-label="Close search"
                   onClick={collapse}
-                  className="inline-flex size-5 shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                  className="touch-hit inline-flex size-7 shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
                 >
                   <X className="size-3.5" strokeWidth={2} aria-hidden="true" />
                 </button>
@@ -250,7 +250,7 @@ export function GlobalSearchBar({
         )}
 
         {!loading && !errorMessage && totalMatches > 0 && (
-          <div className="flex max-h-[340px] flex-col gap-2 overflow-y-auto">
+          <div className="flex max-h-[min(340px,50dvh)] flex-col gap-2 overflow-y-auto">
             {results.books.length > 0 && (
               <div className="flex flex-col gap-0.5">
                 <span className="px-2.5 pt-1 text-[0.72rem] font-medium text-[var(--muted-foreground)]">

@@ -47,7 +47,7 @@ function SheetContent({
       <DialogPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          "fixed inset-y-0 z-50 flex w-[264px] max-w-[82vw] flex-col bg-[var(--sidebar)] p-4 text-[var(--foreground)] shadow-xl outline-none",
+          "fixed inset-y-0 z-50 flex w-[264px] max-w-[82vw] flex-col bg-[var(--sidebar)] p-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] text-[var(--foreground)] shadow-xl outline-none",
           "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:duration-250",
           side === "left"
             ? "left-0 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left"
@@ -60,7 +60,7 @@ function SheetContent({
         <DialogPrimitive.Close
           type="button"
           aria-label="Close navigation"
-          className="absolute top-3.5 right-3.5 inline-flex size-8 cursor-pointer appearance-none items-center justify-center rounded-lg border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+          className="touch-hit absolute top-[calc(0.875rem+env(safe-area-inset-top))] right-3.5 inline-flex size-8 cursor-pointer appearance-none items-center justify-center rounded-lg border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
         >
           <X className="size-4" strokeWidth={1.75} />
         </DialogPrimitive.Close>

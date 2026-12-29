@@ -49,7 +49,7 @@ export function SyncStatusChip({
           <button
             type="button"
             data-status={status}
-            className="flex w-full cursor-pointer appearance-none items-center justify-between rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left font-sans text-[0.8rem] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+            className="flex w-full cursor-pointer appearance-none items-center justify-between rounded-[10px] border-0 bg-transparent px-2.5 py-2 pointer-coarse:min-h-10 text-left font-sans text-[0.8rem] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
           >
             <span className="flex items-center gap-2 min-w-0">
               <span
@@ -66,7 +66,7 @@ export function SyncStatusChip({
             )}
           </button>
         </PopoverTrigger>
-        <PopoverContent side="top" align="start" className="w-64">
+        <PopoverContent side="top" align="start" className="w-64 max-w-[calc(100vw-2rem)]">
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-[0.84rem] font-medium text-[var(--foreground)]">
@@ -81,7 +81,7 @@ export function SyncStatusChip({
                 type="button"
                 disabled={syncing}
                 onClick={onSyncNow}
-                className="inline-flex cursor-pointer appearance-none items-center gap-1.5 rounded-[8px] border-0 bg-[var(--surface-soft)] px-2.5 py-1.5 font-sans text-[0.78rem] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                className="inline-flex cursor-pointer appearance-none items-center gap-1.5 rounded-[8px] border-0 bg-[var(--surface-soft)] px-2.5 py-1.5 pointer-coarse:min-h-10 font-sans text-[0.78rem] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
               >
                 <RefreshCw className={syncing ? "size-3 animate-spin" : "size-3"} strokeWidth={2} />
                 {syncing ? "Syncing…" : "Sync now"}

@@ -36,7 +36,7 @@ export function WorkspaceTopNav({
 }: WorkspaceTopNavProps) {
   return (
     <header
-      className="sticky top-0 z-40 flex h-16 w-full items-center justify-between gap-4 box-border bg-[var(--background)]/92 px-4 backdrop-blur-md sm:px-6 lg:px-[52px]"
+      className="pt-safe sticky top-0 z-40 flex min-h-[calc(4rem+env(safe-area-inset-top))] w-full items-center justify-between gap-4 box-border bg-[var(--background)]/92 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-md sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] lg:pr-[max(52px,env(safe-area-inset-right))] lg:pl-[max(52px,env(safe-area-inset-left))]"
       style={{
         borderBottom: "1px solid var(--border)",
       }}
@@ -46,7 +46,7 @@ export function WorkspaceTopNav({
           type="button"
           aria-label="Open navigation"
           onClick={onOpenMobileNav}
-          className="inline-flex size-9 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] lg:hidden"
+          className="touch-hit inline-flex size-9 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] lg:hidden"
         >
           <Menu className="size-5" strokeWidth={1.75} aria-hidden="true" />
         </button>

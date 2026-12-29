@@ -362,7 +362,7 @@ export function SplashScreen({ isAppReady, loadingMessage, onComplete }: SplashS
       <div
         style={{
           position: "absolute",
-          bottom: "clamp(2.5rem, 10vh, 5rem)",
+          bottom: "max(clamp(2.5rem, 10dvh, 5rem), calc(env(safe-area-inset-bottom) + 2rem))",
           left: "50%",
           transform: "translateX(-50%)",
           display: "flex",
