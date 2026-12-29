@@ -5,6 +5,13 @@ import {
   validateImportFile,
 } from "@lector/reader-core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  computeSwrSignature,
+  invalidateSwrCache,
+  readSwrCache,
+  subscribeSwrInvalidation,
+  writeSwrCache,
+} from "../lib/swr-cache.js";
 import { type LibraryApiClient, LibraryApiError } from "./api.js";
 import type { PersistentFileStore } from "./persistent-file-store.js";
 import type { SessionFileStore } from "./session-file-store.js";
@@ -176,6 +183,7 @@ export async function runBookImportPipeline(
 export interface UseLibraryOptions {
   readonly api: LibraryApiClient;
   readonly fileStore: SessionFileStore | PersistentFileStore;
+  readonly accountId?: string | null | undefined;
   readonly autoLoad?: boolean;
   /** Called right after a verified book record is created and stored locally (e.g. auto-Drive upload). */
   readonly onBookImported?: (book: BookRecord, file: File) => void;
@@ -207,19 +215,52 @@ export interface UseLibraryResult {
   hasSessionFile(bookId: string): boolean;
 }
 
+interface CachedBooksPayload {
+  readonly items: readonly BookRecord[];
+  readonly nextCursor: string | null;
+}
+
+function normalizeCacheScope(accountId?: string | null): string | null {
+  if (typeof accountId !== "string") return null;
+  const trimmed = accountId.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function booksCacheKey(collectionId: string | null): string {
+  return `books:${collectionId ?? "all"}`;
+}
+
+const COLLECTIONS_CACHE_KEY = "collections:all";
+
 export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
   const {
     api,
     fileStore,
+    accountId,
     autoLoad = true,
     onBookImported,
     onBookDeleted,
     onLocalStorageChanged,
   } = options;
 
-  const [books, setBooks] = useState<readonly BookRecord[]>([]);
-  const [hasMoreBooks, setHasMoreBooks] = useState(false);
-  const [collections, setCollections] = useState<readonly Collection[]>([]);
+  const cacheScope = normalizeCacheScope(accountId);
+
+  const initialCachedBooks =
+    cacheScope !== null ? readSwrCache<CachedBooksPayload>(cacheScope, booksCacheKey(null)) : null;
+  const initialCachedCollections =
+    cacheScope !== null
+      ? readSwrCache<readonly Collection[]>(cacheScope, COLLECTIONS_CACHE_KEY)
+      : null;
+
+  const [books, setBooks] = useState<readonly BookRecord[]>(
+    () => initialCachedBooks?.data.items ?? [],
+  );
+  const [hasMoreBooks, setHasMoreBooks] = useState(
+    () => initialCachedBooks !== null && initialCachedBooks.data.nextCursor !== null,
+  );
+  const [collections, setCollections] = useState<readonly Collection[]>(
+    () => initialCachedCollections?.data ?? [],
+  );
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
   const [loading, setLoading] = useState(false);
@@ -229,9 +270,38 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
   const inFlightFingerprintsRef = useRef<Set<string>>(new Set());
 
   const fingerprintIndex = useMemo(() => buildFingerprintIndex(books), [books]);
-  const hasLoadedRef = useRef(false);
-  const lastBooksSignatureRef = useRef<string | null>(null);
-  const lastCollectionsSignatureRef = useRef<string | null>(null);
+  const hasLoadedRef = useRef(initialCachedBooks !== null || initialCachedCollections !== null);
+  const lastBooksSignatureRef = useRef<string | null>(initialCachedBooks?.sig ?? null);
+  const lastCollectionsSignatureRef = useRef<string | null>(initialCachedCollections?.sig ?? null);
+
+  useEffect(() => {
+    if (cacheScope === null) {
+      return;
+    }
+    const cachedBooks = readSwrCache<CachedBooksPayload>(
+      cacheScope,
+      booksCacheKey(activeCollectionId),
+    );
+    if (cachedBooks) {
+      hasLoadedRef.current = true;
+      if (cachedBooks.sig !== lastBooksSignatureRef.current) {
+        lastBooksSignatureRef.current = cachedBooks.sig;
+        setBooks(cachedBooks.data.items);
+        setHasMoreBooks(cachedBooks.data.nextCursor !== null);
+      }
+    }
+    const cachedCollections = readSwrCache<readonly Collection[]>(
+      cacheScope,
+      COLLECTIONS_CACHE_KEY,
+    );
+    if (cachedCollections) {
+      hasLoadedRef.current = true;
+      if (cachedCollections.sig !== lastCollectionsSignatureRef.current) {
+        lastCollectionsSignatureRef.current = cachedCollections.sig;
+        setCollections(cachedCollections.data);
+      }
+    }
+  }, [activeCollectionId, cacheScope]);
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
@@ -261,19 +331,30 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           api.listCollections(),
         ]);
         hasLoadedRef.current = true;
-        const nextBooksSig = JSON.stringify({
+        const booksPayload: CachedBooksPayload = {
           items: booksPage.items,
           nextCursor: booksPage.nextCursor,
-        });
+        };
+        const nextBooksSig = computeSwrSignature(booksPayload);
         if (nextBooksSig !== lastBooksSignatureRef.current) {
           lastBooksSignatureRef.current = nextBooksSig;
           setBooks(booksPage.items);
           setHasMoreBooks(booksPage.nextCursor !== null);
         }
-        const nextCollectionsSig = JSON.stringify(collectionsPage.items);
+        if (cacheScope !== null) {
+          writeSwrCache(cacheScope, booksCacheKey(targetCollectionId), booksPayload, {
+            sig: nextBooksSig,
+          });
+        }
+        const nextCollectionsSig = computeSwrSignature(collectionsPage.items);
         if (nextCollectionsSig !== lastCollectionsSignatureRef.current) {
           lastCollectionsSignatureRef.current = nextCollectionsSig;
           setCollections(collectionsPage.items);
+        }
+        if (cacheScope !== null) {
+          writeSwrCache(cacheScope, COLLECTIONS_CACHE_KEY, collectionsPage.items, {
+            sig: nextCollectionsSig,
+          });
         }
         if (!isSilent) {
           setErrorMessage(null);
@@ -290,27 +371,54 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         }
       }
     },
-    [activeCollectionId, api],
+    [activeCollectionId, api, cacheScope],
   );
 
   useEffect(() => {
     if (!autoLoad) {
       return;
     }
-    void refresh();
+    void refresh(undefined, hasLoadedRef.current ? { silent: true } : undefined);
   }, [autoLoad, refresh]);
 
-  const upsertBook = useCallback((book: BookRecord) => {
-    lastBooksSignatureRef.current = null;
-    setBooks((prev) => {
-      const exists = prev.some((item) => item.publicId === book.publicId);
-      if (!exists) {
-        return [book, ...prev];
-      }
-      return prev.map((item) => (item.publicId === book.publicId ? book : item));
+  useEffect(() => {
+    if (cacheScope === null) {
+      return;
+    }
+    const unsubBooks = subscribeSwrInvalidation(cacheScope, "books:", () => {
+      void refresh(undefined, { silent: true });
     });
-    setActiveBook((prev) => (prev?.publicId === book.publicId ? book : prev));
-  }, []);
+    const unsubCollections = subscribeSwrInvalidation(cacheScope, "collections:", () => {
+      void refresh(undefined, { silent: true });
+    });
+    return () => {
+      unsubBooks();
+      unsubCollections();
+    };
+  }, [cacheScope, refresh]);
+
+  const upsertBook = useCallback(
+    (book: BookRecord) => {
+      lastBooksSignatureRef.current = null;
+      setBooks((prev) => {
+        const exists = prev.some((item) => item.publicId === book.publicId);
+        const next = exists
+          ? prev.map((item) => (item.publicId === book.publicId ? book : item))
+          : [book, ...prev];
+        if (cacheScope !== null) {
+          writeSwrCache(
+            cacheScope,
+            booksCacheKey(activeCollectionId),
+            { items: next, nextCursor: hasMoreBooks ? "more" : null },
+            { broadcast: true },
+          );
+        }
+        return next;
+      });
+      setActiveBook((prev) => (prev?.publicId === book.publicId ? book : prev));
+    },
+    [activeCollectionId, cacheScope, hasMoreBooks],
+  );
 
   const importFile = useCallback(
     async (file: File): Promise<BookRecord | null> => {
@@ -334,7 +442,18 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           fingerprintIndex,
         });
         lastBooksSignatureRef.current = null;
-        setBooks((prev) => [book, ...prev.filter((item) => item.publicId !== book.publicId)]);
+        setBooks((prev) => {
+          const next = [book, ...prev.filter((item) => item.publicId !== book.publicId)];
+          if (cacheScope !== null) {
+            writeSwrCache(
+              cacheScope,
+              booksCacheKey(activeCollectionId),
+              { items: next, nextCursor: hasMoreBooks ? "more" : null },
+              { broadcast: true },
+            );
+          }
+          return next;
+        });
         onLocalStorageChanged?.();
         onBookImported?.(book, file);
         return book;
@@ -348,7 +467,16 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         setBusy(false);
       }
     },
-    [api, fileStore, fingerprintIndex, onBookImported, onLocalStorageChanged],
+    [
+      activeCollectionId,
+      api,
+      cacheScope,
+      fileStore,
+      fingerprintIndex,
+      hasMoreBooks,
+      onBookImported,
+      onLocalStorageChanged,
+    ],
   );
 
   const deleteBook = useCallback(
@@ -367,13 +495,19 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         lastBooksSignatureRef.current = null;
         setBooks((prev) => prev.filter((item) => item.publicId !== bookId));
         setActiveBook((prev) => (prev?.publicId === bookId ? null : prev));
+        if (cacheScope !== null) {
+          invalidateSwrCache(cacheScope, "books:");
+          invalidateSwrCache(cacheScope, "activity:");
+          invalidateSwrCache(cacheScope, "annotations:");
+          invalidateSwrCache(cacheScope, "vocabulary:");
+        }
       } catch (error) {
         setErrorMessage(toSafeImportErrorMessage(error));
       } finally {
         setBusy(false);
       }
     },
-    [api, fileStore, onBookDeleted, onLocalStorageChanged],
+    [api, cacheScope, fileStore, onBookDeleted, onLocalStorageChanged],
   );
 
   const createCollection = useCallback(
@@ -388,7 +522,13 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       try {
         const created = await api.createCollection({ name: trimmed });
         lastCollectionsSignatureRef.current = null;
-        setCollections((prev) => [...prev, created]);
+        setCollections((prev) => {
+          const next = [...prev, created];
+          if (cacheScope !== null) {
+            writeSwrCache(cacheScope, COLLECTIONS_CACHE_KEY, next, { broadcast: true });
+          }
+          return next;
+        });
         return created;
       } catch (error) {
         setErrorMessage(toSafeImportErrorMessage(error));
@@ -397,7 +537,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         setBusy(false);
       }
     },
-    [api],
+    [api, cacheScope],
   );
 
   const attachFileForBook = useCallback(

@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.js";
+import { Skeleton } from "../components/ui/skeleton.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
 import type { VocabularyApiClient } from "./api.js";
@@ -184,10 +185,25 @@ export function VocabularyView(props: VocabularyViewProps) {
       )}
 
       {vocabulary.loading && vocabulary.entries.length === 0 ? (
-        <div className="rounded-[20px] bg-[var(--surface-soft)] px-6 py-12 text-center">
-          <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-            Loading vocabulary…
-          </p>
+        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2" aria-busy="true">
+          <span className="sr-only">Loading vocabulary…</span>
+          {[0, 1, 2, 3].map((index) => (
+            <div
+              key={index}
+              className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] px-5 py-5 sm:px-6 sm:py-6"
+            >
+              <div className="flex items-center gap-2.5">
+                <Skeleton className="h-7 w-32" />
+                <Skeleton className="h-5 w-10 rounded-full" />
+              </div>
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-4/5" />
+              <div className="flex items-center justify-between pt-1">
+                <Skeleton className="h-8 w-44 rounded-full" />
+                <Skeleton className="h-8 w-16 rounded-[12px]" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : vocabulary.entries.length === 0 ? (
         <Reveal delay={0.06} duration={0.34} yOffset={6}>
@@ -360,10 +376,10 @@ export function VocabularyView(props: VocabularyViewProps) {
         <div className="flex justify-center pt-2">
           <Button
             variant="secondary"
-            disabled={vocabulary.loading || vocabulary.busy}
+            disabled={Boolean(vocabulary.loadingMore) || vocabulary.busy}
             onClick={() => void vocabulary.loadMore()}
           >
-            Load more
+            {vocabulary.loadingMore ? "Loading…" : "Load more"}
           </Button>
         </div>
       )}

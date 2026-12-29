@@ -3,6 +3,7 @@ import { AlertTriangle, CornerDownRight, Pencil, RefreshCw, Trash2 } from "lucid
 import { type FormEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import { Skeleton } from "../components/ui/skeleton.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
 
@@ -107,9 +108,22 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
       )}
 
       {loading && items.length === 0 ? (
-        <p className="m-0 py-4 text-[0.875rem] text-[var(--muted-foreground)]">
-          Loading annotations…
-        </p>
+        <div className="flex flex-col gap-3" aria-busy="true">
+          <span className="sr-only">Loading annotations…</span>
+          {[0, 1, 2].map((index) => (
+            <div
+              key={index}
+              className="flex flex-col gap-2.5 rounded-[16px] bg-[var(--surface-soft)] p-4"
+            >
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-5 w-20 rounded-full" />
+                <Skeleton className="h-4 w-14 rounded-full" />
+              </div>
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-4/5" />
+            </div>
+          ))}
+        </div>
       ) : items.length === 0 ? (
         <div className="rounded-[16px] bg-[var(--surface-soft)] px-4 py-6 text-center">
           <p className="m-0 text-[0.875rem] text-[var(--muted-foreground)]">No annotations yet.</p>
