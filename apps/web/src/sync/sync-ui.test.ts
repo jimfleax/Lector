@@ -11,11 +11,13 @@ import { OfflineStoragePanel } from "./OfflineStoragePanel.js";
 import { SyncStatusBar } from "./SyncStatusBar.js";
 import { SyncApiError, createSyncApiClient } from "./api.js";
 import {
+  createIdbCursorAdapter,
   createSyncTransportAdapter,
   deriveSyncStatus,
   deriveSyncStatusLabel,
   extractConflictText,
   runLogoutGate,
+  summarizeChangedEntityGroups,
 } from "./useSync.js";
 import { createPersistentFileStore } from "../library/persistent-file-store.js";
 
@@ -548,5 +550,84 @@ describe("PersistentFileStore", () => {
     const reselected = await store.saveFile(BOOK_ID, validTxt);
     expect(reselected.status).toBe("downloaded");
     expect(reselected.sha256).toBe(saved.sha256);
+  });
+});
+
+describe("sync remote change propagation", () => {
+  it("groups pulled entity types into UI refresh buckets", () => {
+    expect(summarizeChangedEntityGroups([])).toEqual({
+      annotations: false,
+      vocabulary: false,
+      library: false,
+      activity: false,
+    });
+
+    expect(summarizeChangedEntityGroups(["annotation", "vocabulary_entry"])).toEqual({
+      annotations: true,
+      vocabulary: true,
+      library: false,
+      activity: false,
+    });
+
+    expect(summarizeChangedEntityGroups(["book", "reading_goal"])).toEqual({
+      annotations: false,
+      vocabulary: false,
+      library: true,
+      activity: true,
+    });
+
+    expect(summarizeChangedEntityGroups(["collection_membership", "reading_session"])).toEqual({
+      annotations: false,
+      vocabulary: false,
+      library: true,
+      activity: true,
+    });
+  });
+
+  it("notifies onChangesApplied only when non-empty remote changes are persisted", async () => {
+    const putEntity = vi.fn(async () => {});
+    const deleteEntity = vi.fn(async () => {});
+    const setCursor = vi.fn(async () => {});
+    const onChangesApplied = vi.fn();
+
+    const fakeStore = {
+      getSyncMeta: async () => ({ cursor: null, deviceId: "d1", lastSequence: 0 }),
+      putEntity,
+      deleteEntity,
+      setCursor,
+    } as unknown as Parameters<typeof createIdbCursorAdapter>[0];
+
+    const adapter = createIdbCursorAdapter(fakeStore, onChangesApplied);
+
+    await adapter.applyChangesAndSaveCursor([], "cursor-1");
+    expect(onChangesApplied).not.toHaveBeenCalled();
+
+    await adapter.applyChangesAndSaveCursor(
+      [
+        {
+          entityType: "annotation",
+          entityPublicId: ENTITY_ID,
+          operationType: "update",
+          revision: 2,
+          payload: { note: "From device B" },
+          updatedAt: ISO_NOW,
+        },
+        {
+          entityType: "vocabulary_entry",
+          entityPublicId: BOOK_ID,
+          operationType: "delete",
+          revision: 3,
+          payload: {},
+          updatedAt: ISO_NOW,
+        },
+      ],
+      "cursor-2",
+    );
+
+    expect(putEntity).toHaveBeenCalledTimes(1);
+    expect(deleteEntity).toHaveBeenCalledTimes(1);
+    expect(setCursor).toHaveBeenCalledTimes(2);
+    expect(onChangesApplied).toHaveBeenCalledTimes(1);
+    expect(onChangesApplied).toHaveBeenCalledWith(["annotation", "vocabulary_entry"]);
   });
 });

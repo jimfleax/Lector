@@ -731,7 +731,7 @@ describe("ReaderShell Phase 3 wiring", () => {
       }),
     );
 
-    expect(html).not.toContain('aria-label="Annotations"');
+    expect(html).not.toContain('<aside aria-label="Annotations"');
     expect(html).toContain('role="alert"');
     expect(html).toContain("Unable to complete the annotation request. Please try again.");
     expect(html).toContain("Dismiss");

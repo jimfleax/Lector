@@ -11,6 +11,7 @@ import { ArrowRight, ArrowUpRight, Library } from "lucide-react";
 import { motion } from "motion/react";
 import { CatalogBookCard } from "../catalog/CatalogBookCard.js";
 import { resolveSuggestionCoverUrl } from "../catalog/cover-url.js";
+import { Skeleton } from "../components/ui/skeleton.js";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
 import { BookPoster } from "./BookPoster.js";
 import { DottedProgressBar } from "./DottedProgressBar.js";
@@ -38,6 +39,8 @@ export interface HomeViewProps {
   readonly booksHasMore?: boolean;
   readonly suggestions?: readonly DiscoverySuggestion[];
   readonly catalogSuggestions?: readonly CatalogBookDto[];
+  readonly loadingBooks?: boolean;
+  readonly loadingSuggestions?: boolean;
   readonly importingCatalogId?: string | null;
   readonly personalizedHome?: boolean;
   readonly userName?: string | null;
@@ -65,6 +68,8 @@ export function HomeView(props: HomeViewProps) {
     booksHasMore = false,
     suggestions = [],
     catalogSuggestions = [],
+    loadingBooks = false,
+    loadingSuggestions = false,
     importingCatalogId = null,
     personalizedHome = true,
     userName = null,
@@ -210,7 +215,25 @@ export function HomeView(props: HomeViewProps) {
           </button>
         </div>
 
-        {visibleBooks.length === 0 ? (
+        {visibleBooks.length === 0 && loadingBooks ? (
+          <div className="grid grid-cols-1 gap-2 2xl:grid-cols-2" aria-busy="true">
+            {[0, 1, 2].map((index) => (
+              <div
+                key={index}
+                className="flex items-center justify-between gap-4 rounded-[14px] px-3.5 py-3.5"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-4">
+                  <Skeleton className="h-[56px] w-[40px] shrink-0 rounded-[6px]" />
+                  <div className="flex flex-1 flex-col gap-2">
+                    <Skeleton className="h-4 w-44 max-w-[70%]" />
+                    <Skeleton className="h-3 w-28 max-w-[45%]" />
+                  </div>
+                </div>
+                <Skeleton className="hidden h-2.5 w-24 rounded-full sm:block" />
+              </div>
+            ))}
+          </div>
+        ) : visibleBooks.length === 0 ? (
           <p className="m-0 px-1 py-6 font-sans text-[0.9rem] text-[var(--muted-foreground)]">
             No books on your shelf yet.
           </p>
@@ -361,6 +384,39 @@ export function HomeView(props: HomeViewProps) {
               );
             })}
           </ul>
+        </section>
+      ) : personalizedHome !== false && loadingSuggestions ? (
+        <section
+          aria-label="Curated suggestions"
+          aria-busy="true"
+          className="flex flex-col gap-4 px-2"
+        >
+          <div className="flex items-center justify-between gap-3 px-1">
+            <h3 className="m-0 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
+              Curated for you
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {Array.from({ length: MAX_HOME_SUGGESTIONS }, (_, index) => (
+              <div
+                key={index}
+                className="flex h-full flex-col gap-4 rounded-[14px] bg-[var(--surface-soft)] px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-5"
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-4">
+                  <Skeleton className="h-[72px] w-[50px] shrink-0 rounded-[8px]" />
+                  <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+                    <Skeleton className="h-5 w-40 max-w-[80%]" />
+                    <Skeleton className="h-3.5 w-28 max-w-[60%]" />
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      <Skeleton className="h-5 w-16 rounded-full" />
+                      <Skeleton className="h-5 w-20 rounded-full" />
+                    </div>
+                  </div>
+                </div>
+                <Skeleton className="h-8 w-28 shrink-0 rounded-[12px]" />
+              </div>
+            ))}
+          </div>
         </section>
       ) : null}
 

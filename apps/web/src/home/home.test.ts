@@ -345,4 +345,38 @@ describe("HomeView", () => {
     expect(html).toContain("10");
     expect(html).toContain("min read today");
   });
+
+  it("renders skeleton loaders for library and curated suggestions while loading", () => {
+    const html = renderToStaticMarkup(
+      createElement(HomeView, {
+        books: [],
+        loadingBooks: true,
+        loadingSuggestions: true,
+        personalizedHome: true,
+        onOpenBook: () => {},
+        onNavigate: () => {},
+      }),
+    );
+
+    expect(html).not.toContain("No books on your shelf yet.");
+    expect(html).toContain('aria-label="Curated suggestions"');
+    expect(html).toContain("Curated for you");
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('data-slot="skeleton"');
+  });
+
+  it("does not render curated skeleton when personalizedHome is false", () => {
+    const html = renderToStaticMarkup(
+      createElement(HomeView, {
+        books: [],
+        loadingSuggestions: true,
+        personalizedHome: false,
+        onOpenBook: () => {},
+        onNavigate: () => {},
+      }),
+    );
+
+    expect(html).not.toContain('aria-label="Curated suggestions"');
+    expect(html).not.toContain("Curated for you");
+  });
 });

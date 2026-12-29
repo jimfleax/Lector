@@ -409,6 +409,39 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     autoLoad: autoLoadVocabulary,
     limit: 100,
   });
+
+  const lastHandledSyncVersionRef = useRef(0);
+  useEffect(() => {
+    const version = sync.remoteSyncVersion ?? 0;
+    const changes = sync.lastRemoteChanges;
+    if (version <= lastHandledSyncVersionRef.current || !changes) {
+      return;
+    }
+    lastHandledSyncVersionRef.current = version;
+    if (changes.annotations && autoLoadAnnotations) {
+      void annotations.load();
+    }
+    if (changes.vocabulary && autoLoadVocabulary) {
+      void homeVocab.refresh();
+    }
+    if (changes.library && autoLoadLibrary) {
+      void library.refresh();
+    }
+    if (changes.activity && autoLoadActivity) {
+      void activity.refresh();
+    }
+  }, [
+    activity,
+    annotations,
+    autoLoadActivity,
+    autoLoadAnnotations,
+    autoLoadLibrary,
+    autoLoadVocabulary,
+    homeVocab,
+    library,
+    sync.lastRemoteChanges,
+    sync.remoteSyncVersion,
+  ]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [readerModeActive, setReaderModeActive] = useState(false);
   const isReaderModeFullBleed = activeBook !== null && readerModeActive;
@@ -901,6 +934,12 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                       vocabHasMore={homeVocab.nextCursor !== null}
                       suggestions={suggestions}
                       catalogSuggestions={catalogSuggestions}
+                      loadingBooks={autoLoadLibrary && library.loading}
+                      loadingSuggestions={
+                        discoverLoading ||
+                        catalog.loadingSuggestions ||
+                        (autoLoadPhase7 && !discoverLoaded)
+                      }
                       importingCatalogId={catalog.importingId}
                       personalizedHome={personalizedHome}
                       userName={user?.displayName ?? null}

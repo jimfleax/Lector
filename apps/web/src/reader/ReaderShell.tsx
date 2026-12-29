@@ -63,6 +63,12 @@ import type { VocabularyApiClient } from "../vocabulary/api.js";
 import { type UseVocabularyResult, useVocabulary } from "../vocabulary/useVocabulary.js";
 import { FontPickerPopover } from "./FontPickerPopover.js";
 import { ReaderBottomBar } from "./ReaderBottomBar.js";
+import {
+  fromBookTheme,
+  syncBookPreferencesToServer,
+  toPresentationPatch,
+  toUpdateBookPreferencesPayload,
+} from "./book-preferences-sync.js";
 import { ReaderDisplayPopover } from "./ReaderDisplayPopover.js";
 import { ReaderLookupSidebar, type ReaderSidebarTab } from "./ReaderLookupSidebar.js";
 import { ReaderShortcutsDialog } from "./ReaderShortcutsDialog.js";
@@ -236,7 +242,8 @@ function findBundledFontFaceRules(family: string): ReadonlyArray<{
 export interface ReaderShellProps {
   readonly book: BookRecord;
   readonly accountId?: string | null;
-  readonly api: Pick<LibraryApiClient, "getProgress" | "upsertProgress">;
+  readonly api: Pick<LibraryApiClient, "getProgress" | "upsertProgress"> &
+    Partial<Pick<LibraryApiClient, "getBookPreferences" | "updateBookPreferences">>;
   readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly onBack: () => void;
   readonly pdfWorkerSrc?: string;
@@ -552,6 +559,95 @@ export function ReaderShell(props: ReaderShellProps) {
     lastSyncedColumnCountRef.current = prefs.columnCount;
     void controller.applyPresentation({ columnCount: prefs.columnCount });
   }, [controller, prefs.columnCount]);
+
+  // Hydrate and persist per-book display preferences across devices via the backend API.
+  const bookPrefsHydratedForRef = useRef<string | null>(null);
+  const lastSavedBookPrefsPayloadRef = useRef<string | null>(null);
+  const isHydratingBookPrefsRef = useRef(false);
+  const bookPrefsDepsRef = useRef({
+    controller,
+    prefersDark: prefs.prefersDark,
+    theme: prefs.theme,
+    setTheme: prefs.setTheme,
+  });
+  bookPrefsDepsRef.current = {
+    controller,
+    prefersDark: prefs.prefersDark,
+    theme: prefs.theme,
+    setTheme: prefs.setTheme,
+  };
+
+  useEffect(() => {
+    if (externalController !== undefined || typeof api.getBookPreferences !== "function") {
+      return;
+    }
+    let cancelled = false;
+    bookPrefsHydratedForRef.current = null;
+    isHydratingBookPrefsRef.current = true;
+    void api
+      .getBookPreferences(book.publicId)
+      .then((remote) => {
+        if (cancelled) {
+          return;
+        }
+        const current = bookPrefsDepsRef.current;
+        const patch = toPresentationPatch(remote, current.prefersDark);
+        const mappedTheme = fromBookTheme(remote.theme, current.prefersDark);
+        if (Object.keys(patch).length > 0) {
+          void current.controller.applyPresentation(patch);
+        }
+        if (mappedTheme !== undefined && mappedTheme !== current.theme) {
+          lastSyncedThemeRef.current = mappedTheme;
+          current.setTheme(mappedTheme);
+        }
+        lastSavedBookPrefsPayloadRef.current = JSON.stringify(
+          toUpdateBookPreferencesPayload(
+            { ...current.controller.presentation, ...patch },
+            mappedTheme ?? current.theme,
+            remote.fontFamily,
+          ),
+        );
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) {
+          bookPrefsHydratedForRef.current = book.publicId;
+          isHydratingBookPrefsRef.current = false;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api, book.publicId, externalController]);
+
+  useEffect(() => {
+    const updateBookPreferences = api.updateBookPreferences;
+    if (
+      externalController !== undefined ||
+      typeof updateBookPreferences !== "function" ||
+      bookPrefsHydratedForRef.current !== book.publicId ||
+      isHydratingBookPrefsRef.current
+    ) {
+      return;
+    }
+    const payload = toUpdateBookPreferencesPayload(controller.presentation, prefs.theme);
+    const serialized = JSON.stringify(payload);
+    if (serialized === lastSavedBookPrefsPayloadRef.current) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      lastSavedBookPrefsPayloadRef.current = serialized;
+      void syncBookPreferencesToServer(
+        { updateBookPreferences: updateBookPreferences.bind(api) },
+        book.publicId,
+        payload,
+      );
+    }, 500);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [api, book.publicId, controller.presentation, externalController, prefs.theme]);
 
   const handleApplyFont = useCallback(
     (fontFamily: string | undefined) => {
@@ -1765,6 +1861,24 @@ export function ReaderShell(props: ReaderShellProps) {
           className="mx-4 mt-3 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-4 py-2.5 font-sans text-[0.8125rem] text-[var(--destructive)]"
         >
           {controller.errorMessage}
+        </div>
+      )}
+
+      {annotationsEnabled && !showAnnotations && annotations.errorMessage !== null && (
+        <div
+          role="alert"
+          className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-4 py-2.5 font-sans text-[0.8125rem] text-[var(--destructive)]"
+        >
+          <span>{annotations.errorMessage}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => annotations.clearError()}
+            className="h-7 shrink-0 px-2 text-[0.75rem] text-[var(--destructive)] hover:bg-[var(--destructive)]/10 hover:text-[var(--destructive)]"
+          >
+            Dismiss
+          </Button>
         </div>
       )}
 

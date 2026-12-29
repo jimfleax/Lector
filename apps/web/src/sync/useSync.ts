@@ -141,7 +141,45 @@ export function createIdbOutboxAdapter(store: IdbStore): SyncOutboxStore {
   };
 }
 
-export function createIdbCursorAdapter(store: IdbStore): SyncCursorStore {
+export interface ChangedEntityGroups {
+  readonly annotations: boolean;
+  readonly vocabulary: boolean;
+  readonly library: boolean;
+  readonly activity: boolean;
+}
+
+export function summarizeChangedEntityGroups(
+  entityTypes: readonly string[],
+): ChangedEntityGroups {
+  let annotations = false;
+  let vocabulary = false;
+  let library = false;
+  let activity = false;
+
+  for (const entityType of entityTypes) {
+    if (entityType === "annotation") {
+      annotations = true;
+    } else if (entityType === "vocabulary_entry") {
+      vocabulary = true;
+    } else if (
+      entityType === "book" ||
+      entityType === "book_preferences" ||
+      entityType === "collection" ||
+      entityType === "collection_membership"
+    ) {
+      library = true;
+    } else if (entityType === "reading_goal" || entityType === "reading_session") {
+      activity = true;
+    }
+  }
+
+  return { annotations, vocabulary, library, activity };
+}
+
+export function createIdbCursorAdapter(
+  store: IdbStore,
+  onChangesApplied?: (entityTypes: readonly string[]) => void,
+): SyncCursorStore {
   return {
     async getCursor(): Promise<string | null> {
       const meta = await store.getSyncMeta();
@@ -166,6 +204,9 @@ export function createIdbCursorAdapter(store: IdbStore): SyncCursorStore {
         }
       }
       await store.setCursor(nextCursor, nowIso);
+      if (changes.length > 0 && onChangesApplied !== undefined) {
+        onChangesApplied(changes.map((change) => change.entityType));
+      }
     },
   };
 }
@@ -262,6 +303,8 @@ export interface UseSyncResult {
   readonly pausedReason: SyncPausedReason;
   readonly errorMessage: string | null;
   readonly busy: boolean;
+  readonly remoteSyncVersion?: number;
+  readonly lastRemoteChanges?: ChangedEntityGroups | null;
   syncNow(): Promise<void>;
   refreshConflicts(): Promise<void>;
   resolveConflict(
@@ -284,6 +327,8 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
   const [pausedReason, setPausedReason] = useState<SyncPausedReason>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [remoteSyncVersion, setRemoteSyncVersion] = useState(0);
+  const [lastRemoteChanges, setLastRemoteChanges] = useState<ChangedEntityGroups | null>(null);
 
   const storeRef = useRef<IdbStore | null>(null);
   const coordinatorRef = useRef<SyncCoordinator | null>(null);
@@ -306,7 +351,11 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
     const store = await openIdbStore({ accountId });
     const coordinator = new SyncCoordinator({
       outbox: createIdbOutboxAdapter(store),
-      cursorStore: createIdbCursorAdapter(store),
+      cursorStore: createIdbCursorAdapter(store, (entityTypes) => {
+        const groups = summarizeChangedEntityGroups(entityTypes);
+        setLastRemoteChanges(groups);
+        setRemoteSyncVersion((v) => v + 1);
+      }),
       transport: createSyncTransportAdapter(api),
     });
     storeRef.current = store;
@@ -458,6 +507,8 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
     pausedReason,
     errorMessage,
     busy,
+    remoteSyncVersion,
+    lastRemoteChanges,
     syncNow,
     refreshConflicts,
     resolveConflict,
