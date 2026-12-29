@@ -1,0 +1,257 @@
+import { type RefObject, useEffect, useRef } from "react";
+
+export const DEFAULT_EDGE_TAP_RATIO = 0.18;
+export const DEFAULT_SWIPE_MIN_DISTANCE_PX = 60;
+export const DEFAULT_SWIPE_DIRECTION_RATIO = 1.5;
+export const DEFAULT_TAP_MAX_MOVE_PX = 12;
+
+const INTERACTIVE_SELECTOR =
+  "button, a, input, select, textarea, [role=button], [role=slider], [contenteditable], [data-no-touch-nav]";
+
+export type ReaderTouchNavAction = "prev-page" | "next-page" | "center-tap";
+
+export interface TouchNavTargetLike {
+  readonly closest?: ((selector: string) => unknown) | undefined;
+}
+
+export interface TouchNavPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface TouchNavGestureInput {
+  readonly start: TouchNavPoint;
+  readonly end: TouchNavPoint;
+  readonly containerWidth: number;
+  readonly edgeRatio?: number | undefined;
+  readonly swipeMinDistancePx?: number | undefined;
+  readonly swipeDirectionRatio?: number | undefined;
+  readonly tapMaxMovePx?: number | undefined;
+}
+
+/**
+ * Pure helper to decide whether a touch gesture started inside an interactive
+ * control that should handle the event itself.
+ */
+export function isTouchNavInteractiveTarget(
+  target: EventTarget | TouchNavTargetLike | null,
+): boolean {
+  if (!target || typeof target !== "object") {
+    return false;
+  }
+  const el = target as TouchNavTargetLike;
+  if (typeof el.closest !== "function") {
+    return false;
+  }
+  return Boolean(el.closest(INTERACTIVE_SELECTOR));
+}
+
+/**
+ * Pure classifier for a completed single-finger touch gesture.
+ *
+ * - Horizontal swipe (`|dx| >= 60px` and `|dx| >= |dy| * 1.5`):
+ *   swipe left (`dx < 0`) => next page, swipe right (`dx > 0`) => prev page.
+ * - Small-delta tap (`|dx| <= 12px` and `|dy| <= 12px`):
+ *   left edge (~18%) => prev page, right edge (~18%) => next page,
+ *   center (~64%) => center-tap (caller may ignore or toggle chrome).
+ */
+export function classifyTouchNavGesture(input: TouchNavGestureInput): ReaderTouchNavAction | null {
+  const {
+    start,
+    end,
+    containerWidth,
+    edgeRatio = DEFAULT_EDGE_TAP_RATIO,
+    swipeMinDistancePx = DEFAULT_SWIPE_MIN_DISTANCE_PX,
+    swipeDirectionRatio = DEFAULT_SWIPE_DIRECTION_RATIO,
+    tapMaxMovePx = DEFAULT_TAP_MAX_MOVE_PX,
+  } = input;
+
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0) {
+    return null;
+  }
+  if (
+    !Number.isFinite(start.x) ||
+    !Number.isFinite(start.y) ||
+    !Number.isFinite(end.x) ||
+    !Number.isFinite(end.y)
+  ) {
+    return null;
+  }
+
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const absDx = Math.abs(dx);
+  const absDy = Math.abs(dy);
+
+  if (absDx >= swipeMinDistancePx && absDx >= absDy * swipeDirectionRatio) {
+    return dx < 0 ? "next-page" : "prev-page";
+  }
+
+  if (absDx <= tapMaxMovePx && absDy <= tapMaxMovePx) {
+    const edgePx = containerWidth * edgeRatio;
+    if (start.x <= edgePx) {
+      return "prev-page";
+    }
+    if (start.x >= containerWidth - edgePx) {
+      return "next-page";
+    }
+    return "center-tap";
+  }
+
+  return null;
+}
+
+export interface UseReaderTouchNavOptions {
+  readonly enabled?: boolean | undefined;
+  readonly onPrevPage?: (() => void) | undefined;
+  readonly onNextPage?: (() => void) | undefined;
+  readonly onCenterTap?: (() => void) | undefined;
+  readonly edgeRatio?: number | undefined;
+  readonly swipeMinDistancePx?: number | undefined;
+  readonly swipeDirectionRatio?: number | undefined;
+  readonly tapMaxMovePx?: number | undefined;
+}
+
+function hasActiveTextSelection(): boolean {
+  if (typeof window === "undefined" || typeof window.getSelection !== "function") {
+    return false;
+  }
+  const selection = window.getSelection();
+  return Boolean(selection && selection.toString().trim().length > 0);
+}
+
+/**
+ * Non-intrusive touch page-turn hook for the reader surface.
+ * Pair with `touch-pan-y` on the container so vertical scrolling stays native.
+ */
+export function useReaderTouchNav<T extends HTMLElement>(
+  ref: RefObject<T | null>,
+  options: UseReaderTouchNavOptions,
+): void {
+  const {
+    enabled = true,
+    onPrevPage,
+    onNextPage,
+    onCenterTap,
+    edgeRatio = DEFAULT_EDGE_TAP_RATIO,
+    swipeMinDistancePx = DEFAULT_SWIPE_MIN_DISTANCE_PX,
+    swipeDirectionRatio = DEFAULT_SWIPE_DIRECTION_RATIO,
+    tapMaxMovePx = DEFAULT_TAP_MAX_MOVE_PX,
+  } = options;
+
+  const handlersRef = useRef({ onPrevPage, onNextPage, onCenterTap });
+  handlersRef.current = { onPrevPage, onNextPage, onCenterTap };
+
+  const configRef = useRef({
+    edgeRatio,
+    swipeMinDistancePx,
+    swipeDirectionRatio,
+    tapMaxMovePx,
+  });
+  configRef.current = {
+    edgeRatio,
+    swipeMinDistancePx,
+    swipeDirectionRatio,
+    tapMaxMovePx,
+  };
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!enabled || !node) {
+      return undefined;
+    }
+
+    let startPoint: TouchNavPoint | null = null;
+    let cancelled = false;
+
+    const reset = () => {
+      startPoint = null;
+      cancelled = false;
+    };
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        cancelled = true;
+        startPoint = null;
+        return;
+      }
+      if (hasActiveTextSelection() || isTouchNavInteractiveTarget(event.target)) {
+        reset();
+        return;
+      }
+      const touch = event.touches[0];
+      if (!touch) {
+        reset();
+        return;
+      }
+      const rect = node.getBoundingClientRect();
+      startPoint = {
+        x: touch.clientX - rect.left,
+        y: touch.clientY - rect.top,
+      };
+      cancelled = false;
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      if (event.touches.length > 1) {
+        cancelled = true;
+        startPoint = null;
+      }
+    };
+
+    const handleTouchCancel = () => {
+      reset();
+    };
+
+    const handleTouchEnd = (event: TouchEvent) => {
+      if (cancelled || !startPoint) {
+        reset();
+        return;
+      }
+      if (event.touches.length > 0 || event.changedTouches.length !== 1) {
+        reset();
+        return;
+      }
+      if (hasActiveTextSelection()) {
+        reset();
+        return;
+      }
+      const touch = event.changedTouches[0];
+      if (!touch) {
+        reset();
+        return;
+      }
+      const rect = node.getBoundingClientRect();
+      const action = classifyTouchNavGesture({
+        start: startPoint,
+        end: {
+          x: touch.clientX - rect.left,
+          y: touch.clientY - rect.top,
+        },
+        containerWidth: rect.width,
+        ...configRef.current,
+      });
+      reset();
+
+      if (action === "prev-page") {
+        handlersRef.current.onPrevPage?.();
+      } else if (action === "next-page") {
+        handlersRef.current.onNextPage?.();
+      } else if (action === "center-tap") {
+        handlersRef.current.onCenterTap?.();
+      }
+    };
+
+    node.addEventListener("touchstart", handleTouchStart, { passive: true });
+    node.addEventListener("touchmove", handleTouchMove, { passive: true });
+    node.addEventListener("touchend", handleTouchEnd, { passive: true });
+    node.addEventListener("touchcancel", handleTouchCancel, { passive: true });
+
+    return () => {
+      node.removeEventListener("touchstart", handleTouchStart);
+      node.removeEventListener("touchmove", handleTouchMove);
+      node.removeEventListener("touchend", handleTouchEnd);
+      node.removeEventListener("touchcancel", handleTouchCancel);
+    };
+  }, [enabled, ref]);
+}

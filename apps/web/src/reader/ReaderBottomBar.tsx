@@ -34,6 +34,9 @@ function clampProgress(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
+const BOTTOM_ICON_BUTTON_CLASS =
+  "relative size-7 rounded-[8px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11";
+
 export function ReaderBottomBar({
   progress,
   chapterLabel,
@@ -59,12 +62,12 @@ export function ReaderBottomBar({
       <footer
         data-slot="reader-bottom-bar"
         className={cn(
-          "flex h-10 w-full items-center gap-3 border-t border-[var(--reader-border)] bg-[var(--reader-canvas)]/88 px-3 font-sans text-[0.75rem] text-[var(--reader-muted)] backdrop-blur-md sm:px-4",
+          "flex h-10 [@media(pointer:coarse)]:h-11 w-full items-center gap-3 border-t border-[var(--reader-border)] bg-[var(--reader-canvas)]/88 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] font-sans text-[0.75rem] text-[var(--reader-muted)] backdrop-blur-md sm:px-4",
           className,
         )}
       >
         {showPagination ? (
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-0.5 [@media(pointer:coarse)]:gap-1">
             <Button
               type="button"
               variant="ghost"
@@ -72,7 +75,7 @@ export function ReaderBottomBar({
               aria-label="Previous"
               disabled={!canPrev || !onPrevPage}
               onClick={onPrevPage}
-              className="size-7 rounded-[8px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)]"
+              className={BOTTOM_ICON_BUTTON_CLASS}
             >
               <ChevronLeft className="size-4" strokeWidth={1.75} />
             </Button>
@@ -83,7 +86,7 @@ export function ReaderBottomBar({
               aria-label="Next"
               disabled={!canNext || !onNextPage}
               onClick={onNextPage}
-              className="size-7 rounded-[8px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)]"
+              className={BOTTOM_ICON_BUTTON_CLASS}
             >
               <ChevronRight className="size-4" strokeWidth={1.75} />
             </Button>
@@ -102,19 +105,21 @@ export function ReaderBottomBar({
 
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             {onSeekProgress ? (
-              <Slider
-                aria-label="Reading progress"
-                min={0}
-                max={100}
-                step={1}
-                value={[percent]}
-                onValueChange={([next]) => {
-                  if (typeof next === "number" && Number.isFinite(next)) {
-                    onSeekProgress(clampProgress(next / 100));
-                  }
-                }}
-                className="flex-1"
-              />
+              <div className="flex min-w-0 flex-1 items-center [@media(pointer:coarse)]:py-2.5">
+                <Slider
+                  aria-label="Reading progress"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={[percent]}
+                  onValueChange={([next]) => {
+                    if (typeof next === "number" && Number.isFinite(next)) {
+                      onSeekProgress(clampProgress(next / 100));
+                    }
+                  }}
+                  className="flex-1"
+                />
+              </div>
             ) : (
               <Progress
                 aria-label="Reading progress"
@@ -180,7 +185,10 @@ export function ReaderBottomBar({
                 size="icon"
                 aria-label="Keyboard shortcuts"
                 onClick={onOpenShortcuts}
-                className="size-7 shrink-0 rounded-[8px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)]"
+                className={cn(
+                  BOTTOM_ICON_BUTTON_CLASS,
+                  "shrink-0 [@media(hover:none)_and_(pointer:coarse)]:hidden",
+                )}
               >
                 <CircleHelp className="size-3.5" strokeWidth={1.75} />
               </Button>

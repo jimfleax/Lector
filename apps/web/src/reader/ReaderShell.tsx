@@ -25,6 +25,7 @@ import {
   Minimize2,
   MoreHorizontal,
   Star,
+  Type,
 } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -108,6 +109,7 @@ import {
 import { useReaderFonts } from "./useReaderFonts.js";
 import { useReaderPreferences } from "./useReaderPreferences.js";
 import { useReaderShortcuts } from "./useReaderShortcuts.js";
+import { useReaderTouchNav } from "./useReaderTouchNav.js";
 
 const NOOP_ANNOTATIONS_API: AnnotationsApiClient = {
   listAnnotations: async () => ({ items: [], nextCursor: null }),
@@ -1742,6 +1744,22 @@ export function ReaderShell(props: ReaderShellProps) {
     (controller.presentation.layout ?? "paginated") === "paginated" &&
     !controller.missingFile;
 
+  const hasOpenOverlay =
+    tocOpen ||
+    displayPopoverOpen ||
+    fontPopoverOpen ||
+    moreMenuOpen ||
+    sidebarOpen ||
+    shortcutsOpen ||
+    jumpDialogOpen ||
+    noteDraft !== null;
+
+  useReaderTouchNav(controller.mountRef, {
+    enabled: showEdgeNav && !hasOpenOverlay,
+    onPrevPage: () => void controller.stepPage(-1),
+    onNextPage: () => void controller.stepPage(1),
+  });
+
   const showSelectionPopover =
     (annotationsEnabled || vocabularyEnabled || hasAiIntegration) &&
     ((stripText !== null && stripText.trim() !== "") || isEditingHighlight);
@@ -1926,6 +1944,7 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const fontPopover = (
     <FontPickerPopover
+      mode={isDesktopViewport ? "popover" : "sheet"}
       open={fontPopoverOpen}
       onOpenChange={setFontPopoverOpen}
       fontsState={fonts}
@@ -1934,6 +1953,43 @@ export function ReaderShell(props: ReaderShellProps) {
       themeVars={themeVars}
       triggerClassName="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:outline-[var(--reader-accent)]"
     />
+  );
+
+  const mobileMenuExtras = (
+    <>
+      <DropdownMenuItem
+        onSelect={() => setFontPopoverOpen(true)}
+        className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+      >
+        <Type className="size-4" strokeWidth={1.75} aria-hidden="true" />
+        <span>Fonts</span>
+      </DropdownMenuItem>
+      {controller.metricsIndex && (
+        <DropdownMenuItem
+          onSelect={() => setJumpDialogOpen(true)}
+          className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+        >
+          <Compass className="size-4" strokeWidth={1.75} aria-hidden="true" />
+          <span>{book.format === "pdf" ? "Go to page…" : "Go to location…"}</span>
+        </DropdownMenuItem>
+      )}
+      {onSaveReview !== undefined && (
+        <DropdownMenuItem
+          onSelect={handleOpenReview}
+          className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+        >
+          <Star className="size-4" strokeWidth={1.75} aria-hidden="true" />
+          <span>Book review</span>
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem
+        onSelect={() => setShortcutsOpen(true)}
+        className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)] [@media(hover:none)_and_(pointer:coarse)]:hidden"
+      >
+        <Keyboard className="size-4" strokeWidth={1.75} aria-hidden="true" />
+        <span>Keyboard shortcuts</span>
+      </DropdownMenuItem>
+    </>
   );
 
   const moreMenu = (
@@ -2039,6 +2095,8 @@ export function ReaderShell(props: ReaderShellProps) {
             fullscreenSupported={fullscreen.isSupported}
             onToggleFullscreen={() => void fullscreen.toggleFullscreen()}
             moreMenu={moreMenu}
+            mobileMenuExtras={mobileMenuExtras}
+            themeVars={themeVars}
           />
         </div>
       ) : (
@@ -2229,6 +2287,7 @@ export function ReaderShell(props: ReaderShellProps) {
             id="lector-book-content"
             data-testid="reader-surface"
             hidden={controller.missingFile}
+            className="touch-pan-y"
             style={{
               flex: 1,
               minHeight: 0,
@@ -2249,7 +2308,7 @@ export function ReaderShell(props: ReaderShellProps) {
               className={
                 floatingStripStyle
                   ? "pointer-events-auto"
-                  : "pointer-events-none fixed inset-x-0 bottom-14 z-30 flex justify-center px-4"
+                  : "pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-4"
               }
             >
               <motion.div
@@ -2295,7 +2354,7 @@ export function ReaderShell(props: ReaderShellProps) {
           )}
 
           {noteDraft !== null && (
-            <div className="fixed inset-x-0 bottom-14 z-30 flex justify-center px-4">
+            <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-4">
               <form
                 ref={noteDraftRef}
                 aria-label="Add note"
@@ -2348,7 +2407,7 @@ export function ReaderShell(props: ReaderShellProps) {
           )}
 
           {vocabNotice !== null && (
-            <div className="pointer-events-none fixed inset-x-0 bottom-14 z-30 flex justify-center px-4">
+            <div className="pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-4">
               <div
                 role="status"
                 aria-live="polite"
@@ -2400,7 +2459,7 @@ export function ReaderShell(props: ReaderShellProps) {
       </div>
 
       {showBottomBar ? (
-        <div className="sticky bottom-0 z-20 shrink-0">
+        <div className="sticky bottom-0 z-20 shrink-0 pb-[env(safe-area-inset-bottom)]">
           <ReaderBottomBar
             progress={controller.progress}
             chapterLabel={currentChapterLabel}
@@ -2431,7 +2490,7 @@ export function ReaderShell(props: ReaderShellProps) {
             data-slot="reader-mode-progress"
             aria-live="polite"
             title={formattedProgressMetric.detail}
-            className="pointer-events-none fixed right-4 bottom-3 z-20 select-none font-sans text-[0.6875rem] leading-none tracking-[0.01em] text-[var(--reader-muted)]/75 tabular-nums"
+            className="pointer-events-none fixed right-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-20 select-none font-sans text-[0.6875rem] leading-none tracking-[0.01em] text-[var(--reader-muted)]/75 tabular-nums"
           >
             {formattedProgressMetric.label}
           </span>

@@ -115,7 +115,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
               <ToggleGroupItem
                 key={option.id}
                 value={option.id}
-                className="rounded-full bg-[var(--surface-soft)] px-2.5 py-1 text-[0.7rem]"
+                className="rounded-full bg-[var(--surface-soft)] px-2.5 py-1 text-[0.7rem] [@media(pointer:coarse)]:min-h-10"
               >
                 {option.label}
               </ToggleGroupItem>
@@ -176,7 +176,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
                       role="option"
                       aria-selected={isSelected}
                       onClick={() => void fonts.selectForPreview(entry)}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-inherit outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
+                      className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-inherit outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] [@media(pointer:coarse)]:min-h-10"
                     >
                       <span className="truncate text-[0.8125rem] font-medium">{entry.family}</span>
                       <span className="flex shrink-0 items-center gap-1.5">
@@ -197,7 +197,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
                         type="button"
                         aria-label={`Remove saved font ${entry.family}`}
                         onClick={() => void fonts.removeFont(entry.id)}
-                        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[var(--muted-foreground)] transition-colors hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+                        className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[var(--muted-foreground)] transition-colors hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)] [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:min-w-9 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11"
                       >
                         <Trash2 className="size-3" strokeWidth={1.75} />
                       </button>
@@ -249,7 +249,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
                   <ToggleGroupItem
                     key={size}
                     value={String(size)}
-                    className="rounded-[7px] px-2 py-0.5 text-[0.75rem] tabular-nums"
+                    className="rounded-[7px] px-2 py-0.5 text-[0.75rem] tabular-nums [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:min-w-9"
                   >
                     {size}
                   </ToggleGroupItem>
@@ -373,7 +373,7 @@ export function FontPickerPopover({
       type="button"
       aria-label="Choose font"
       className={cn(
-        "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5",
+        "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 [@media(pointer:coarse)]:min-h-10",
         "font-sans text-[0.8125rem] font-medium text-[var(--foreground)] transition-colors",
         "hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
         triggerClassName,
@@ -408,7 +408,7 @@ export function FontPickerPopover({
       <PopoverContent
         align={align}
         style={themeVars}
-        className="w-[min(640px,92vw)] border-[var(--reader-border)] bg-[var(--reader-canvas,var(--popover))] p-4 text-[var(--reader-ink,var(--popover-foreground))]"
+        className="w-[min(640px,92vw)] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas,var(--popover))] p-4 text-[var(--reader-ink,var(--popover-foreground))]"
       >
         <FontPickerPanel fonts={fonts} onApplied={() => setIsOpen(false)} />
       </PopoverContent>

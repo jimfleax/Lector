@@ -242,7 +242,7 @@ export function ReaderLookupPanelBody({
                   key={task.id}
                   value={task.id}
                   disabled={lookup.loading}
-                  className="flex-1 rounded-[8px] px-2 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)]"
+                  className="flex-1 rounded-[8px] px-2 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10"
                 >
                   {task.label}
                 </TabsTrigger>
@@ -423,7 +423,7 @@ export function ReaderLookupPanelBody({
                 variant="secondary"
                 size="sm"
                 onClick={lookup.onRetry}
-                className="h-7 gap-1.5 rounded-[8px] px-2.5 text-[0.75rem]"
+                className="h-7 gap-1.5 rounded-[8px] px-2.5 text-[0.75rem] [@media(pointer:coarse)]:min-h-10"
               >
                 <RotateCcw className="size-3" strokeWidth={1.75} aria-hidden="true" />
                 Retry
@@ -465,7 +465,7 @@ export function ReaderLookupPanelBody({
                 variant="ghost"
                 size="sm"
                 onClick={handleCopy}
-                className="h-7 gap-1 rounded-[8px] px-2 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)]"
+                className="h-7 gap-1 rounded-[8px] px-2 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] [@media(pointer:coarse)]:min-h-10"
               >
                 {copied ? (
                   <Check className="size-3" strokeWidth={1.75} aria-hidden="true" />
@@ -485,7 +485,7 @@ export function ReaderLookupPanelBody({
                       lookup.result?.task === "define" ? lookup.result.outputText : undefined,
                     )
                   }
-                  className="h-7 gap-1 rounded-[8px] px-2.5 text-[0.75rem]"
+                  className="h-7 gap-1 rounded-[8px] px-2.5 text-[0.75rem] [@media(pointer:coarse)]:min-h-10"
                 >
                   <BookmarkPlus className="size-3" strokeWidth={1.75} aria-hidden="true" />
                   <span>Save word</span>
@@ -560,7 +560,7 @@ export function ReaderLookupSidebar({
           {showLookupTab && (
             <ToggleGroupItem
               value="lookup"
-              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
+              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10"
             >
               <Sparkles className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Lookup</span>
@@ -569,7 +569,7 @@ export function ReaderLookupSidebar({
           {showAnnotationsTab && (
             <ToggleGroupItem
               value="annotations"
-              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
+              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10"
             >
               <Highlighter className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Notes</span>
@@ -578,7 +578,7 @@ export function ReaderLookupSidebar({
           {showReviewTab && (
             <ToggleGroupItem
               value="review"
-              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
+              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10"
             >
               <Star className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Review</span>
@@ -592,13 +592,13 @@ export function ReaderLookupSidebar({
           size="icon"
           aria-label="Close sidebar"
           onClick={onClose}
-          className="size-8 shrink-0 rounded-[9px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]"
+          className="relative size-8 shrink-0 rounded-[9px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11"
         >
           <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
         </Button>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {activeTab === "lookup" && lookup ? (
           <ReaderLookupPanelBody lookup={lookup} themeVars={themeVars} />
         ) : activeTab === "annotations" ? (

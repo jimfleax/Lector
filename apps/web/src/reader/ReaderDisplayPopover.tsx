@@ -78,7 +78,7 @@ const SECTION_LABEL_CLASS =
 const VALUE_CLASS = "font-sans text-[0.75rem] font-medium tabular-nums text-[var(--reader-ink)]";
 
 const SEGMENT_BUTTON_CLASS =
-  "inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]";
+  "inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10";
 
 const ACTIVE_TOGGLE_CLASS =
   "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]";
@@ -87,7 +87,7 @@ const INACTIVE_SEGMENT_CLASS =
   "text-[var(--reader-muted)] hover:bg-[var(--reader-canvas)]/60 hover:text-[var(--reader-ink)]";
 
 const TAB_TRIGGER_CLASS =
-  "flex-1 rounded-[8px] px-2.5 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)]";
+  "flex-1 rounded-[8px] px-2.5 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10";
 
 const ZOOM_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
   { value: "fit-width", label: "Fit width" },
@@ -411,18 +411,20 @@ export function ReaderDisplayPanelBody({
                 <span className="text-[0.75rem] text-[var(--reader-muted)]">Font size</span>
                 <span className={VALUE_CLASS}>{fontSize}px</span>
               </div>
-              <Slider
-                aria-label="Font size"
-                min={10}
-                max={40}
-                step={1}
-                value={[fontSize]}
-                onValueChange={([value]) => {
-                  if (typeof value === "number" && Number.isFinite(value)) {
-                    onChangePresentation({ fontSize: value });
-                  }
-                }}
-              />
+              <div className="[@media(pointer:coarse)]:py-1.5">
+                <Slider
+                  aria-label="Font size"
+                  min={10}
+                  max={40}
+                  step={1}
+                  value={[fontSize]}
+                  onValueChange={([value]) => {
+                    if (typeof value === "number" && Number.isFinite(value)) {
+                      onChangePresentation({ fontSize: value });
+                    }
+                  }}
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
@@ -567,7 +569,7 @@ export function ReaderDisplayPanelBody({
                 <ToggleGroupItem
                   key={metric}
                   value={metric}
-                  className="h-8 w-full rounded-[9px] bg-[var(--reader-surface)]/70 px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
+                  className="h-8 w-full rounded-[9px] bg-[var(--reader-surface)]/70 px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10"
                 >
                   {PROGRESS_METRIC_LABELS[metric]}
                 </ToggleGroupItem>
@@ -680,7 +682,7 @@ export function ReaderDisplayPopover({
           size="icon"
           aria-label="Display settings"
           className={cn(
-            "size-8 rounded-[10px] font-display text-[0.9375rem] font-medium text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=open]:bg-[var(--reader-accent-soft)] data-[state=open]:text-[var(--reader-accent)]",
+            "relative size-8 rounded-[10px] font-display text-[0.9375rem] font-medium text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=open]:bg-[var(--reader-accent-soft)] data-[state=open]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11",
             className,
           )}
         >
@@ -692,7 +694,7 @@ export function ReaderDisplayPopover({
         sideOffset={8}
         data-reader-theme={activePalette.id}
         style={themeVars}
-        className="w-[336px] max-w-[calc(100vw-2rem)] border-[var(--reader-border)] bg-[var(--reader-canvas)] p-4 text-[var(--reader-ink)] shadow-lg"
+        className="w-[336px] max-w-[calc(100vw-2rem)] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas)] p-4 text-[var(--reader-ink)] shadow-lg"
       >
         <ReaderDisplayPanelBody {...bodyProps} />
       </PopoverContent>
