@@ -47,6 +47,7 @@ import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
 import type { AnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
+import { DesktopAuthHandoffPage } from "./auth/DesktopAuthHandoffPage.js";
 import { ReadingVideoPanel } from "./auth/ReadingVideoPanel.js";
 import { type CatalogApiClient, createCatalogApiClient } from "./catalog/catalog-api.js";
 import { reconcileCatalogBooksWithLibrary, useCatalog } from "./catalog/useCatalog.js";
@@ -108,6 +109,7 @@ import type { VocabularyApiClient } from "./vocabulary/api.js";
 import { useVocabulary } from "./vocabulary/useVocabulary.js";
 import { AppServicesProvider, useAppServices } from "./workspace/AppServicesContext.js";
 import { useAccountStorage } from "./workspace/useAccountStorage.js";
+import type { DesktopSessionStatus } from "./desktop-bridge.js";
 import { useDesktopBridge } from "./workspace/useDesktopBridge.js";
 import { useDriveOAuthCallback } from "./workspace/useDriveOAuthCallback.js";
 import { useOfflineRetention } from "./workspace/useOfflineRetention.js";
@@ -1485,11 +1487,40 @@ function AppInner({
   const [showSplash, setShowSplash] = useState(true);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [pendingPostAuthDriveCheck, setPendingPostAuthDriveCheck] = useState(false);
-  const desktop = useDesktopBridge();
+  const handleDesktopSessionChanged = useCallback(
+    (status: DesktopSessionStatus) => {
+      if (status.signedIn) {
+        void authApi
+          .getSession()
+          .then((session) => {
+            if (session.authenticated) {
+              prevAuthViewRef.current = "ready";
+              setAuthUser(session.user);
+              setAuthView("ready");
+              setSessionChecked(true);
+              setPendingPostAuthDriveCheck(true);
+            }
+          })
+          .catch(() => {
+            if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
+              window.location.reload();
+            }
+          });
+      } else {
+        prevAuthViewRef.current = "signed_out";
+        setAuthUser(null);
+        setAuthView("signed_out");
+        setSessionChecked(true);
+      }
+    },
+    [authApi],
+  );
+  const desktop = useDesktopBridge(handleDesktopSessionChanged);
   const route = useRoute();
   const [tabOverride, setTabOverride] = useState<AppTab | undefined>(initialTab);
   const legalRoute: LegalRoute | null = route.kind === "legal" ? route.route : null;
   const errorRoute = route.kind === "error" ? route : null;
+  const isDesktopAuthRoute = route.kind === "desktop-auth";
   const activeTab: AppTab = tabOverride ?? (route.kind === "app" ? route.tab : "home");
   const urlBookId: string | null = route.kind === "app" ? route.bookId : null;
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
@@ -1731,6 +1762,7 @@ function AppInner({
   const isAppReady =
     legalRoute !== null ||
     errorRoute !== null ||
+    isDesktopAuthRoute ||
     (authView !== "loading" &&
       (authView !== "ready" || showDriveOnboarding || (!driveCheckPending && workspaceReady)));
   const splashLoadingMessage =
@@ -1917,6 +1949,7 @@ function AppInner({
   const isWorkspaceRendered =
     legalRoute === null &&
     errorRoute === null &&
+    !isDesktopAuthRoute &&
     !showAuthStage &&
     !showDriveCheck &&
     !showDriveOnboarding;
@@ -2052,6 +2085,16 @@ function AppInner({
               <PrivacyPolicyView onBack={handleLegalBack} />
             ) : legalRoute === "terms" ? (
               <TermsOfServiceView onBack={handleLegalBack} />
+            ) : isDesktopAuthRoute ? (
+              <DesktopAuthHandoffPage
+                authClient={authApi}
+                authView={authView}
+                user={authUser}
+                autoLoadSession={sessionChecked ? false : resolvedAutoLoadSession}
+                onAuthStateChange={handleAuthStateChange}
+                onCancel={handleErrorGoHome}
+                {...(googleClientId !== undefined ? { googleClientId } : {})}
+              />
             ) : errorRoute !== null ? (
               <ErrorPageView
                 code={errorRoute.code}

@@ -131,6 +131,28 @@ describe("getDesktopBridge", () => {
     unsub?.();
   });
 
+  it("supports optional onSessionChanged subscription returning cleanup", () => {
+    let listener: ((status: { readonly signedIn: boolean }) => void) | undefined;
+    const unsubscribe = vi.fn();
+    const bridge = makeMockBridge({
+      onSessionChanged: vi.fn((cb) => {
+        listener = cb;
+        return unsubscribe;
+      }),
+    });
+
+    const seen: Array<{ readonly signedIn: boolean }> = [];
+    const cleanup = bridge.onSessionChanged?.((status) => seen.push(status));
+    expect(typeof cleanup).toBe("function");
+
+    listener?.({ signedIn: true });
+    listener?.({ signedIn: false });
+    expect(seen).toEqual([{ signedIn: true }, { signedIn: false }]);
+
+    cleanup?.();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps DesktopBookContent compatible with optional encoding and contentBase64", () => {
     const utf8: DesktopBookContent = {
       bookId: "bk_1",

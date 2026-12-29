@@ -56,6 +56,7 @@ export interface AppRoute {
 
 export type RouteState =
   | { readonly kind: "legal"; readonly route: LegalRoute }
+  | { readonly kind: "desktop-auth" }
   | { readonly kind: "app"; readonly tab: AppTab; readonly bookId: string | null }
   | {
       readonly kind: "error";
@@ -348,7 +349,10 @@ export function parseRoute(
  * - Unknown, malformed, or traversal-like paths resolve safely to `{ kind: "error", code: "404" }`
  *   with an optional sanitized `requestedPath`.
  */
-export function parseRouteState(hashOrPath: string | null | undefined): RouteState {
+export function parseRouteState(
+  hashOrPath: string | null | undefined,
+  mode: RouterMode = "history",
+): RouteState {
   if (typeof hashOrPath !== "string") {
     return DEFAULT_ROUTE_STATE;
   }
@@ -357,6 +361,13 @@ export function parseRouteState(hashOrPath: string | null | undefined): RouteSta
   const normalized = withoutHash.replace(/^\/+/, "").replace(/\/+$/, "");
   if (normalized.length === 0) {
     return DEFAULT_ROUTE_STATE;
+  }
+
+  if (mode === "history") {
+    const pathnameOnly = (normalized.split("?")[0] ?? "").replace(/\/+$/, "");
+    if (pathnameOnly === "desktop-auth") {
+      return { kind: "desktop-auth" };
+    }
   }
 
   const legal = parseLegalRoute(normalized);
@@ -405,6 +416,9 @@ export function formatRouteHash(route: AppRoute): string {
 export function formatRoutePath(state: RouteState): string {
   if (state.kind === "legal") {
     return `/${state.route}`;
+  }
+  if (state.kind === "desktop-auth") {
+    return "/desktop-auth";
   }
   if (state.kind === "error") {
     return formatErrorRoutePath(state.code);
@@ -494,7 +508,7 @@ export function getRouteSnapshot(win?: RouterWindowLike | undefined): RouteState
   if (entry.snapshotKey === key) {
     return entry.snapshotState;
   }
-  const parsed = parseRouteState(getRawRouteInput(target));
+  const parsed = parseRouteState(getRawRouteInput(target), detectRouterMode(target));
   entry.snapshotKey = key;
   entry.snapshotState = parsed;
   return parsed;
