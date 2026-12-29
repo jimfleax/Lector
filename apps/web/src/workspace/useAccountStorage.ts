@@ -7,6 +7,7 @@ import {
   openIdbStore,
 } from "@lector/platform-web";
 import { useCallback, useEffect, useMemo } from "react";
+import { clearAccountSwrCache } from "../lib/swr-cache.js";
 import {
   type PersistentFileStore,
   createPersistentFileStore,
@@ -112,6 +113,9 @@ export function useAccountStorage(
 
   const clearLocalData = useCallback(() => {
     onClearExtra?.();
+    if (accountId) {
+      clearAccountSwrCache(accountId);
+    }
     if (!accountId || typeof globalThis.indexedDB === "undefined") {
       return;
     }
