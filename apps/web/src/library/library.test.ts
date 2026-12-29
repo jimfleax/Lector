@@ -3,7 +3,12 @@ import { ImportValidationError } from "@lector/reader-core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { LibraryView } from "./LibraryView.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 import { LibraryApiError, createLibraryApiClient } from "./api.js";
 import { createSessionFileStore } from "./session-file-store.js";
 import {
@@ -340,7 +345,7 @@ describe("LibraryView", () => {
     const fileStore = createSessionFileStore();
     const book = makeBook();
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(LibraryView, {
         api,
         fileStore,
@@ -391,7 +396,7 @@ describe("LibraryView", () => {
       ],
     });
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(LibraryView, {
         api,
         fileStore,
@@ -437,7 +442,7 @@ describe("LibraryView", () => {
       sources: [{ kind: "google_drive", driveFileId: "drive-456", importedAt: ISO_NOW }],
     });
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(LibraryView, {
         api,
         fileStore,
@@ -478,7 +483,7 @@ describe("LibraryView", () => {
     const fileStore = createSessionFileStore();
     const book = makeBook({ status: "reading", authors: ["Rabindranath Tagore"] });
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(LibraryView, {
         api,
         fileStore,
@@ -533,7 +538,7 @@ describe("LibraryView", () => {
     const fileStore = createSessionFileStore();
     const book = makeBook({ title: "Gitanjali", fileSizeBytes: 50_000 });
 
-    const withProgressHtml = renderToStaticMarkup(
+    const withProgressHtml = render(
       createElement(LibraryView, {
         api,
         fileStore,
@@ -571,7 +576,7 @@ describe("LibraryView", () => {
     expect(withProgressHtml).not.toContain("Pinned offline");
     expect(withProgressHtml).not.toContain("want to read");
 
-    const emptyHtml = renderToStaticMarkup(
+    const emptyHtml = render(
       createElement(LibraryView, {
         api,
         fileStore,
@@ -607,7 +612,7 @@ describe("LibraryView", () => {
     const api = createLibraryApiClient({ baseUrl: "/api/v1" });
     const fileStore = createSessionFileStore();
 
-    const loadingHtml = renderToStaticMarkup(
+    const loadingHtml = render(
       createElement(LibraryView, {
         api,
         fileStore,

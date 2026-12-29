@@ -1,7 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { ReadingQuote } from "./ReadingQuote.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 import {
   fetchReadingQuote,
   getInstantFallbackQuote,
@@ -10,7 +15,7 @@ import {
 
 describe("ReadingQuote", () => {
   it("renders quote, author, and work citation with quiet colophon semantics", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(ReadingQuote, {
         autoLoad: false,
         initialQuote: {
@@ -37,7 +42,7 @@ describe("ReadingQuote", () => {
   it("renders deterministically from the curated fallback pool without work when omitted", () => {
     const now = new Date("2026-12-28T12:00:00.000Z");
     const fallback = getInstantFallbackQuote(now);
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(ReadingQuote, {
         autoLoad: false,
         now,

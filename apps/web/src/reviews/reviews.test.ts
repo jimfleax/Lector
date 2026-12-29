@@ -2,7 +2,12 @@ import type { BookReview } from "@lector/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { BookReviewCard } from "./BookReviewCard.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 import { ReviewsApiError, createReviewsApiClient } from "./reviews-api.js";
 
 const REQ_ID = "00000000-0000-4000-8000-000000000002";
@@ -114,7 +119,7 @@ describe("reviews-api", () => {
 
 describe("BookReviewCard", () => {
   it("renders private label, rating 1-5 select, note textarea, and Save review button", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(BookReviewCard, {
         bookId: BOOK_ID,
         initialReview: makeReview({ note: "<script>alert('xss')</script> great" }),

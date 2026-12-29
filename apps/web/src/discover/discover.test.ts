@@ -2,7 +2,12 @@ import type { CatalogBookDto, DiscoverySuggestion, InterestsData } from "@lector
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { clearAccountSwrCache, readSwrCache, subscribeSwrInvalidation } from "../lib/swr-cache.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 import { DiscoverView } from "./DiscoverView.js";
 import { InterestPicker } from "./InterestPicker.js";
 import {
@@ -151,7 +156,7 @@ describe("discover-api", () => {
 
 describe("InterestPicker & DiscoverView", () => {
   it("renders taxonomy checkboxes and Save interests button", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(InterestPicker, {
         taxonomy: TAXONOMY,
         selectedInterestIds: ["classic-fiction"],
@@ -167,7 +172,7 @@ describe("InterestPicker & DiscoverView", () => {
   });
 
   it("renders curated public-domain suggestions with safe links and zero <img> tags", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DiscoverView, {
         taxonomy: TAXONOMY,
         selectedInterestIds: ["classic-fiction"],
@@ -198,7 +203,7 @@ describe("InterestPicker & DiscoverView", () => {
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
 
-    const withCoverHtml = renderToStaticMarkup(
+    const withCoverHtml = render(
       createElement(DiscoverView, {
         taxonomy: TAXONOMY,
         selectedInterestIds: ["classic-fiction"],
@@ -249,7 +254,7 @@ describe("InterestPicker & DiscoverView", () => {
       alreadyInLibrary: false,
     };
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DiscoverView, {
         taxonomy: TAXONOMY,
         selectedInterestIds: ["classic-fiction"],

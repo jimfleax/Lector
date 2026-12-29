@@ -2,7 +2,12 @@ import type { BookRecord, DriveStatusData } from "@lector/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { DriveConnectStep } from "./DriveConnectStep.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 import { DriveOnboardingPage } from "./DriveOnboardingPage.js";
 import { DrivePanel } from "./DrivePanel.js";
 import {
@@ -75,7 +80,7 @@ function makeBook(overrides: Partial<BookRecord> = {}): BookRecord {
 
 describe("DriveConnectStep", () => {
   it("renders optional connect and skip actions with drive.file scope disclosure", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DriveConnectStep, {
         onConnect: () => {},
         onSkip: () => {},
@@ -90,7 +95,7 @@ describe("DriveConnectStep", () => {
   });
 
   it("disables actions when busy and shows optional error alert", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DriveConnectStep, {
         busy: true,
         error: "Unable to connect right now.",
@@ -108,7 +113,7 @@ describe("DriveConnectStep", () => {
 
 describe("DriveOnboardingPage", () => {
   it("renders plain-language reasons, avatar menu + sign-out icon, no greeting, no jargon, no images", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DriveOnboardingPage, {
         user: {
           id: "user-1",
@@ -152,7 +157,7 @@ describe("DriveOnboardingPage", () => {
       /local reading still works/i,
     );
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DriveOnboardingPage, {
         error: "Something failed",
         onConnect: () => {},
@@ -184,7 +189,7 @@ describe("DriveOnboardingPage", () => {
       isConfigured: false,
       error: DRIVE_UNAVAILABLE_MESSAGE,
     });
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DrivePanel, {
         drive,
         books: [makeBook({ title: "Local Classic" })],
@@ -213,7 +218,7 @@ describe("DrivePanel", () => {
       revocationPendingMessage: REVOCATION_PENDING_MESSAGE,
     });
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DrivePanel, {
         drive,
         books: [
@@ -249,7 +254,7 @@ describe("DrivePanel", () => {
       pickerConfigured: false,
     });
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DrivePanel, {
         drive,
         books: [],
@@ -272,7 +277,7 @@ describe("DrivePanel", () => {
       },
     });
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DrivePanel, {
         drive,
         books: [
@@ -334,7 +339,7 @@ describe("DrivePanel", () => {
     });
 
     // Non-managed book only: NO delete button rendered
-    const nonManagedHtml = renderToStaticMarkup(
+    const nonManagedHtml = render(
       createElement(DrivePanel, {
         drive,
         books: [pickedBook],
@@ -347,7 +352,7 @@ describe("DrivePanel", () => {
     expect(nonManagedHtml).not.toContain("Confirm delete");
 
     // Managed book with confirmation pending: explicit checkbox required, confirm button disabled until checked
-    const managedConfirmHtml = renderToStaticMarkup(
+    const managedConfirmHtml = render(
       createElement(DrivePanel, {
         drive,
         books: [managedBook],
@@ -362,7 +367,7 @@ describe("DrivePanel", () => {
     expect(managedConfirmHtml).toContain("Cancel");
 
     // Managed book without pending delete: shows Delete Drive file trigger button
-    const managedDefaultHtml = renderToStaticMarkup(
+    const managedDefaultHtml = render(
       createElement(DrivePanel, {
         drive,
         books: [managedBook],
@@ -378,7 +383,7 @@ describe("DrivePanel", () => {
       status: makeStatus({ status: "connected" }),
     });
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DrivePanel, {
         drive,
         books: [makeBook({ publicId: BOOK_LOCAL_ID, title: "Local EPUB" })],
@@ -397,7 +402,7 @@ describe("DrivePanel", () => {
         status: makeStatus({ status: statusValue, hasRequiredScope: false, scopes: [] }),
       });
 
-      const html = renderToStaticMarkup(
+      const html = render(
         createElement(DrivePanel, {
           drive,
           books: [],
@@ -417,7 +422,7 @@ describe("DrivePanel", () => {
       isLoading: true,
       error: null,
     });
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DrivePanel, {
         drive,
         driveLoading: true,
@@ -440,7 +445,7 @@ describe("DrivePanel", () => {
       isConfigured: true,
       error: "Unable to reach Google Drive right now. Local reading still works normally.",
     });
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(DrivePanel, {
         drive,
         books: [],

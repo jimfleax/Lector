@@ -8,7 +8,12 @@ import type {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { HomeView } from "./HomeView.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 
 const BOOK_ID_1 = "44444444-4444-4444-8444-444444444444";
 const BOOK_ID_2 = "55555555-5555-4555-8555-555555555555";
@@ -48,7 +53,7 @@ function makeVocab(id: string, createdAt: string): VocabularyEntry {
 describe("HomeView", () => {
   it("renders calm zero-state with time-aware prompt and no fabricated metrics", () => {
     const evening = new Date(2026, 11, 28, 20, 0);
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(HomeView, {
         books: [],
         userName: "Asha Reader",
@@ -102,7 +107,7 @@ describe("HomeView", () => {
       makeVocab(`00000000-0000-4000-8000-0000000000${String(idx).padStart(2, "0")}`, todayIso),
     );
 
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(HomeView, {
         books: [book1, book2],
         lastReadBook: book1,
@@ -157,7 +162,7 @@ describe("HomeView", () => {
       },
     ];
 
-    const shown = renderToStaticMarkup(
+    const shown = render(
       createElement(HomeView, {
         books: [],
         suggestions,
@@ -173,7 +178,7 @@ describe("HomeView", () => {
     expect(shown).toContain('rel="noopener noreferrer"');
     expect(shown).not.toContain("<img");
 
-    const hidden = renderToStaticMarkup(
+    const hidden = render(
       createElement(HomeView, {
         books: [],
         suggestions,
@@ -238,7 +243,7 @@ describe("HomeView", () => {
       },
     ];
 
-    const shown = renderToStaticMarkup(
+    const shown = render(
       createElement(HomeView, {
         books: [],
         catalogSuggestions,
@@ -257,7 +262,7 @@ describe("HomeView", () => {
     expect(shown).toContain('href="https://www.gutenberg.org/ebooks/7164"');
     expect(shown).not.toMatch(/<img\b/i);
 
-    const hidden = renderToStaticMarkup(
+    const hidden = render(
       createElement(HomeView, {
         books: [],
         catalogSuggestions,
@@ -272,7 +277,7 @@ describe("HomeView", () => {
   });
 
   it("renders proxied cover images on suggestion cards when safe https coverUrl is provided", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(HomeView, {
         books: [],
         catalogSuggestions: [
@@ -314,7 +319,7 @@ describe("HomeView", () => {
   });
 
   it("forwards goals.timezone so HomeView displays min read today for the goal timezone", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(HomeView, {
         books: [],
         goals: { timezone: "Asia/Kolkata", updatedAt: ISO_NOW, revision: 1 },
@@ -347,7 +352,7 @@ describe("HomeView", () => {
   });
 
   it("renders skeleton loaders for library and curated suggestions while loading", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(HomeView, {
         books: [],
         loadingBooks: true,
@@ -366,7 +371,7 @@ describe("HomeView", () => {
   });
 
   it("does not render curated skeleton when personalizedHome is false", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       createElement(HomeView, {
         books: [],
         loadingSuggestions: true,

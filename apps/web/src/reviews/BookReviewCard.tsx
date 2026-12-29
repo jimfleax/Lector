@@ -1,4 +1,4 @@
-import { Star } from "lucide-react";
+import { Copy, Eraser, Star } from "lucide-react";
 import {
   type BookReview,
   REVIEW_MAX_NOTE_LENGTH,
@@ -6,6 +6,11 @@ import {
 } from "@lector/contracts";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import {
   Select,
   SelectContent,
@@ -28,6 +33,7 @@ const RATING_OPTIONS = [1, 2, 3, 4, 5] as const;
 export function BookReviewCard(props: BookReviewCardProps) {
   const { bookId, initialReview = null, saving = false, error = null, onSave } = props;
 
+  const { openContextMenu } = useContextMenu();
   const [rating, setRating] = useState<number>(initialReview?.rating ?? 5);
   const [note, setNote] = useState<string>(initialReview?.note ?? "");
 
@@ -45,9 +51,49 @@ export function BookReviewCard(props: BookReviewCardProps) {
     });
   }
 
+  const savedReviewNote = initialReview?.note?.trim() ?? "";
+
+  function handleContextMenu(event: React.MouseEvent<HTMLElement>) {
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        'textarea, input, [contenteditable="true"], [data-native-context-menu="true"]',
+      )
+    ) {
+      return;
+    }
+    const items: ContextMenuItemDef[] = [];
+    if (savedReviewNote.length > 0) {
+      items.push({
+        kind: "action",
+        id: `review-copy-${bookId}`,
+        label: "Copy review text",
+        icon: <Copy className="size-4" strokeWidth={1.75} />,
+        onSelect: () => {
+          void copyTextToClipboard(initialReview?.note ?? savedReviewNote);
+        },
+      });
+    }
+    if (note.length > 0) {
+      items.push({
+        kind: "action",
+        id: `review-clear-${bookId}`,
+        label: "Clear draft note",
+        icon: <Eraser className="size-4" strokeWidth={1.75} />,
+        disabled: saving,
+        onSelect: () => setNote(""),
+      });
+    }
+    if (items.length === 0) {
+      return;
+    }
+    openContextMenu(event, { items, label: "Your review" });
+  }
+
   return (
     <section
       aria-labelledby={`review-heading-${bookId}`}
+      onContextMenu={handleContextMenu}
       className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-5 sm:p-6"
     >
       <div className="flex flex-col gap-0.5">
@@ -132,8 +178,10 @@ export function BookReviewCard(props: BookReviewCardProps) {
             maxLength={REVIEW_MAX_NOTE_LENGTH}
             value={note}
             disabled={saving}
+            data-native-context-menu="true"
+            data-selectable="true"
             onChange={(event) => setNote(event.target.value)}
-            className="bg-[var(--background)]"
+            className="select-text bg-[var(--background)]"
           />
         </div>
 

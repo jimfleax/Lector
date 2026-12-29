@@ -1,9 +1,14 @@
 import type { BookRecord, BookSource } from "@lector/contracts";
-import { Cloud } from "lucide-react";
-import { useState } from "react";
+import { BookOpen, Cloud, CloudDownload, CloudUpload, Copy, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
 import { Badge, type BadgeProps } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  useContextMenu,
+} from "@/components/ui/context-menu.js";
 import { Reveal, StaggerItem, StaggerList } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
 import {
@@ -69,6 +74,8 @@ export function DrivePanel(props: DrivePanelProps) {
     initialPendingDeleteFileId = null,
   } = props;
 
+  const { openContextMenu } = useContextMenu();
+  const uploadInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [pendingDeleteFileId, setPendingDeleteFileId] = useState<string | null>(
     initialPendingDeleteFileId,
   );
@@ -178,10 +185,12 @@ export function DrivePanel(props: DrivePanelProps) {
         drive.status?.booksFolderId ? (
           <div className="flex flex-col gap-1.5 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)] tabular-nums">
             {drive.status && drive.status.scopes.length > 0 && (
-              <p className="m-0 break-all">Scopes: {drive.status.scopes.join(", ")}</p>
+              <p className="m-0 select-text break-all" data-selectable="true">
+                Scopes: {drive.status.scopes.join(", ")}
+              </p>
             )}
             {(drive.status?.folderId || drive.status?.booksFolderId) && (
-              <p className="m-0 break-all">
+              <p className="m-0 select-text break-all" data-selectable="true">
                 {drive.status.folderId ? `Root folder: ${drive.status.folderId}` : ""}
                 {drive.status.folderId && drive.status.booksFolderId ? " · " : ""}
                 {drive.status.booksFolderId ? `Books folder: ${drive.status.booksFolderId}` : ""}
@@ -415,13 +424,77 @@ export function DrivePanel(props: DrivePanelProps) {
                     isLectorManaged &&
                     driveFileId !== undefined &&
                     pendingDeleteFileId === driveFileId;
+                  const rowMenuItems: ContextMenuItemDef[] = [];
+                  if (onOpenBook) {
+                    rowMenuItems.push({
+                      kind: "action",
+                      id: `drive-open-${book.publicId}`,
+                      label: "Open",
+                      icon: <BookOpen className="size-4" strokeWidth={1.75} />,
+                      onSelect: () => onOpenBook(book),
+                    });
+                  }
+                  if (driveSource) {
+                    rowMenuItems.push({
+                      kind: "action",
+                      id: `drive-download-${book.publicId}`,
+                      label: "Download to offline",
+                      icon: <CloudDownload className="size-4" strokeWidth={1.75} />,
+                      disabled: actionsDisabled,
+                      onSelect: () => handleDownloadBook(book),
+                    });
+                  }
+                  rowMenuItems.push({
+                    kind: "action",
+                    id: `drive-upload-${book.publicId}`,
+                    label: "Upload local file",
+                    icon: <CloudUpload className="size-4" strokeWidth={1.75} />,
+                    disabled: actionsDisabled,
+                    onSelect: () => uploadInputRefs.current[book.publicId]?.click(),
+                  });
+                  if (driveFileId) {
+                    rowMenuItems.push({
+                      kind: "action",
+                      id: `drive-copy-id-${book.publicId}`,
+                      label: "Copy Drive file ID",
+                      icon: <Copy className="size-4" strokeWidth={1.75} />,
+                      onSelect: () => {
+                        void copyTextToClipboard(driveFileId);
+                      },
+                    });
+                  }
+                  if (isLectorManaged && driveFileId && !isConfirmingDelete) {
+                    rowMenuItems.push(
+                      { kind: "separator", id: `drive-sep-${book.publicId}` },
+                      {
+                        kind: "action",
+                        id: `drive-delete-${book.publicId}`,
+                        label: "Delete Drive file",
+                        icon: <Trash2 className="size-4" strokeWidth={1.75} />,
+                        destructive: true,
+                        disabled: actionsDisabled,
+                        onSelect: () => {
+                          setPendingDeleteFileId(driveFileId);
+                          setConfirmDeleteChecked(false);
+                        },
+                      },
+                    );
+                  }
 
                   return (
-                    <li key={book.publicId}>
+                    <li
+                      key={book.publicId}
+                      onContextMenu={(event) =>
+                        openContextMenu(event, { items: rowMenuItems, label: book.title })
+                      }
+                    >
                       <StaggerItem className="flex flex-col gap-3 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)]">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                           <div className="flex min-w-0 flex-col gap-1">
-                            <span className="font-serif text-[1.1875rem] leading-snug font-normal text-[var(--foreground)]">
+                            <span
+                              data-selectable="true"
+                              className="select-text font-serif text-[1.1875rem] leading-snug font-normal text-[var(--foreground)]"
+                            >
                               {book.title}
                             </span>
                             <div className="flex items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
@@ -489,6 +562,9 @@ export function DrivePanel(props: DrivePanelProps) {
                             >
                               Upload local book to Drive
                               <input
+                                ref={(el) => {
+                                  uploadInputRefs.current[book.publicId] = el;
+                                }}
                                 type="file"
                                 accept=".epub,.pdf,.txt,.html,.htm"
                                 disabled={actionsDisabled}

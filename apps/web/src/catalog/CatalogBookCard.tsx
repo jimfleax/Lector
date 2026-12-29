@@ -1,8 +1,13 @@
 import type { BookFormat, CatalogBookDto } from "@lector/contracts";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Copy, ExternalLink, Plus } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  useContextMenu,
+} from "../components/ui/context-menu.js";
 import {
   Select,
   SelectContent,
@@ -22,6 +27,7 @@ export interface CatalogBookCardProps {
 }
 
 export function CatalogBookCard({ book, importing = false, onAddToLibrary }: CatalogBookCardProps) {
+  const { openContextMenu } = useContextMenu();
   const defaultFormat = book.assets[0]?.format;
   const [selectedFormat, setSelectedFormat] = useState<BookFormat | undefined>(defaultFormat);
 
@@ -32,10 +38,61 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
   const licenseLabel =
     activeAsset?.licenseLabel ??
     (book.licenseStatus === "public_domain" ? "Public Domain" : "Open Access");
+  const titleAndAuthor =
+    book.authors.length > 0 ? `${book.title} — ${book.authors.join(", ")}` : book.title;
+
+  const handleContextMenu = (event: React.MouseEvent<HTMLElement>) => {
+    const items: ContextMenuItemDef[] = [];
+    if (!alreadyInLibrary) {
+      items.push({
+        kind: "action",
+        id: `catalog-add-${book.catalogId}`,
+        label: "Add to library",
+        icon: <Plus className="size-4" strokeWidth={1.75} />,
+        disabled: importing || !activeAsset,
+        onSelect: () => onAddToLibrary(book, selectedFormat ?? activeAsset?.format),
+      });
+    }
+    if (safeAttributionUrl) {
+      items.push(
+        {
+          kind: "action",
+          id: `catalog-open-url-${book.catalogId}`,
+          label: "Open source attribution",
+          icon: <ExternalLink className="size-4" strokeWidth={1.75} />,
+          onSelect: () => {
+            if (typeof window !== "undefined") {
+              window.open(safeAttributionUrl, "_blank", "noopener,noreferrer");
+            }
+          },
+        },
+        {
+          kind: "action",
+          id: `catalog-copy-url-${book.catalogId}`,
+          label: "Copy attribution URL",
+          icon: <Copy className="size-4" strokeWidth={1.75} />,
+          onSelect: () => {
+            void copyTextToClipboard(safeAttributionUrl);
+          },
+        },
+      );
+    }
+    items.push({
+      kind: "action",
+      id: `catalog-copy-${book.catalogId}`,
+      label: "Copy title & author",
+      icon: <Copy className="size-4" strokeWidth={1.75} />,
+      onSelect: () => {
+        void copyTextToClipboard(titleAndAuthor);
+      },
+    });
+    openContextMenu(event, { items, label: book.title });
+  };
 
   return (
     <article
       data-catalog-id={book.catalogId}
+      onContextMenu={handleContextMenu}
       className={cn(
         "group flex h-full flex-col gap-4 rounded-[14px] bg-[var(--surface-soft)] px-4 py-4",
         "transition-colors duration-150 hover:bg-[var(--surface-hover)]",
@@ -47,14 +104,18 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
 
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h3
-            className="m-0 text-[1.1875rem] font-medium leading-[1.25] tracking-[-0.005em] text-[var(--foreground)]"
+            data-selectable="true"
+            className="m-0 select-text text-[1.1875rem] font-medium leading-[1.25] tracking-[-0.005em] text-[var(--foreground)]"
             style={{ fontFamily: "var(--font-serif)" }}
           >
             {book.title}
           </h3>
 
           {book.authors.length > 0 ? (
-            <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+            <p
+              data-selectable="true"
+              className="m-0 select-text font-sans text-[0.875rem] text-[var(--muted-foreground)]"
+            >
               {book.authors.join(", ")}
             </p>
           ) : null}
@@ -70,10 +131,17 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
           </div>
 
           {book.subjects.length > 0 ? (
-            <ul className="m-0 mt-1 flex list-none flex-wrap gap-1.5 p-0">
+            <ul
+              data-selectable="true"
+              className="m-0 mt-1 flex select-text list-none flex-wrap gap-1.5 p-0"
+            >
               {book.subjects.map((subject) => (
                 <li key={subject}>
-                  <Badge variant="neutral" className="bg-[var(--background)] font-normal">
+                  <Badge
+                    variant="neutral"
+                    data-selectable="true"
+                    className="select-text bg-[var(--background)] font-normal"
+                  >
                     {subject}
                   </Badge>
                 </li>
