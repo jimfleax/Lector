@@ -15,6 +15,7 @@ import {
 export interface AccountStorageState {
   readonly fileStore: PersistentFileStore;
   readonly localAiCache: LocalAiCache | undefined;
+  readonly getIdbStore: (() => Promise<IdbStore>) | undefined;
   readonly close: () => void;
   readonly clearLocalData: () => void;
 }
@@ -32,6 +33,7 @@ export function useAccountStorage(
       return {
         store: createPersistentFileStore(),
         localAiCache: undefined as LocalAiCache | undefined,
+        getIdbStore: undefined as (() => Promise<IdbStore>) | undefined,
         close: () => {},
       };
     }
@@ -89,6 +91,7 @@ export function useAccountStorage(
     return {
       store: createPersistentFileStore({ metaStore }),
       localAiCache,
+      getIdbStore: getStore,
       close: () => {
         if (closed) return;
         closed = true;
@@ -119,6 +122,7 @@ export function useAccountStorage(
   return {
     fileStore: accountFileStore.store,
     localAiCache: accountFileStore.localAiCache,
+    getIdbStore: accountFileStore.getIdbStore,
     close: accountFileStore.close,
     clearLocalData,
   };

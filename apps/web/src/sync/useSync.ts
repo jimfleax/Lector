@@ -148,9 +148,7 @@ export interface ChangedEntityGroups {
   readonly activity: boolean;
 }
 
-export function summarizeChangedEntityGroups(
-  entityTypes: readonly string[],
-): ChangedEntityGroups {
+export function summarizeChangedEntityGroups(entityTypes: readonly string[]): ChangedEntityGroups {
   let annotations = false;
   let vocabulary = false;
   let library = false;
@@ -306,6 +304,7 @@ export interface UseSyncResult {
   readonly remoteSyncVersion?: number;
   readonly lastRemoteChanges?: ChangedEntityGroups | null;
   syncNow(): Promise<void>;
+  refreshPendingCount?(): Promise<void>;
   refreshConflicts(): Promise<void>;
   resolveConflict(
     conflictId: string,
@@ -364,10 +363,11 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
   }, [accountId, api]);
 
   const refreshPendingCount = useCallback(async () => {
-    if (!storeRef.current) return;
-    const count = await storeRef.current.countPendingOutbox();
+    const initialized = await ensureCoordinator();
+    if (!initialized) return;
+    const count = await initialized.store.countPendingOutbox();
     setPendingCount(count);
-  }, []);
+  }, [ensureCoordinator]);
 
   const refreshConflicts = useCallback(async () => {
     try {
@@ -472,6 +472,7 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
     const initialHint = monitor.getHint();
     if (initialHint.navigatorOnline === false) {
       setOnline(false);
+      void refreshPendingCount();
     } else {
       void syncNow();
     }
@@ -481,7 +482,7 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
       unsubscribe();
       monitor.stop();
     };
-  }, [accountId, autoLoadSync, connectivityMonitor, syncNow]);
+  }, [accountId, autoLoadSync, connectivityMonitor, refreshPendingCount, syncNow]);
 
   useEffect(() => {
     return () => {
@@ -510,6 +511,7 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
     remoteSyncVersion,
     lastRemoteChanges,
     syncNow,
+    refreshPendingCount,
     refreshConflicts,
     resolveConflict,
     resume,

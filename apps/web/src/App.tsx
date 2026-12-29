@@ -75,6 +75,10 @@ import { ConflictResolutionPanel } from "./sync/ConflictResolutionPanel.js";
 import { LogoutWarningDialog } from "./sync/LogoutWarningDialog.js";
 import { OfflineStoragePanel } from "./sync/OfflineStoragePanel.js";
 import { type SyncApiClient, createSyncApiClient } from "./sync/api.js";
+import {
+  createOfflineAnnotationsApi,
+  createOfflineVocabularyApi,
+} from "./sync/offline-mutations.js";
 import { type UseSyncResult, runLogoutGate, useSync } from "./sync/useSync.js";
 import { useThemePreference } from "./theme/useThemePreference.js";
 import { VocabularyView } from "./vocabulary/VocabularyView.js";
@@ -1209,6 +1213,7 @@ function AppInner({
   const {
     fileStore,
     localAiCache,
+    getIdbStore,
     clearLocalData: handleClearLocalData,
   } = useAccountStorage(accountId, clearExtraLocalData);
 
@@ -1217,6 +1222,35 @@ function AppInner({
     accountId,
     autoLoadSync: authView === "ready" && resolvedAutoLoadSync,
   });
+
+  const refreshPendingCountRef = useRef<(() => Promise<void>) | undefined>(
+    sync.refreshPendingCount,
+  );
+  refreshPendingCountRef.current = sync.refreshPendingCount;
+
+  const effectiveAnnotationsApi = useMemo(() => {
+    if (!getIdbStore || !resolvedAutoLoadSync) {
+      return annotationsApi;
+    }
+    return createOfflineAnnotationsApi(annotationsApi, {
+      getStore: async () => await getIdbStore().catch(() => null),
+      onEnqueued: () => {
+        void refreshPendingCountRef.current?.();
+      },
+    });
+  }, [annotationsApi, getIdbStore, resolvedAutoLoadSync]);
+
+  const effectiveVocabularyApi = useMemo(() => {
+    if (!getIdbStore || !resolvedAutoLoadSync) {
+      return vocabularyApi;
+    }
+    return createOfflineVocabularyApi(vocabularyApi, {
+      getStore: async () => await getIdbStore().catch(() => null),
+      onEnqueued: () => {
+        void refreshPendingCountRef.current?.();
+      },
+    });
+  }, [getIdbStore, resolvedAutoLoadSync, vocabularyApi]);
 
   const drive = useDrive({
     driveApi,
@@ -1644,8 +1678,8 @@ function AppInner({
               onResolvePendingBook={handleResolvePendingBook}
               onDismissMissingBook={handleDismissMissingBook}
               libraryApi={libraryApi}
-              annotationsApi={annotationsApi}
-              vocabularyApi={vocabularyApi}
+              annotationsApi={effectiveAnnotationsApi}
+              vocabularyApi={effectiveVocabularyApi}
               activityApi={activityApi}
               syncApi={syncApi}
               sync={sync}
