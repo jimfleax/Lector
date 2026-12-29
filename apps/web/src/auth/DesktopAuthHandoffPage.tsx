@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { getWebEnv } from "../env.js";
 import { defaultGetCookie, extractErrorEnvelope, normalizeBaseUrl } from "../lib/http.js";
 import { AuthPanel, type AuthView } from "./AuthPanel.js";
+import { ReadingVideoPanel } from "./ReadingVideoPanel.js";
 import { type AuthApiClient, CSRF_HEADER_NAME, resolveCsrfTokenFromCookies } from "./api-client.js";
 
 const BASE64URL_REGEX = /^[A-Za-z0-9_-]+$/;
@@ -270,129 +271,145 @@ export function DesktopAuthHandoffPage({
   }, [effectiveApiBaseUrl, fetchFn, getCookie, onRedirect, parsed, submitting]);
 
   return (
-    <div className="flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col bg-[var(--background)] px-5 py-8 font-sans text-[var(--foreground)] sm:px-8">
-      <header className="mx-auto flex w-full max-w-[960px] items-center justify-between">
-        <a
-          href="/"
-          className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[var(--ns-accent)] no-underline"
-        >
-          Lector
-        </a>
-      </header>
+    <div className="lector-split-shell grid min-h-[var(--app-viewport-h,100dvh)] w-full grid-cols-1 lg:grid-cols-2">
+      <main className="relative box-border flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col px-6 py-6 sm:px-10 sm:py-8">
+        <header className="lector-split-wordmark">
+          <a href="/" className="no-underline">
+            <h1>Lector</h1>
+          </a>
+        </header>
 
-      <main className="mx-auto flex w-full max-w-[460px] flex-1 flex-col items-center justify-center py-10">
-        {!parsed.ok ? (
-          <section
-            aria-label="Invalid desktop sign-in link"
-            className="box-border w-full rounded-[20px] border border-[var(--border)] bg-[var(--card)] p-7 text-center shadow-sm"
-          >
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--destructive-soft)] text-[var(--destructive)]">
-              <ShieldAlert className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <h1 className="m-0 font-display text-[1.75rem] font-normal leading-tight tracking-[-0.02em] text-[var(--foreground)]">
-              Invalid desktop sign-in link
-            </h1>
-            <p className="mt-3 mb-6 text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">
-              {parsed.error} Please start sign-in again from Lector Desktop.
-            </p>
-            <a
-              href="/"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--background)] px-5 py-2.5 text-[0.875rem] font-medium text-[var(--foreground)] no-underline transition-colors hover:bg-[var(--muted)]"
+        <div className="flex flex-1 flex-col items-center justify-center py-10 lg:py-8">
+          {!parsed.ok ? (
+            <section
+              aria-label="Invalid desktop sign-in link"
+              className="flex w-full max-w-[392px] flex-col items-center text-center"
             >
-              Back to Lector
-            </a>
-          </section>
-        ) : authView === "ready" && user !== null ? (
-          <section
-            aria-label="Connect Lector Desktop"
-            className="box-border w-full rounded-[20px] border border-[var(--border)] bg-[var(--card)] p-7 text-center shadow-sm"
-          >
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--muted)] text-[var(--ns-accent)]">
-              <MonitorSmartphone className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <h1 className="m-0 font-display text-[1.75rem] font-normal leading-tight tracking-[-0.02em] text-[var(--foreground)]">
-              Connect Lector Desktop?
-            </h1>
-            <p className="mt-3 mb-5 text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">
-              Continue to sign in to Lector Desktop on this computer with your account.
-            </p>
-
-            <div className="mb-6 rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-left">
-              {user.displayName && (
-                <p className="m-0 text-[0.9375rem] font-medium text-[var(--foreground)]">
-                  {user.displayName}
-                </p>
-              )}
-              {user.email && (
-                <p className="m-0 mt-0.5 text-[0.8125rem] text-[var(--muted-foreground)]">
-                  {user.email}
-                </p>
-              )}
-            </div>
-
-            {errorMessage !== null && (
-              <div
-                role="alert"
-                className="mb-5 rounded-xl border border-[var(--destructive)]/25 bg-[var(--destructive-soft)] px-3.5 py-2.5 text-left text-[0.8125rem] leading-snug text-[var(--destructive)]"
-              >
-                {errorMessage}
+              <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--destructive-soft)] text-[var(--destructive)]">
+                <ShieldAlert className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
               </div>
-            )}
-
-            <div className="flex flex-col gap-2.5">
-              <button
-                type="button"
-                onClick={handleContinue}
-                disabled={submitting}
-                aria-busy={submitting || undefined}
-                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[var(--ns-accent)] px-5 py-2.5 text-[0.9rem] font-medium text-white transition-opacity hover:opacity-95 disabled:cursor-wait disabled:opacity-80"
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>Connecting…</span>
-                  </>
-                ) : (
-                  <span>Continue to Lector Desktop</span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleCancel}
-                disabled={submitting}
-                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-[var(--border)] bg-transparent px-5 py-2.5 text-[0.875rem] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] disabled:opacity-60"
-              >
-                Cancel
-              </button>
-            </div>
-          </section>
-        ) : (
-          <section
-            aria-label="Sign in to connect Lector Desktop"
-            className="box-border w-full rounded-[20px] border border-[var(--border)] bg-[var(--card)] p-7 shadow-sm"
-          >
-            <div className="mb-5 text-center">
-              <h1 className="m-0 font-display text-[1.5rem] font-normal leading-tight tracking-[-0.02em] text-[var(--foreground)]">
-                Sign in to connect Lector Desktop
-              </h1>
-              <p className="mt-2 mb-0 text-[0.85rem] leading-relaxed text-[var(--muted-foreground)]">
-                Sign in with your Lector account first, then confirm linking your desktop app.
+              <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--destructive-soft)] px-3 py-1 font-sans text-[0.75rem] font-medium text-[var(--destructive)]">
+                Invalid link
+              </span>
+              <h2 className="m-0 font-display text-[2rem] font-normal leading-[1.15] tracking-[-0.02em] text-[var(--foreground)]">
+                Invalid desktop sign-in link
+              </h2>
+              <p className="mt-3 mb-7 max-w-[34ch] font-sans text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">
+                {parsed.error} Please start sign-in again from Lector Desktop.
               </p>
-            </div>
-            <AuthPanel
-              key="desktop-auth-panel"
-              autoLoadSession={autoLoadSession}
-              embedded
-              hideWhenReady
-              {...(authClient !== undefined ? { client: authClient } : {})}
-              {...(effectiveGoogleClientId !== undefined
-                ? { googleClientId: effectiveGoogleClientId }
-                : {})}
-              {...(onAuthStateChange !== undefined ? { onAuthStateChange } : {})}
-            />
-          </section>
-        )}
+              <a
+                href="/"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--background)] px-5 py-2.5 font-sans text-[0.875rem] font-medium text-[var(--foreground)] no-underline transition-colors hover:bg-[var(--muted)]"
+              >
+                Back to Lector
+              </a>
+            </section>
+          ) : authView === "ready" && user !== null ? (
+            <section
+              aria-label="Connect Lector Desktop"
+              className="flex w-full max-w-[392px] flex-col items-center text-center"
+            >
+              <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--sidebar-active)] text-[var(--ns-accent)]">
+                <MonitorSmartphone className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+              </div>
+              <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--sidebar-active)] px-3 py-1 font-sans text-[0.75rem] font-medium text-[var(--sidebar-active-fg)]">
+                Lector Desktop
+              </span>
+              <h2 className="m-0 font-display text-[2rem] font-normal leading-[1.15] tracking-[-0.02em] text-[var(--foreground)]">
+                Connect Lector Desktop?
+              </h2>
+              <p className="mt-3 mb-6 max-w-[34ch] font-sans text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">
+                Sign in to Lector Desktop on this computer using your current account.
+              </p>
+
+              <div className="mb-6 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] px-4 py-3 text-left">
+                {user.displayName && (
+                  <p className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
+                    {user.displayName}
+                  </p>
+                )}
+                {user.email && (
+                  <p className="m-0 mt-0.5 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
+                    {user.email}
+                  </p>
+                )}
+              </div>
+
+              {errorMessage !== null && (
+                <div
+                  role="alert"
+                  className="mb-5 w-full rounded-xl border border-[var(--destructive)]/25 bg-[var(--destructive-soft)] px-3.5 py-2.5 text-left font-sans text-[0.8125rem] leading-snug text-[var(--destructive)]"
+                >
+                  {errorMessage}
+                </div>
+              )}
+
+              <div className="flex w-full flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleContinue}
+                  disabled={submitting}
+                  aria-busy={submitting || undefined}
+                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[var(--ns-accent)] px-5 py-2.5 font-sans text-[0.9rem] font-medium text-white transition-opacity hover:opacity-95 disabled:cursor-wait disabled:opacity-80"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <span>Connecting…</span>
+                    </>
+                  ) : (
+                    <span>Continue to Lector Desktop</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  disabled={submitting}
+                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-[var(--border)] bg-transparent px-5 py-2.5 font-sans text-[0.875rem] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+              </div>
+            </section>
+          ) : (
+            <section
+              aria-label="Sign in to connect Lector Desktop"
+              className="flex w-full max-w-[392px] flex-col items-center text-center"
+            >
+              <span className="mb-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--sidebar-active)] px-3 py-1 font-sans text-[0.75rem] font-medium text-[var(--sidebar-active-fg)]">
+                <MonitorSmartphone className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                Lector Desktop sign-in
+              </span>
+              <h2 className="m-0 font-display text-[2rem] font-normal leading-[1.15] tracking-[-0.02em] text-[var(--foreground)]">
+                Sign in to connect Lector Desktop
+              </h2>
+              <p className="mt-3 mb-7 max-w-[34ch] font-sans text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">
+                Continue with Google in this browser first. Right after, you&apos;ll confirm linking
+                your desktop app.
+              </p>
+              <div className="w-full">
+                <AuthPanel
+                  key="desktop-auth-panel"
+                  autoLoadSession={autoLoadSession}
+                  embedded
+                  hideWhenReady
+                  {...(authClient !== undefined ? { client: authClient } : {})}
+                  {...(effectiveGoogleClientId !== undefined
+                    ? { googleClientId: effectiveGoogleClientId }
+                    : {})}
+                  {...(onAuthStateChange !== undefined ? { onAuthStateChange } : {})}
+                />
+              </div>
+            </section>
+          )}
+        </div>
       </main>
+      <aside
+        aria-hidden="true"
+        className="hidden box-border lg:block lg:h-[var(--app-viewport-h,100dvh)] lg:p-4 lg:pl-0"
+      >
+        <ReadingVideoPanel />
+      </aside>
     </div>
   );
 }

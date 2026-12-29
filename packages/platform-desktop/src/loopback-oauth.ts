@@ -77,33 +77,33 @@ function renderHtmlPage(
     <title>${safeTitle} — Lector</title>
     <style>
       :root {
-        --bg: #f6f7f9;
-        --card: #ffffff;
+        --bg: #ffffff;
+        --surface-soft: #f6f7f9;
         --fg: #182235;
         --muted: #526074;
-        --border: rgba(24, 34, 53, 0.09);
+        --border: rgba(24, 34, 53, 0.08);
         --accent: #395fa2;
+        --accent-soft: #e9eef6;
+        --accent-fg: #234176;
         --success: #166534;
         --success-soft: rgba(22, 101, 52, 0.1);
         --error: #b42318;
         --error-soft: rgba(180, 35, 24, 0.1);
-        --neutral-soft: rgba(57, 95, 162, 0.1);
-        --shadow: 0 20px 50px -24px rgba(24, 34, 53, 0.18), 0 1px 3px rgba(24, 34, 53, 0.06);
       }
       @media (prefers-color-scheme: dark) {
         :root {
           --bg: #0b101b;
-          --card: #111827;
+          --surface-soft: #111827;
           --fg: #f1f5f9;
           --muted: #94a3b8;
           --border: rgba(148, 163, 184, 0.14);
           --accent: #7aa0e0;
+          --accent-soft: #1a2538;
+          --accent-fg: #b8d0f8;
           --success: #4ade80;
           --success-soft: rgba(74, 222, 128, 0.14);
           --error: #f87171;
           --error-soft: rgba(248, 113, 113, 0.16);
-          --neutral-soft: rgba(122, 160, 224, 0.14);
-          --shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35);
         }
       }
       *, *::before, *::after { box-sizing: border-box; }
@@ -118,78 +118,76 @@ function renderHtmlPage(
       body {
         display: flex;
         flex-direction: column;
-        align-items: center;
-        justify-content: center;
         min-height: 100dvh;
-        padding: 24px;
+        padding: 24px 28px;
       }
-      .shell {
-        width: 100%;
-        max-width: 440px;
+      @media (min-width: 640px) {
+        body { padding: 32px 40px; }
+      }
+      header {
         display: flex;
-        flex-direction: column;
         align-items: center;
-        gap: 24px;
       }
       .wordmark {
+        margin: 0;
         font-family: "EB Garamond", Georgia, "Times New Roman", serif;
-        font-size: 28px;
+        font-size: 1.75rem;
         font-weight: 500;
-        letter-spacing: -0.02em;
+        letter-spacing: 0.015em;
         line-height: 1;
         color: var(--accent);
-        margin: 0;
       }
-      .card {
+      main {
+        flex: 1;
         width: 100%;
-        background: var(--card);
-        border: 1px solid var(--border);
-        border-radius: 20px;
-        padding: 36px 32px;
-        text-align: center;
-        box-shadow: var(--shadow);
+        max-width: 400px;
+        margin: 0 auto;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 16px;
+        justify-content: center;
+        text-align: center;
+        padding: 40px 0;
       }
       .badge-icon {
-        width: 52px;
-        height: 52px;
+        width: 48px;
+        height: 48px;
         border-radius: 999px;
+        margin-bottom: 20px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
       }
       .badge-icon.success { background: var(--success-soft); color: var(--success); }
       .badge-icon.error { background: var(--error-soft); color: var(--error); }
-      .badge-icon.not_found { background: var(--neutral-soft); color: var(--accent); }
+      .badge-icon.not_found { background: var(--accent-soft); color: var(--accent); }
       .pill {
         display: inline-flex;
         align-items: center;
         gap: 6px;
+        margin-bottom: 14px;
         padding: 4px 12px;
         border-radius: 999px;
-        font-size: 12px;
+        font-size: 0.75rem;
         font-weight: 500;
-        letter-spacing: 0.01em;
+        line-height: 1.3;
       }
       .pill.success { background: var(--success-soft); color: var(--success); }
       .pill.error { background: var(--error-soft); color: var(--error); }
-      .pill.not_found { background: var(--neutral-soft); color: var(--accent); }
+      .pill.not_found { background: var(--accent-soft); color: var(--accent-fg); }
       h1 {
         margin: 0;
         font-family: "EB Garamond", Georgia, "Times New Roman", serif;
-        font-size: 28px;
-        font-weight: 500;
-        line-height: 1.2;
-        letter-spacing: -0.01em;
+        font-size: 2.125rem;
+        font-weight: 400;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
         color: var(--fg);
       }
       p.lead {
-        margin: 0;
-        font-size: 15px;
-        line-height: 1.55;
+        margin: 12px 0 0;
+        font-size: 0.9375rem;
+        line-height: 1.6;
         color: var(--muted);
         max-width: 34ch;
       }
@@ -197,33 +195,27 @@ function renderHtmlPage(
         width: 100%;
         height: 1px;
         background: var(--border);
-        margin: 4px 0;
+        margin: 24px 0 16px;
       }
       p.hint {
         margin: 0;
-        font-size: 13px;
+        font-size: 0.8125rem;
         line-height: 1.5;
         color: var(--muted);
-      }
-      footer {
-        font-size: 12px;
-        color: var(--muted);
-        opacity: 0.85;
       }
     </style>
   </head>
   <body>
-    <div class="shell">
+    <header>
       <div class="wordmark">Lector</div>
-      <main class="card" role="main">
-        <div class="badge-icon ${variant}">${renderStatusIcon(variant)}</div>
-        ${safePill ? `<span class="pill ${variant}">${safePill}</span>` : ""}
-        <h1>${safeTitle}</h1>
-        <p class="lead">${safeMessage}</p>
-        ${safeHint ? `<div class="divider" aria-hidden="true"></div><p class="hint">${safeHint}</p>` : ""}
-      </main>
-      <footer>Secure desktop sign-in handoff</footer>
-    </div>
+    </header>
+    <main role="main">
+      <div class="badge-icon ${variant}">${renderStatusIcon(variant)}</div>
+      ${safePill ? `<span class="pill ${variant}">${safePill}</span>` : ""}
+      <h1>${safeTitle}</h1>
+      <p class="lead">${safeMessage}</p>
+      ${safeHint ? `<div class="divider" aria-hidden="true"></div><p class="hint">${safeHint}</p>` : ""}
+    </main>
   </body>
 </html>`;
 }
