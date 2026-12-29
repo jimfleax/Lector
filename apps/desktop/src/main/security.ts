@@ -54,7 +54,7 @@ export function buildDesktopCspHeader(apiOrigin?: string): string {
     "font-src 'self' data: blob:",
     "style-src 'self' 'unsafe-inline'",
     "worker-src 'self' blob:",
-    "frame-src 'self' data:",
+    "frame-src 'self' data: blob:",
     `connect-src ${connectSources.join(" ")}`,
   ].join("; ");
 }

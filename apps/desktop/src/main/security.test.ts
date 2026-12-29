@@ -59,7 +59,7 @@ describe("desktop security helpers", () => {
     expect(baseCsp).toContain("font-src 'self' data: blob:");
     expect(baseCsp).toContain("style-src 'self' 'unsafe-inline'");
     expect(baseCsp).toContain("worker-src 'self' blob:");
-    expect(baseCsp).toContain("frame-src 'self' data:");
+    expect(baseCsp).toContain("frame-src 'self' data: blob:");
     expect(baseCsp).toContain(
       "connect-src 'self' https://api.fontsource.org https://cdn.jsdelivr.net",
     );
