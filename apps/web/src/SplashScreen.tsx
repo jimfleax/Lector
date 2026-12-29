@@ -264,6 +264,7 @@ export function SplashScreen({ isAppReady, loadingMessage, onComplete }: SplashS
   return (
     <motion.div
       aria-label="Loading Lector"
+      onContextMenu={(event) => event.preventDefault()}
       initial={{ opacity: 1 }}
       animate={{ opacity: 1 }}
       exit={{

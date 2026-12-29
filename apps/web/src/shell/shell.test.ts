@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { AnnotationsApiClient } from "../annotations/api.js";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { BookPoster } from "../home/BookPoster.js";
 import { DottedProgressBar } from "../home/DottedProgressBar.js";
 import type { LibraryApiClient } from "../library/api.js";
@@ -37,18 +38,22 @@ describe("Workspace shell components", () => {
     const annotationsApi = { listAnnotations: vi.fn() } as unknown as AnnotationsApiClient;
 
     const html = renderToStaticMarkup(
-      createElement(WorkspaceTopNav, {
-        user: makeUser(),
-        theme: "system",
-        libraryApi,
-        vocabularyApi,
-        annotationsApi,
-        onOpenMobileNav: () => {},
-        onSelectTab: () => {},
-        onOpenBook: () => {},
-        onThemeChange: () => {},
-        onSignOut: () => {},
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(WorkspaceTopNav, {
+          user: makeUser(),
+          theme: "system",
+          libraryApi,
+          vocabularyApi,
+          annotationsApi,
+          onOpenMobileNav: () => {},
+          onSelectTab: () => {},
+          onOpenBook: () => {},
+          onThemeChange: () => {},
+          onSignOut: () => {},
+        }),
+      ),
     );
 
     expect(html).toContain("<h1>Lector</h1>");
@@ -62,19 +67,23 @@ describe("Workspace shell components", () => {
 
   it("renders WorkspaceSidebar with Primary nav, all 8 destinations, and Sync status chip", () => {
     const html = renderToStaticMarkup(
-      createElement(WorkspaceSidebar, {
-        activeTab: "home",
-        hasActiveBook: false,
-        onSelectTab: () => {},
-        sync: {
-          status: "idle",
-          pendingCount: 0,
-          conflictCount: 0,
-          lastSyncAt: null,
-          errorMessage: null,
-          onSyncNow: () => {},
-        },
-      }),
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(WorkspaceSidebar, {
+          activeTab: "home",
+          hasActiveBook: false,
+          onSelectTab: () => {},
+          sync: {
+            status: "idle",
+            pendingCount: 0,
+            conflictCount: 0,
+            lastSyncAt: null,
+            errorMessage: null,
+            onSyncNow: () => {},
+          },
+        }),
+      ),
     );
 
     expect(html).toContain('aria-label="Primary"');

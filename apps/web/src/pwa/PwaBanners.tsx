@@ -1,5 +1,7 @@
+import { Download, RefreshCw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "../components/ui/button.js";
+import { useContextMenu } from "../components/ui/context-menu.js";
 import { getDesktopBridge } from "../desktop-bridge.js";
 import { applySwUpdate, registerServiceWorker, shouldRegisterSw } from "./register-sw.js";
 import { useInstallPrompt } from "./useInstallPrompt.js";
@@ -10,6 +12,7 @@ export function PwaBanners() {
   const { isInstallable, isInstalled, isDismissed, promptInstall, dismiss } = useInstallPrompt(
     !isDesktop,
   );
+  const { openContextMenu } = useContextMenu();
 
   useEffect(() => {
     const canRegister = shouldRegisterSw({
@@ -39,6 +42,29 @@ export function PwaBanners() {
         <div
           role="alert"
           aria-live="assertive"
+          onContextMenu={(event) => {
+            openContextMenu(event, {
+              label: "Update available",
+              items: [
+                {
+                  kind: "action",
+                  id: "pwa-apply-update",
+                  label: "Apply update",
+                  icon: <RefreshCw className="size-4" strokeWidth={1.75} />,
+                  onSelect: () => {
+                    applySwUpdate(updateReg);
+                  },
+                },
+                {
+                  kind: "action",
+                  id: "pwa-dismiss-update",
+                  label: "Dismiss",
+                  icon: <X className="size-4" strokeWidth={1.75} />,
+                  onSelect: () => setUpdateReg(null),
+                },
+              ],
+            });
+          }}
           className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--popover)] px-4 py-3 text-[var(--foreground)] shadow-lg"
         >
           <span className="text-[0.875rem] font-medium">Update available</span>
@@ -66,6 +92,29 @@ export function PwaBanners() {
         <div
           role="status"
           aria-live="polite"
+          onContextMenu={(event) => {
+            openContextMenu(event, {
+              label: "Install Lector",
+              items: [
+                {
+                  kind: "action",
+                  id: "pwa-install",
+                  label: "Install",
+                  icon: <Download className="size-4" strokeWidth={1.75} />,
+                  onSelect: () => {
+                    void promptInstall();
+                  },
+                },
+                {
+                  kind: "action",
+                  id: "pwa-dismiss-install",
+                  label: "Dismiss",
+                  icon: <X className="size-4" strokeWidth={1.75} />,
+                  onSelect: dismiss,
+                },
+              ],
+            });
+          }}
           className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--popover)] px-4 py-3 text-[var(--foreground)] shadow-lg"
         >
           <span className="text-[0.875rem] font-medium">Install Lector</span>

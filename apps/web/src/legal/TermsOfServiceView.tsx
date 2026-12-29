@@ -1,10 +1,11 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Home, Shield } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { AppLink } from "@/AppLink.js";
 import { Button } from "@/components/ui/button.js";
+import { useContextMenu } from "@/components/ui/context-menu.js";
 import { Reveal } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
-import { navigateBack } from "@/router.js";
+import { navigateBack, navigateToRouteState } from "@/router.js";
 
 export interface TermsOfServiceViewProps {
   readonly onBack?: () => void;
@@ -43,10 +44,42 @@ function handleDefaultBack(): void {
 
 export function TermsOfServiceView({ onBack }: TermsOfServiceViewProps) {
   const handleBack = onBack ?? handleDefaultBack;
+  const { openContextMenu } = useContextMenu();
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-svh bg-[var(--background)] text-[var(--foreground)]">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu scoping wrapper */}
+      <div
+        className="min-h-svh bg-[var(--background)] text-[var(--foreground)]"
+        onContextMenu={(event) => {
+          openContextMenu(event, {
+            label: "Terms of Service",
+            items: [
+              {
+                kind: "action",
+                id: "legal-terms-back",
+                label: "Back",
+                icon: <ArrowLeft className="size-4" strokeWidth={1.75} />,
+                onSelect: handleBack,
+              },
+              {
+                kind: "action",
+                id: "legal-terms-switch-privacy",
+                label: "Privacy Policy",
+                icon: <Shield className="size-4" strokeWidth={1.75} />,
+                onSelect: () => navigateToRouteState({ kind: "legal", route: "privacy" }),
+              },
+              {
+                kind: "action",
+                id: "legal-terms-home",
+                label: "Go home",
+                icon: <Home className="size-4" strokeWidth={1.75} />,
+                onSelect: () => navigateToRouteState({ kind: "app", tab: "home", bookId: null }),
+              },
+            ],
+          });
+        }}
+      >
         <main className="mx-auto w-full max-w-[840px] px-5 py-9 sm:px-6 sm:py-12">
           <Reveal>
             <header className="flex items-center justify-between gap-4">
@@ -81,7 +114,7 @@ export function TermsOfServiceView({ onBack }: TermsOfServiceViewProps) {
 
             <Separator className="my-8" />
 
-            <article className="max-w-[78ch] space-y-8 font-sans text-[0.9375rem] leading-[1.68] text-[var(--foreground)]">
+            <article className="max-w-[78ch] select-text space-y-8 font-sans text-[0.9375rem] leading-[1.68] text-[var(--foreground)]">
               {SECTIONS.map((section) => (
                 <section key={section.title}>
                   <h2 className="m-0 font-sans text-[0.9375rem] font-semibold tracking-[-0.01em] text-[var(--foreground)]">

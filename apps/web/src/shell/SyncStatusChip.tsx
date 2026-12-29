@@ -1,4 +1,9 @@
-import { RefreshCw } from "lucide-react";
+import { Copy, RefreshCw } from "lucide-react";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  useContextMenu,
+} from "@/components/ui/context-menu.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { type SyncUiStatus, deriveSyncStatusLabel } from "@/sync/useSync.js";
 
@@ -41,9 +46,51 @@ export function SyncStatusChip({
   const label = deriveSyncStatusLabel(status);
   const syncing = status === "syncing";
   const dotColor = getStatusDotColor(status, conflictCount);
+  const { openContextMenu } = useContextMenu();
+
+  const statusSummary = lastSyncAt ? `${label} — Last synced: ${lastSyncAt}` : label;
+
+  const handleContextMenu = (event: React.MouseEvent) => {
+    const items: ContextMenuItemDef[] = [
+      {
+        kind: "action",
+        id: "sync-now",
+        label: "Sync now",
+        icon: <RefreshCw className="size-4" strokeWidth={1.75} />,
+        disabled: syncing,
+        onSelect: onSyncNow,
+      },
+      {
+        kind: "action",
+        id: "sync-copy-status",
+        label: "Copy status",
+        icon: <Copy className="size-4" strokeWidth={1.75} />,
+        onSelect: () => {
+          void copyTextToClipboard(statusSummary);
+        },
+      },
+    ];
+    if (errorMessage) {
+      items.push({
+        kind: "action",
+        id: "sync-copy-error",
+        label: "Copy error",
+        icon: <Copy className="size-4" strokeWidth={1.75} />,
+        onSelect: () => {
+          void copyTextToClipboard(errorMessage);
+        },
+      });
+    }
+    openContextMenu(event, { items, label: "Sync status" });
+  };
 
   return (
-    <section aria-label="Sync status" aria-live="polite" className="mt-2">
+    <section
+      aria-label="Sync status"
+      aria-live="polite"
+      className="mt-2"
+      onContextMenu={handleContextMenu}
+    >
       <Popover>
         <PopoverTrigger asChild>
           <button
@@ -96,14 +143,17 @@ export function SyncStatusChip({
                 </span>
               )}
               {lastSyncAt ? (
-                <span>Last synced: {lastSyncAt}</span>
+                <span className="select-text">Last synced: {lastSyncAt}</span>
               ) : (
                 <span>No sync completed this session.</span>
               )}
             </div>
 
             {errorMessage && (
-              <p role="alert" className="m-0 text-[0.76rem] text-[#b91c1c] dark:text-[#fca5a5]">
+              <p
+                role="alert"
+                className="m-0 select-text text-[0.76rem] text-[#b91c1c] dark:text-[#fca5a5]"
+              >
                 {errorMessage}
               </p>
             )}

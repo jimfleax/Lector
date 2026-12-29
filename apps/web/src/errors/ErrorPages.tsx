@@ -158,6 +158,8 @@ export function NotFoundPage({
         ? { detailLabel: "Requested", detailValue: requestedPath }
         : {})}
       onBack={onBack}
+      onGoHome={onGoHome}
+      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
           <Button size={variant === "standalone" ? "lg" : "default"} onClick={onGoHome}>
@@ -188,6 +190,8 @@ export function UnauthorizedPage({
   variant = "standalone",
   onGoHome = defaultGoHome,
   onBack = defaultBack,
+  onNavigate,
+  onRetry,
   onSignIn,
 }: UnauthorizedPageProps) {
   const meta = getErrorPageMeta("401");
@@ -204,6 +208,9 @@ export function UnauthorizedPage({
       variant={variant}
       role="alert"
       onBack={onBack}
+      onGoHome={onGoHome}
+      {...(onRetry ? { onRetry } : {})}
+      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
           <Button size={variant === "standalone" ? "lg" : "default"} onClick={handleSignIn}>
@@ -228,6 +235,8 @@ export function ForbiddenPage({
   isAuthenticated = false,
   onGoHome = defaultGoHome,
   onBack = defaultBack,
+  onNavigate,
+  onRetry,
   onSignOut,
 }: ForbiddenPageProps) {
   const meta = getErrorPageMeta("403");
@@ -242,6 +251,9 @@ export function ForbiddenPage({
       variant={variant}
       role="alert"
       onBack={onBack}
+      onGoHome={onGoHome}
+      {...(onRetry ? { onRetry } : {})}
+      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
           <Button size={variant === "standalone" ? "lg" : "default"} onClick={onGoHome}>
@@ -275,6 +287,7 @@ export function ServerErrorPage({
   variant = "standalone",
   onGoHome = defaultGoHome,
   onBack = defaultBack,
+  onNavigate,
   onRetry = defaultRetry,
 }: BaseErrorPageProps) {
   const meta = getErrorPageMeta("500");
@@ -290,6 +303,9 @@ export function ServerErrorPage({
       variant={variant}
       role="alert"
       onBack={onBack}
+      onGoHome={onGoHome}
+      {...(onRetry ? { onRetry } : {})}
+      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
           <Button size={variant === "standalone" ? "lg" : "default"} onClick={onRetry}>
@@ -332,6 +348,9 @@ export function ServiceUnavailablePage({
       variant={variant}
       role="alert"
       onBack={onBack}
+      onGoHome={onGoHome}
+      {...(onRetry ? { onRetry } : {})}
+      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
           <Button size={variant === "standalone" ? "lg" : "default"} onClick={onRetry}>
@@ -385,6 +404,9 @@ export function OfflinePage({
       variant={variant}
       role="status"
       onBack={onBack}
+      onGoHome={onGoHome}
+      onRetry={onRetry}
+      onOpenLibrary={() => selectTab("library")}
       actions={
         <>
           <Button size={variant === "standalone" ? "lg" : "default"} onClick={onRetry}>
@@ -432,6 +454,8 @@ export function BookNotFoundView({
         description="This book isn’t in your library. It may have been removed or belongs to a different account."
         {...(bookId ? { detailLabel: "Book ID", detailValue: bookId } : {})}
         tone="accent"
+        onOpenLibrary={onBackToLibrary}
+        {...(onGoHome ? { onGoHome } : {})}
         actions={
           <>
             <Button onClick={onBackToLibrary}>

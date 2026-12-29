@@ -1,12 +1,25 @@
-import { ArrowLeft, ArrowUpRight, type LucideIcon } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Copy,
+  Home,
+  Library,
+  type LucideIcon,
+  RefreshCw,
+} from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { type ReactNode, useEffect, useId } from "react";
 import { AppLink } from "@/AppLink.js";
 import { Button } from "@/components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  useContextMenu,
+} from "@/components/ui/context-menu.js";
 import { Reveal } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
 import { cn } from "@/lib/utils.js";
-import { type RouteState, navigateBack } from "@/router.js";
+import { type RouteState, navigateBack, navigateToRouteState } from "@/router.js";
 import type { ErrorTone } from "./error-catalog.js";
 
 export interface ErrorRecoveryLink {
@@ -33,6 +46,9 @@ export interface ErrorPageLayoutProps {
   readonly recoveryTitle?: string;
   readonly recoveryLinks?: readonly ErrorRecoveryLink[];
   readonly onBack?: () => void;
+  readonly onGoHome?: () => void;
+  readonly onRetry?: () => void;
+  readonly onOpenLibrary?: () => void;
 }
 
 const TONE_TEXT_CLASS: Readonly<Record<ErrorTone, string>> = {
@@ -76,9 +92,89 @@ export function ErrorPageLayout({
   recoveryTitle,
   recoveryLinks,
   onBack,
+  onGoHome,
+  onRetry,
+  onOpenLibrary,
 }: ErrorPageLayoutProps) {
   const headingId = useId();
   const handleBack = onBack ?? handleDefaultBack;
+  const { openContextMenu } = useContextMenu();
+
+  const handleContextMenu = (event: React.MouseEvent) => {
+    const items: ContextMenuItemDef[] = [
+      {
+        kind: "action",
+        id: "error-go-home",
+        label: "Go home",
+        icon: <Home className="size-4" strokeWidth={1.75} />,
+        onSelect: () => {
+          if (onGoHome) {
+            onGoHome();
+          } else {
+            navigateToRouteState({ kind: "app", tab: "home", bookId: null });
+          }
+        },
+      },
+      {
+        kind: "action",
+        id: "error-go-back",
+        label: "Go back",
+        icon: <ArrowLeft className="size-4" strokeWidth={1.75} />,
+        onSelect: handleBack,
+      },
+      {
+        kind: "action",
+        id: "error-reload",
+        label: onRetry ? "Retry" : "Reload",
+        icon: <RefreshCw className="size-4" strokeWidth={1.75} />,
+        onSelect: () => {
+          if (onRetry) {
+            onRetry();
+          } else if (
+            typeof window !== "undefined" &&
+            typeof window.location?.reload === "function"
+          ) {
+            window.location.reload();
+          }
+        },
+      },
+      {
+        kind: "action",
+        id: "error-open-library",
+        label: "Open library",
+        icon: <Library className="size-4" strokeWidth={1.75} />,
+        onSelect: () => {
+          if (onOpenLibrary) {
+            onOpenLibrary();
+          } else {
+            navigateToRouteState({ kind: "app", tab: "library", bookId: null });
+          }
+        },
+      },
+      { kind: "separator", id: "error-copy-separator" },
+      {
+        kind: "action",
+        id: "error-copy-code",
+        label: "Copy error code",
+        icon: <Copy className="size-4" strokeWidth={1.75} />,
+        onSelect: () => {
+          void copyTextToClipboard(displayCode);
+        },
+      },
+    ];
+    if (detailValue) {
+      items.push({
+        kind: "action",
+        id: "error-copy-detail",
+        label: "Copy detail",
+        icon: <Copy className="size-4" strokeWidth={1.75} />,
+        onSelect: () => {
+          void copyTextToClipboard(detailValue);
+        },
+      });
+    }
+    openContextMenu(event, { items, label: "Error actions" });
+  };
 
   useEffect(() => {
     if (variant !== "standalone" || !documentTitle || typeof document === "undefined") {
@@ -99,6 +195,7 @@ export function ErrorPageLayout({
       <section
         role={role}
         aria-labelledby={headingId}
+        onContextMenu={handleContextMenu}
         className="mx-auto flex w-full max-w-[560px] flex-col items-start gap-5 rounded-[20px] bg-[var(--surface-soft)] px-6 py-10 sm:px-9 sm:py-12"
       >
         <div className="flex items-center gap-3">
@@ -119,17 +216,17 @@ export function ErrorPageLayout({
         <div className="flex flex-col gap-2.5">
           <h2
             id={headingId}
-            className="m-0 font-display text-[clamp(1.625rem,2.6vw,2.1rem)] font-normal leading-[1.14] tracking-[-0.02em] text-[var(--foreground)]"
+            className="m-0 select-text font-display text-[clamp(1.625rem,2.6vw,2.1rem)] font-normal leading-[1.14] tracking-[-0.02em] text-[var(--foreground)]"
           >
             {heading}
           </h2>
-          <p className="m-0 max-w-[52ch] font-sans text-[0.9rem] leading-[1.6] text-[var(--muted-foreground)]">
+          <p className="m-0 max-w-[52ch] select-text font-sans text-[0.9rem] leading-[1.6] text-[var(--muted-foreground)]">
             {description}
           </p>
         </div>
 
         {detailValue && (
-          <p className="m-0 max-w-full break-all rounded-[12px] bg-[var(--background)] px-3.5 py-2 font-mono text-[0.78rem] leading-snug text-[var(--muted-foreground)]">
+          <p className="m-0 max-w-full select-text break-all rounded-[12px] bg-[var(--background)] px-3.5 py-2 font-mono text-[0.78rem] leading-snug text-[var(--muted-foreground)]">
             {detailLabel ? (
               <span className="mr-2 font-sans font-medium text-[var(--foreground)]">
                 {detailLabel}
@@ -152,7 +249,11 @@ export function ErrorPageLayout({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex min-h-svh w-full flex-col bg-[var(--background)] text-[var(--foreground)]">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu scoping wrapper */}
+      <div
+        onContextMenu={handleContextMenu}
+        className="flex min-h-svh w-full flex-col bg-[var(--background)] text-[var(--foreground)]"
+      >
         <div className="mx-auto flex w-full max-w-[840px] flex-1 flex-col px-5 py-9 sm:px-6 sm:py-12">
           <Reveal className="flex flex-1 flex-col">
             <header className="flex items-center justify-between gap-4">
@@ -192,17 +293,17 @@ export function ErrorPageLayout({
                 <div className="flex flex-col gap-3">
                   <h1
                     id={headingId}
-                    className="m-0 font-display text-[clamp(2rem,3.6vw,2.75rem)] font-normal leading-[1.09] tracking-[-0.02em] text-[var(--foreground)]"
+                    className="m-0 select-text font-display text-[clamp(2rem,3.6vw,2.75rem)] font-normal leading-[1.09] tracking-[-0.02em] text-[var(--foreground)]"
                   >
                     {heading}
                   </h1>
-                  <p className="m-0 max-w-[54ch] font-sans text-[0.95rem] leading-[1.65] text-[var(--muted-foreground)]">
+                  <p className="m-0 max-w-[54ch] select-text font-sans text-[0.95rem] leading-[1.65] text-[var(--muted-foreground)]">
                     {description}
                   </p>
                 </div>
 
                 {detailValue && (
-                  <p className="m-0 inline-flex w-fit max-w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-[12px] bg-[var(--surface-soft)] px-4 py-2.5 font-mono text-[0.8rem] leading-snug text-[var(--muted-foreground)] break-all">
+                  <p className="m-0 inline-flex w-fit max-w-full select-text flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-[12px] bg-[var(--surface-soft)] px-4 py-2.5 font-mono text-[0.8rem] leading-snug text-[var(--muted-foreground)] break-all">
                     {detailLabel ? (
                       <span className="font-sans text-[0.78rem] font-medium text-[var(--foreground)]">
                         {detailLabel}

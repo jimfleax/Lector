@@ -1,7 +1,8 @@
-import { createElement } from "react";
+import { type ReactElement, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "../components/ErrorBoundary.js";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { ERROR_ROUTE_CODES } from "../router.js";
 import {
   BookNotFoundView,
@@ -17,6 +18,10 @@ import {
 
 const FORBIDDEN_LABELS = [/\balpha\b/i, /\bnon-commercial\b/i, /\bindia-only\b/i, /\b18\+/i];
 
+function renderWithContext(element: ReactElement): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, element));
+}
+
 describe("error pages", () => {
   it("maps HTTP statuses to Lector error route codes", () => {
     expect(errorRouteFromStatus(401)).toBe("401");
@@ -31,7 +36,7 @@ describe("error pages", () => {
 
   it("renders every ErrorRouteCode via ErrorPageView with Neo-Swiss tokens and zero forbidden copy", () => {
     for (const code of ERROR_ROUTE_CODES) {
-      const html = renderToStaticMarkup(createElement(ErrorPageView, { code }));
+      const html = renderWithContext(createElement(ErrorPageView, { code }));
       expect(html).toContain("Lector");
       expect(html).toContain("font-display");
       expect(html).toContain("tabular-nums");
@@ -49,7 +54,7 @@ describe("error pages", () => {
   });
 
   it("renders contextual recovery links on NotFoundPage and escapes requestedPath safely", () => {
-    const signedOutHtml = renderToStaticMarkup(
+    const signedOutHtml = renderWithContext(
       createElement(NotFoundPage, {
         isAuthenticated: false,
         requestedPath: "/<script>alert(1)</script>",
@@ -62,7 +67,7 @@ describe("error pages", () => {
     expect(signedOutHtml).not.toContain("<script>");
     expect(signedOutHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
 
-    const signedInHtml = renderToStaticMarkup(
+    const signedInHtml = renderWithContext(
       createElement(NotFoundPage, {
         isAuthenticated: true,
         requestedPath: "/missing-page",
@@ -75,31 +80,31 @@ describe("error pages", () => {
   });
 
   it("renders specialized error views with appropriate roles and recovery actions", () => {
-    const err401 = renderToStaticMarkup(createElement(UnauthorizedPage));
+    const err401 = renderWithContext(createElement(UnauthorizedPage));
     expect(err401).toContain('role="alert"');
     expect(err401).toContain("Your reading session ended");
     expect(err401).toContain("Sign in");
 
-    const err403 = renderToStaticMarkup(
+    const err403 = renderWithContext(
       createElement(ForbiddenPage, { isAuthenticated: true, onSignOut: vi.fn() }),
     );
     expect(err403).toContain('role="alert"');
     expect(err403).toContain("This shelf is closed");
     expect(err403).toContain("Sign out");
 
-    const err500 = renderToStaticMarkup(createElement(ServerErrorPage));
+    const err500 = renderWithContext(createElement(ServerErrorPage));
     expect(err500).toContain('role="alert"');
     expect(err500).toContain("Something went awry");
     expect(err500).toContain("Try again");
 
-    const err503 = renderToStaticMarkup(
+    const err503 = renderWithContext(
       createElement(ServiceUnavailablePage, { isAuthenticated: true }),
     );
     expect(err503).toContain('role="alert"');
     expect(err503).toContain("Taking a brief pause");
     expect(err503).toContain("Open library");
 
-    const offline = renderToStaticMarkup(createElement(OfflinePage, { isAuthenticated: true }));
+    const offline = renderWithContext(createElement(OfflinePage, { isAuthenticated: true }));
     expect(offline).toContain('role="status"');
     expect(offline).toContain("You appear to be offline");
     expect(offline).toContain("Check connection");
@@ -107,7 +112,7 @@ describe("error pages", () => {
   });
 
   it("renders embedded BookNotFoundView cleanly inside workspace", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithContext(
       createElement(BookNotFoundView, {
         bookId: "missing-book-123",
         onBackToLibrary: vi.fn(),
@@ -130,7 +135,7 @@ describe("error pages", () => {
       onGoHome: vi.fn(),
     });
     embedded.state = { hasError: true };
-    const embeddedHtml = renderToStaticMarkup(embedded.render());
+    const embeddedHtml = renderWithContext(embedded.render());
     expect(embeddedHtml).toContain('role="alert"');
     expect(embeddedHtml).toContain("500");
     expect(embeddedHtml).toContain("Something went awry");
@@ -145,7 +150,7 @@ describe("error pages", () => {
       onGoHome: vi.fn(),
     });
     standalone.state = { hasError: true };
-    const standaloneHtml = renderToStaticMarkup(standalone.render());
+    const standaloneHtml = renderWithContext(standalone.render());
     expect(standaloneHtml).toContain("min-h-svh");
     expect(standaloneHtml).toContain("Lector hit an unexpected error");
     expect(standaloneHtml).toContain("Lector");

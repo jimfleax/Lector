@@ -1,8 +1,9 @@
 import type { AnnotationRecord, BookRecord, VocabularyEntry } from "@lector/contracts";
-import { BookA, BookOpen, Highlighter, Search, X } from "lucide-react";
+import { BookA, BookOpen, Copy, Highlighter, Search, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AnnotationsApiClient } from "@/annotations/api.js";
+import { copyTextToClipboard, useContextMenu } from "@/components/ui/context-menu.js";
 import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover.js";
 import type { LibraryApiClient } from "@/library/api.js";
@@ -45,6 +46,7 @@ export function GlobalSearchBar({
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const { openContextMenu } = useContextMenu();
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const requestIdRef = useRef(0);
@@ -264,6 +266,32 @@ export function GlobalSearchBar({
                       onOpenBook(book);
                       collapse();
                     }}
+                    onContextMenu={(event) => {
+                      openContextMenu(event, {
+                        label: book.title,
+                        items: [
+                          {
+                            kind: "action",
+                            id: `search-open-book-${book.publicId}`,
+                            label: `Open ${book.title}`,
+                            icon: <BookOpen className="size-4" strokeWidth={1.75} />,
+                            onSelect: () => {
+                              onOpenBook(book);
+                              collapse();
+                            },
+                          },
+                          {
+                            kind: "action",
+                            id: `search-copy-book-${book.publicId}`,
+                            label: "Copy title",
+                            icon: <Copy className="size-4" strokeWidth={1.75} />,
+                            onSelect: () => {
+                              void copyTextToClipboard(book.title);
+                            },
+                          },
+                        ],
+                      });
+                    }}
                     className="flex w-full cursor-pointer appearance-none items-center gap-2.5 rounded-[9px] border-0 bg-transparent px-2.5 py-2 text-left font-sans text-[0.84rem] text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
                   >
                     <BookOpen
@@ -297,6 +325,32 @@ export function GlobalSearchBar({
                       onSelectTab("vocabulary");
                       collapse();
                     }}
+                    onContextMenu={(event) => {
+                      openContextMenu(event, {
+                        label: entry.term,
+                        items: [
+                          {
+                            kind: "action",
+                            id: `search-open-vocab-${entry.publicId}`,
+                            label: `Open ${entry.term}`,
+                            icon: <BookA className="size-4" strokeWidth={1.75} />,
+                            onSelect: () => {
+                              onSelectTab("vocabulary");
+                              collapse();
+                            },
+                          },
+                          {
+                            kind: "action",
+                            id: `search-copy-vocab-${entry.publicId}`,
+                            label: "Copy term",
+                            icon: <Copy className="size-4" strokeWidth={1.75} />,
+                            onSelect: () => {
+                              void copyTextToClipboard(entry.term);
+                            },
+                          },
+                        ],
+                      });
+                    }}
                     className="flex w-full cursor-pointer appearance-none items-center gap-2.5 rounded-[9px] border-0 bg-transparent px-2.5 py-2 text-left font-sans text-[0.84rem] text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
                   >
                     <BookA
@@ -322,26 +376,53 @@ export function GlobalSearchBar({
                 <span className="px-2.5 pt-1 text-[0.72rem] font-medium text-[var(--muted-foreground)]">
                   Annotations
                 </span>
-                {results.annotations.map((item) => (
-                  <button
-                    key={item.publicId}
-                    type="button"
-                    onClick={() => {
-                      onSelectTab("annotations");
-                      collapse();
-                    }}
-                    className="flex w-full cursor-pointer appearance-none items-center gap-2.5 rounded-[9px] border-0 bg-transparent px-2.5 py-2 text-left font-sans text-[0.84rem] text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
-                  >
-                    <Highlighter
-                      className="size-4 shrink-0 text-[var(--muted-foreground)]"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <span className="min-w-0 flex-1 truncate">
-                      {item.note ?? item.selectedText ?? "Saved annotation"}
-                    </span>
-                  </button>
-                ))}
+                {results.annotations.map((item) => {
+                  const annotationLabel = item.note ?? item.selectedText ?? "Saved annotation";
+                  return (
+                    <button
+                      key={item.publicId}
+                      type="button"
+                      onClick={() => {
+                        onSelectTab("annotations");
+                        collapse();
+                      }}
+                      onContextMenu={(event) => {
+                        openContextMenu(event, {
+                          label: annotationLabel,
+                          items: [
+                            {
+                              kind: "action",
+                              id: `search-open-annotation-${item.publicId}`,
+                              label: `Open ${annotationLabel}`,
+                              icon: <Highlighter className="size-4" strokeWidth={1.75} />,
+                              onSelect: () => {
+                                onSelectTab("annotations");
+                                collapse();
+                              },
+                            },
+                            {
+                              kind: "action",
+                              id: `search-copy-annotation-${item.publicId}`,
+                              label: "Copy label",
+                              icon: <Copy className="size-4" strokeWidth={1.75} />,
+                              onSelect: () => {
+                                void copyTextToClipboard(annotationLabel);
+                              },
+                            },
+                          ],
+                        });
+                      }}
+                      className="flex w-full cursor-pointer appearance-none items-center gap-2.5 rounded-[9px] border-0 bg-transparent px-2.5 py-2 text-left font-sans text-[0.84rem] text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
+                    >
+                      <Highlighter
+                        className="size-4 shrink-0 text-[var(--muted-foreground)]"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate">{annotationLabel}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

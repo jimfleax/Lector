@@ -9,6 +9,7 @@ import {
   type LucideIcon,
   Settings,
 } from "lucide-react";
+import { useContextMenu } from "@/components/ui/context-menu.js";
 import { cn } from "@/lib/utils.js";
 import type { AppTab } from "@/router.js";
 import { SyncStatusChip, type SyncStatusChipProps } from "./SyncStatusChip.js";
@@ -54,11 +55,26 @@ function SidebarButton({
   readonly onClick: () => void;
 }) {
   const Icon = item.icon;
+  const { openContextMenu } = useContextMenu();
   return (
     <button
       type="button"
       aria-current={active ? "page" : undefined}
       onClick={onClick}
+      onContextMenu={(event) => {
+        openContextMenu(event, {
+          label: item.label,
+          items: [
+            {
+              kind: "action",
+              id: `open-tab-${item.id}`,
+              label: `Open ${item.label}`,
+              icon: <Icon className="size-4" strokeWidth={1.75} />,
+              onSelect: onClick,
+            },
+          ],
+        });
+      }}
       className={cn(
         "flex w-full cursor-pointer appearance-none items-center gap-2.5 rounded-[10px] border-0 px-2.5 py-2 pointer-coarse:min-h-11 text-left font-sans text-[0.875rem] leading-tight transition-colors duration-150",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]",
