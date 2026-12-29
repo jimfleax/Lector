@@ -6,8 +6,15 @@ import type {
   StartDeletionRequest,
   UpdatePrivacySettingsRequest,
 } from "@lector/contracts";
+import { Copy, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import {
+  type ContextMenuItemDef,
+  copyTextToClipboard,
+  shouldAllowNativeContextMenu,
+  useContextMenu,
+} from "@/components/ui/context-menu.js";
 import { Reveal } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
 import { DeleteAccountPanel } from "./DeleteAccountPanel.js";
@@ -71,6 +78,7 @@ export function SettingsView(props: SettingsViewProps) {
   const [resumeToken, setResumeToken] = useState<string | undefined>(initialDeletionResumeToken);
   const [deletionBusy, setDeletionBusy] = useState(false);
   const [deletionError, setDeletionError] = useState<string | null>(null);
+  const { openContextMenu } = useContextMenu();
 
   useEffect(() => {
     if (initialPrivacy !== undefined) {
@@ -169,9 +177,40 @@ export function SettingsView(props: SettingsViewProps) {
     }
   }
 
+  const viewMenuItems: ContextMenuItemDef[] = loadError
+    ? [
+        ...(onRetryLoad
+          ? [
+              {
+                kind: "action" as const,
+                id: "settings-retry-load",
+                label: "Retry load",
+                icon: <RefreshCw className="size-4" strokeWidth={1.9} />,
+                onSelect: onRetryLoad,
+              },
+            ]
+          : []),
+        {
+          kind: "action",
+          id: "settings-copy-load-error",
+          label: "Copy error",
+          icon: <Copy className="size-4" strokeWidth={1.9} />,
+          onSelect: () => {
+            void copyTextToClipboard(loadError);
+          },
+        },
+      ]
+    : [];
+
   return (
     <section
       aria-labelledby="settings-heading"
+      onContextMenu={(event) => {
+        if (viewMenuItems.length === 0 || shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, { items: viewMenuItems, label: "Settings" });
+      }}
       className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
     >
       <Reveal className="flex flex-col gap-2">
@@ -191,7 +230,9 @@ export function SettingsView(props: SettingsViewProps) {
           role="alert"
           className="flex flex-wrap items-center justify-between gap-4 rounded-[14px] bg-[var(--destructive-soft)] px-5 py-4 font-sans text-[0.875rem] text-[var(--destructive)]"
         >
-          <p className="m-0">{loadError}</p>
+          <p data-selectable="true" className="select-text m-0">
+            {loadError}
+          </p>
           {onRetryLoad && (
             <Button variant="outline" size="sm" onClick={onRetryLoad}>
               Retry

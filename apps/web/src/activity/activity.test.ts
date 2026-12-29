@@ -7,7 +7,12 @@ import type {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { ActivityTracker } from "./ActivityTracker.js";
+
+function renderWithMenu(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 import { ActivityView } from "./ActivityView.js";
 import { GoalsEditor } from "./GoalsEditor.js";
 import { ReadingSpeedCard, classifyReadingPace } from "./ReadingSpeedCard.js";
@@ -365,7 +370,7 @@ describe("ActivityView & GoalsEditor", () => {
   };
 
   it("renders honest zero-state without fabricated stats and explains active_events_capped_idle_v1", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
         activity: baseActivity,
@@ -378,7 +383,7 @@ describe("ActivityView & GoalsEditor", () => {
   });
 
   it("renders summary metrics, daily table, and recent session history from real data", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
         activity: {
@@ -398,7 +403,7 @@ describe("ActivityView & GoalsEditor", () => {
   });
 
   it("renders optional detailed stats breakdowns when present in summary", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
         activity: {
@@ -438,7 +443,7 @@ describe("ActivityView & GoalsEditor", () => {
 
   it("renders GoalsEditor form with verbatim ReadingGoal field names", () => {
     const onSave = vi.fn<(input: UpsertReadingGoalRequest) => Promise<ReadingGoal | null>>();
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(GoalsEditor, {
         goals: makeGoal(),
         onSave,
@@ -529,7 +534,7 @@ describe("ActivityView & GoalsEditor", () => {
   });
 
   it("renders chart container for dailyBuckets, goal progress, and zero external images", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
         activity: {
@@ -552,7 +557,7 @@ describe("ActivityView & GoalsEditor", () => {
   });
 
   it("omits chart container in zero-state and renders alert banner on error", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
         activity: {
@@ -569,7 +574,7 @@ describe("ActivityView & GoalsEditor", () => {
 
   it("renders GoalsEditor with required ids, alert message, and no external images", () => {
     const onSave = vi.fn<(input: UpsertReadingGoalRequest) => Promise<ReadingGoal | null>>();
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(GoalsEditor, {
         goals: makeGoal(),
         errorMessage: "Invalid goal values.",
@@ -599,7 +604,7 @@ describe("ReadingSpeedCard", () => {
   });
 
   it("renders calibrated global WPM, pace gauge, and per-book breakdown without images", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ReadingSpeedCard, {
         globalWpm: 282,
         books: [
@@ -631,7 +636,7 @@ describe("ReadingSpeedCard", () => {
   });
 
   it("renders learning baseline state cleanly when no speed data exists yet", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ReadingSpeedCard, {
         globalWpm: null,
         books: [],
@@ -644,7 +649,7 @@ describe("ReadingSpeedCard", () => {
   });
 
   it("renders ReadingSpeedCard inside ActivityView using globalReadingSpeedWpm", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
         globalReadingSpeedWpm: 295,

@@ -1,6 +1,8 @@
 import type { ReadingGoal, UpsertReadingGoalRequest } from "@lector/contracts";
+import { RotateCcw, Save } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "../components/ui/button.js";
+import { shouldAllowNativeContextMenu, useContextMenu } from "../components/ui/context-menu.js";
 import { Input } from "../components/ui/input.js";
 import { Reveal } from "../components/ui/motion-primitives.js";
 
@@ -53,6 +55,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
   );
   const [timezone, setTimezone] = useState(goals?.timezone ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
+  const { openContextMenu } = useContextMenu();
 
   useEffect(() => {
     setDailyTargetMinutes(toInputValue(goals?.dailyTargetMinutes));
@@ -62,10 +65,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
     setTimezone(goals?.timezone ?? "");
   }, [goals]);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setValidationError(null);
-
+  const buildPayload = (): { payload: UpsertReadingGoalRequest | null; error: string | null } => {
     const dm = parseOptionalInt(
       dailyTargetMinutes,
       "dailyTargetMinutes",
@@ -73,10 +73,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
       1440,
       goals?.dailyTargetMinutes !== undefined,
     );
-    if (dm.error) {
-      setValidationError(dm.error);
-      return;
-    }
+    if (dm.error) return { payload: null, error: dm.error };
 
     const wm = parseOptionalInt(
       weeklyTargetMinutes,
@@ -85,10 +82,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
       10080,
       goals?.weeklyTargetMinutes !== undefined,
     );
-    if (wm.error) {
-      setValidationError(wm.error);
-      return;
-    }
+    if (wm.error) return { payload: null, error: wm.error };
 
     const dp = parseOptionalInt(
       dailyTargetPages,
@@ -97,10 +91,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
       10000,
       goals?.dailyTargetPages !== undefined,
     );
-    if (dp.error) {
-      setValidationError(dp.error);
-      return;
-    }
+    if (dp.error) return { payload: null, error: dp.error };
 
     const wp = parseOptionalInt(
       weeklyTargetPages,
@@ -109,29 +100,78 @@ export function GoalsEditor(props: GoalsEditorProps) {
       70000,
       goals?.weeklyTargetPages !== undefined,
     );
-    if (wp.error) {
-      setValidationError(wp.error);
-      return;
-    }
+    if (wp.error) return { payload: null, error: wp.error };
 
     const trimmedTimezone = timezone.trim();
-    const payload: UpsertReadingGoalRequest = {
-      ...(dm.value !== undefined ? { dailyTargetMinutes: dm.value } : {}),
-      ...(wm.value !== undefined ? { weeklyTargetMinutes: wm.value } : {}),
-      ...(dp.value !== undefined ? { dailyTargetPages: dp.value } : {}),
-      ...(wp.value !== undefined ? { weeklyTargetPages: wp.value } : {}),
-      ...(trimmedTimezone !== "" ? { timezone: trimmedTimezone } : {}),
+    return {
+      error: null,
+      payload: {
+        ...(dm.value !== undefined ? { dailyTargetMinutes: dm.value } : {}),
+        ...(wm.value !== undefined ? { weeklyTargetMinutes: wm.value } : {}),
+        ...(dp.value !== undefined ? { dailyTargetPages: dp.value } : {}),
+        ...(wp.value !== undefined ? { weeklyTargetPages: wp.value } : {}),
+        ...(trimmedTimezone !== "" ? { timezone: trimmedTimezone } : {}),
+      },
     };
+  };
 
-    void onSave(payload);
+  const handleReset = () => {
+    setValidationError(null);
+    setDailyTargetMinutes(toInputValue(goals?.dailyTargetMinutes));
+    setWeeklyTargetMinutes(toInputValue(goals?.weeklyTargetMinutes));
+    setDailyTargetPages(toInputValue(goals?.dailyTargetPages));
+    setWeeklyTargetPages(toInputValue(goals?.weeklyTargetPages));
+    setTimezone(goals?.timezone ?? "");
+  };
+
+  const submitGoals = () => {
+    setValidationError(null);
+    const result = buildPayload();
+    if (result.error || !result.payload) {
+      setValidationError(result.error);
+      return;
+    }
+    void onSave(result.payload);
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    submitGoals();
   };
 
   const activeError = validationError ?? errorMessage;
+  const canSaveFromMenu = !saving && buildPayload().error === null;
 
   return (
     <Reveal duration={0.34} yOffset={6}>
       <section
         aria-label="Reading Goals"
+        onContextMenu={(event) => {
+          if (shouldAllowNativeContextMenu(event.target)) {
+            return;
+          }
+          openContextMenu(event, {
+            label: "Reading Goals",
+            items: [
+              {
+                kind: "action",
+                id: "goals-save",
+                label: "Save goals",
+                icon: <Save className="size-4" strokeWidth={1.9} />,
+                disabled: !canSaveFromMenu,
+                onSelect: submitGoals,
+              },
+              {
+                kind: "action",
+                id: "goals-reset",
+                label: "Reset fields",
+                icon: <RotateCcw className="size-4" strokeWidth={1.9} />,
+                disabled: saving,
+                onSelect: handleReset,
+              },
+            ],
+          });
+        }}
         className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
       >
         <div>
@@ -152,7 +192,8 @@ export function GoalsEditor(props: GoalsEditorProps) {
         {activeError !== null && (
           <div
             role="alert"
-            className="rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+            data-selectable="true"
+            className="select-text rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
           >
             {activeError}
           </div>

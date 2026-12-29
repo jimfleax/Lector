@@ -1,6 +1,8 @@
 import type { PrivacySettings, UpdatePrivacySettingsRequest } from "@lector/contracts";
+import { Save } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import { shouldAllowNativeContextMenu, useContextMenu } from "@/components/ui/context-menu.js";
 import { Switch } from "@/components/ui/switch.js";
 
 export interface PrivacyPanelProps {
@@ -44,10 +46,13 @@ const PRIVACY_FIELDS: ReadonlyArray<{
 export function PrivacyPanel(props: PrivacyPanelProps) {
   const { settings, saving = false, error = null, onSave } = props;
   const [draft, setDraft] = useState<PrivacySettings>(settings);
+  const { openContextMenu } = useContextMenu();
 
   useEffect(() => {
     setDraft(settings);
   }, [settings]);
+
+  const isDirty = PRIVACY_FIELDS.some((field) => draft[field.key] !== settings[field.key]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,6 +62,24 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
   return (
     <section
       aria-labelledby="privacy-panel-heading"
+      onContextMenu={(event) => {
+        if (shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, {
+          label: "Privacy",
+          items: [
+            {
+              kind: "action",
+              id: "privacy-save-settings",
+              label: "Save privacy settings",
+              icon: <Save className="size-4" strokeWidth={1.9} />,
+              disabled: saving || !isDirty,
+              onSelect: () => onSave(draft),
+            },
+          ],
+        });
+      }}
       className="flex h-full flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
     >
       <div className="flex flex-col gap-1">
@@ -112,7 +135,8 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
         {error && (
           <p
             role="alert"
-            className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+            data-selectable="true"
+            className="select-text m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
           >
             {error}
           </p>

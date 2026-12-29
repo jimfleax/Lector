@@ -2,7 +2,12 @@ import type { DeletionStatusData, ExportJob, PrivacySettings } from "@lector/con
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "@/components/ui/context-menu.js";
 import { DeleteAccountPanel } from "./DeleteAccountPanel.js";
+
+function renderWithMenu(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 import { ExportPanel } from "./ExportPanel.js";
 import { OfflineRetentionPanel } from "./OfflineRetentionPanel.js";
 import { PrivacyPanel } from "./PrivacyPanel.js";
@@ -179,7 +184,7 @@ describe("settings-api", () => {
 
 describe("Settings components", () => {
   it("renders all 4 canonical privacy toggles with friendly labels in PrivacyPanel", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(PrivacyPanel, {
         settings: PRIVACY,
         onSave: () => undefined,
@@ -200,7 +205,7 @@ describe("Settings components", () => {
   });
 
   it("renders friendly export copy, download button, formatted size, and date in ExportPanel", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ExportPanel, {
         jobs: EXPORT_JOBS,
         onDownload: () => undefined,
@@ -216,7 +221,7 @@ describe("Settings components", () => {
   });
 
   it("renders separate unchecked-by-default Drive checkbox, backup note, friendly failed step, and XSS-safe text", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(DeleteAccountPanel, {
         status: {
           ...FAILED_DELETION_STATUS,
@@ -253,7 +258,7 @@ describe("Settings components", () => {
     const api = createSettingsApiClient({
       fetchFn: vi.fn(async () => jsonResponse({ data: PRIVACY, meta: { requestId: REQ_ID } })),
     });
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(SettingsView, {
         api,
         initialPrivacy: PRIVACY,
@@ -272,7 +277,7 @@ describe("Settings components", () => {
     const api = createSettingsApiClient({
       fetchFn: vi.fn(async () => jsonResponse({ data: PRIVACY, meta: { requestId: REQ_ID } })),
     });
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(SettingsView, {
         api,
         initialPrivacy: PRIVACY,
@@ -291,7 +296,7 @@ describe("Settings components", () => {
     const api = createSettingsApiClient({
       fetchFn: vi.fn(async () => jsonResponse({ data: PRIVACY, meta: { requestId: REQ_ID } })),
     });
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(SettingsView, {
         api,
         initialPrivacy: PRIVACY,
@@ -315,7 +320,7 @@ describe("Settings components", () => {
   });
 
   it("renders OfflineRetentionPanel using Radix RadioGroup", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(OfflineRetentionPanel, {
         retentionDays: 7,
         onSave: () => undefined,

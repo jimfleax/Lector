@@ -5,7 +5,12 @@ import { SyncCoordinator } from "@lector/sync-core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { ConflictResolutionPanel } from "./ConflictResolutionPanel.js";
+
+function renderWithMenu(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 import { LogoutWarningDialog, LogoutWarningDialogBody } from "./LogoutWarningDialog.js";
 import { OfflineStoragePanel } from "./OfflineStoragePanel.js";
 import { SyncStatusBar } from "./SyncStatusBar.js";
@@ -364,7 +369,7 @@ describe("Sync status transitions and logout gate", () => {
 
 describe("Sync UI components", () => {
   it("renders SyncStatusBar with status pill, pending count, and Sync now button", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(SyncStatusBar, {
         status: "conflicts",
         pendingCount: 3,
@@ -389,7 +394,7 @@ describe("Sync UI components", () => {
     expect(extractConflictText(conflict.serverSnapshot)).toBe("Server note text");
     expect(extractConflictText(conflict.clientPayload)).toBe("Device note text");
 
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(ConflictResolutionPanel, {
         conflicts: [conflict],
         busy: false,
@@ -411,7 +416,7 @@ describe("Sync UI components", () => {
   });
 
   it("renders OfflineStoragePanel with quota, persisted status, evicted/re-select badges, and Clear cached file note", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithMenu(
       createElement(OfflineStoragePanel, {
         quota: {
           supported: true,

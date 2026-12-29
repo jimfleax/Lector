@@ -1,6 +1,8 @@
 import type { OfflineRetentionDays } from "@lector/contracts";
+import { Save } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import { shouldAllowNativeContextMenu, useContextMenu } from "@/components/ui/context-menu.js";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group.js";
 
 const RETENTION_OPTIONS: ReadonlyArray<{
@@ -23,10 +25,13 @@ export interface OfflineRetentionPanelProps {
 export function OfflineRetentionPanel(props: OfflineRetentionPanelProps) {
   const { retentionDays, saving = false, error = null, onSave } = props;
   const [draft, setDraft] = useState<OfflineRetentionDays>(retentionDays);
+  const { openContextMenu } = useContextMenu();
 
   useEffect(() => {
     setDraft(retentionDays);
   }, [retentionDays]);
+
+  const isDirty = draft !== retentionDays;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -36,6 +41,24 @@ export function OfflineRetentionPanel(props: OfflineRetentionPanelProps) {
   return (
     <section
       aria-labelledby="offline-retention-heading"
+      onContextMenu={(event) => {
+        if (shouldAllowNativeContextMenu(event.target)) {
+          return;
+        }
+        openContextMenu(event, {
+          label: "Offline retention",
+          items: [
+            {
+              kind: "action",
+              id: "offline-retention-save",
+              label: "Save retention setting",
+              icon: <Save className="size-4" strokeWidth={1.9} />,
+              disabled: saving || !isDirty,
+              onSelect: () => onSave(draft),
+            },
+          ],
+        });
+      }}
       className="flex h-full flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
     >
       <div className="flex flex-col gap-1">
@@ -79,7 +102,8 @@ export function OfflineRetentionPanel(props: OfflineRetentionPanelProps) {
         {error && (
           <p
             role="alert"
-            className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+            data-selectable="true"
+            className="select-text m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
           >
             {error}
           </p>
