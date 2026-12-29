@@ -71,6 +71,10 @@ export interface TxtWindow {
 export interface TxtContainerLike {
   textContent: string | null;
   style?: Record<string, string>;
+  scrollTop?: number;
+  readonly scrollHeight?: number;
+  readonly clientHeight?: number;
+  readonly childNodes?: ArrayLike<unknown>;
   setAttribute?(name: string, value: string): void;
   getAttribute?(name: string): string | null;
   addEventListener?(type: string, listener: (event?: unknown) => void): void;
@@ -98,6 +102,86 @@ export interface TxtContainerLike {
   };
 }
 
+interface DomNodeLike {
+  readonly nodeType?: number;
+  readonly textContent?: string | null;
+  readonly childNodes?: ArrayLike<unknown>;
+}
+
+function isLowSurrogate(text: string, index: number): boolean {
+  if (index <= 0 || index >= text.length) {
+    return false;
+  }
+  const code = text.charCodeAt(index);
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+function resolveDomPointOffset(
+  root: unknown,
+  targetNode: unknown,
+  targetOffset: number,
+): number | null {
+  let cursor = 0;
+
+  const visit = (node: unknown): number | null => {
+    if (!node || typeof node !== "object") {
+      return null;
+    }
+    const n = node as DomNodeLike;
+    if (n === targetNode) {
+      if (n.nodeType === 3) {
+        const len = n.textContent?.length ?? 0;
+        return cursor + Math.max(0, Math.min(len, targetOffset));
+      }
+      const children = n.childNodes;
+      if (children) {
+        const limit = Math.max(0, Math.min(children.length, targetOffset));
+        for (let i = 0; i < limit; i += 1) {
+          cursor += ((children[i] as DomNodeLike | undefined)?.textContent ?? "").length;
+        }
+      }
+      return cursor;
+    }
+    if (n.nodeType === 3) {
+      cursor += n.textContent?.length ?? 0;
+      return null;
+    }
+    const children = n.childNodes;
+    if (!children) {
+      return null;
+    }
+    for (let i = 0; i < children.length; i += 1) {
+      const found = visit(children[i]);
+      if (found !== null) {
+        return found;
+      }
+    }
+    return null;
+  };
+
+  return visit(root);
+}
+
+function computeRangeOffsetsInRoot(
+  root: unknown,
+  range: {
+    readonly startContainer?: unknown;
+    readonly startOffset?: number | undefined;
+    readonly endContainer?: unknown;
+    readonly endOffset?: number | undefined;
+  },
+): { readonly start: number; readonly end: number } | null {
+  if (!range.startContainer || !range.endContainer) {
+    return null;
+  }
+  const start = resolveDomPointOffset(root, range.startContainer, range.startOffset ?? 0);
+  const end = resolveDomPointOffset(root, range.endContainer, range.endOffset ?? 0);
+  if (start === null || end === null) {
+    return null;
+  }
+  return start <= end ? { start, end } : { start: end, end: start };
+}
+
 export interface TxtReaderEngineOptions {
   readonly container?: TxtContainerLike;
   readonly chunkSize?: number;
@@ -114,14 +198,19 @@ export function splitIntoChunks(
   }
   const chunks: TxtChunk[] = [];
   let index = 0;
-  for (let start = 0; start < text.length; start += safeSize) {
-    const end = Math.min(text.length, start + safeSize);
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(text.length, start + safeSize);
+    if (end < text.length && isLowSurrogate(text, end)) {
+      end = end - 1 > start ? end - 1 : end + 1;
+    }
     chunks.push({
       index,
       startOffset: start,
       endOffset: end,
       text: text.slice(start, end),
     });
+    start = end;
     index += 1;
   }
   return chunks;
@@ -133,8 +222,14 @@ export function sliceTxtWindow(
   windowSize: number = DEFAULT_TXT_WINDOW_SIZE,
 ): TxtWindow {
   const safeSize = Math.max(1, Math.floor(windowSize));
-  const start = clampOffset(startOffset, text.length);
-  const end = Math.min(text.length, start + safeSize);
+  let start = clampOffset(startOffset, text.length);
+  if (start > 0 && isLowSurrogate(text, start)) {
+    start -= 1;
+  }
+  let end = Math.min(text.length, start + safeSize);
+  if (end < text.length && isLowSurrogate(text, end)) {
+    end = end - 1 > start ? end - 1 : end + 1;
+  }
   return {
     startOffset: start,
     endOffset: end,
@@ -161,7 +256,7 @@ export class TxtReaderEngine
 
   private text: string | null = null;
   private metricsIndex: BookMetricsIndex | null = null;
-  private chunks: readonly TxtChunk[] = [];
+  private chunkCount = 0;
   private currentStart = 0;
   private currentEnd = 0;
   private currentSelection: ReaderSelection | null = null;
@@ -188,7 +283,9 @@ export class TxtReaderEngine
           wordCount: countWords(decoded.text),
         },
       ]);
-      this.chunks = splitIntoChunks(decoded.text, this.chunkSize);
+      const safeChunkSize = Math.max(1, Math.floor(this.chunkSize));
+      this.chunkCount =
+        decoded.text.length === 0 ? 0 : Math.ceil(decoded.text.length / safeChunkSize);
       this.currentStart = 0;
       this.currentEnd = Math.min(decoded.text.length, 1);
       this.currentSelection = null;
@@ -212,10 +309,12 @@ export class TxtReaderEngine
     this.selectionListenerCleanup = null;
     this.text = null;
     this.metricsIndex = null;
-    this.chunks = [];
+    this.chunkCount = 0;
     this.currentStart = 0;
     this.currentEnd = 0;
     this.currentSelection = null;
+    this.decorations = [];
+    this.lastWindowStart = 0;
     if (this.container) {
       this.container.textContent = "";
     }
@@ -234,7 +333,11 @@ export class TxtReaderEngine
     let resolvedEnd = endOffset;
 
     const outOfRange = startOffset < 0 || startOffset > this.text.length;
-    if (textQuote && outOfRange) {
+    const quoteMismatch =
+      textQuote !== undefined &&
+      textQuote.exact.length > 0 &&
+      this.text.slice(startOffset, startOffset + textQuote.exact.length) !== textQuote.exact;
+    if (textQuote && (outOfRange || quoteMismatch)) {
       const found = findTextQuoteOffset(this.text, textQuote);
       if (found) {
         resolvedStart = found.startOffset;
@@ -344,11 +447,19 @@ export class TxtReaderEngine
         return;
       }
       const windowStart = Number(container.getAttribute?.("data-window-start") ?? "0") || 0;
-      const localText = container.textContent ?? "";
-      const rawIdx = localText.indexOf(rawText);
-      const start =
-        rawIdx >= 0 ? windowStart + rawIdx : windowStart + Math.max(0, range?.startOffset ?? 0);
-      const end = start + rawText.length;
+      const walked = range ? computeRangeOffsetsInRoot(container, range) : null;
+      let start: number;
+      let end: number;
+      if (walked && walked.end > walked.start) {
+        start = windowStart + walked.start;
+        end = windowStart + walked.end;
+      } else {
+        const localText = container.textContent ?? "";
+        const rawIdx = localText.indexOf(rawText);
+        start =
+          rawIdx >= 0 ? windowStart + rawIdx : windowStart + Math.max(0, range?.startOffset ?? 0);
+        end = start + rawText.length;
+      }
       const rect = range?.getBoundingClientRect
         ? normalizeViewportRect(range.getBoundingClientRect())
         : undefined;
@@ -410,6 +521,8 @@ export class TxtReaderEngine
       return;
     }
     const colors = themeColors(this.presentation.theme);
+    this.container.style.whiteSpace = "pre-wrap";
+    this.container.style.overflowWrap = "break-word";
     this.container.style.backgroundColor = colors.bg;
     this.container.style.color = colors.fg;
     const safeFont = sanitizeFontFamily(this.presentation.fontFamily);
@@ -482,7 +595,7 @@ export class TxtReaderEngine
   }
 
   getChunkCount(): number {
-    return this.chunks.length;
+    return this.chunkCount;
   }
 
   getFullTextLength(): number {
@@ -540,12 +653,22 @@ export class TxtReaderEngine
     if (!this.container || this.text === null) {
       return;
     }
+    const prevWindowStart = this.lastWindowStart;
+    const prevScrollTop =
+      typeof this.container.scrollTop === "number" ? this.container.scrollTop : 0;
     const win = sliceTxtWindow(this.text, startOffset, this.windowSize);
     this.lastWindowStart = win.startOffset;
+    if (this.container.style) {
+      this.container.style.whiteSpace = "pre-wrap";
+      this.container.style.overflowWrap = "break-word";
+    }
     this.container.textContent = win.text;
     this.container.setAttribute?.("data-window-start", String(win.startOffset));
     this.container.setAttribute?.("data-window-end", String(win.endOffset));
     this.syncDecorations();
+    if (typeof this.container.scrollTop === "number") {
+      this.container.scrollTop = win.startOffset === prevWindowStart ? prevScrollTop : 0;
+    }
   }
 
   private buildLocator(startOffset: number, endOffset: number): ReaderLocator | null {

@@ -128,7 +128,9 @@ const SCHEME_PREFIX_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 const DANGEROUS_CSS_DECLARATION_RE = /(?:url\s*\(|expression\s*\(|-moz-binding|behavior\s*:)/i;
 const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g;
-const CSS_IMPORT_RE = /@import\b[^;]*(?:;|$)/gi;
+const CSS_AT_RULE_BLOCK_RE = /@[a-zA-Z-][^{;]*(?:\{[\s\S]*?\}|;|$)/gi;
+const BLOCK_TAG_NEWLINE_RE =
+  /<\/?(?:p|div|li|h[1-6]|blockquote|pre|tr|section|article|header|footer|dt|dd)\b[^>]*>|<(?:br|hr)\b[^>]*\/?>/gi;
 
 export interface SanitizeHtmlOptions {
   /** Optional DOM Window instance (for tests or custom environments using DOMPurify). */
@@ -156,7 +158,10 @@ interface PurifyHookData {
 interface DOMPurifyLike {
   sanitize(dirty: string, config?: Record<string, unknown>): string;
   addHook(hook: "uponSanitizeAttribute", cb: (node: unknown, data: PurifyHookData) => void): void;
-  removeAllHooks?(): void;
+  removeHook?(
+    hook: "uponSanitizeAttribute",
+    cb?: (node: unknown, data: PurifyHookData) => void,
+  ): unknown;
 }
 
 function stripControls(value: string): string {
@@ -205,12 +210,15 @@ export function isSafeInlineImageSrc(rawSrc: string): boolean {
 
 export function sanitizeCss(css: string): string {
   const withoutComments = css.replace(CSS_COMMENT_RE, "");
-  const withoutImports = withoutComments.replace(CSS_IMPORT_RE, "");
+  const withoutAtRules = withoutComments.replace(CSS_AT_RULE_BLOCK_RE, "");
   const kept: string[] = [];
 
-  for (const part of withoutImports.split(";")) {
+  for (const part of withoutAtRules.split(";")) {
     const trimmed = part.trim();
     if (!trimmed) {
+      continue;
+    }
+    if (trimmed.includes("\\") || trimmed.startsWith("@")) {
       continue;
     }
     if (DANGEROUS_CSS_DECLARATION_RE.test(trimmed)) {
@@ -304,7 +312,7 @@ function sanitizeAttribute(
 function sanitizeWithDomPurify(rawHtml: string, win: unknown): string {
   const factory = createDOMPurify as unknown as (w: unknown) => DOMPurifyLike;
   const purifier = factory(win);
-  purifier.addHook("uponSanitizeAttribute", (node, data) => {
+  const hook = (node: unknown, data: PurifyHookData) => {
     const tag =
       typeof node === "object" &&
       node !== null &&
@@ -318,7 +326,8 @@ function sanitizeWithDomPurify(rawHtml: string, win: unknown): string {
     } else {
       data.attrValue = result.value;
     }
-  });
+  };
+  purifier.addHook("uponSanitizeAttribute", hook);
   try {
     return purifier.sanitize(rawHtml, {
       FORBID_TAGS: [...FORBID_TAGS],
@@ -326,7 +335,7 @@ function sanitizeWithDomPurify(rawHtml: string, win: unknown): string {
       WHOLE_DOCUMENT: false,
     });
   } finally {
-    purifier.removeAllHooks?.();
+    purifier.removeHook?.("uponSanitizeAttribute", hook);
   }
 }
 
@@ -435,6 +444,7 @@ export function buildSandboxedIframeConfig(
 
 export function extractPlainText(sanitizedHtml: string): string {
   return sanitizedHtml
+    .replace(BLOCK_TAG_NEWLINE_RE, "\n")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
@@ -442,6 +452,8 @@ export function extractPlainText(sanitizedHtml: string): string {
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
-    .replace(/\s+/g, " ")
+    .replace(/[ \t\f\v]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

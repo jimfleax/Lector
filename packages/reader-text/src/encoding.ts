@@ -5,7 +5,7 @@
  */
 import type { TextQuoteAnchor } from "@lector/reader-core";
 
-export type DetectedEncoding = "utf-8" | "utf-16le" | "utf-16be";
+export type DetectedEncoding = "utf-8" | "utf-16le" | "utf-16be" | "windows-1252";
 
 export interface EncodingDetection {
   readonly encoding: DetectedEncoding;
@@ -104,6 +104,30 @@ function tryUtf16Fallback(bytes: Uint8Array): { encoding: DetectedEncoding; text
   return null;
 }
 
+function hasDisallowedControlBytes(bytes: Uint8Array): boolean {
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    const b = bytes[i] ?? 0;
+    if (b <= 0x08 || b === 0x0b || (b >= 0x0e && b <= 0x1f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function tryWindows1252Fallback(
+  bytes: Uint8Array,
+): { encoding: DetectedEncoding; text: string } | null {
+  if (bytes.byteLength === 0 || hasDisallowedControlBytes(bytes)) {
+    return null;
+  }
+  try {
+    const text = createDecoder("windows-1252", true).decode(bytes);
+    return { encoding: "windows-1252", text };
+  } catch {
+    return null;
+  }
+}
+
 export function decodeTextBytes(bytes: Uint8Array): DecodedTextResult {
   const { encoding, hasBom, bomLength } = detectEncoding(bytes);
   const payload = bomLength > 0 ? bytes.subarray(bomLength) : bytes;
@@ -145,11 +169,20 @@ export function decodeTextBytes(bytes: Uint8Array): DecodedTextResult {
     };
   } catch {
     if (!hasBom) {
-      const fallback = tryUtf16Fallback(payload);
-      if (fallback) {
+      const utf16Fallback = tryUtf16Fallback(payload);
+      if (utf16Fallback) {
         return {
-          text: normalizeLineEndings(fallback.text),
-          encoding: fallback.encoding,
+          text: normalizeLineEndings(utf16Fallback.text),
+          encoding: utf16Fallback.encoding,
+          hasBom: false,
+          byteLength: bytes.byteLength,
+        };
+      }
+      const win1252Fallback = tryWindows1252Fallback(payload);
+      if (win1252Fallback) {
+        return {
+          text: normalizeLineEndings(win1252Fallback.text),
+          encoding: win1252Fallback.encoding,
           hasBom: false,
           byteLength: bytes.byteLength,
         };

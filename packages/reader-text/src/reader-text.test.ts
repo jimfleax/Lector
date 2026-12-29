@@ -15,6 +15,7 @@ import {
   HTML_CSP_CONTENT,
   HTML_IFRAME_SANDBOX,
   buildSandboxedIframeConfig,
+  extractPlainText,
   isSafeLinkUrl,
   sanitizeCss,
   sanitizeHtml,
@@ -422,5 +423,221 @@ describe("HtmlReaderEngine", () => {
     expect(htmlMetrics?.bookWordsRemaining).toBe(120);
     await htmlEngine.close();
     expect(htmlEngine.getMetricsIndex()).toBeNull();
+  });
+});
+
+describe("audit regression fixes", () => {
+  it("falls back to windows-1252 when UTF-8 strict decode fails without null bytes", () => {
+    // "café — hi" in Windows-1252: 0xe9 = é, 0x97 = —
+    const bytes = new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x20, 0x97, 0x20, 0x68, 0x69]);
+    const decoded = decodeTextBytes(bytes);
+    expect(decoded.encoding).toBe("windows-1252");
+    expect(decoded.text).toBe("café — hi");
+  });
+
+  it("blocks CSS backslash escapes and @-rules including @font-face", () => {
+    const dirty =
+      "@font-face { font-family: x; src: url(https://evil.invalid); } @import url(a.css); color: \\72 ed; font-size: 16px;";
+    const cleaned = sanitizeCss(dirty);
+    expect(cleaned).not.toMatch(/@font-face|@import|\\|url\(/i);
+    expect(cleaned).toBe("font-size: 16px");
+  });
+
+  it("emits newlines on block tags in extractPlainText", () => {
+    const text = extractPlainText("<h1>Title</h1><p>First<br/>Line</p><p>Second</p>");
+    expect(text).toBe("Title\n\nFirst\nLine\n\nSecond");
+  });
+
+  it("snaps splitIntoChunks and sliceTxtWindow boundaries off UTF-16 low surrogates", () => {
+    const text = "ab😀cd"; // '😀' is at indices 2 (high) and 3 (low)
+    const chunks = splitIntoChunks(text, 3);
+    expect(chunks.map((c) => c.text)).toEqual(["ab", "😀c", "d"]);
+    for (const chunk of chunks) {
+      const firstCode = chunk.text.charCodeAt(0);
+      expect(firstCode >= 0xdc00 && firstCode <= 0xdfff).toBe(false);
+    }
+
+    const win = sliceTxtWindow(text, 3, 2);
+    expect(win.startOffset).toBe(2);
+    expect(win.text).toBe("😀");
+  });
+
+  it("re-locates stale textQuote in TxtReaderEngine.goTo()", async () => {
+    const text = "preamble moved target phrase trailing";
+    const engine = new TxtReaderEngine();
+    await engine.open(makeSource("stale.txt", new TextEncoder().encode(text)));
+
+    await engine.goTo({
+      format: "txt",
+      version: 1,
+      payload: {
+        kind: "txt",
+        startOffset: 0,
+        endOffset: 6,
+        textQuote: { exact: "target" },
+      },
+    });
+    const loc = await engine.getCurrentLocation();
+    expect(loc?.native.kind).toBe("txt");
+    if (loc?.native.kind === "txt") {
+      expect(loc.native.startOffset).toBe(text.indexOf("target"));
+      expect(loc.quote?.exact).toBe("target");
+    }
+    await engine.close();
+  });
+
+  it("uses exact DOM Range offsets for repeated phrases in TxtReaderEngine.readSelection()", async () => {
+    const fullText = "foo bar foo baz";
+    const listeners = new Map<string, Array<(event?: unknown) => void>>();
+    const textNode = { nodeType: 3, textContent: fullText };
+    const attrs = new Map<string, string>();
+    const container = {
+      textContent: fullText,
+      childNodes: [textNode],
+      setAttribute(name: string, value: string) {
+        attrs.set(name, value);
+      },
+      getAttribute(name: string) {
+        return attrs.get(name) ?? null;
+      },
+      addEventListener(type: string, listener: (event?: unknown) => void) {
+        const list = listeners.get(type) ?? [];
+        list.push(listener);
+        listeners.set(type, list);
+      },
+      removeEventListener() {},
+      contains(node: unknown) {
+        return node === textNode;
+      },
+      ownerDocument: {
+        getSelection() {
+          return {
+            isCollapsed: false,
+            rangeCount: 1,
+            toString: () => "foo",
+            getRangeAt: () => ({
+              startContainer: textNode,
+              startOffset: 8,
+              endContainer: textNode,
+              endOffset: 11,
+            }),
+          };
+        },
+      },
+    };
+
+    const engine = new TxtReaderEngine({ container });
+    await engine.open(makeSource("repeat.txt", new TextEncoder().encode(fullText)));
+    for (const cb of listeners.get("mouseup") ?? []) {
+      cb();
+    }
+    const selection = await engine.getSelection();
+    expect(selection?.locator.native.kind).toBe("txt");
+    if (selection?.locator.native.kind === "txt") {
+      expect(selection.locator.native.startOffset).toBe(8);
+      expect(selection.locator.native.endOffset).toBe(11);
+    }
+    await engine.close();
+  });
+
+  it("resets decorations and lastWindowStart on TxtReaderEngine.close() and preserves chunk count", async () => {
+    const firstText = "0123456789".repeat(5);
+    const engine = new TxtReaderEngine({ chunkSize: 16, windowSize: 20 });
+    const container = {
+      textContent: null as string | null,
+      style: {} as Record<string, string>,
+      scrollTop: 42,
+      setAttribute() {},
+      getAttribute() {
+        return "0";
+      },
+    };
+    const engineWithDom = new TxtReaderEngine({ container, chunkSize: 16, windowSize: 20 });
+    await engineWithDom.open(makeSource("a.txt", new TextEncoder().encode(firstText)));
+    expect(engineWithDom.getChunkCount()).toBe(Math.ceil(firstText.length / 16));
+    expect(container.style.whiteSpace).toBe("pre-wrap");
+    expect(container.style.overflowWrap).toBe("break-word");
+
+    await engineWithDom.applyDecorations([
+      {
+        id: "hl-1",
+        kind: "highlight",
+        color: "yellow",
+        anchor: {
+          format: "txt",
+          version: 1,
+          payload: { kind: "txt", startOffset: 2, endOffset: 6 },
+        },
+      },
+    ]);
+    await engineWithDom.goTo({
+      format: "txt",
+      version: 1,
+      payload: { kind: "txt", startOffset: 10, endOffset: 12 },
+    });
+    await engineWithDom.close();
+
+    // After reopen, closed decorations & lastWindowStart must be cleared.
+    await engineWithDom.open(makeSource("b.txt", new TextEncoder().encode("short second book")));
+    expect((engineWithDom as unknown as { decorations: readonly unknown[] }).decorations).toEqual(
+      [],
+    );
+    expect((engineWithDom as unknown as { lastWindowStart: number }).lastWindowStart).toBe(0);
+    await engineWithDom.close();
+    await engine.close();
+  });
+
+  it("updates HtmlReaderEngine <style> in place, adds overflow guards, and scrolls on goTo()", async () => {
+    const styleEl = { textContent: "" };
+    const scrollTo = vi.fn();
+    let createCount = 0;
+    const iframe = {
+      attrs: new Map<string, string>(),
+      setAttribute(name: string, value: string) {
+        this.attrs.set(name, value);
+      },
+      contentDocument: {
+        querySelector(selector: string) {
+          return selector === "style" ? styleEl : null;
+        },
+        scrollingElement: { scrollTop: 0, scrollHeight: 1000, clientHeight: 200 },
+      },
+      contentWindow: { scrollTo },
+    };
+    const container = {
+      innerHTML: "",
+      appendChild: vi.fn(),
+      ownerDocument: {
+        createElement() {
+          createCount += 1;
+          return iframe;
+        },
+      },
+    };
+
+    const engine = new HtmlReaderEngine({ container });
+    const html = `<p>${"alpha ".repeat(100)}</p>`;
+    await engine.open(makeSource("book.html", new TextEncoder().encode(html)));
+    expect(createCount).toBe(1);
+
+    await engine.applyPresentation({ theme: "dark", fontSize: 20 });
+    expect(createCount).toBe(1);
+    expect(styleEl.textContent).toContain("overflow-wrap: anywhere");
+    expect(styleEl.textContent).toContain("pre, table { max-width: 100%; overflow-x: auto; }");
+    expect(styleEl.textContent).toContain("img, svg { max-width: 100%; height: auto; }");
+    expect(styleEl.textContent).toContain("font-size: 20px");
+
+    const len = engine.getMetricsIndex()?.totalBytes ?? 0;
+    await engine.goTo({
+      format: "html",
+      version: 1,
+      payload: { kind: "html", startOffset: Math.floor(len / 2), endOffset: Math.floor(len / 2) },
+    });
+    expect(scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "auto", top: expect.any(Number) }),
+    );
+    const firstScrollArg = scrollTo.mock.calls[0]?.[0] as { top: number } | undefined;
+    expect(firstScrollArg?.top ?? 0).toBeGreaterThan(0);
+    await engine.close();
   });
 });
