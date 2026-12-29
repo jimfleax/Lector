@@ -127,7 +127,6 @@ const SAFE_LINK_SCHEME_RE = /^(?:https?:|mailto:|#)/i;
 const SCHEME_PREFIX_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 const DANGEROUS_CSS_DECLARATION_RE = /(?:url\s*\(|expression\s*\(|-moz-binding|behavior\s*:)/i;
-const CSS_AT_RULE_BLOCK_RE = /@[a-zA-Z-][^{;]*(?:\{[\s\S]*?\}|;|$)/gi;
 const BLOCK_TAG_NEWLINE_RE =
   /<\/?(?:p|div|li|h[1-6]|blockquote|pre|tr|section|article|header|footer|dt|dd)\b[^>]*>|<(?:br|hr)\b[^>]*\/?>/gi;
 const HTML_ENTITY_RE = /&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi;
@@ -271,9 +270,119 @@ export function isSafeInlineImageSrc(rawSrc: string): boolean {
   return normalized.startsWith("blob:");
 }
 
+function isCssAtRuleStartChar(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || code === 0x2d;
+}
+
+/**
+ * Strips CSS at-rules in linear time without backtracking regexes,
+ * matching `/@[a-zA-Z-][^{;]*(?:\{[\s\S]*?\}|;|$)/gi`.
+ */
+function stripCssAtRules(input: string): string {
+  const lastCloseBrace = input.lastIndexOf("}");
+  let result = "";
+  let cursor = 0;
+  const len = input.length;
+
+  while (cursor < len) {
+    const start = input.indexOf("@", cursor);
+    if (start === -1) {
+      result += input.slice(cursor);
+      break;
+    }
+    if (start + 1 >= len || !isCssAtRuleStartChar(input.charCodeAt(start + 1))) {
+      result += input.slice(cursor, start + 1);
+      cursor = start + 1;
+      continue;
+    }
+
+    let delim = start + 2;
+    while (delim < len) {
+      const ch = input.charCodeAt(delim);
+      if (ch === 0x7b /* { */ || ch === 0x3b /* ; */) {
+        break;
+      }
+      delim += 1;
+    }
+
+    if (delim === len) {
+      result += input.slice(cursor, start);
+      cursor = len;
+      break;
+    }
+
+    if (input.charCodeAt(delim) === 0x3b /* ; */) {
+      result += input.slice(cursor, start);
+      cursor = delim + 1;
+      continue;
+    }
+
+    if (delim >= lastCloseBrace) {
+      // No '}' exists after this '{', so neither this '@' nor any '@' in [start, delim)
+      // can match a `{...}` block; emit through '{' intact to keep scanning O(n).
+      result += input.slice(cursor, delim + 1);
+      cursor = delim + 1;
+      continue;
+    }
+
+    const closeBrace = input.indexOf("}", delim + 1);
+    result += input.slice(cursor, start);
+    cursor = closeBrace + 1;
+  }
+
+  return result;
+}
+
+function matchesAsciiCaseInsensitive(input: string, offset: number, needleLower: string): boolean {
+  if (offset + needleLower.length > input.length) {
+    return false;
+  }
+  for (let i = 0; i < needleLower.length; i += 1) {
+    const code = input.charCodeAt(offset + i);
+    const lower = code >= 0x41 && code <= 0x5a ? code + 32 : code;
+    if (lower !== needleLower.charCodeAt(i)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Strips `<!DOCTYPE ...>` declarations in linear time (ASCII case-insensitive)
+ * without backtracking regexes, matching `/<!DOCTYPE[^>]*>/gi`.
+ */
+function stripDoctypes(input: string): string {
+  const needle = "<!doctype";
+  let result = "";
+  let cursor = 0;
+
+  while (cursor < input.length) {
+    const start = input.indexOf("<", cursor);
+    if (start === -1) {
+      result += input.slice(cursor);
+      break;
+    }
+    if (!matchesAsciiCaseInsensitive(input, start, needle)) {
+      result += input.slice(cursor, start + 1);
+      cursor = start + 1;
+      continue;
+    }
+    const end = input.indexOf(">", start + needle.length);
+    if (end === -1) {
+      // No closing '>' exists from here to EOF, so no later <!DOCTYPE can match.
+      result += input.slice(cursor);
+      break;
+    }
+    result += input.slice(cursor, start);
+    cursor = end + 1;
+  }
+
+  return result;
+}
+
 export function sanitizeCss(css: string): string {
   const withoutComments = stripComments(css, "/*", "*/");
-  const withoutAtRules = withoutComments.replace(CSS_AT_RULE_BLOCK_RE, "");
+  const withoutAtRules = stripCssAtRules(withoutComments);
   const kept: string[] = [];
 
   for (const part of withoutAtRules.split(";")) {
@@ -432,7 +541,7 @@ function sanitizeWithFallback(rawHtml: string): string {
   let working = rawHtml;
   // Strip HTML comments and doctypes.
   working = stripComments(working, "<!--", "-->");
-  working = working.replace(/<!DOCTYPE[^>]*>/gi, "");
+  working = stripDoctypes(working);
 
   // Drop blocked tags together with their inner contents.
   for (const tag of BLOCKED_TAGS_WITH_CONTENT) {
