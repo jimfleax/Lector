@@ -7,6 +7,7 @@
 
 :root {
   --desktop-titlebar-h: 0px;
+  --app-viewport-h: 100dvh;
   --background: #ffffff;
   --foreground: #182235;
   --card: #ffffff;
@@ -44,6 +45,27 @@
 
 :root[data-desktop-shell="true"] {
   --desktop-titlebar-h: 36px;
+  --app-viewport-h: calc(100dvh - var(--desktop-titlebar-h));
+}
+
+:root[data-desktop-shell="true"],
+:root[data-desktop-shell="true"] body {
+  height: 100%;
+  overflow: hidden;
+}
+
+:root[data-desktop-shell="true"] #root {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+:root[data-desktop-shell="true"] .lector-app-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .dark {

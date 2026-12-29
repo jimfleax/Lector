@@ -2,11 +2,12 @@
 
 import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { resolvePublicAssetUrl } from "../asset-url.js";
 
-export const READING_POSTER_SRC = "/media/reading-poster-v1.webp";
-export const READING_VIDEO_AV1_SRC = "/media/reading-loop-v1.av1.mp4";
-export const READING_VIDEO_WEBM_SRC = "/media/reading-loop-v1.webm";
-export const READING_VIDEO_MP4_SRC = "/media/reading-loop-v1.mp4";
+export const READING_POSTER_SRC = resolvePublicAssetUrl("media/reading-poster-v1.webp");
+export const READING_VIDEO_AV1_SRC = resolvePublicAssetUrl("media/reading-loop-v1.av1.mp4");
+export const READING_VIDEO_WEBM_SRC = resolvePublicAssetUrl("media/reading-loop-v1.webm");
+export const READING_VIDEO_MP4_SRC = resolvePublicAssetUrl("media/reading-loop-v1.mp4");
 /** Ambient pace slowed by 50% relative to source 23.976 fps. */
 export const READING_VIDEO_PLAYBACK_RATE = 0.5;
 

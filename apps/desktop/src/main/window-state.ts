@@ -64,8 +64,12 @@ function isBoundsVisibleOnDisplays(
   }
   const minVisible = 100;
   return displays.some(({ workArea }) => {
-    const overlapX = Math.min(bounds.x + bounds.width, workArea.x + workArea.width) - Math.max(bounds.x, workArea.x);
-    const overlapY = Math.min(bounds.y + bounds.height, workArea.y + workArea.height) - Math.max(bounds.y, workArea.y);
+    const overlapX =
+      Math.min(bounds.x + bounds.width, workArea.x + workArea.width) -
+      Math.max(bounds.x, workArea.x);
+    const overlapY =
+      Math.min(bounds.y + bounds.height, workArea.y + workArea.height) -
+      Math.max(bounds.y, workArea.y);
     return overlapX >= minVisible && overlapY >= minVisible;
   });
 }
@@ -88,7 +92,12 @@ export function resolveWindowBounds(
   );
   const isMaximized = raw.isMaximized === true;
 
-  if (typeof raw.x === "number" && Number.isFinite(raw.x) && typeof raw.y === "number" && Number.isFinite(raw.y)) {
+  if (
+    typeof raw.x === "number" &&
+    Number.isFinite(raw.x) &&
+    typeof raw.y === "number" &&
+    Number.isFinite(raw.y)
+  ) {
     const x = Math.round(raw.x);
     const y = Math.round(raw.y);
     if (isBoundsVisibleOnDisplays({ x, y, width, height }, displays)) {

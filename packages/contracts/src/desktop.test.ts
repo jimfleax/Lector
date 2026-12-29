@@ -255,33 +255,21 @@ describe("desktop contracts", () => {
       },
     };
     expect(DesktopLibraryInfoSchema.safeParse(valid).success).toBe(true);
-    expect(
-      DesktopLibraryInfoSchema.safeParse({ ...valid, libraryDir: "" }).success,
-    ).toBe(false);
+    expect(DesktopLibraryInfoSchema.safeParse({ ...valid, libraryDir: "" }).success).toBe(false);
     expect(
       DesktopLibraryInfoSchema.safeParse({ ...valid, libraryDir: "a".repeat(4097) }).success,
     ).toBe(false);
-    expect(
-      DesktopLibraryInfoSchema.safeParse({ ...valid, libraryDir: "/bad\0/dir" }).success,
-    ).toBe(false);
-    expect(
-      DesktopLibraryInfoSchema.safeParse({ ...valid, userDataDir: "" }).success,
-    ).toBe(false);
+    expect(DesktopLibraryInfoSchema.safeParse({ ...valid, libraryDir: "/bad\0/dir" }).success).toBe(
+      false,
+    );
+    expect(DesktopLibraryInfoSchema.safeParse({ ...valid, userDataDir: "" }).success).toBe(false);
     expect(
       DesktopLibraryInfoSchema.safeParse({ ...valid, userDataDir: "/bad\0/data" }).success,
     ).toBe(false);
-    expect(
-      DesktopLibraryInfoSchema.safeParse({ ...valid, bookCount: -1 }).success,
-    ).toBe(false);
-    expect(
-      DesktopLibraryInfoSchema.safeParse({ ...valid, bookCount: 1.5 }).success,
-    ).toBe(false);
-    expect(
-      DesktopLibraryInfoSchema.safeParse({ ...valid, totalBytes: -10 }).success,
-    ).toBe(false);
-    expect(
-      DesktopLibraryInfoSchema.safeParse({ ...valid, userDataBytes: -1 }).success,
-    ).toBe(false);
+    expect(DesktopLibraryInfoSchema.safeParse({ ...valid, bookCount: -1 }).success).toBe(false);
+    expect(DesktopLibraryInfoSchema.safeParse({ ...valid, bookCount: 1.5 }).success).toBe(false);
+    expect(DesktopLibraryInfoSchema.safeParse({ ...valid, totalBytes: -10 }).success).toBe(false);
+    expect(DesktopLibraryInfoSchema.safeParse({ ...valid, userDataBytes: -1 }).success).toBe(false);
     expect(
       DesktopLibraryInfoSchema.safeParse({
         ...valid,
@@ -306,9 +294,7 @@ describe("desktop contracts", () => {
         },
       }).success,
     ).toBe(false);
-    expect(
-      DesktopLibraryInfoSchema.safeParse({ ...valid, extra: true }).success,
-    ).toBe(false);
+    expect(DesktopLibraryInfoSchema.safeParse({ ...valid, extra: true }).success).toBe(false);
   });
 
   it("validates DesktopOpenFolderRequestSchema strictly with default library target", () => {
@@ -358,9 +344,9 @@ describe("desktop contracts", () => {
         .success,
     ).toBe(false);
     // Reject extra keys
-    expect(
-      DesktopImportBookBytesRequestSchema.safeParse({ ...valid, extra: 1 }).success,
-    ).toBe(false);
+    expect(DesktopImportBookBytesRequestSchema.safeParse({ ...valid, extra: 1 }).success).toBe(
+      false,
+    );
   });
 
   it("validates DesktopBookContentSchema backward-compatibly and strictly", () => {
@@ -386,15 +372,11 @@ describe("desktop contracts", () => {
         contentBase64: Buffer.from("PK\x03\x04").toString("base64"),
       }).success,
     ).toBe(true);
-    expect(
-      DesktopBookContentSchema.safeParse({ ...base, encoding: "latin1" }).success,
-    ).toBe(false);
+    expect(DesktopBookContentSchema.safeParse({ ...base, encoding: "latin1" }).success).toBe(false);
     expect(
       DesktopBookContentSchema.safeParse({ ...base, originalFilename: "../evil.txt" }).success,
     ).toBe(false);
-    expect(
-      DesktopBookContentSchema.safeParse({ ...base, extra: true }).success,
-    ).toBe(false);
+    expect(DesktopBookContentSchema.safeParse({ ...base, extra: true }).success).toBe(false);
   });
 
   it("validates DesktopWindowStateSchema strictly", () => {

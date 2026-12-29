@@ -144,7 +144,7 @@ export function WorkspaceSidebar(props: Omit<SidebarNavContentProps, "onNavigate
   return (
     <aside
       aria-label="Workspace navigation"
-      className="hidden shrink-0 lg:flex lg:w-[236px] lg:flex-col sticky top-16 h-[calc(100dvh-4rem)] box-border bg-[var(--sidebar)] px-3 py-5"
+      className="hidden shrink-0 lg:flex lg:w-[236px] lg:flex-col sticky top-16 h-[calc(var(--app-viewport-h,100dvh)-4rem)] box-border bg-[var(--sidebar)] px-3 py-5"
     >
       <SidebarNavContent {...props} />
     </aside>

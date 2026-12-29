@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { resolvePublicAssetUrl } from "@/asset-url.js";
 import { type LectorDesktopBridge, getDesktopBridge } from "@/desktop-bridge.js";
 
 const DRAG_STYLE = { WebkitAppRegion: "drag" } as CSSProperties;
@@ -201,7 +202,7 @@ export function DesktopTitleBar({
 
   const handleMaximizeToggle = useCallback(() => {
     void Promise.resolve(bridge?.maximizeWindow?.()).then((res) => {
-      if (res && res.ok) {
+      if (res?.ok) {
         setIsMaximized(res.data.isMaximized);
       }
     });
@@ -223,6 +224,7 @@ export function DesktopTitleBar({
 
   return (
     <>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu handler for native-like titlebar */}
       <header
         data-desktop-titlebar="true"
         onContextMenu={handleContextMenu}
@@ -232,7 +234,7 @@ export function DesktopTitleBar({
         {/* Left: app identity */}
         <div className="flex h-full items-center gap-2 pl-3 pr-2">
           <img
-            src="/icons/favicon-32x32.png"
+            src={resolvePublicAssetUrl("icons/favicon-32x32.png")}
             alt="Lector"
             width={18}
             height={18}
@@ -242,11 +244,6 @@ export function DesktopTitleBar({
           <span className="font-sans text-xs font-medium tracking-tight text-[var(--foreground)]">
             Lector
           </span>
-          {appInfo?.signingStatus === "unsigned_alpha" && (
-            <span className="rounded-sm bg-[var(--ns-accent)]/12 px-1.5 py-0.5 font-sans text-[10px] font-medium leading-none text-[var(--ns-accent)]">
-              Alpha
-            </span>
-          )}
         </div>
 
         {/* Center: draggable spacer; double-click toggles maximize/restore */}
@@ -309,9 +306,7 @@ export function DesktopTitleBar({
                   <span className="font-medium text-[var(--foreground)]">
                     {appInfo?.appName ?? "Lector"}
                   </span>
-                  <span className="text-[var(--muted-foreground)]">
-                    v{appInfo?.version ?? "—"}
-                  </span>
+                  <span className="text-[var(--muted-foreground)]">v{appInfo?.version ?? "—"}</span>
                 </div>
                 <dl className="space-y-1 text-[11px]">
                   <div className="flex justify-between gap-2">
@@ -324,12 +319,6 @@ export function DesktopTitleBar({
                     <dt className="text-[var(--muted-foreground)]">Platform</dt>
                     <dd className="font-mono text-[var(--foreground)]">
                       {appInfo ? `${appInfo.platform} (${appInfo.arch})` : "—"}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-[var(--muted-foreground)]">Signing</dt>
-                    <dd className="font-mono text-[var(--foreground)]">
-                      {appInfo?.signingStatus ?? "—"}
                     </dd>
                   </div>
                 </dl>
@@ -424,7 +413,7 @@ export function DesktopTitleBar({
           >
             Open Books Folder
           </button>
-          <div role="separator" className="my-1 h-px bg-[var(--border)]" />
+          <hr className="my-1 border-0 border-t border-[var(--border)]" />
           <button
             type="button"
             role="menuitem"
@@ -458,7 +447,7 @@ export function DesktopTitleBar({
           >
             About
           </button>
-          <div role="separator" className="my-1 h-px bg-[var(--border)]" />
+          <hr className="my-1 border-0 border-t border-[var(--border)]" />
           <button
             type="button"
             role="menuitem"

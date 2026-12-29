@@ -51,7 +51,11 @@ const FORMAT_META: ReadonlyArray<{
 }> = [
   { key: "epub", label: "EPUB", barColor: "var(--ns-accent)" },
   { key: "pdf", label: "PDF", barColor: "color-mix(in srgb, var(--ns-accent) 72%, var(--border))" },
-  { key: "txt", label: "TXT", barColor: "color-mix(in srgb, var(--muted-foreground) 75%, var(--border))" },
+  {
+    key: "txt",
+    label: "TXT",
+    barColor: "color-mix(in srgb, var(--muted-foreground) 75%, var(--border))",
+  },
   { key: "html", label: "HTML", barColor: "var(--border)" },
 ];
 
@@ -71,7 +75,9 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
   const { initialInfo = null, initialError = null } = props;
   const bridge = getDesktopStorageBridge();
   const [info, setInfo] = useState<DesktopLibraryInfo | null>(initialInfo);
-  const [loading, setLoading] = useState(bridge !== null && initialInfo === null && initialError === null);
+  const [loading, setLoading] = useState(
+    bridge !== null && initialInfo === null && initialError === null,
+  );
   const [error, setError] = useState<string | null>(initialError);
   const [openingTarget, setOpeningTarget] = useState<"library" | "userData" | null>(null);
 

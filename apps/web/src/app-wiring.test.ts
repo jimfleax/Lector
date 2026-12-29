@@ -1144,7 +1144,7 @@ describe("Desktop bridge wiring", () => {
     expect(html).not.toContain("unsigned_alpha");
   });
 
-  it("renders minimal desktop status banner and OAuth button when window.lectorDesktop is present", () => {
+  it("renders a single desktop Google sign-in button with no alpha badge when window.lectorDesktop is present", () => {
     const originalWindow = (globalThis as { window?: unknown }).window;
     (globalThis as { window?: unknown }).window = {
       location: {
@@ -1167,10 +1167,11 @@ describe("Desktop bridge wiring", () => {
     };
     try {
       const html = renderToStaticMarkup(createElement<AppProps>(App, { autoLoadSession: false }));
-      expect(html).toContain('role="status"');
-      expect(html).toContain("Desktop (unsigned_alpha)");
-      expect(html).toContain("Sign in with Google (Desktop)");
-      expect(html).toContain("bg-[var(--surface-soft)]");
+      const buttonMatches = html.match(/Sign in with Google/g) ?? [];
+      expect(buttonMatches).toHaveLength(1);
+      expect(html).not.toContain("unsigned_alpha");
+      expect(html).not.toContain("Alpha");
+      expect(html).not.toContain("Sign in with Google (Desktop)");
     } finally {
       if (originalWindow === undefined) {
         delete (globalThis as { window?: unknown }).window;
