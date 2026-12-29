@@ -366,6 +366,12 @@ describe("reader chrome SSR rendering", () => {
         onChangePinPref: vi.fn(),
       }),
     );
+    expect(epubBodyHtml).toContain('data-slot="tabs"');
+    expect(epubBodyHtml).toContain('role="tablist"');
+    expect(epubBodyHtml).toContain('aria-label="Display setting sections"');
+    expect(epubBodyHtml).toContain(">Theme<");
+    expect(epubBodyHtml).toContain(">Text<");
+    expect(epubBodyHtml).toContain(">Controls<");
     expect(epubBodyHtml).toContain("Margins, measure, and line height adapt to two-column view.");
 
     const epubOneColHtml = renderToStaticMarkup(
@@ -446,6 +452,9 @@ describe("reader chrome SSR rendering", () => {
       }),
     );
     expect(pdfBodyHtml).toContain('aria-label="Zoom"');
+    expect(pdfBodyHtml).toContain(">Theme<");
+    expect(pdfBodyHtml).not.toContain(">Text<");
+    expect(pdfBodyHtml).toContain(">Controls<");
     expect(pdfBodyHtml).toContain("125%");
     expect(pdfBodyHtml).not.toContain("Font size");
     expect(pdfBodyHtml).not.toContain('aria-label="One column"');

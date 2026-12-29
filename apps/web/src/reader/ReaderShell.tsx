@@ -2392,7 +2392,7 @@ export function ReaderShell(props: ReaderShellProps) {
         )}
       </div>
 
-      {showBottomBar && (
+      {showBottomBar ? (
         <div className="sticky bottom-0 z-20 shrink-0">
           <ReaderBottomBar
             progress={controller.progress}
@@ -2417,6 +2417,17 @@ export function ReaderShell(props: ReaderShellProps) {
             onOpenShortcuts={() => setShortcutsOpen(true)}
           />
         </div>
+      ) : (
+        !controller.missingFile && (
+          <span
+            data-slot="reader-mode-progress"
+            aria-live="polite"
+            title={formattedProgressMetric.detail}
+            className="pointer-events-none fixed right-4 bottom-3 z-20 select-none font-sans text-[0.6875rem] leading-none tracking-[0.01em] text-[var(--reader-muted)]/75 tabular-nums"
+          >
+            {formattedProgressMetric.label}
+          </span>
+        )
       )}
 
       {/* Overlay Sheet: Table of contents */}

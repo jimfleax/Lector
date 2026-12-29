@@ -30,6 +30,7 @@ import {
 import { Separator } from "@/components/ui/separator.js";
 import { Slider } from "@/components/ui/slider.js";
 import { Switch } from "@/components/ui/switch.js";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
 import { cn } from "@/lib/utils.js";
 import {
@@ -40,6 +41,8 @@ import {
 } from "./reader-themes.js";
 import { deriveControlVisibility } from "./useReaderController.js";
 import type { ReaderPinPrefs } from "./useReaderPreferences.js";
+
+export type ReaderDisplayTab = "theme" | "text" | "controls";
 
 export interface ReaderDisplayPopoverProps {
   readonly capabilities: ReaderCapabilities;
@@ -62,6 +65,7 @@ export interface ReaderDisplayPopoverProps {
     key: K,
     value: ReaderPinPrefs[K],
   ) => void;
+  readonly defaultTab?: ReaderDisplayTab | undefined;
   readonly open?: boolean | undefined;
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   readonly className?: string | undefined;
@@ -75,8 +79,14 @@ const VALUE_CLASS = "font-sans text-[0.75rem] font-medium tabular-nums text-[var
 const SEGMENT_BUTTON_CLASS =
   "inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2.5 font-sans text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]";
 
+const ACTIVE_TOGGLE_CLASS =
+  "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]";
+
 const INACTIVE_SEGMENT_CLASS =
   "text-[var(--reader-muted)] hover:bg-[var(--reader-canvas)]/60 hover:text-[var(--reader-ink)]";
+
+const TAB_TRIGGER_CLASS =
+  "flex-1 rounded-[8px] px-2.5 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-canvas)] data-[state=active]:text-[var(--reader-ink)] data-[state=active]:shadow-xs dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)]";
 
 const ZOOM_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
   { value: "fit-width", label: "Fit width" },
@@ -130,6 +140,7 @@ export function ReaderDisplayPanelBody({
   onChangeZoom,
   onChangeTheme,
   onChangePinPref,
+  defaultTab = "theme",
 }: ReaderDisplayPanelBodyProps) {
   const controls = deriveControlVisibility(capabilities);
   const activePalette = resolveReaderTheme(theme, prefersDark);
@@ -155,440 +166,489 @@ export function ReaderDisplayPanelBody({
   const showColumnControl =
     controls.showColumnToggle && (!controls.showLayoutToggle || layout === "paginated");
   const zoomValue = zoom.mode === "custom" ? String(zoom.scale) : zoom.mode;
+  const showTextTab = controls.showFontControls;
+  const resolvedDefaultTab: ReaderDisplayTab =
+    defaultTab === "text" && !showTextTab ? "theme" : defaultTab;
+  const hasProgressControls =
+    onChangeProgressMetric !== undefined &&
+    availableProgressMetrics !== undefined &&
+    availableProgressMetrics.length > 0;
 
   return (
-    <div className="flex flex-col gap-4 font-sans text-[var(--reader-ink)]">
-      {controls.showThemeControl ? (
-        <section aria-label="Theme" className="flex flex-col gap-2">
-          <span className={SECTION_LABEL_CLASS}>Theme</span>
-          <ToggleGroup
-            type="single"
-            aria-label="Theme"
-            value={activePalette.id}
-            onValueChange={(value) => {
-              if (value) {
-                onChangeTheme(value as ReaderThemeId);
-              }
-            }}
-            className="grid w-full grid-cols-2 gap-1.5 bg-transparent p-0"
-          >
-            {READER_THEME_IDS.map((themeId) => {
-              const palette = READER_THEMES[themeId];
-              const isSelected = activePalette.id === themeId;
-              return (
-                <ToggleGroupItem
-                  key={themeId}
-                  value={themeId}
-                  className={cn(
-                    "flex h-auto w-full items-center justify-start gap-2 rounded-[10px] border p-2 text-left transition-colors focus-visible:outline-[var(--reader-accent)]",
-                    isSelected
-                      ? "border-[var(--reader-accent)] bg-[var(--reader-accent-soft)] ring-1 ring-inset ring-[var(--reader-accent-ring)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
-                      : "border-[var(--reader-border)] bg-transparent text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]",
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-[var(--reader-border)] font-display text-[0.875rem] font-medium"
-                    style={{
-                      backgroundColor: palette.canvas,
-                      color: palette.ink,
-                    }}
-                  >
-                    Aa
-                  </span>
-                  <span className="flex min-w-0 flex-col">
-                    <span
-                      className={cn(
-                        "truncate text-[0.75rem] font-medium leading-tight",
-                        isSelected ? "text-[var(--reader-accent)]" : "text-[var(--reader-ink)]",
-                      )}
-                    >
-                      {palette.label}
-                    </span>
-                    <span className="text-[0.6875rem] leading-tight tabular-nums text-[var(--reader-muted)]">
-                      {palette.contrast}
-                    </span>
-                  </span>
-                </ToggleGroupItem>
-              );
-            })}
-          </ToggleGroup>
-        </section>
-      ) : null}
+    <Tabs defaultValue={resolvedDefaultTab} className="gap-4 font-sans text-[var(--reader-ink)]">
+      <TabsList
+        aria-label="Display setting sections"
+        className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+      >
+        <TabsTrigger value="theme" className={TAB_TRIGGER_CLASS}>
+          Theme
+        </TabsTrigger>
+        {showTextTab ? (
+          <TabsTrigger value="text" className={TAB_TRIGGER_CLASS}>
+            Text
+          </TabsTrigger>
+        ) : null}
+        <TabsTrigger value="controls" className={TAB_TRIGGER_CLASS}>
+          Controls
+        </TabsTrigger>
+      </TabsList>
 
-      {controls.showLayoutToggle ? (
-        <section aria-label="Layout" className="flex flex-col gap-2">
-          <span className={SECTION_LABEL_CLASS}>Layout</span>
-          <ToggleGroup
-            type="single"
-            aria-label="Layout"
-            value={layout}
-            onValueChange={(value) => {
-              if (value) {
-                onChangePresentation({ layout: value as ReaderLayoutMode });
-              }
-            }}
-            className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
-          >
-            <ToggleGroupItem
-              value="paginated"
-              className={cn(
-                SEGMENT_BUTTON_CLASS,
-                "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
-                INACTIVE_SEGMENT_CLASS,
-              )}
-            >
-              <BookOpen className="size-3.5" strokeWidth={1.75} />
-              Paginated
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="scroll"
-              className={cn(
-                SEGMENT_BUTTON_CLASS,
-                "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
-                INACTIVE_SEGMENT_CLASS,
-              )}
-            >
-              <ScrollText className="size-3.5" strokeWidth={1.75} />
-              Scroll
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </section>
-      ) : null}
-
-      {showColumnControl ? (
-        <section aria-label="Columns" className="flex flex-col gap-2">
-          <span className={SECTION_LABEL_CLASS}>Columns</span>
-          <ToggleGroup
-            type="single"
-            aria-label="Columns"
-            value={String(columnCount)}
-            onValueChange={(value) => {
-              if (value === "1" || value === "2") {
-                onChangePresentation({ columnCount: Number(value) as ReaderColumnCount });
-              }
-            }}
-            className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
-          >
-            <ToggleGroupItem
-              value="1"
-              aria-label="One column"
-              className={cn(
-                SEGMENT_BUTTON_CLASS,
-                "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
-                INACTIVE_SEGMENT_CLASS,
-              )}
-            >
-              <RectangleVertical className="size-3.5" strokeWidth={1.75} />
-              One
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="2"
-              aria-label="Two columns"
-              className={cn(
-                SEGMENT_BUTTON_CLASS,
-                "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
-                INACTIVE_SEGMENT_CLASS,
-              )}
-            >
-              <Columns2 className="size-3.5" strokeWidth={1.75} />
-              Two
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <p className="m-0 text-[0.6875rem] leading-snug text-[var(--reader-muted)]">
-            Margins, measure, and line height adapt to {columnCount === 1 ? "single" : "two"}-column
-            view.
-          </p>
-        </section>
-      ) : null}
-
-      {controls.showFontControls ? (
-        <section aria-label="Typography" className="flex flex-col gap-3">
-          <span className={SECTION_LABEL_CLASS}>Typography</span>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[0.75rem] text-[var(--reader-muted)]">Font size</span>
-              <span className={VALUE_CLASS}>{fontSize}px</span>
-            </div>
-            <Slider
-              aria-label="Font size"
-              min={10}
-              max={40}
-              step={1}
-              value={[fontSize]}
-              onValueChange={([value]) => {
-                if (typeof value === "number" && Number.isFinite(value)) {
-                  onChangePresentation({ fontSize: value });
-                }
-              }}
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[0.75rem] text-[var(--reader-muted)]">Line height</span>
-              <span className={VALUE_CLASS}>{lineHeight.toFixed(1)}</span>
-            </div>
-            <Slider
-              aria-label="Line height"
-              min={1}
-              max={3}
-              step={0.1}
-              value={[lineHeight]}
-              onValueChange={([value]) => {
-                if (typeof value === "number" && Number.isFinite(value)) {
-                  onChangePresentation({ lineHeight: Math.round(value * 10) / 10 });
-                }
-              }}
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[0.75rem] text-[var(--reader-muted)]">Margins</span>
-              <span className={VALUE_CLASS}>{margins}px</span>
-            </div>
-            <Slider
-              aria-label="Margins"
-              min={layoutScale.margins.min}
-              max={layoutScale.margins.max}
-              step={layoutScale.margins.step}
-              value={[margins]}
-              onValueChange={([value]) => {
-                if (typeof value === "number" && Number.isFinite(value)) {
-                  onChangePresentation({ margins: value });
-                }
-              }}
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[0.75rem] text-[var(--reader-muted)]">Measure</span>
-              <span className={VALUE_CLASS}>{measureCh}ch</span>
-            </div>
-            <Slider
-              aria-label="Measure"
-              min={layoutScale.measureCh.min}
-              max={layoutScale.measureCh.max}
-              step={layoutScale.measureCh.step}
-              value={[measureCh]}
-              onValueChange={([value]) => {
-                if (typeof value === "number" && Number.isFinite(value)) {
-                  onChangePresentation({ measureCh: value });
-                }
-              }}
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[0.75rem] text-[var(--reader-muted)]">Letter spacing</span>
-              <span className={VALUE_CLASS}>{letterSpacing.toFixed(2)}em</span>
-            </div>
-            <Slider
-              aria-label="Letter spacing"
-              min={-0.05}
-              max={0.2}
-              step={0.01}
-              value={[letterSpacing]}
-              onValueChange={([value]) => {
-                if (typeof value === "number" && Number.isFinite(value)) {
-                  onChangePresentation({ letterSpacing: Math.round(value * 100) / 100 });
-                }
-              }}
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[0.75rem] text-[var(--reader-muted)]">Text align</span>
+      <TabsContent
+        value="theme"
+        forceMount
+        className="flex flex-col gap-4 data-[state=inactive]:hidden"
+      >
+        {controls.showThemeControl ? (
+          <section aria-label="Theme" className="flex flex-col gap-2">
+            <span className={SECTION_LABEL_CLASS}>Theme</span>
             <ToggleGroup
               type="single"
-              aria-label="Text align"
-              value={textAlign}
+              aria-label="Theme"
+              value={activePalette.id}
               onValueChange={(value) => {
-                if (value === "left" || value === "justify") {
-                  onChangePresentation({ textAlign: value });
+                if (value) {
+                  onChangeTheme(value as ReaderThemeId);
                 }
               }}
-              className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+              className="grid w-full grid-cols-2 gap-1.5 bg-transparent p-0"
             >
-              <ToggleGroupItem
-                value="left"
-                className={cn(
-                  SEGMENT_BUTTON_CLASS,
-                  "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
-                  INACTIVE_SEGMENT_CLASS,
-                )}
-              >
-                <AlignLeft className="size-3.5" strokeWidth={1.75} />
-                Left
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="justify"
-                className={cn(
-                  SEGMENT_BUTTON_CLASS,
-                  "data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]",
-                  INACTIVE_SEGMENT_CLASS,
-                )}
-              >
-                <AlignJustify className="size-3.5" strokeWidth={1.75} />
-                Justify
-              </ToggleGroupItem>
+              {READER_THEME_IDS.map((themeId) => {
+                const palette = READER_THEMES[themeId];
+                const isSelected = activePalette.id === themeId;
+                return (
+                  <ToggleGroupItem
+                    key={themeId}
+                    value={themeId}
+                    className={cn(
+                      "flex h-auto w-full items-center justify-start gap-2 rounded-[10px] border p-2 text-left transition-colors focus-visible:outline-[var(--reader-accent)]",
+                      isSelected
+                        ? "border-[var(--reader-accent)] bg-[var(--reader-accent-soft)] ring-1 ring-inset ring-[var(--reader-accent-ring)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)]"
+                        : "border-[var(--reader-border)] bg-transparent text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-[var(--reader-border)] font-display text-[0.875rem] font-medium"
+                      style={{
+                        backgroundColor: palette.canvas,
+                        color: palette.ink,
+                      }}
+                    >
+                      Aa
+                    </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span
+                        className={cn(
+                          "truncate text-[0.75rem] font-medium leading-tight",
+                          isSelected ? "text-[var(--reader-accent)]" : "text-[var(--reader-ink)]",
+                        )}
+                      >
+                        {palette.label}
+                      </span>
+                      <span className="text-[0.6875rem] leading-tight tabular-nums text-[var(--reader-muted)]">
+                        {palette.contrast}
+                      </span>
+                    </span>
+                  </ToggleGroupItem>
+                );
+              })}
             </ToggleGroup>
-          </div>
-        </section>
-      ) : null}
-
-      {controls.showZoomControls ? (
-        <section aria-label="PDF zoom" className="flex flex-col gap-2">
-          <span className={SECTION_LABEL_CLASS}>Zoom</span>
-          <Select
-            value={zoomValue}
-            onValueChange={(value) => {
-              if (value === "fit-width" || value === "fit-page") {
-                onChangeZoom({ mode: value });
-              } else {
-                const scale = Number(value);
-                if (Number.isFinite(scale)) {
-                  onChangeZoom({ mode: "custom", scale });
-                }
-              }
-            }}
-          >
-            <SelectTrigger
-              aria-label="Zoom"
-              className="h-9 w-full rounded-[10px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2.5 text-[0.8125rem] tabular-nums text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:border-[var(--reader-accent)]"
-            >
-              <SelectValue>
-                {ZOOM_OPTIONS.find((option) => option.value === zoomValue)?.label ?? zoomValue}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]">
-              {ZOOM_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </section>
-      ) : null}
-
-      {onChangeAutoLookup && (
-        <>
-          <Separator className="bg-[var(--reader-border)]" />
-          <section aria-label="Reading tools" className="flex flex-col gap-2.5">
-            <span className={SECTION_LABEL_CLASS}>Reading tools</span>
-            <div className="flex items-center justify-between gap-3">
-              <label
-                htmlFor="display-auto-lookup"
-                className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
-              >
-                Auto-lookup on select
-              </label>
-              <Switch
-                id="display-auto-lookup"
-                checked={autoLookup}
-                onCheckedChange={onChangeAutoLookup}
-              />
-            </div>
           </section>
-        </>
-      )}
+        ) : null}
 
-      {onChangeProgressMetric &&
-        availableProgressMetrics &&
-        availableProgressMetrics.length > 0 && (
+        {controls.showLayoutToggle || showColumnControl ? (
           <>
             <Separator className="bg-[var(--reader-border)]" />
-            <section aria-label="Progress display" className="flex flex-col gap-2">
-              <span className={SECTION_LABEL_CLASS}>Progress display</span>
-              <ToggleGroup
-                type="single"
-                aria-label="Progress display"
-                value={progressMetric}
+            <div className="flex flex-col gap-3">
+              {controls.showLayoutToggle ? (
+                <section aria-label="Layout" className="flex flex-col gap-2">
+                  <span className={SECTION_LABEL_CLASS}>Layout</span>
+                  <ToggleGroup
+                    type="single"
+                    aria-label="Layout"
+                    value={layout}
+                    onValueChange={(value) => {
+                      if (value) {
+                        onChangePresentation({ layout: value as ReaderLayoutMode });
+                      }
+                    }}
+                    className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+                  >
+                    <ToggleGroupItem
+                      value="paginated"
+                      className={cn(
+                        SEGMENT_BUTTON_CLASS,
+                        ACTIVE_TOGGLE_CLASS,
+                        INACTIVE_SEGMENT_CLASS,
+                      )}
+                    >
+                      <BookOpen className="size-3.5" strokeWidth={1.75} />
+                      Paginated
+                    </ToggleGroupItem>
+                    <ToggleGroupItem
+                      value="scroll"
+                      className={cn(
+                        SEGMENT_BUTTON_CLASS,
+                        ACTIVE_TOGGLE_CLASS,
+                        INACTIVE_SEGMENT_CLASS,
+                      )}
+                    >
+                      <ScrollText className="size-3.5" strokeWidth={1.75} />
+                      Scroll
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </section>
+              ) : null}
+
+              {showColumnControl ? (
+                <section aria-label="Columns" className="flex flex-col gap-2">
+                  <span className={SECTION_LABEL_CLASS}>Columns</span>
+                  <ToggleGroup
+                    type="single"
+                    aria-label="Columns"
+                    value={String(columnCount)}
+                    onValueChange={(value) => {
+                      if (value === "1" || value === "2") {
+                        onChangePresentation({ columnCount: Number(value) as ReaderColumnCount });
+                      }
+                    }}
+                    className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+                  >
+                    <ToggleGroupItem
+                      value="1"
+                      aria-label="One column"
+                      className={cn(
+                        SEGMENT_BUTTON_CLASS,
+                        ACTIVE_TOGGLE_CLASS,
+                        INACTIVE_SEGMENT_CLASS,
+                      )}
+                    >
+                      <RectangleVertical className="size-3.5" strokeWidth={1.75} />
+                      One
+                    </ToggleGroupItem>
+                    <ToggleGroupItem
+                      value="2"
+                      aria-label="Two columns"
+                      className={cn(
+                        SEGMENT_BUTTON_CLASS,
+                        ACTIVE_TOGGLE_CLASS,
+                        INACTIVE_SEGMENT_CLASS,
+                      )}
+                    >
+                      <Columns2 className="size-3.5" strokeWidth={1.75} />
+                      Two
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                  <p className="m-0 text-[0.6875rem] leading-snug text-[var(--reader-muted)]">
+                    Margins, measure, and line height adapt to{" "}
+                    {columnCount === 1 ? "single" : "two"}-column view.
+                  </p>
+                </section>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+
+        {controls.showZoomControls ? (
+          <>
+            <Separator className="bg-[var(--reader-border)]" />
+            <section aria-label="PDF zoom" className="flex flex-col gap-2">
+              <span className={SECTION_LABEL_CLASS}>Zoom</span>
+              <Select
+                value={zoomValue}
                 onValueChange={(value) => {
-                  if (value) {
-                    onChangeProgressMetric(value as ProgressDisplayMetric);
+                  if (value === "fit-width" || value === "fit-page") {
+                    onChangeZoom({ mode: value });
+                  } else {
+                    const scale = Number(value);
+                    if (Number.isFinite(scale)) {
+                      onChangeZoom({ mode: "custom", scale });
+                    }
                   }
                 }}
-                className="grid w-full grid-cols-2 gap-1.5 bg-transparent p-0"
               >
-                {availableProgressMetrics.map((metric) => (
-                  <ToggleGroupItem
-                    key={metric}
-                    value={metric}
-                    className="h-8 w-full rounded-[9px] bg-[var(--reader-surface)]/70 px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
-                  >
-                    {PROGRESS_METRIC_LABELS[metric]}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              {readingSpeed && (
-                <div className="mt-1 flex items-center justify-between gap-2 text-[0.6875rem] text-[var(--reader-muted)]">
-                  <span className="tabular-nums">{formatSpeedStatusSummary(readingSpeed)}</span>
-                  {onResetReadingSpeed && (
-                    <button
-                      type="button"
-                      onClick={onResetReadingSpeed}
-                      className="cursor-pointer rounded-[6px] px-1.5 py-0.5 font-sans text-[0.6875rem] font-medium text-[var(--reader-muted)] underline-offset-2 transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
-                    >
-                      Reset speed
-                    </button>
-                  )}
-                </div>
-              )}
+                <SelectTrigger
+                  aria-label="Zoom"
+                  className="h-9 w-full rounded-[10px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2.5 text-[0.8125rem] tabular-nums text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:border-[var(--reader-accent)]"
+                >
+                  <SelectValue>
+                    {ZOOM_OPTIONS.find((option) => option.value === zoomValue)?.label ?? zoomValue}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]">
+                  {ZOOM_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </section>
           </>
-        )}
+        ) : null}
+      </TabsContent>
 
-      <Separator className="bg-[var(--reader-border)]" />
+      {showTextTab ? (
+        <TabsContent
+          value="text"
+          forceMount
+          className="flex flex-col gap-4 data-[state=inactive]:hidden"
+        >
+          <section aria-label="Typography" className="flex flex-col gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[0.75rem] text-[var(--reader-muted)]">Font size</span>
+                <span className={VALUE_CLASS}>{fontSize}px</span>
+              </div>
+              <Slider
+                aria-label="Font size"
+                min={10}
+                max={40}
+                step={1}
+                value={[fontSize]}
+                onValueChange={([value]) => {
+                  if (typeof value === "number" && Number.isFinite(value)) {
+                    onChangePresentation({ fontSize: value });
+                  }
+                }}
+              />
+            </div>
 
-      <section aria-label="Reader Mode pins" className="flex flex-col gap-2.5">
-        <span className={SECTION_LABEL_CLASS}>Reader Mode pins</span>
-        <div className="flex items-center justify-between gap-3">
-          <label
-            htmlFor="pin-top-bar"
-            className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
-          >
-            Pin top bar
-          </label>
-          <Switch
-            id="pin-top-bar"
-            checked={pinPrefs.pinTopBar}
-            onCheckedChange={(checked) => onChangePinPref("pinTopBar", checked)}
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <label
-            htmlFor="pin-bottom-bar"
-            className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
-          >
-            Pin bottom bar
-          </label>
-          <Switch
-            id="pin-bottom-bar"
-            checked={pinPrefs.pinBottomBar}
-            onCheckedChange={(checked) => onChangePinPref("pinBottomBar", checked)}
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <label
-            htmlFor="pin-quick-actions"
-            className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
-          >
-            Pin quick actions
-          </label>
-          <Switch
-            id="pin-quick-actions"
-            checked={pinPrefs.pinQuickActions}
-            onCheckedChange={(checked) => onChangePinPref("pinQuickActions", checked)}
-          />
-        </div>
-      </section>
-    </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-[0.75rem] text-[var(--reader-muted)]">
+                    Line height
+                  </span>
+                  <span className={VALUE_CLASS}>{lineHeight.toFixed(1)}</span>
+                </div>
+                <Slider
+                  aria-label="Line height"
+                  min={1}
+                  max={3}
+                  step={0.1}
+                  value={[lineHeight]}
+                  onValueChange={([value]) => {
+                    if (typeof value === "number" && Number.isFinite(value)) {
+                      onChangePresentation({ lineHeight: Math.round(value * 10) / 10 });
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-[0.75rem] text-[var(--reader-muted)]">
+                    Letter spacing
+                  </span>
+                  <span className={VALUE_CLASS}>{letterSpacing.toFixed(2)}em</span>
+                </div>
+                <Slider
+                  aria-label="Letter spacing"
+                  min={-0.05}
+                  max={0.2}
+                  step={0.01}
+                  value={[letterSpacing]}
+                  onValueChange={([value]) => {
+                    if (typeof value === "number" && Number.isFinite(value)) {
+                      onChangePresentation({ letterSpacing: Math.round(value * 100) / 100 });
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-[0.75rem] text-[var(--reader-muted)]">
+                    Margins
+                  </span>
+                  <span className={VALUE_CLASS}>{margins}px</span>
+                </div>
+                <Slider
+                  aria-label="Margins"
+                  min={layoutScale.margins.min}
+                  max={layoutScale.margins.max}
+                  step={layoutScale.margins.step}
+                  value={[margins]}
+                  onValueChange={([value]) => {
+                    if (typeof value === "number" && Number.isFinite(value)) {
+                      onChangePresentation({ margins: value });
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-[0.75rem] text-[var(--reader-muted)]">
+                    Measure
+                  </span>
+                  <span className={VALUE_CLASS}>{measureCh}ch</span>
+                </div>
+                <Slider
+                  aria-label="Measure"
+                  min={layoutScale.measureCh.min}
+                  max={layoutScale.measureCh.max}
+                  step={layoutScale.measureCh.step}
+                  value={[measureCh]}
+                  onValueChange={([value]) => {
+                    if (typeof value === "number" && Number.isFinite(value)) {
+                      onChangePresentation({ measureCh: value });
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 pt-0.5">
+              <span className="text-[0.75rem] text-[var(--reader-muted)]">Text align</span>
+              <ToggleGroup
+                type="single"
+                aria-label="Text align"
+                value={textAlign}
+                onValueChange={(value) => {
+                  if (value === "left" || value === "justify") {
+                    onChangePresentation({ textAlign: value });
+                  }
+                }}
+                className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+              >
+                <ToggleGroupItem
+                  value="left"
+                  className={cn(SEGMENT_BUTTON_CLASS, ACTIVE_TOGGLE_CLASS, INACTIVE_SEGMENT_CLASS)}
+                >
+                  <AlignLeft className="size-3.5" strokeWidth={1.75} />
+                  Left
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="justify"
+                  className={cn(SEGMENT_BUTTON_CLASS, ACTIVE_TOGGLE_CLASS, INACTIVE_SEGMENT_CLASS)}
+                >
+                  <AlignJustify className="size-3.5" strokeWidth={1.75} />
+                  Justify
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+          </section>
+        </TabsContent>
+      ) : null}
+
+      <TabsContent
+        value="controls"
+        forceMount
+        className="flex flex-col gap-4 data-[state=inactive]:hidden"
+      >
+        {hasProgressControls && availableProgressMetrics && onChangeProgressMetric ? (
+          <section aria-label="Progress display" className="flex flex-col gap-2">
+            <span className={SECTION_LABEL_CLASS}>Progress display</span>
+            <ToggleGroup
+              type="single"
+              aria-label="Progress display"
+              value={progressMetric}
+              onValueChange={(value) => {
+                if (value) {
+                  onChangeProgressMetric(value as ProgressDisplayMetric);
+                }
+              }}
+              className="grid w-full grid-cols-2 gap-1.5 bg-transparent p-0"
+            >
+              {availableProgressMetrics.map((metric) => (
+                <ToggleGroupItem
+                  key={metric}
+                  value={metric}
+                  className="h-8 w-full rounded-[9px] bg-[var(--reader-surface)]/70 px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-[var(--reader-accent-ring)]"
+                >
+                  {PROGRESS_METRIC_LABELS[metric]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            {readingSpeed ? (
+              <div className="mt-1 flex items-center justify-between gap-2 text-[0.6875rem] text-[var(--reader-muted)]">
+                <span className="tabular-nums">{formatSpeedStatusSummary(readingSpeed)}</span>
+                {onResetReadingSpeed ? (
+                  <button
+                    type="button"
+                    onClick={onResetReadingSpeed}
+                    className="cursor-pointer rounded-[6px] px-1.5 py-0.5 font-sans text-[0.6875rem] font-medium text-[var(--reader-muted)] underline-offset-2 transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
+                  >
+                    Reset speed
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {onChangeAutoLookup ? (
+          <>
+            {hasProgressControls ? <Separator className="bg-[var(--reader-border)]" /> : null}
+            <section aria-label="Reading tools" className="flex flex-col gap-2.5">
+              <span className={SECTION_LABEL_CLASS}>Reading tools</span>
+              <div className="flex items-center justify-between gap-3">
+                <label
+                  htmlFor="display-auto-lookup"
+                  className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
+                >
+                  Auto-lookup on select
+                </label>
+                <Switch
+                  id="display-auto-lookup"
+                  checked={autoLookup}
+                  onCheckedChange={onChangeAutoLookup}
+                />
+              </div>
+            </section>
+          </>
+        ) : null}
+
+        {hasProgressControls || onChangeAutoLookup ? (
+          <Separator className="bg-[var(--reader-border)]" />
+        ) : null}
+
+        <section aria-label="Reader Mode pins" className="flex flex-col gap-2.5">
+          <span className={SECTION_LABEL_CLASS}>Reader Mode pins</span>
+          <div className="flex items-center justify-between gap-3">
+            <label
+              htmlFor="pin-top-bar"
+              className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
+            >
+              Pin top bar
+            </label>
+            <Switch
+              id="pin-top-bar"
+              checked={pinPrefs.pinTopBar}
+              onCheckedChange={(checked) => onChangePinPref("pinTopBar", checked)}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label
+              htmlFor="pin-bottom-bar"
+              className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
+            >
+              Pin bottom bar
+            </label>
+            <Switch
+              id="pin-bottom-bar"
+              checked={pinPrefs.pinBottomBar}
+              onCheckedChange={(checked) => onChangePinPref("pinBottomBar", checked)}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label
+              htmlFor="pin-quick-actions"
+              className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
+            >
+              Pin quick actions
+            </label>
+            <Switch
+              id="pin-quick-actions"
+              checked={pinPrefs.pinQuickActions}
+              onCheckedChange={(checked) => onChangePinPref("pinQuickActions", checked)}
+            />
+          </div>
+        </section>
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -617,7 +677,7 @@ export function ReaderDisplayPopover({
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="max-h-[min(80vh,640px)] w-80 overflow-y-auto border border-[var(--reader-border)] bg-[var(--reader-canvas)] p-4 text-[var(--reader-ink)] shadow-lg"
+        className="w-[336px] max-w-[calc(100vw-2rem)] border border-[var(--reader-border)] bg-[var(--reader-canvas)] p-4 text-[var(--reader-ink)] shadow-lg"
       >
         <ReaderDisplayPanelBody {...bodyProps} />
       </PopoverContent>
