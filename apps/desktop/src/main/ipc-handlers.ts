@@ -59,6 +59,7 @@ export interface DesktopIpcHandlers {
   listBooks: () => Promise<DesktopLibraryBook[]>;
   importBook: (request: { sourcePath?: string | undefined }) => Promise<DesktopLibraryBook | null>;
   importBookBytes: (request: {
+    bookId?: string | undefined;
     originalFilename: string;
     contentBase64: string;
     title?: string | undefined;
@@ -464,6 +465,7 @@ export function createDesktopMainHandlers(
     importBookBytes: async (request) => {
       const bytes = Buffer.from(request.contentBase64, "base64");
       return importBookFromBytes(libraryDir, {
+        ...(request.bookId !== undefined ? { bookId: request.bookId } : {}),
         originalFilename: request.originalFilename,
         bytes,
         ...(request.title !== undefined ? { title: request.title } : {}),

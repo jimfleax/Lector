@@ -330,6 +330,18 @@ describe("desktop contracts", () => {
         contentBase64: "SGVsbG8=",
       }).success,
     ).toBe(true);
+    expect(
+      DesktopImportBookBytesRequestSchema.safeParse({
+        ...valid,
+        bookId: VALID_UUID,
+      }).success,
+    ).toBe(true);
+    expect(
+      DesktopImportBookBytesRequestSchema.safeParse({
+        ...valid,
+        bookId: "not-a-uuid",
+      }).success,
+    ).toBe(false);
     // Reject traversal / null byte filenames
     expect(
       DesktopImportBookBytesRequestSchema.safeParse({

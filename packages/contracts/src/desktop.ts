@@ -232,6 +232,7 @@ const BASE64_REGEX = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{
 
 export const DesktopImportBookBytesRequestSchema = z
   .object({
+    bookId: PublicIdSchema.optional(),
     originalFilename: DesktopSafeFilenameSchema,
     contentBase64: z.string().min(1).max(100_000_000).regex(BASE64_REGEX, {
       message: "contentBase64 must be valid base64",
