@@ -15,12 +15,30 @@ import {
 } from "@lector/reader-core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  PUBLIC_SWR_SCOPE,
+  computeSwrSignature,
+  readSwrCache,
+  subscribeSwrInvalidation,
+  writeSwrCache,
+} from "../lib/swr-cache.js";
+import {
   CatalogApiError,
   type CatalogApiClient,
   type CatalogSearchParams,
   type CatalogSuggestionsParams,
   createCatalogApiClient,
 } from "./catalog-api.js";
+
+export const CATALOG_SUGGESTIONS_PREFIX = "catalog:suggestions:";
+
+interface CachedCatalogSuggestions {
+  readonly items: readonly CatalogBookDto[];
+  readonly sourcesStatus: readonly CatalogSourceStatus[];
+}
+
+export function buildCatalogSuggestionsKey(filter?: CatalogSuggestionsParams): string {
+  return `${CATALOG_SUGGESTIONS_PREFIX}${computeSwrSignature(filter ?? {})}`;
+}
 
 const FORMAT_PRIORITY: readonly BookFormat[] = ["epub", "pdf", "txt", "html"];
 
@@ -279,9 +297,20 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
   }
   const apiClient = options.apiClient ?? clientRef.current;
 
-  const [suggestions, setSuggestions] = useState<readonly CatalogBookDto[]>([]);
+  const initialCacheRef = useRef<CachedCatalogSuggestions | null | undefined>(undefined);
+  if (initialCacheRef.current === undefined) {
+    initialCacheRef.current =
+      readSwrCache<CachedCatalogSuggestions>(PUBLIC_SWR_SCOPE, buildCatalogSuggestionsKey())
+        ?.data ?? null;
+  }
+
+  const [suggestions, setSuggestions] = useState<readonly CatalogBookDto[]>(
+    () => initialCacheRef.current?.items ?? [],
+  );
   const [searchResults, setSearchResults] = useState<readonly CatalogBookDto[]>([]);
-  const [sourcesStatus, setSourcesStatus] = useState<readonly CatalogSourceStatus[]>([]);
+  const [sourcesStatus, setSourcesStatus] = useState<readonly CatalogSourceStatus[]>(
+    () => initialCacheRef.current?.sourcesStatus ?? [],
+  );
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [loadingSearch, setLoadingSearch] = useState(false);
   const [importingId, setImportingId] = useState<string | null>(null);
@@ -289,12 +318,23 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
 
   const loadSuggestions = useCallback(
     async (filter?: CatalogSuggestionsParams) => {
-      setLoadingSuggestions(true);
+      const cacheKey = buildCatalogSuggestionsKey(filter);
+      const cached = readSwrCache<CachedCatalogSuggestions>(PUBLIC_SWR_SCOPE, cacheKey)?.data;
+      if (cached) {
+        setSuggestions(cached.items);
+        setSourcesStatus(cached.sourcesStatus);
+      } else {
+        setLoadingSuggestions(true);
+      }
       setError(null);
       try {
         const res = await apiClient.getSuggestions(filter);
         setSuggestions(res.data.items);
         setSourcesStatus(res.data.sourcesStatus);
+        writeSwrCache<CachedCatalogSuggestions>(PUBLIC_SWR_SCOPE, cacheKey, {
+          items: res.data.items,
+          sourcesStatus: res.data.sourcesStatus,
+        });
       } catch (err) {
         setError(toSafeCatalogErrorMessage(err));
       } finally {
@@ -353,9 +393,13 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
   }, []);
 
   useEffect(() => {
-    if (options.autoLoadSuggestions) {
-      void loadSuggestions();
+    if (!options.autoLoadSuggestions) {
+      return;
     }
+    void loadSuggestions();
+    return subscribeSwrInvalidation(PUBLIC_SWR_SCOPE, CATALOG_SUGGESTIONS_PREFIX, () => {
+      void loadSuggestions();
+    });
   }, [options.autoLoadSuggestions, loadSuggestions]);
 
   return {

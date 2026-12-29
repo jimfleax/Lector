@@ -8,6 +8,7 @@ import {
 } from "@lector/contracts";
 import type { LocalAiCache, LocalAiCacheKeyInput } from "@lector/platform-web";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readSwrCache, subscribeSwrInvalidation, writeSwrCache } from "../lib/swr-cache.js";
 import {
   type AiApiClient,
   type AiStructuredError,
@@ -19,6 +20,16 @@ import {
   readAcceptedAiConsentVersion,
   writeAcceptedAiConsentVersion,
 } from "./auto-lookup.js";
+
+export const AI_CAPABILITIES_KEY = "ai:capabilities";
+
+function normalizeSwrScope(accountId?: string | null): string | null {
+  if (typeof accountId !== "string") {
+    return null;
+  }
+  const trimmed = accountId.trim();
+  return trimmed === "" ? null : trimmed;
+}
 
 export const DEFAULT_PROMPT_VERSION = "v1";
 export const DEFAULT_POLICY_VERSION = "v1";
@@ -66,6 +77,7 @@ export interface UseAiOptions {
   readonly localCache?: LocalAiCache;
   readonly autoLoadCapabilities?: boolean;
   readonly storage?: Storage | null;
+  readonly accountId?: string | null;
 }
 
 export interface RequestAiOptions {
@@ -135,9 +147,13 @@ export function toLocalAiCacheKeyInput(
   };
 }
 
-function buildInitialState(storage?: Storage | null): AiState {
+function buildInitialState(storage?: Storage | null, accountId?: string | null): AiState {
+  const scope = normalizeSwrScope(accountId);
+  const cachedCapabilities = scope
+    ? (readSwrCache<AiCapabilitiesData>(scope, AI_CAPABILITIES_KEY)?.data ?? null)
+    : null;
   return {
-    capabilities: null,
+    capabilities: cachedCapabilities,
     usage: null,
     result: null,
     streamingText: "",
@@ -220,7 +236,8 @@ export function createAiController(
   const apiClient = options.apiClient ?? createAiApiClient();
   const localCache = options.localCache;
   const storage = options.storage;
-  let state: AiState = buildInitialState(storage);
+  const scope = normalizeSwrScope(options.accountId);
+  let state: AiState = buildInitialState(storage, scope);
   let activeGeneration = 0;
   let activeAbortController: AbortController | null = null;
 
@@ -257,9 +274,22 @@ export function createAiController(
   }
 
   async function loadCapabilities(): Promise<AiCapabilitiesData | null> {
-    update({ loading: true, error: null });
+    const cached = scope
+      ? (readSwrCache<AiCapabilitiesData>(scope, AI_CAPABILITIES_KEY)?.data ?? null)
+      : null;
+    const hasCached = state.capabilities !== null || cached !== null;
+    if (cached !== null && state.capabilities === null) {
+      update({ capabilities: cached, error: null });
+    } else if (!hasCached) {
+      update({ loading: true, error: null });
+    } else {
+      update({ error: null });
+    }
     try {
       const capabilities = await apiClient.getCapabilities();
+      if (scope) {
+        writeSwrCache(scope, AI_CAPABILITIES_KEY, capabilities);
+      }
       update({ capabilities, loading: false });
       return capabilities;
     } catch (err) {
@@ -521,9 +551,10 @@ export function createAiController(
  * `autoLoadCapabilities` defaults to `false` (0 fetches on init).
  */
 export function useAi(options: UseAiOptions = {}): UseAiResult {
-  const { apiClient, localCache, autoLoadCapabilities = false, storage } = options;
+  const { apiClient, localCache, autoLoadCapabilities = false, storage, accountId } = options;
+  const scope = normalizeSwrScope(accountId);
   const controllerRef = useRef<AiController | null>(null);
-  const [state, setState] = useState<AiState>(() => buildInitialState(storage));
+  const [state, setState] = useState<AiState>(() => buildInitialState(storage, scope));
 
   if (controllerRef.current === null) {
     controllerRef.current = createAiController(
@@ -531,6 +562,7 @@ export function useAi(options: UseAiOptions = {}): UseAiResult {
         ...(apiClient !== undefined ? { apiClient } : {}),
         ...(localCache !== undefined ? { localCache } : {}),
         ...(storage !== undefined ? { storage } : {}),
+        ...(scope !== null ? { accountId: scope } : {}),
       },
       setState,
     );
@@ -541,7 +573,13 @@ export function useAi(options: UseAiOptions = {}): UseAiResult {
       return;
     }
     void controllerRef.current?.loadCapabilities();
-  }, [autoLoadCapabilities]);
+    if (!scope) {
+      return;
+    }
+    return subscribeSwrInvalidation(scope, AI_CAPABILITIES_KEY, () => {
+      void controllerRef.current?.loadCapabilities();
+    });
+  }, [autoLoadCapabilities, scope]);
 
   const requestWithConsent = useCallback(
     (draft: AiDraftRequest, reqOptions?: RequestAiOptions) =>

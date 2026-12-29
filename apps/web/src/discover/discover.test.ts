@@ -2,9 +2,19 @@ import type { CatalogBookDto, DiscoverySuggestion, InterestsData } from "@lector
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { clearAccountSwrCache, readSwrCache, subscribeSwrInvalidation } from "../lib/swr-cache.js";
 import { DiscoverView } from "./DiscoverView.js";
 import { InterestPicker } from "./InterestPicker.js";
-import { DiscoverApiError, createDiscoverApiClient, isSafeHttpsUrl } from "./discover-api.js";
+import {
+  DISCOVER_CACHE_PREFIX,
+  DISCOVER_INTERESTS_KEY,
+  DiscoverApiError,
+  buildDiscoverSuggestionsKey,
+  createDiscoverApiClient,
+  isSafeHttpsUrl,
+  readCachedDiscoverSuggestions,
+  readCachedInterests,
+} from "./discover-api.js";
 
 const REQ_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -264,5 +274,103 @@ describe("InterestPicker & DiscoverView", () => {
     expect(html).toContain("openlibrary_ia timed out");
     expect(html).toContain('href="https://www.gutenberg.org/ebooks/1342"');
     expect(html).not.toContain('id="suggestions-heading"');
+  });
+});
+
+describe("discover-api SWR caching", () => {
+  it("caches interests and suggestions per accountId and skips cache when absent", async () => {
+    const scopeA = "acct-discover-a";
+    const scopeB = "acct-discover-b";
+    clearAccountSwrCache(scopeA);
+    clearAccountSwrCache(scopeB);
+
+    const fetchFn = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes("/discover/suggestions")) {
+        return jsonResponse({
+          data: {
+            catalogVersion: "1.0.0",
+            selectedInterestIds: ["classic-fiction"],
+            suggestions: SUGGESTIONS,
+          },
+          meta: { requestId: REQ_ID },
+        });
+      }
+      return jsonResponse({
+        data: {
+          selectedInterestIds: ["classic-fiction"],
+          taxonomy: TAXONOMY,
+        },
+        meta: { requestId: REQ_ID },
+      });
+    });
+
+    const unscoped = createDiscoverApiClient({ baseUrl: "/api/v1", fetchFn });
+    await unscoped.getInterests();
+    await unscoped.getSuggestions(10);
+    expect(readCachedInterests(undefined)).toBeNull();
+    expect(readCachedInterests(null)).toBeNull();
+    expect(readCachedInterests(scopeA)).toBeNull();
+    expect(readCachedDiscoverSuggestions(scopeA, 10)).toBeNull();
+
+    const scopedA = createDiscoverApiClient({ baseUrl: "/api/v1", fetchFn, accountId: scopeA });
+    await scopedA.getInterests();
+    await scopedA.getSuggestions(10);
+
+    expect(readCachedInterests(scopeA)?.selectedInterestIds).toEqual(["classic-fiction"]);
+    expect(readCachedDiscoverSuggestions(scopeA, 10)?.suggestions).toHaveLength(1);
+    expect(readCachedInterests(scopeB)).toBeNull();
+    expect(readCachedDiscoverSuggestions(scopeB, 10)).toBeNull();
+
+    clearAccountSwrCache(scopeA);
+    clearAccountSwrCache(scopeB);
+  });
+
+  it("invalidates discover: cache prefix on PUT /interests and updates cached interests", async () => {
+    const scope = "acct-discover-invalidate";
+    clearAccountSwrCache(scope);
+
+    const fetchFn = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        return jsonResponse({
+          data: {
+            selectedInterestIds: ["philosophy"],
+            taxonomy: TAXONOMY,
+          },
+          meta: { requestId: REQ_ID },
+        });
+      }
+      return jsonResponse({
+        data: {
+          catalogVersion: "1.0.0",
+          selectedInterestIds: ["classic-fiction"],
+          suggestions: SUGGESTIONS,
+        },
+        meta: { requestId: REQ_ID },
+      });
+    });
+
+    const invalidated = vi.fn();
+    const unsub = subscribeSwrInvalidation(scope, DISCOVER_CACHE_PREFIX, invalidated);
+
+    const client = createDiscoverApiClient({
+      baseUrl: "/api/v1",
+      fetchFn,
+      accountId: scope,
+      getCookie: (name) => (name === "__Host-lector_csrf" ? "csrf-123" : undefined),
+    });
+
+    await client.getSuggestions(5);
+    expect(readSwrCache(scope, buildDiscoverSuggestionsKey(5))).not.toBeNull();
+
+    await client.updateInterests(["philosophy"]);
+
+    expect(invalidated).toHaveBeenCalledTimes(1);
+    expect(readSwrCache(scope, buildDiscoverSuggestionsKey(5))).toBeNull();
+    expect(
+      readSwrCache<InterestsData>(scope, DISCOVER_INTERESTS_KEY)?.data.selectedInterestIds,
+    ).toEqual(["philosophy"]);
+
+    unsub();
+    clearAccountSwrCache(scope);
   });
 });

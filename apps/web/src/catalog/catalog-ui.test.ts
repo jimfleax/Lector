@@ -8,11 +8,14 @@ import { ImportValidationError } from "@lector/reader-core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { PUBLIC_SWR_SCOPE, invalidateSwrCache, writeSwrCache } from "../lib/swr-cache.js";
 import { CatalogBookCard } from "./CatalogBookCard.js";
 import { CatalogSearchPanel } from "./CatalogSearchPanel.js";
 import { CatalogSuggestions } from "./CatalogSuggestions.js";
 import { CatalogApiError, createCatalogApiClient } from "./catalog-api.js";
 import {
+  CATALOG_SUGGESTIONS_PREFIX,
+  buildCatalogSuggestionsKey,
   formatCatalogSourcesStatus,
   reconcileCatalogBooksWithLibrary,
   runCatalogImportPipeline,
@@ -664,5 +667,47 @@ describe("reconcileCatalogBooksWithLibrary", () => {
       libraryComplete: true,
     });
     expect(reconciled).toBe(items);
+  });
+});
+
+describe("useCatalog SWR caching", () => {
+  it("builds canonical cache keys for catalog suggestions", () => {
+    expect(buildCatalogSuggestionsKey({ limit: 10, sort: "popular" })).toBe(
+      buildCatalogSuggestionsKey({ sort: "popular", limit: 10 }),
+    );
+    expect(buildCatalogSuggestionsKey()).toBe(`${CATALOG_SUGGESTIONS_PREFIX}{}`);
+  });
+
+  it("seeds initial suggestions and sourcesStatus from PUBLIC_SWR_SCOPE cache", () => {
+    invalidateSwrCache(PUBLIC_SWR_SCOPE, CATALOG_SUGGESTIONS_PREFIX, { broadcast: false });
+
+    const cachedBook = makeCatalogBook({ title: "Cached Suggestion" });
+    const cachedStatuses: CatalogSourceStatus[] = [
+      { source: "gutenberg", status: "ok", itemCount: 1 },
+    ];
+    writeSwrCache(PUBLIC_SWR_SCOPE, buildCatalogSuggestionsKey(), {
+      items: [cachedBook],
+      sourcesStatus: cachedStatuses,
+    });
+
+    const fetchFn = vi.fn();
+    const apiClient = createCatalogApiClient({ fetchFn });
+    let capturedState: ReturnType<typeof useCatalog> | undefined;
+
+    renderToStaticMarkup(
+      createElement(CatalogProbe, {
+        apiClient,
+        onState: (state) => {
+          capturedState = state;
+        },
+      }),
+    );
+
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(capturedState?.suggestions).toEqual([cachedBook]);
+    expect(capturedState?.sourcesStatus).toEqual(cachedStatuses);
+    expect(capturedState?.loadingSuggestions).toBe(false);
+
+    invalidateSwrCache(PUBLIC_SWR_SCOPE, CATALOG_SUGGESTIONS_PREFIX, { broadcast: false });
   });
 });

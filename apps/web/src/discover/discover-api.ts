@@ -6,6 +6,45 @@ import {
   UpdateInterestsRequestSchema,
 } from "@lector/contracts";
 import { ApiError, createHttpTransport, extractErrorEnvelope } from "../lib/http.js";
+import { invalidateSwrCache, readSwrCache, writeSwrCache } from "../lib/swr-cache.js";
+
+export const DISCOVER_CACHE_PREFIX = "discover:";
+export const DISCOVER_INTERESTS_KEY = "discover:interests";
+
+export function buildDiscoverSuggestionsKey(limit?: number): string {
+  return limit !== undefined
+    ? `discover:suggestions:${encodeURIComponent(String(limit))}`
+    : "discover:suggestions:default";
+}
+
+function normalizeSwrScope(accountId?: string | null): string | null {
+  if (typeof accountId !== "string") {
+    return null;
+  }
+  const trimmed = accountId.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+export function readCachedInterests(accountId?: string | null): InterestsData | null {
+  const scope = normalizeSwrScope(accountId);
+  if (!scope) {
+    return null;
+  }
+  return readSwrCache<InterestsData>(scope, DISCOVER_INTERESTS_KEY)?.data ?? null;
+}
+
+export function readCachedDiscoverSuggestions(
+  accountId?: string | null,
+  limit?: number,
+): DiscoverySuggestionsData | null {
+  const scope = normalizeSwrScope(accountId);
+  if (!scope) {
+    return null;
+  }
+  return (
+    readSwrCache<DiscoverySuggestionsData>(scope, buildDiscoverSuggestionsKey(limit))?.data ?? null
+  );
+}
 
 export class DiscoverApiError extends ApiError {
   constructor(status: number, code: string, message: string, requestId?: string) {
@@ -26,6 +65,7 @@ export interface CreateDiscoverApiClientOptions {
   readonly getCookie?: (name: string) => string | undefined;
   readonly getCsrfToken?: () => string | undefined;
   readonly onUnauthorized?: (error: Error) => void;
+  readonly accountId?: string | null;
 }
 
 export function isSafeHttpsUrl(url?: string): url is string {
@@ -43,6 +83,7 @@ export function isSafeHttpsUrl(url?: string): url is string {
 export function createDiscoverApiClient(
   options: CreateDiscoverApiClientOptions = {},
 ): DiscoverApiClient {
+  const scope = normalizeSwrScope(options.accountId);
   const transport = createHttpTransport({
     baseUrl: options.baseUrl ?? "/api/v1",
     ...(options.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
@@ -62,7 +103,11 @@ export function createDiscoverApiClient(
   return {
     async getInterests(): Promise<InterestsData> {
       const body = await transport.requestJson("/interests", { method: "GET" });
-      return InterestsEnvelopeSchema.parse(body).data;
+      const data = InterestsEnvelopeSchema.parse(body).data;
+      if (scope) {
+        writeSwrCache(scope, DISCOVER_INTERESTS_KEY, data);
+      }
+      return data;
     },
 
     async updateInterests(interests: readonly string[]): Promise<InterestsData> {
@@ -71,13 +116,22 @@ export function createDiscoverApiClient(
         method: "PUT",
         body: validated,
       });
-      return InterestsEnvelopeSchema.parse(body).data;
+      const data = InterestsEnvelopeSchema.parse(body).data;
+      if (scope) {
+        invalidateSwrCache(scope, DISCOVER_CACHE_PREFIX);
+        writeSwrCache(scope, DISCOVER_INTERESTS_KEY, data);
+      }
+      return data;
     },
 
     async getSuggestions(limit?: number): Promise<DiscoverySuggestionsData> {
       const query = limit !== undefined ? `?limit=${encodeURIComponent(String(limit))}` : "";
       const body = await transport.requestJson(`/discover/suggestions${query}`, { method: "GET" });
-      return DiscoverySuggestionsEnvelopeSchema.parse(body).data;
+      const data = DiscoverySuggestionsEnvelopeSchema.parse(body).data;
+      if (scope) {
+        writeSwrCache(scope, buildDiscoverSuggestionsKey(limit), data);
+      }
+      return data;
     },
   };
 }

@@ -12,11 +12,12 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { clearAccountSwrCache, readSwrCache, writeSwrCache } from "../lib/swr-cache.js";
 import { AiConsentDialog, AiConsentDialogBody } from "./AiConsentDialog.js";
 import { AiResultPanel } from "./AiResultPanel.js";
 import { AiUnavailableBanner } from "./AiUnavailableBanner.js";
 import { AiApiError, createAiApiClient, parseRetryAfterSeconds } from "./api.js";
-import { createAiController, useAi } from "./useAi.js";
+import { AI_CAPABILITIES_KEY, createAiController, useAi } from "./useAi.js";
 
 const REQ_ID = "11111111-1111-4111-8111-111111111111";
 const ISO_NOW = "2026-12-27T12:00:00.000Z";
@@ -544,5 +545,80 @@ describe("AI UI components", () => {
       const content = readFileSync(join(dir, file), "utf8");
       expect(content.toLowerCase()).not.toContain("openrouter");
     }
+  });
+});
+
+describe("useAi SWR capabilities caching", () => {
+  it("seeds capabilities from account-scoped SWR cache, skips loading flash, and revalidates live", async () => {
+    const scope = "acct-ai-swr";
+    clearAccountSwrCache(scope);
+
+    const cachedCaps = makeCapabilities({ policyVersion: "cached-v1" });
+    const freshCaps = makeCapabilities({ policyVersion: "fresh-v2" });
+    writeSwrCache(scope, AI_CAPABILITIES_KEY, cachedCaps);
+
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: freshCaps, meta: { requestId: REQ_ID } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const client = createAiApiClient({ baseUrl: "/api/v1", fetchFn });
+    const loadingStates: boolean[] = [];
+
+    const controller = createAiController({ apiClient: client, accountId: scope }, (state) => {
+      loadingStates.push(state.loading);
+    });
+
+    expect(controller.capabilities).toEqual(cachedCaps);
+    expect(controller.loading).toBe(false);
+
+    const result = await controller.loadCapabilities();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(loadingStates).not.toContain(true);
+    expect(result).toEqual(freshCaps);
+    expect(controller.capabilities).toEqual(freshCaps);
+    expect(readSwrCache<AiCapabilitiesData>(scope, AI_CAPABILITIES_KEY)?.data).toEqual(freshCaps);
+
+    clearAccountSwrCache(scope);
+  });
+
+  it("skips persistent SWR cache when accountId is absent and keeps usage strictly live", async () => {
+    const scope = "acct-ai-no-leak";
+    clearAccountSwrCache(scope);
+
+    const caps = makeCapabilities({ policyVersion: "unscoped-v1" });
+    const usage = makeUsage();
+
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: caps, meta: { requestId: REQ_ID } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: usage, meta: { requestId: REQ_ID } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const unscoped = createAiController({
+      apiClient: createAiApiClient({ baseUrl: "/api/v1", fetchFn }),
+    });
+    await unscoped.loadCapabilities();
+    expect(readSwrCache(scope, AI_CAPABILITIES_KEY)).toBeNull();
+
+    const scoped = createAiController({
+      apiClient: createAiApiClient({ baseUrl: "/api/v1", fetchFn }),
+      accountId: scope,
+    });
+    await scoped.loadUsage();
+    expect(scoped.usage).toEqual(usage);
+    expect(readSwrCache(scope, "ai:usage")).toBeNull();
+
+    clearAccountSwrCache(scope);
   });
 });
