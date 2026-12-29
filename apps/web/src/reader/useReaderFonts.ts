@@ -127,6 +127,8 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
     return meta;
   }, []);
 
+  const registeredFontsRef = useRef<Map<string, Promise<string | null>>>(new Map());
+
   // Load persisted font + cached binaries + catalog on mount.
   useEffect(() => {
     let active = true;
@@ -147,10 +149,40 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
         const key = buildFontBinaryKey(persisted.id, weight, style, subset);
         const blob = await getCachedFontBlob(key);
         if (active && blob) {
-          const loadedFamily = await registerFontFaceInDocument(persisted.family, blob, document, {
-            weight: String(weight),
-            style,
-          });
+          const faceKey = `${persisted.family.toLowerCase()}|${weight}|${style}`;
+          const normalizedFamily = persisted.family.replace(/^["']|["']$/g, "").toLowerCase();
+          const targetWeight = String(weight);
+          let alreadyLoaded = false;
+          if (typeof document !== "undefined" && document.fonts) {
+            for (const face of document.fonts) {
+              const faceFamily = face.family.replace(/^["']|["']$/g, "").toLowerCase();
+              if (
+                face.status === "loaded" &&
+                faceFamily === normalizedFamily &&
+                face.weight === targetWeight &&
+                face.style === style
+              ) {
+                alreadyLoaded = true;
+                break;
+              }
+            }
+          }
+          let loadPromise = registeredFontsRef.current.get(faceKey);
+          if (!loadPromise) {
+            loadPromise = alreadyLoaded
+              ? Promise.resolve(persisted.family)
+              : registerFontFaceInDocument(persisted.family, blob, document, {
+                  weight: targetWeight,
+                  style,
+                }).then((family) => {
+                  if (!family) {
+                    registeredFontsRef.current.delete(faceKey);
+                  }
+                  return family;
+                });
+            registeredFontsRef.current.set(faceKey, loadPromise);
+          }
+          const loadedFamily = await loadPromise;
           if (active && loadedFamily) {
             setSelectedFont(persisted);
             setPreviewFont(toCatalogEntry(persisted));
