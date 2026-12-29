@@ -212,10 +212,54 @@ describe("createDriveApiClient", () => {
     const fetchSpy = vi.fn<typeof fetch>();
     const client = createDriveApiClient({ baseUrl: "/api/v1", fetchFn: fetchSpy });
 
-    await expect(client.downloadByTicket("https://evil.example/file")).rejects.toThrow(
-      DriveApiError,
-    );
+    for (const invalid of [
+      "",
+      "   ",
+      "https://evil.example/file",
+      "//evil.example/file",
+      "/api/v1/integrations/google-drive/downloads\\tkt",
+      "/api/v1/other/path",
+    ]) {
+      await expect(client.downloadByTicket(invalid)).rejects.toMatchObject({
+        name: "DriveApiError",
+        status: 400,
+        code: "VALIDATION_ERROR",
+      });
+    }
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps relative ticket downloadPath unchanged when baseUrl is relative", async () => {
+    const fetchSpy = vi.fn<typeof fetch>(async () => bytesResponse([new Uint8Array([1, 2, 3])]));
+    const client = createDriveApiClient({ baseUrl: "/api/v1", fetchFn: fetchSpy });
+
+    await client.downloadByTicket("/api/v1/integrations/google-drive/downloads/tkt-rel");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe("/api/v1/integrations/google-drive/downloads/tkt-rel");
+  });
+
+  it("resolves ticket downloadPath against absolute http and https API origins", async () => {
+    const httpFetch = vi.fn<typeof fetch>(async () => bytesResponse([new Uint8Array([1])]));
+    const httpClient = createDriveApiClient({
+      baseUrl: "http://localhost:3001/api/v1",
+      fetchFn: httpFetch,
+    });
+    await httpClient.downloadByTicket("/api/v1/integrations/google-drive/downloads/tkt-http");
+    expect(httpFetch).toHaveBeenCalledTimes(1);
+    expect(httpFetch.mock.calls[0]?.[0]).toBe(
+      "http://localhost:3001/api/v1/integrations/google-drive/downloads/tkt-http",
+    );
+
+    const httpsFetch = vi.fn<typeof fetch>(async () => bytesResponse([new Uint8Array([2])]));
+    const httpsClient = createDriveApiClient({
+      baseUrl: "https://api.lector.example/api/v1",
+      fetchFn: httpsFetch,
+    });
+    await httpsClient.downloadByTicket("/api/v1/integrations/google-drive/downloads/tkt-https");
+    expect(httpsFetch).toHaveBeenCalledTimes(1);
+    expect(httpsFetch.mock.calls[0]?.[0]).toBe(
+      "https://api.lector.example/api/v1/integrations/google-drive/downloads/tkt-https",
+    );
   });
 
   it("maps API errors to safe user-facing messages", () => {

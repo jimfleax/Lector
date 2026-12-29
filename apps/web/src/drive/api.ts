@@ -146,6 +146,9 @@ function resolveDownloadUrl(baseUrl: string, ticketOrPath: string): string {
         "Download path must start with backend Drive downloads route",
       );
     }
+    if (/^https?:\/\//i.test(baseUrl)) {
+      return `${new URL(baseUrl).origin}${trimmed}`;
+    }
     return trimmed;
   }
   return `${baseUrl}/integrations/google-drive/downloads/${encodeURIComponent(trimmed)}`;
