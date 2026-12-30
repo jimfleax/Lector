@@ -62,12 +62,20 @@ export interface WakeLockManagerSnapshot {
   readonly batteryCharging: boolean | null;
 }
 
+export interface WakeLockSubscribeOptions {
+  /** Trigger `observeBattery()` on subscribe. Defaults to `false`. */
+  readonly observeBattery?: boolean;
+}
+
 export interface WakeLockManager {
   acquire(options?: WakeLockLeaseOptions): WakeLockLease;
   observeBattery(): void;
   retry(): Promise<void>;
   getSnapshot(): WakeLockManagerSnapshot;
-  subscribe(listener: (snapshot: WakeLockManagerSnapshot) => void): () => void;
+  subscribe(
+    listener: (snapshot: WakeLockManagerSnapshot) => void,
+    options?: WakeLockSubscribeOptions,
+  ): () => void;
   dispose(): void;
 }
 
@@ -480,9 +488,16 @@ export function createWakeLockManager(env?: ScreenAwakeEnvironment): WakeLockMan
           syncBatteryState(manager, false);
         })
         .catch(() => {
+          // Allow a subsequent explicit observeBattery()/acquire() call to retry.
+          if (!disposed) {
+            batteryObservationStarted = false;
+          }
           // Leave batterySupported false and keep wake lock working normally.
         });
     } catch {
+      if (!disposed) {
+        batteryObservationStarted = false;
+      }
       // Leave batterySupported false and keep wake lock working normally.
     }
   }
@@ -543,12 +558,17 @@ export function createWakeLockManager(env?: ScreenAwakeEnvironment): WakeLockMan
     return currentSnapshot;
   }
 
-  function subscribe(listener: (snapshot: WakeLockManagerSnapshot) => void): () => void {
+  function subscribe(
+    listener: (snapshot: WakeLockManagerSnapshot) => void,
+    options?: WakeLockSubscribeOptions,
+  ): () => void {
     if (disposed) {
       return () => {};
     }
     listeners.add(listener);
-    observeBattery();
+    if (options?.observeBattery) {
+      observeBattery();
+    }
     return () => {
       listeners.delete(listener);
     };
@@ -574,9 +594,12 @@ export function createWakeLockManager(env?: ScreenAwakeEnvironment): WakeLockMan
     releaseActiveSentinel();
     leases.clear();
     listeners.clear();
+    if (sharedWakeLockManager === manager) {
+      sharedWakeLockManager = null;
+    }
   }
 
-  return {
+  const manager: WakeLockManager = {
     acquire,
     observeBattery,
     retry,
@@ -584,6 +607,7 @@ export function createWakeLockManager(env?: ScreenAwakeEnvironment): WakeLockMan
     subscribe,
     dispose,
   };
+  return manager;
 }
 
 let sharedWakeLockManager: WakeLockManager | null = null;

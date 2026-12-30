@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createMemoryStorage, createThrowingStorage } from "../test/memory-storage.js";
 import {
   DEFAULT_LOADER_LOW_BATTERY_THRESHOLD,
   DEFAULT_SCREEN_AWAKE_LOADER_PREFS,
@@ -15,6 +16,7 @@ import {
   type WakeLockManagerSnapshot,
   type WakeLockSentinelLike,
   createWakeLockManager,
+  getSharedWakeLockManager,
   isWakeLockSupported,
 } from "./wake-lock-manager.js";
 
@@ -32,45 +34,6 @@ async function flushMicrotasks(turns = 6): Promise<void> {
   for (let i = 0; i < turns; i += 1) {
     await Promise.resolve();
   }
-}
-
-function createMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, value);
-    },
-  };
-}
-
-function createThrowingStorage(): Storage {
-  return {
-    length: 0,
-    clear: () => {
-      throw new Error("storage unavailable");
-    },
-    getItem: () => {
-      throw new Error("storage unavailable");
-    },
-    key: () => {
-      throw new Error("storage unavailable");
-    },
-    removeItem: () => {
-      throw new Error("storage unavailable");
-    },
-    setItem: () => {
-      throw new Error("QuotaExceededError");
-    },
-  };
 }
 
 class MockWakeLockSentinel implements WakeLockSentinelLike {
@@ -779,7 +742,7 @@ describe("wake-lock-manager", () => {
     manager2.dispose();
   });
 
-  it("deduplicates identical snapshot emissions and triggers observeBattery on subscribe", async () => {
+  it("deduplicates identical snapshot emissions and only triggers observeBattery on subscribe when opted in", async () => {
     const wakeLock = new MockWakeLock();
     const doc = new MockDocument();
     const battery = new MockBatteryManager(0.5, false);
@@ -787,7 +750,13 @@ describe("wake-lock-manager", () => {
     const manager = createWakeLockManager({ wakeLock, document: doc, getBattery });
 
     const snapshots: WakeLockManagerSnapshot[] = [];
-    const unsubscribe = manager.subscribe((snapshot) => snapshots.push(snapshot));
+    const passiveUnsub = manager.subscribe((snapshot) => snapshots.push(snapshot));
+    await flushMicrotasks();
+    expect(getBattery).toHaveBeenCalledTimes(0);
+
+    const optInUnsub = manager.subscribe((snapshot) => snapshots.push(snapshot), {
+      observeBattery: true,
+    });
     await flushMicrotasks();
 
     expect(getBattery).toHaveBeenCalledTimes(1);
@@ -799,8 +768,53 @@ describe("wake-lock-manager", () => {
     await flushMicrotasks();
     expect(snapshots.length).toBe(afterBatteryCount);
 
-    unsubscribe();
+    passiveUnsub();
+    optInUnsub();
     manager.dispose();
+  });
+
+  it("allows retrying observeBattery after a transient rejection or synchronous throw", async () => {
+    const wakeLock = new MockWakeLock();
+    const battery = new MockBatteryManager(0.7, false);
+    const getBattery = vi
+      .fn<() => Promise<BatteryManagerLike>>()
+      .mockRejectedValueOnce(new Error("transient reject"))
+      .mockImplementationOnce(() => {
+        throw new Error("transient sync throw");
+      })
+      .mockResolvedValueOnce(battery);
+
+    const manager = createWakeLockManager({ wakeLock, document: new MockDocument(), getBattery });
+
+    manager.observeBattery();
+    await flushMicrotasks();
+    expect(getBattery).toHaveBeenCalledTimes(1);
+    expect(manager.getSnapshot().batterySupported).toBe(false);
+
+    manager.observeBattery();
+    await flushMicrotasks();
+    expect(getBattery).toHaveBeenCalledTimes(2);
+    expect(manager.getSnapshot().batterySupported).toBe(false);
+
+    manager.observeBattery();
+    await flushMicrotasks();
+    expect(getBattery).toHaveBeenCalledTimes(3);
+    expect(manager.getSnapshot()).toMatchObject({
+      batterySupported: true,
+      batteryLevel: 0.7,
+      batteryCharging: false,
+    });
+
+    manager.dispose();
+  });
+
+  it("resets the shared singleton reference when dispose() is called", () => {
+    const first = getSharedWakeLockManager();
+    expect(getSharedWakeLockManager()).toBe(first);
+    first.dispose();
+    const second = getSharedWakeLockManager();
+    expect(second).not.toBe(first);
+    second.dispose();
   });
 
   it("dispose() cleans up listeners, releases active sentinel, and guards pending getBattery", async () => {

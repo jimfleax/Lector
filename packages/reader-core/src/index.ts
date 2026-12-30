@@ -4,6 +4,7 @@
  * untrusted import validation.
  */
 export * from "./anchor-reattach.js";
+export * from "./bounds.js";
 export * from "./contracts.js";
 export * from "./cover-extractor.js";
 export * from "./highlight-marks.js";

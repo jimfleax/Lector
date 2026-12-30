@@ -489,7 +489,7 @@ export interface ReadingSpeedEstimator {
   toSnapshot(nowIso?: string): ReadingSpeedSnapshot;
 }
 
-function isValidWpm(value: unknown): value is number {
+export function isValidWpm(value: unknown): value is number {
   return (
     typeof value === "number" &&
     Number.isFinite(value) &&

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, buildQueryString, createHttpTransport } from "./http.js";
+import { ApiError, buildQueryString, createHttpTransport, isAbortError } from "./http.js";
 
 describe("createHttpTransport", () => {
   it("normalizes baseUrl, sends credentials, injects CSRF on mutating calls, and parses JSON", async () => {
@@ -74,5 +74,45 @@ describe("createHttpTransport", () => {
       "?q=dune&limit=10",
     );
     expect(buildQueryString({ a: undefined, b: "" })).toBe("");
+  });
+
+  it("throws ApiError on malformed non-empty 2xx JSON and returns null for 204 or empty body", async () => {
+    const malformedTransport = createHttpTransport({
+      baseUrl: "/api/v1",
+      fetchFn: async () =>
+        new Response("{not-json", {
+          status: 200,
+          headers: { "Content-Type": "application/json", "x-request-id": "req-42" },
+        }),
+    });
+
+    await expect(malformedTransport.requestJson("/broken")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 200,
+      code: "INVALID_JSON_RESPONSE",
+      requestId: "req-42",
+    });
+
+    const noContentTransport = createHttpTransport({
+      baseUrl: "/api/v1",
+      fetchFn: async () => new Response(null, { status: 204 }),
+    });
+    expect(await noContentTransport.requestJson("/empty")).toBeNull();
+
+    const emptyOkTransport = createHttpTransport({
+      baseUrl: "/api/v1",
+      fetchFn: async () => new Response("   ", { status: 200 }),
+    });
+    expect(await emptyOkTransport.requestJson("/blank")).toBeNull();
+  });
+
+  it("identifies AbortError instances reliably", () => {
+    const domAbort = new DOMException("aborted", "AbortError");
+    const customAbort = Object.assign(new Error("aborted"), { name: "AbortError" });
+    expect(isAbortError(domAbort)).toBe(true);
+    expect(isAbortError(customAbort)).toBe(true);
+    expect(isAbortError(new Error("other"))).toBe(false);
+    expect(isAbortError(null)).toBe(false);
+    expect(isAbortError({ name: "TypeError" })).toBe(false);
   });
 });
