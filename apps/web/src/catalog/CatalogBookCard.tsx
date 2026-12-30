@@ -94,13 +94,15 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
       data-catalog-id={book.catalogId}
       onContextMenu={handleContextMenu}
       className={cn(
-        "group flex h-full flex-col gap-4 rounded-[14px] bg-[var(--surface-soft)] px-4 py-4",
+        "group flex h-full flex-col gap-3 rounded-[14px] bg-[var(--surface-soft)] px-3 py-3",
         "transition-colors duration-150 hover:bg-[var(--surface-hover)]",
-        "sm:flex-row sm:items-start sm:justify-between sm:gap-5",
+        "sm:flex-row sm:items-start sm:justify-between sm:gap-5 sm:px-4 sm:py-4",
       )}
     >
-      <div className="flex min-w-0 flex-1 items-start gap-4">
-        <BookPoster title={book.title} coverUrl={resolveCatalogCoverUrl(book)} size="md" />
+      <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
+        <div className="shrink-0 [&>.lector-book-poster]:h-[45px] [&>.lector-book-poster]:w-[32px] sm:[&>.lector-book-poster]:h-[56px] sm:[&>.lector-book-poster]:w-[40px]">
+          <BookPoster title={book.title} coverUrl={resolveCatalogCoverUrl(book)} size="md" />
+        </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h3
@@ -171,9 +173,9 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
         </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:flex-col sm:items-end">
+      <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 sm:w-auto sm:flex-col sm:items-end sm:gap-2.5">
         {book.assets.length > 1 ? (
-          <div className="flex items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
+          <div className="flex items-center gap-1.5 font-sans text-[0.75rem] text-[var(--muted-foreground)] sm:gap-2">
             <span>Format</span>
             <Select
               value={selectedFormat ?? activeAsset?.format ?? ""}
@@ -182,7 +184,7 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
             >
               <SelectTrigger
                 aria-label="Format"
-                className="h-8 w-auto min-w-[5.5rem] rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums pointer-coarse:min-h-10"
+                className="touch-hit h-8 w-auto min-w-[4.75rem] rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-2 text-[0.8125rem] tabular-nums sm:min-w-[5.5rem] sm:px-2.5"
               >
                 <SelectValue />
               </SelectTrigger>

@@ -89,7 +89,7 @@ export function DiscoverView(props: DiscoverViewProps) {
   return (
     <section
       aria-labelledby="discover-heading"
-      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-5 py-1.5 sm:gap-10 sm:py-4"
     >
       <Reveal className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -126,7 +126,7 @@ export function DiscoverView(props: DiscoverViewProps) {
       </Reveal>
 
       {useCatalogMode ? (
-        <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-6 sm:gap-8">
           {hasCatalogSuggestions && hasCatalogSearch && (
             <Tabs
               value={activeCatalogTab}
@@ -169,7 +169,7 @@ export function DiscoverView(props: DiscoverViewProps) {
       ) : (
         <section
           aria-labelledby="suggestions-heading"
-          className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+          className="flex flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3
@@ -250,13 +250,15 @@ export function DiscoverView(props: DiscoverViewProps) {
                       onContextMenu={(event) =>
                         openContextMenu(event, { items: menuItems, label: item.title })
                       }
-                      className="flex h-full items-start gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-5"
+                      className="flex h-full items-start gap-3 rounded-[14px] px-2.5 py-2.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-5 sm:px-3.5 sm:py-3.5"
                     >
-                      <BookPoster
-                        title={item.title}
-                        coverUrl={resolveSuggestionCoverUrl(item)}
-                        size="md"
-                      />
+                      <div className="shrink-0 [&>.lector-book-poster]:h-[45px] [&>.lector-book-poster]:w-[32px] sm:[&>.lector-book-poster]:h-[56px] sm:[&>.lector-book-poster]:w-[40px]">
+                        <BookPoster
+                          title={item.title}
+                          coverUrl={resolveSuggestionCoverUrl(item)}
+                          size="md"
+                        />
+                      </div>
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <h4
                           data-selectable="true"
