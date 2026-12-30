@@ -9,6 +9,7 @@ import {
   Maximize2,
   MessageSquarePlus,
   MoreHorizontal,
+  Share2,
   ShieldOff,
   Sparkles,
   Trash2,
@@ -54,6 +55,7 @@ import {
 } from "../reader/ReaderLookupSidebar.js";
 import { SpeakButton } from "../tts/SpeakButton.js";
 import type { ReaderThemeCssProperties } from "../reader/reader-themes.js";
+import type { QuoteCardPayload } from "./quote-card-renderer.js";
 
 export type SelectableHighlightColor = Exclude<HighlightColor, "none">;
 
@@ -206,7 +208,10 @@ export function computeFloatingLookupPosition(
   const desktopBodyCap = 280;
   const mobileBodyCap = Math.max(140, Math.min(260, Math.floor(viewportHeight * 0.38)));
   const bodyCap = isMobile ? mobileBodyCap : desktopBodyCap;
-  const maxBodyHeight = Math.max(110, Math.min(bodyCap, Math.floor(availableSpace - EXPANDED_CHROME_HEIGHT)));
+  const maxBodyHeight = Math.max(
+    110,
+    Math.min(bodyCap, Math.floor(availableSpace - EXPANDED_CHROME_HEIGHT)),
+  );
 
   const effectiveHeight = expanded
     ? Math.min(targetHeight, Math.max(EXPANDED_CHROME_HEIGHT + 110, availableSpace))
@@ -279,6 +284,7 @@ export interface SelectionPopoverProps {
   readonly onSummarize?: (() => void) | undefined;
   readonly onExpandToPanel?: (() => void) | undefined;
   readonly onCopy?: (() => void) | undefined;
+  readonly onShareQuote?: ((payload: QuoteCardPayload) => void) | undefined;
 }
 
 function getTaskActionLabel(task: AiTask): string {
@@ -320,6 +326,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
     onSummarize,
     onExpandToPanel,
     onCopy,
+    onShareQuote,
   } = props;
 
   const taskPillId = useId();
@@ -331,7 +338,12 @@ export function SelectionPopover(props: SelectionPopoverProps) {
   const effectiveSpeaking = Boolean(lookup?.isSpeaking ?? isSpeaking);
   const isHighlightEdit = onDelete !== undefined;
 
-  const primaryTask = defaultAiTask === "explain" ? "explain" : defaultAiTask === "summarize" ? "summarize" : "define";
+  const primaryTask =
+    defaultAiTask === "explain"
+      ? "explain"
+      : defaultAiTask === "summarize"
+        ? "summarize"
+        : "define";
   const primaryHandler =
     primaryTask === "explain"
       ? (onExplain ?? onDefine)
@@ -375,7 +387,9 @@ export function SelectionPopover(props: SelectionPopoverProps) {
 
   const hasLookupResult = lookup?.result !== undefined && lookup.result !== null;
   const activeResultMatchesTask =
-    lookup?.result !== null && lookup?.result !== undefined && lookup.result.task === lookup.activeTask;
+    lookup?.result !== null &&
+    lookup?.result !== undefined &&
+    lookup.result.task === lookup.activeTask;
 
   const bodyStateKey = lookup
     ? lookup.loading
@@ -488,6 +502,27 @@ export function SelectionPopover(props: SelectionPopoverProps) {
             </TooltipTrigger>
             <TooltipContent side={placement === "above" ? "top" : "bottom"}>
               {getTaskActionLabel(primaryTask)}
+            </TooltipContent>
+          </Tooltip>
+        )}
+
+        {onShareQuote !== undefined && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={disabled}
+                aria-label="Share quote card"
+                onClick={() => onShareQuote({ text: selectedText ?? "" })}
+                className="size-7 rounded-full text-[var(--reader-muted,var(--muted-foreground))] hover:bg-[var(--reader-surface,var(--surface-hover))] hover:text-[var(--reader-ink,var(--popover-foreground))] pointer-coarse:size-9"
+              >
+                <Share2 aria-hidden="true" className="size-3.5" strokeWidth={1.85} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side={placement === "above" ? "top" : "bottom"}>
+              Share quote card
             </TooltipContent>
           </Tooltip>
         )}

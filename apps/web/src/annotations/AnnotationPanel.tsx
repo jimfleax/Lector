@@ -1,5 +1,13 @@
 import type { AnnotationRecord } from "@lector/contracts";
-import { AlertTriangle, Copy, CornerDownRight, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Copy,
+  CornerDownRight,
+  Pencil,
+  RefreshCw,
+  Share2,
+  Trash2,
+} from "lucide-react";
 import { type FormEvent, type MouseEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -12,6 +20,7 @@ import {
 import { Skeleton } from "../components/ui/skeleton.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
+import type { QuoteCardPayload } from "./quote-card-renderer.js";
 
 export interface AnnotationDraftProps {
   readonly selectedText?: string | undefined;
@@ -41,6 +50,7 @@ export interface AnnotationPanelProps {
     | ((annotationId: string) => Promise<unknown>)
     | undefined;
   readonly onRepairAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
+  readonly onShareQuote?: ((payload: QuoteCardPayload) => void) | undefined;
 }
 
 export function AnnotationPanel(props: AnnotationPanelProps) {
@@ -58,6 +68,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
     onUpdateNote,
     onDelete,
     onRepairAnchor,
+    onShareQuote,
   } = props;
 
   const { openContextMenu } = useContextMenu();
@@ -227,10 +238,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
             </blockquote>
           )}
           <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="lector-new-note"
-              className="sr-only"
-            >
+            <label htmlFor="lector-new-note" className="sr-only">
               Note
             </label>
             <Textarea
@@ -396,6 +404,9 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
                 )}
 
                 {(onJumpToAnchor !== undefined ||
+                  (onShareQuote !== undefined &&
+                    annotation.selectedText !== undefined &&
+                    annotation.selectedText !== "") ||
                   (onUpdateNote !== undefined && !isEditing && !isDeleted) ||
                   (onDelete !== undefined && !isDeleted)) && (
                   <div className="flex flex-wrap items-center gap-1 pt-0.5">
@@ -412,6 +423,22 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
                         Jump
                       </Button>
                     )}
+                    {onShareQuote !== undefined &&
+                      annotation.selectedText !== undefined &&
+                      annotation.selectedText !== "" && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Share quote card"
+                          disabled={busy}
+                          onClick={() => onShareQuote({ text: annotation.selectedText ?? "" })}
+                          className="h-7 px-2 text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-10"
+                        >
+                          <Share2 aria-hidden="true" className="size-3" />
+                          Share
+                        </Button>
+                      )}
                     {onUpdateNote !== undefined && !isEditing && !isDeleted && (
                       <Button
                         type="button"

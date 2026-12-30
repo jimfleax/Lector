@@ -6,6 +6,7 @@ import {
   Highlighter,
   Pencil,
   RefreshCw,
+  Share2,
   Trash2,
 } from "lucide-react";
 import { type FormEvent, type MouseEvent, useState } from "react";
@@ -30,6 +31,7 @@ import {
 import { Skeleton } from "../components/ui/skeleton.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
+import type { QuoteCardPayload } from "./quote-card-renderer.js";
 import type { AnnotationFilters, UseAnnotationsResult } from "./useAnnotations.js";
 
 export interface ReviewBookOption {
@@ -42,10 +44,11 @@ export interface AnnotationsReviewViewProps {
   readonly books?: readonly ReviewBookOption[] | undefined;
   readonly onJumpToAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
   readonly onRepairAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
+  readonly onShareQuote?: ((payload: QuoteCardPayload) => void) | undefined;
 }
 
 export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
-  const { annotations, books, onJumpToAnchor, onRepairAnchor } = props;
+  const { annotations, books, onJumpToAnchor, onRepairAnchor, onShareQuote } = props;
   const { filters } = annotations;
 
   const { openContextMenu } = useContextMenu();
@@ -490,6 +493,9 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                       )}
 
                       {(onJumpToAnchor !== undefined ||
+                        (onShareQuote !== undefined &&
+                          annotation.selectedText !== undefined &&
+                          annotation.selectedText !== "") ||
                         (!isEditing && !isDeleted) ||
                         !isDeleted) && (
                         <div className="mt-auto flex flex-wrap items-center gap-1 pt-0.5">
@@ -506,6 +512,27 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                               Jump
                             </Button>
                           )}
+                          {onShareQuote !== undefined &&
+                            annotation.selectedText !== undefined &&
+                            annotation.selectedText !== "" && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Share quote card"
+                                disabled={annotations.busy}
+                                onClick={() =>
+                                  onShareQuote({
+                                    text: annotation.selectedText ?? "",
+                                    bookTitle: bookTitleById.get(annotation.bookId),
+                                  })
+                                }
+                                className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-10"
+                              >
+                                <Share2 aria-hidden="true" className="size-3.5" />
+                                Share
+                              </Button>
+                            )}
                           {!isEditing && !isDeleted && (
                             <Button
                               type="button"
