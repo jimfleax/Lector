@@ -4,6 +4,8 @@ import {
   BookmarkPlus,
   Check,
   Copy,
+  Database,
+  HardDrive,
   Highlighter,
   RotateCcw,
   ShieldCheck,
@@ -19,7 +21,6 @@ import {
   truncateSelectionQuote,
 } from "@/ai/auto-lookup.js";
 import type { PendingAiConsent } from "@/ai/useAi.js";
-import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import {
   type ContextMenuItemDef,
@@ -116,6 +117,44 @@ export function getCacheBadge(result: AiResponseData): {
     };
   }
   return { label: "live", variant: "success" };
+}
+
+/**
+ * Quiet inline source indicator replacing pill badges in AI lookup headers.
+ */
+export function AiSourceIndicator({
+  result,
+  className,
+}: {
+  readonly result: AiResponseData;
+  readonly className?: string | undefined;
+}) {
+  const { label, variant } = getCacheBadge(result);
+  const Icon =
+    result.cacheTier === "client_idb" ? HardDrive : label === "live" ? Sparkles : Database;
+
+  return (
+    <span
+      data-slot="ai-source-indicator"
+      title={`Source: ${label}`}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 font-sans text-[0.6875rem] font-normal leading-none text-[var(--reader-muted,var(--muted-foreground))]",
+        className,
+      )}
+    >
+      <Icon
+        aria-hidden="true"
+        className={cn(
+          "size-3 shrink-0",
+          variant === "success"
+            ? "text-[var(--reader-accent,var(--ns-accent))] opacity-80"
+            : "opacity-70",
+        )}
+        strokeWidth={1.75}
+      />
+      <span>{label}</span>
+    </span>
+  );
 }
 
 export function getFriendlyErrorMessage(error: AiStructuredError): string {
@@ -394,7 +433,6 @@ export function ReaderLookupPanelBody({
   const hasSelection = lookup.selectedText !== null && lookup.selectedText.trim() !== "";
   const activeResultMatchesTask =
     lookup.result !== null && lookup.result.task === lookup.activeTask;
-  const cacheBadge = lookup.result !== null ? getCacheBadge(lookup.result) : null;
 
   const handleCopy = () => {
     if (!lookup.result) {
@@ -630,7 +668,7 @@ export function ReaderLookupPanelBody({
             <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-[var(--reader-muted)]">
               {lookup.result.task}
             </span>
-            {cacheBadge && <Badge variant={cacheBadge.variant}>{cacheBadge.label}</Badge>}
+            <AiSourceIndicator result={lookup.result} />
           </header>
 
           <AiProseContent text={lookup.result.outputText} />

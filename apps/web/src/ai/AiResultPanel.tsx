@@ -1,6 +1,5 @@
 import type { AiResponseData } from "@lector/contracts";
 import { BookmarkPlus, Copy, X } from "lucide-react";
-import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
   type ContextMenuItemDef,
@@ -8,6 +7,7 @@ import {
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "../components/ui/context-menu.js";
+import { AiSourceIndicator } from "../reader/ReaderLookupSidebar.js";
 
 export interface AiResultPanelProps {
   readonly result: AiResponseData;
@@ -15,40 +15,9 @@ export interface AiResultPanelProps {
   readonly onClose: () => void;
 }
 
-function getCacheBadgeLabel(result: AiResponseData): string {
-  if (result.cacheTier === "client_idb") {
-    return "local cache";
-  }
-  if (result.cacheTier === "server_shared") {
-    return "shared cache";
-  }
-  if (result.cacheTier === "server_private") {
-    return "private cache";
-  }
-  if (result.cacheHit) {
-    return result.cacheScope === "shared_public" ? "shared cache" : "private cache";
-  }
-  return "live";
-}
-
-function getCacheBadgeVariant(result: AiResponseData): "accent" | "neutral" | "success" {
-  if (result.cacheTier === "client_idb") {
-    return "accent";
-  }
-  if (result.cacheTier === "server_shared" || result.cacheTier === "server_private") {
-    return "neutral";
-  }
-  if (result.cacheHit) {
-    return "neutral";
-  }
-  return "success";
-}
-
 export function AiResultPanel(props: AiResultPanelProps) {
   const { result, onSaveToVocabulary, onClose } = props;
   const { openContextMenu } = useContextMenu();
-  const cacheLabel = getCacheBadgeLabel(result);
-  const cacheVariant = getCacheBadgeVariant(result);
 
   const handleContextMenu = (event: React.MouseEvent<HTMLElement>) => {
     if (shouldAllowNativeContextMenu(event.target)) {
@@ -96,7 +65,7 @@ export function AiResultPanel(props: AiResultPanelProps) {
         <h3 className="m-0 font-[var(--font-display)] text-[1.2rem] font-medium capitalize text-[var(--foreground)]">
           AI result: {result.task}
         </h3>
-        <Badge variant={cacheVariant}>{cacheLabel}</Badge>
+        <AiSourceIndicator result={result} />
       </header>
 
       <pre

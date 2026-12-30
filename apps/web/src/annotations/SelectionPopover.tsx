@@ -19,7 +19,6 @@ import { useId, useState } from "react";
 import type { AiStructuredError } from "../ai/api.js";
 import { TRANSLATE_LANGUAGE_OPTIONS, truncateSelectionQuote } from "../ai/auto-lookup.js";
 import type { PendingAiConsent } from "../ai/useAi.js";
-import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
   DropdownMenu,
@@ -50,8 +49,8 @@ import {
   AiErrorCard,
   AiLoadingSkeleton,
   AiProseContent,
+  AiSourceIndicator,
   LOOKUP_TASKS,
-  getCacheBadge,
 } from "../reader/ReaderLookupSidebar.js";
 import { SpeakButton } from "../tts/SpeakButton.js";
 import type { ReaderThemeCssProperties } from "../reader/reader-themes.js";
@@ -374,7 +373,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
   const hasGroupFour = lookup !== undefined;
   const hasOverflowActions = hasGroupOne || hasGroupTwo || hasGroupThree || hasGroupFour;
 
-  const cacheBadge = lookup?.result ? getCacheBadge(lookup.result) : null;
+  const hasLookupResult = lookup?.result !== undefined && lookup.result !== null;
   const activeResultMatchesTask =
     lookup?.result !== null && lookup?.result !== undefined && lookup.result.task === lookup.activeTask;
 
@@ -697,7 +696,10 @@ export function SelectionPopover(props: SelectionPopoverProps) {
             {/* Selected excerpt + speaker button (+ translate picker / cache badge) */}
             {(effectiveSpeak !== undefined ||
               lookup.activeTask === "translate" ||
-              (cacheBadge !== null && lookup.pendingConsent === null && !lookup.loading)) && (
+              (hasLookupResult &&
+                lookup !== undefined &&
+                lookup.pendingConsent === null &&
+                !lookup.loading)) && (
               <div className="flex items-center justify-between gap-2">
                 {lookup.activeTask === "translate" ? (
                   <div className="flex items-center gap-1.5">
@@ -759,10 +761,8 @@ export function SelectionPopover(props: SelectionPopoverProps) {
                     )}
                   </div>
                 )}
-                {cacheBadge && !lookup.loading && lookup.pendingConsent === null && (
-                  <Badge variant={cacheBadge.variant} className="shrink-0">
-                    {cacheBadge.label}
-                  </Badge>
+                {lookup.result && !lookup.loading && lookup.pendingConsent === null && (
+                  <AiSourceIndicator result={lookup.result} />
                 )}
               </div>
             )}
