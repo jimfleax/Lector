@@ -14,7 +14,7 @@ export interface TermsOfServiceViewProps {
 const SECTIONS = [
   {
     title: "Acceptance of these terms",
-    body: "By signing in to or using Lector, you agree to these draft terms. If you do not agree, please discontinue use and remove any local files or connected permissions.",
+    body: "By signing in to or using Lector, you agree to these terms. If you do not agree, please discontinue use and remove any local files or connected permissions.",
   },
   {
     title: "Your account",
@@ -34,7 +34,7 @@ const SECTIONS = [
   },
   {
     title: "Export, deletion & changes",
-    body: "You can export your reading data or delete your account at any time. Lector is provided as-is while these draft terms are refined ahead of final publication.",
+    body: "You can export your reading data or delete your account at any time. Lector is provided as-is, and these terms may be updated from time to time.",
   },
 ] as const;
 
@@ -100,17 +100,9 @@ export function TermsOfServiceView({ onBack }: TermsOfServiceViewProps) {
                 Terms of Service
               </h1>
               <p className="mt-3 font-sans text-[0.875rem] text-[var(--muted-foreground)] tabular-nums">
-                Draft · Last updated December 2026
+                Last updated December 2026
               </p>
             </div>
-
-            <aside
-              aria-label="Draft notice"
-              className="mt-6 rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 font-sans text-[0.875rem] leading-[1.6] text-[var(--muted-foreground)] sm:mt-8 sm:rounded-[16px] sm:px-5 sm:py-4"
-            >
-              This document is a working draft summarizing how Lector may be used. A finalized
-              version will replace this notice after formal legal review.
-            </aside>
 
             <Separator className="my-8" />
 

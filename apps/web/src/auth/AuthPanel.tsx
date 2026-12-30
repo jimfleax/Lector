@@ -458,7 +458,7 @@ export function AuthPanel({
   const handleGoogleSignIn = useCallback(async () => {
     setErrorMessage(null);
     if (!trimmedClientId) {
-      setErrorMessage("Google Sign-In isn't available in this preview yet.");
+      setErrorMessage("Google Sign-In isn't available right now.");
       return;
     }
 
@@ -660,7 +660,7 @@ export function AuthPanel({
 
         {!configured && (
           <p className="mt-3 mb-0 text-center text-[0.75rem] leading-relaxed" style={noteStyle}>
-            Google Sign-In isn't available in this preview yet.
+            Google Sign-In isn't available right now.
           </p>
         )}
 
