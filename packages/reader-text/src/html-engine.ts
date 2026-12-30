@@ -100,8 +100,66 @@ const HTML_NOTE_CLASS_RE =
 const HTML_BACKLINK_RE = /\b(?:backlink|footnote-back|reversefootnote|doc-backlink)\b/i;
 const HTML_ENDNOTE_RE = /\bendnote|edn|rearnotes?\b/i;
 const HTML_CITATION_RE = /\bbib(?:lio(?:ref|entry)?)?|cit(?:e|ation|eref)\b/i;
-const HTML_FRAG_REF_RE =
-  /^(?:fn|footnote|endnote|note|en|ref|bib|cite|ftn|edn|nt)[-_.:]?\d+[a-z0-9_-]*$/i;
+const HTML_FRAG_REF_PREFIXES = [
+  "footnote",
+  "endnote",
+  "note",
+  "cite",
+  "ref",
+  "bib",
+  "ftn",
+  "edn",
+  "fn",
+  "en",
+  "nt",
+] as const;
+
+function matchesHtmlFragmentRef(fragment: string): boolean {
+  let idx = -1;
+  for (const prefix of HTML_FRAG_REF_PREFIXES) {
+    if (fragment.length <= prefix.length) {
+      continue;
+    }
+    let matched = true;
+    for (let i = 0; i < prefix.length; i += 1) {
+      const code = fragment.charCodeAt(i);
+      const lower = code >= 65 && code <= 90 ? code + 32 : code;
+      if (lower !== prefix.charCodeAt(i)) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
+      idx = prefix.length;
+      break;
+    }
+  }
+  if (idx < 0) {
+    return false;
+  }
+  const sep = fragment.charCodeAt(idx);
+  if (sep === 45 || sep === 95 || sep === 46 || sep === 58) {
+    // '-', '_', '.', ':'
+    idx += 1;
+  }
+  if (idx >= fragment.length) {
+    return false;
+  }
+  const firstDigit = fragment.charCodeAt(idx);
+  if (firstDigit < 48 || firstDigit > 57) {
+    return false;
+  }
+  for (let i = idx + 1; i < fragment.length; i += 1) {
+    const code = fragment.charCodeAt(i);
+    const isDigit = code >= 48 && code <= 57;
+    const isLetter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+    const isTailSep = code === 95 || code === 45; // '_', '-'
+    if (!isDigit && !isLetter && !isTailSep) {
+      return false;
+    }
+  }
+  return true;
+}
 const HTML_FRAG_PREFIX_RE = /^(?:_?ftn|_?edn|fnref|footnote-|endnote-|note-|bib-|cite-)/i;
 const HTML_SHORT_SUP_RE = /^\[?(?:\d{1,4}|[a-z]{1,2}|[ivxlcdm]{1,5}|[*†‡§¶#]+)\]?$/i;
 
@@ -202,7 +260,7 @@ export function detectHtmlReferenceLink(
   ) {
     return { isReference: true, kind: "footnote", fragment };
   }
-  if (HTML_FRAG_REF_RE.test(fragment) || HTML_FRAG_PREFIX_RE.test(fragment)) {
+  if (matchesHtmlFragmentRef(fragment) || HTML_FRAG_PREFIX_RE.test(fragment)) {
     return { isReference: true, kind: "footnote", fragment };
   }
   if (hint?.isSuperscript && text.length > 0 && text.length <= 8 && HTML_SHORT_SUP_RE.test(text)) {

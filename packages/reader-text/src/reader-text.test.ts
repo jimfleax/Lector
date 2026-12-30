@@ -839,4 +839,76 @@ describe("audit regression fixes", () => {
     );
     await engine.close();
   });
+
+  it("matches HTML fragment references linearly without ReDoS (CS#25)", () => {
+    const startEn = performance.now();
+    const enPathological = `#en0${"0".repeat(50_000)}`;
+    expect(detectHtmlReferenceLink(enPathological)).toEqual({
+      isReference: true,
+      kind: "endnote",
+      fragment: enPathological.slice(1),
+    });
+    expect(detectHtmlReferenceLink(`${enPathological}!`)).toEqual({
+      isReference: true,
+      kind: "endnote",
+      fragment: `${enPathological.slice(1)}!`,
+    });
+    expect(performance.now() - startEn).toBeLessThan(200);
+
+    // Directly exercise matchesHtmlFragmentRef on non-matching long digit runs.
+    const startScanner = performance.now();
+    for (const prefix of ["fn", "note", "ref", "nt", "en:"]) {
+      const longValid = `#${prefix}0${"0".repeat(50_000)}`;
+      expect(detectHtmlReferenceLink(longValid)).toEqual({
+        isReference: true,
+        kind: "footnote",
+        fragment: longValid.slice(1),
+      });
+      expect(detectHtmlReferenceLink(`${longValid}!`).isReference).toBe(false);
+    }
+    expect(detectHtmlReferenceLink(`#ftn0${"0".repeat(50_000)}!`).kind).toBe("footnote");
+    expect(performance.now() - startScanner).toBeLessThan(200);
+
+    // Valid fragment refs preserving exact matching behavior.
+    const footnoteFrags = [
+      "#fn1",
+      "#FN-42a_b",
+      "#footnote.12",
+      "#note:3",
+      "#ref99-x",
+      "#ftn2",
+      "#nt1",
+      "#en:1",
+    ];
+    for (const frag of footnoteFrags) {
+      expect(detectHtmlReferenceLink(frag)).toEqual({
+        isReference: true,
+        kind: "footnote",
+        fragment: frag.slice(1),
+      });
+    }
+    expect(detectHtmlReferenceLink("#endnote1").kind).toBe("endnote");
+    expect(detectHtmlReferenceLink("#edn-3").kind).toBe("endnote");
+    expect(detectHtmlReferenceLink("#en1").kind).toBe("endnote");
+    expect(detectHtmlReferenceLink("#bib2").kind).toBe("citation");
+    expect(detectHtmlReferenceLink("#cite1").kind).toBe("citation");
+
+    // Invalid fragment refs.
+    const invalidFrags = [
+      "#",
+      "fn1",
+      "#chapter-2",
+      "#fn",
+      "#fn-",
+      "#fn--1",
+      "#fn1!",
+      "#fn1/extra",
+      "#end1",
+      "#notes1",
+      "#İfn1",
+    ];
+    for (const frag of invalidFrags) {
+      expect(detectHtmlReferenceLink(frag).isReference).toBe(false);
+    }
+  });
 });
