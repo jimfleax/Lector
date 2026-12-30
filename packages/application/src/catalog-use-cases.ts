@@ -62,7 +62,7 @@ const DEFAULT_CONFIG = {
   rateLimitMaxPerWindow: 30,
   circuitFailureThreshold: 3,
   circuitCooldownMs: 60 * 1000,
-  formatMatrixVersion: "alpha-v1",
+  formatMatrixVersion: "v1",
 } as const;
 
 export interface CatalogSuggestionsDeps {

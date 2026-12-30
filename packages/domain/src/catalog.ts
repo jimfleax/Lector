@@ -15,7 +15,7 @@ export const ALL_CATALOG_SOURCES = [...CATALOG_SOURCES, "arxiv"] as const;
 export type Tier1CatalogSource = (typeof CATALOG_SOURCES)[number];
 export type CatalogSource = (typeof ALL_CATALOG_SOURCES)[number];
 
-/** Alpha Format Capability Matrix subset enabled for Open Catalog (ADR 0018). */
+/** Supported Format Capability Matrix subset enabled for Open Catalog (ADR 0018). */
 export const ENABLED_CATALOG_FORMATS: readonly BookFormat[] = ["epub", "pdf", "txt", "html"];
 
 export const CATALOG_LIMITS = {

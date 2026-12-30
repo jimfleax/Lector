@@ -12,7 +12,7 @@ import {
   isDriveActionAllowed,
   isDriveConnectionStatus,
   isLectorManagedDriveFile,
-  mapDriveMimeOrExtToAlphaFormat,
+  mapDriveMimeOrExtToFormat,
   validateDriveScopeOnlyDriveFile,
   type BookRecord,
   type DownloadTicketClaims,
@@ -182,33 +182,33 @@ describe("drive managed file guards", () => {
   });
 });
 
-describe("mapDriveMimeOrExtToAlphaFormat", () => {
-  it("maps Alpha MIME types and extensions", () => {
-    expect(mapDriveMimeOrExtToAlphaFormat("application/epub+zip")).toBe("epub");
-    expect(mapDriveMimeOrExtToAlphaFormat("application/pdf")).toBe("pdf");
-    expect(mapDriveMimeOrExtToAlphaFormat("text/plain; charset=utf-8")).toBe("txt");
-    expect(mapDriveMimeOrExtToAlphaFormat("text/html")).toBe("html");
-    expect(mapDriveMimeOrExtToAlphaFormat("application/xhtml+xml")).toBe("html");
+describe("mapDriveMimeOrExtToFormat", () => {
+  it("maps supported MIME types and extensions", () => {
+    expect(mapDriveMimeOrExtToFormat("application/epub+zip")).toBe("epub");
+    expect(mapDriveMimeOrExtToFormat("application/pdf")).toBe("pdf");
+    expect(mapDriveMimeOrExtToFormat("text/plain; charset=utf-8")).toBe("txt");
+    expect(mapDriveMimeOrExtToFormat("text/html")).toBe("html");
+    expect(mapDriveMimeOrExtToFormat("application/xhtml+xml")).toBe("html");
 
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, "book.EPUB")).toBe("epub");
-    expect(mapDriveMimeOrExtToAlphaFormat("application/octet-stream", "paper.pdf")).toBe("pdf");
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, "notes.txt")).toBe("txt");
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, "chapter.htm")).toBe("html");
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, "chapter.html")).toBe("html");
+    expect(mapDriveMimeOrExtToFormat(undefined, "book.EPUB")).toBe("epub");
+    expect(mapDriveMimeOrExtToFormat("application/octet-stream", "paper.pdf")).toBe("pdf");
+    expect(mapDriveMimeOrExtToFormat(undefined, "notes.txt")).toBe("txt");
+    expect(mapDriveMimeOrExtToFormat(undefined, "chapter.htm")).toBe("html");
+    expect(mapDriveMimeOrExtToFormat(undefined, "chapter.html")).toBe("html");
   });
 
-  it("rejects non-Alpha formats and executables", () => {
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, "book.docx")).toBeNull();
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, "book.mobi")).toBeNull();
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, "comic.cbz")).toBeNull();
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, "malware.exe")).toBeNull();
+  it("rejects unsupported formats and executables", () => {
+    expect(mapDriveMimeOrExtToFormat(undefined, "book.docx")).toBeNull();
+    expect(mapDriveMimeOrExtToFormat(undefined, "book.mobi")).toBeNull();
+    expect(mapDriveMimeOrExtToFormat(undefined, "comic.cbz")).toBeNull();
+    expect(mapDriveMimeOrExtToFormat(undefined, "malware.exe")).toBeNull();
     expect(
-      mapDriveMimeOrExtToAlphaFormat(
+      mapDriveMimeOrExtToFormat(
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "book.docx",
       ),
     ).toBeNull();
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, "noext")).toBeNull();
-    expect(mapDriveMimeOrExtToAlphaFormat(undefined, undefined)).toBeNull();
+    expect(mapDriveMimeOrExtToFormat(undefined, "noext")).toBeNull();
+    expect(mapDriveMimeOrExtToFormat(undefined, undefined)).toBeNull();
   });
 });

@@ -167,7 +167,7 @@ describe("DriveFolderEnsureDataSchema", () => {
 });
 
 describe("DriveImportRequestSchema", () => {
-  it("accepts Alpha formats within 50 MiB", () => {
+  it("accepts supported formats within 50 MiB", () => {
     expect(
       DriveImportRequestSchema.safeParse({
         driveFileId: "drive-123",
@@ -197,7 +197,7 @@ describe("DriveImportRequestSchema", () => {
     ).toBe(true);
   });
 
-  it("rejects non-Alpha formats and oversized files", () => {
+  it("rejects unsupported formats and oversized files", () => {
     expect(
       DriveImportRequestSchema.safeParse({
         driveFileId: "drive-bad-1",

@@ -171,10 +171,10 @@ export function isLectorManagedDriveFile(
 }
 
 /**
- * Maps a Drive MIME type or filename extension to an Alpha-supported format.
- * Rejects unsupported/non-Alpha formats (returns null).
+ * Maps a Drive MIME type or filename extension to a supported format.
+ * Rejects unsupported formats (returns null).
  */
-export function mapDriveMimeOrExtToAlphaFormat(
+export function mapDriveMimeOrExtToFormat(
   mimeType?: string | undefined,
   fileName?: string | undefined,
 ): BookFormat | null {

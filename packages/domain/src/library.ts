@@ -154,7 +154,7 @@ export interface ReadingProgressRecord {
   readonly schemaVersion: number;
 }
 
-export type FormatTier = "alpha" | "post_alpha" | "deferred";
+export type FormatTier = "supported" | "upcoming" | "deferred";
 
 export type AllKnownBookFormat =
   "epub" | "pdf" | "txt" | "html" | "docx" | "rtf" | "fb2" | "mobi" | "azw3" | "cbz";
@@ -172,15 +172,15 @@ export interface FormatCapability {
 }
 
 export const FORMAT_TIERS: Readonly<Record<AllKnownBookFormat, FormatTier>> = {
-  epub: "alpha",
-  pdf: "alpha",
-  txt: "alpha",
-  html: "alpha",
-  docx: "post_alpha",
-  rtf: "post_alpha",
-  fb2: "post_alpha",
-  mobi: "post_alpha",
-  azw3: "post_alpha",
+  epub: "supported",
+  pdf: "supported",
+  txt: "supported",
+  html: "supported",
+  docx: "upcoming",
+  rtf: "upcoming",
+  fb2: "upcoming",
+  mobi: "upcoming",
+  azw3: "upcoming",
   cbz: "deferred",
 };
 
@@ -197,7 +197,7 @@ const UNSUPPORTED_CAPABILITIES = {
 export const FORMAT_CAPABILITIES: Readonly<Record<AllKnownBookFormat, FormatCapability>> = {
   epub: {
     format: "epub",
-    tier: "alpha",
+    tier: "supported",
     reflowable: true,
     pagination: true,
     fontAdjustment: true,
@@ -208,7 +208,7 @@ export const FORMAT_CAPABILITIES: Readonly<Record<AllKnownBookFormat, FormatCapa
   },
   pdf: {
     format: "pdf",
-    tier: "alpha",
+    tier: "supported",
     reflowable: false,
     pagination: true,
     fontAdjustment: false,
@@ -219,7 +219,7 @@ export const FORMAT_CAPABILITIES: Readonly<Record<AllKnownBookFormat, FormatCapa
   },
   txt: {
     format: "txt",
-    tier: "alpha",
+    tier: "supported",
     reflowable: true,
     pagination: false,
     fontAdjustment: true,
@@ -230,7 +230,7 @@ export const FORMAT_CAPABILITIES: Readonly<Record<AllKnownBookFormat, FormatCapa
   },
   html: {
     format: "html",
-    tier: "alpha",
+    tier: "supported",
     reflowable: true,
     pagination: false,
     fontAdjustment: true,
@@ -239,11 +239,11 @@ export const FORMAT_CAPABILITIES: Readonly<Record<AllKnownBookFormat, FormatCapa
     zoom: false,
     toc: false,
   },
-  docx: { format: "docx", tier: "post_alpha", ...UNSUPPORTED_CAPABILITIES },
-  rtf: { format: "rtf", tier: "post_alpha", ...UNSUPPORTED_CAPABILITIES },
-  fb2: { format: "fb2", tier: "post_alpha", ...UNSUPPORTED_CAPABILITIES },
-  mobi: { format: "mobi", tier: "post_alpha", ...UNSUPPORTED_CAPABILITIES },
-  azw3: { format: "azw3", tier: "post_alpha", ...UNSUPPORTED_CAPABILITIES },
+  docx: { format: "docx", tier: "upcoming", ...UNSUPPORTED_CAPABILITIES },
+  rtf: { format: "rtf", tier: "upcoming", ...UNSUPPORTED_CAPABILITIES },
+  fb2: { format: "fb2", tier: "upcoming", ...UNSUPPORTED_CAPABILITIES },
+  mobi: { format: "mobi", tier: "upcoming", ...UNSUPPORTED_CAPABILITIES },
+  azw3: { format: "azw3", tier: "upcoming", ...UNSUPPORTED_CAPABILITIES },
   cbz: { format: "cbz", tier: "deferred", ...UNSUPPORTED_CAPABILITIES },
 };
 
@@ -271,7 +271,7 @@ function hasControlChars(value: string): boolean {
   return false;
 }
 
-export function isAlphaFormat(fmt: string): fmt is BookFormat {
+export function isSupportedFormat(fmt: string): fmt is BookFormat {
   return fmt === "epub" || fmt === "pdf" || fmt === "txt" || fmt === "html";
 }
 
