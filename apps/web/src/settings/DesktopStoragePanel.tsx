@@ -1,9 +1,9 @@
 import type { DesktopLibraryInfo } from "@lector/contracts";
 import { FolderOpen, HardDrive, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button.js";
-
-type DesktopIpcResult<T> = { readonly ok: true; readonly data: T } | { readonly ok: false };
+import { type DesktopIpcResult, getDesktopBridge } from "../desktop-bridge.js";
+import { SettingsAlert, SettingsCard } from "./SettingsPrimitives.js";
 
 interface DesktopStorageBridge {
   readonly getLibraryInfo: () => Promise<DesktopIpcResult<DesktopLibraryInfo>>;
@@ -13,18 +13,27 @@ interface DesktopStorageBridge {
 }
 
 function getDesktopStorageBridge(): DesktopStorageBridge | null {
-  if (typeof window === "undefined") {
+  const bridge = getDesktopBridge();
+  if (
+    !bridge ||
+    typeof bridge.getLibraryInfo !== "function" ||
+    typeof bridge.openFolder !== "function"
+  ) {
     return null;
   }
-  const candidate = (window as { lectorDesktop?: unknown }).lectorDesktop;
-  if (typeof candidate !== "object" || candidate === null) {
-    return null;
+  return bridge as DesktopStorageBridge;
+}
+
+function mapDesktopStorageError(code: string | undefined, fallback: string): string {
+  switch (code) {
+    case "ENOENT":
+      return "That folder couldn't be found on this computer.";
+    case "EACCES":
+    case "EPERM":
+      return "Lector doesn't have permission to access that folder.";
+    default:
+      return fallback;
   }
-  const record = candidate as Record<string, unknown>;
-  if (typeof record.getLibraryInfo !== "function" || typeof record.openFolder !== "function") {
-    return null;
-  }
-  return candidate as DesktopStorageBridge;
 }
 
 export function formatStorageBytes(bytes: number): string {
@@ -80,6 +89,14 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
   );
   const [error, setError] = useState<string | null>(initialError);
   const [openingTarget, setOpeningTarget] = useState<"library" | "userData" | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadInfo = useCallback(async () => {
     const activeBridge = getDesktopStorageBridge();
@@ -90,19 +107,28 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
     setError(null);
     try {
       const result = await activeBridge.getLibraryInfo();
+      if (!mountedRef.current) {
+        return;
+      }
       if (result.ok) {
         setInfo(result.data);
       } else {
         setError(
-          "Couldn't check how much space Lector is using on this computer. Please try again.",
+          mapDesktopStorageError(
+            result.error?.code,
+            "Couldn't check how much space Lector is using on this computer. Please try again.",
+          ),
         );
       }
     } catch {
-      setError(
-        "Couldn't check how much space Lector is using on this computer. Please try again.",
-      );
+      if (!mountedRef.current) {
+        return;
+      }
+      setError("Couldn't check how much space Lector is using on this computer. Please try again.");
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -122,13 +148,26 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
     setError(null);
     try {
       const result = await activeBridge.openFolder({ target });
+      if (!mountedRef.current) {
+        return;
+      }
       if (!result.ok) {
-        setError("Couldn't open that folder. Please try again.");
+        setError(
+          mapDesktopStorageError(
+            result.error?.code,
+            "Couldn't open that folder. Please try again.",
+          ),
+        );
       }
     } catch {
+      if (!mountedRef.current) {
+        return;
+      }
       setError("Couldn't open that folder. Please try again.");
     } finally {
-      setOpeningTarget(null);
+      if (mountedRef.current) {
+        setOpeningTarget(null);
+      }
     }
   }, []);
 
@@ -139,17 +178,18 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
   const totalBookBytes = info?.totalBytes ?? 0;
 
   return (
-    <section
-      aria-labelledby="desktop-storage-heading"
-      className="flex h-full flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
-    >
+    <SettingsCard headingId="desktop-storage-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h3
             id="desktop-storage-heading"
             className="m-0 flex items-center gap-2 font-display text-[1.25rem] font-normal leading-snug text-[var(--foreground)] sm:text-[1.5rem]"
           >
-            <HardDrive className="size-5 text-[var(--ns-accent)]" strokeWidth={1.75} />
+            <HardDrive
+              className="size-5 text-[var(--ns-accent)]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             Desktop storage
           </h3>
           <p className="m-0 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
@@ -164,20 +204,16 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
           disabled={loading}
           onClick={() => void loadInfo()}
         >
-          <RefreshCw className={`size-4${loading ? " animate-spin" : ""}`} strokeWidth={1.75} />
+          <RefreshCw
+            className={`size-4${loading ? " animate-spin" : ""}`}
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           Refresh
         </Button>
       </div>
 
-      {error && (
-        <p
-          role="alert"
-          data-selectable="true"
-          className="select-text m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
-        >
-          {error}
-        </p>
-      )}
+      {error && <SettingsAlert message={error} />}
 
       {loading && !info ? (
         <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
@@ -219,6 +255,7 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
           ) : (
             <div className="flex flex-col gap-3">
               <div
+                role="img"
                 aria-label="Storage breakdown by format"
                 className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--border)]"
               >
@@ -301,7 +338,7 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
           disabled={openingTarget !== null}
           onClick={() => void handleOpenFolder("library")}
         >
-          <FolderOpen className="size-4" strokeWidth={1.75} />
+          <FolderOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />
           Open Books Folder
         </Button>
         <Button
@@ -311,10 +348,10 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
           disabled={openingTarget !== null}
           onClick={() => void handleOpenFolder("userData")}
         >
-          <FolderOpen className="size-4" strokeWidth={1.75} />
+          <FolderOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />
           Open App Data Folder
         </Button>
       </div>
-    </section>
+    </SettingsCard>
   );
 }

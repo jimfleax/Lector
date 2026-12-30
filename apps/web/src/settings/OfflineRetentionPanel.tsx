@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import { shouldAllowNativeContextMenu, useContextMenu } from "@/components/ui/context-menu.js";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group.js";
+import { SettingsAlert, SettingsCard } from "./SettingsPrimitives.js";
 
 const RETENTION_OPTIONS: ReadonlyArray<{
   readonly value: OfflineRetentionDays;
@@ -39,8 +40,8 @@ export function OfflineRetentionPanel(props: OfflineRetentionPanelProps) {
   }
 
   return (
-    <section
-      aria-labelledby="offline-retention-heading"
+    <SettingsCard
+      headingId="offline-retention-heading"
       onContextMenu={(event) => {
         if (shouldAllowNativeContextMenu(event.target)) {
           return;
@@ -59,7 +60,6 @@ export function OfflineRetentionPanel(props: OfflineRetentionPanelProps) {
           ],
         });
       }}
-      className="flex h-full flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
     >
       <div className="flex flex-col gap-1">
         <h3
@@ -99,15 +99,7 @@ export function OfflineRetentionPanel(props: OfflineRetentionPanelProps) {
           </RadioGroup>
         </fieldset>
 
-        {error && (
-          <p
-            role="alert"
-            data-selectable="true"
-            className="select-text m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
-          >
-            {error}
-          </p>
-        )}
+        {error && <SettingsAlert message={error} />}
 
         <div className="mt-auto flex items-center justify-start">
           <Button type="submit" disabled={saving || draft === retentionDays}>
@@ -115,6 +107,6 @@ export function OfflineRetentionPanel(props: OfflineRetentionPanelProps) {
           </Button>
         </div>
       </form>
-    </section>
+    </SettingsCard>
   );
 }

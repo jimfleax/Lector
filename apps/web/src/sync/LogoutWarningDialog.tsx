@@ -11,6 +11,7 @@ import { Button } from "../components/ui/button.js";
 export interface LogoutWarningDialogProps {
   readonly open: boolean;
   readonly pendingCount: number;
+  readonly busy?: boolean;
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
 }
@@ -21,6 +22,7 @@ export interface LogoutWarningDialogProps {
  */
 export function LogoutWarningDialogBody({
   pendingCount,
+  busy = false,
   onCancel,
   onConfirm,
 }: Omit<LogoutWarningDialogProps, "open">) {
@@ -33,10 +35,10 @@ export function LogoutWarningDialogBody({
         pause syncing until you sign back into this account.
       </p>
       <AlertDialogFooter>
-        <Button type="button" variant="secondary" onClick={onCancel}>
+        <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="button" variant="destructive" onClick={onConfirm}>
+        <Button type="button" variant="destructive" disabled={busy} onClick={onConfirm}>
           Sign out anyway
         </Button>
       </AlertDialogFooter>
@@ -45,29 +47,34 @@ export function LogoutWarningDialogBody({
 }
 
 export function LogoutWarningDialog(props: LogoutWarningDialogProps) {
-  const { open, pendingCount, onCancel, onConfirm } = props;
+  const { open, pendingCount, busy = false, onCancel, onConfirm } = props;
 
   if (!open || pendingCount <= 0) {
     return null;
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(nextOpen) => !nextOpen && onCancel()}>
+    <AlertDialog open={open} onOpenChange={(nextOpen) => !nextOpen && !busy && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle id="logout-warning-title">
-            Changes not yet synced
-          </AlertDialogTitle>
-          <AlertDialogDescription className="sr-only">
-            You have {pendingCount} {pendingCount === 1 ? "change" : "changes"} that haven&apos;t
-            synced yet.
+          <AlertDialogTitle id="logout-warning-title">Changes not yet synced</AlertDialogTitle>
+          <AlertDialogDescription>
+            You have{" "}
+            <span className="font-medium text-[var(--foreground)] tabular-nums">
+              {pendingCount}
+            </span>{" "}
+            {pendingCount === 1 ? "change" : "changes"} that haven&apos;t synced yet. Signing out
+            will pause syncing until you sign back into this account.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <LogoutWarningDialogBody
-          pendingCount={pendingCount}
-          onCancel={onCancel}
-          onConfirm={onConfirm}
-        />
+        <AlertDialogFooter>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="button" variant="destructive" disabled={busy} onClick={onConfirm}>
+            Sign out anyway
+          </Button>
+        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );

@@ -1,70 +1,13 @@
 import type { ReadingGoal, ReadingSession } from "@lector/contracts";
-import type { EnqueueOperationInput, OutboxRecord, StoredEntityRecord } from "@lector/platform-web";
 import { describe, expect, it, vi } from "vitest";
 import { ActivityApiError, type ActivityApiClient } from "../activity/api.js";
-import { type OfflineMutationStore, createOfflineAdapter } from "./offline-adapter.js";
+import { createFakeStore } from "./__test-utils__/fake-store.js";
+import { createOfflineAdapter } from "./offline-adapter.js";
 import { createOfflineActivityApi } from "./offline-activity-api.js";
 
 const BOOK_ID = "11111111-1111-4111-8111-111111111111";
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
 const ISO_NOW = "2026-12-29T10:00:00.000Z";
-
-function createFakeStore(): OfflineMutationStore & {
-  readonly entities: Map<string, StoredEntityRecord>;
-  readonly outbox: OutboxRecord[];
-} {
-  const entities = new Map<string, StoredEntityRecord>();
-  const outbox: OutboxRecord[] = [];
-  let seq = 0;
-
-  return {
-    entities,
-    outbox,
-    async getEntity<TPayload = unknown>(entityType: string, entityPublicId: string) {
-      return (
-        (entities.get(`${entityType}:${entityPublicId}`) as StoredEntityRecord<TPayload>) ?? null
-      );
-    },
-    async putEntity(record) {
-      entities.set(`${record.entityType}:${record.entityPublicId}`, record);
-    },
-    async deleteEntity(entityType, entityPublicId) {
-      entities.delete(`${entityType}:${entityPublicId}`);
-    },
-    async listEntities<TPayload = unknown>(entityType: string) {
-      const out: StoredEntityRecord<TPayload>[] = [];
-      for (const rec of entities.values()) {
-        if (rec.entityType === entityType) {
-          out.push(rec as StoredEntityRecord<TPayload>);
-        }
-      }
-      return out;
-    },
-    async writeEntityAndEnqueue(entityRecord, op: EnqueueOperationInput) {
-      seq += 1;
-      entities.set(`${entityRecord.entityType}:${entityRecord.entityPublicId}`, entityRecord);
-      const storedOp: OutboxRecord = {
-        operationId: op.operationId,
-        deviceId: "dev-1",
-        sequence: seq,
-        entityType: op.entityType,
-        entityPublicId: op.entityPublicId,
-        operationType: op.operationType,
-        ...(op.baseRevision !== undefined ? { baseRevision: op.baseRevision } : {}),
-        payload: op.payload,
-        createdAt: op.createdAt,
-        status: op.status ?? "pending",
-        retryCount: op.retryCount ?? 0,
-      };
-      outbox.push(storedOp);
-      return {
-        entity: entityRecord,
-        operation: storedOp,
-        sequence: seq,
-      } as never;
-    },
-  };
-}
 
 function makeStubActivityApi(): ActivityApiClient {
   return {
@@ -186,6 +129,73 @@ describe("createOfflineActivityApi", () => {
     const readBack = await api.getReadingGoals();
     expect(readBack.dailyTargetMinutes).toBe(30);
     expect(readBack.weeklyTargetPages).toBe(150);
+  });
+
+  it("fails fast without fabricating bookId when updating an uncached reading session offline", async () => {
+    const store = createFakeStore();
+    const adapter = createOfflineAdapter({
+      getStore: async () => store,
+      now: () => new Date(ISO_NOW),
+      generateId: () => "op-missing",
+      isOffline: () => true,
+    });
+    const api = createOfflineActivityApi(makeStubActivityApi(), adapter);
+    await expect(
+      api.updateReadingSession(SESSION_ID, { durationMs: 5000, activeEventCount: 1 }),
+    ).rejects.toThrow(/isn't saved on this device/i);
+    expect(store.outbox).toHaveLength(0);
+  });
+
+  it("computes consecutive-day streaks and dailyBuckets locally offline", async () => {
+    const store = createFakeStore();
+    let seq = 0;
+    const ids = [
+      "11111111-1111-4111-8111-111111111101",
+      "11111111-1111-4111-8111-111111111102",
+      "11111111-1111-4111-8111-111111111103",
+      "11111111-1111-4111-8111-111111111104",
+    ];
+    const adapter = createOfflineAdapter({
+      getStore: async () => store,
+      now: () => new Date(ISO_NOW),
+      generateId: () => ids[seq++] ?? "op-x",
+      isOffline: () => true,
+    });
+    const api = createOfflineActivityApi(makeStubActivityApi(), adapter);
+    await api.startReadingSession({
+      bookId: BOOK_ID,
+      source: "web",
+      startedAt: "2026-12-28T10:00:00.000Z",
+      durationMs: 30_000,
+      pagesRead: 2,
+    });
+    await api.startReadingSession({
+      bookId: BOOK_ID,
+      source: "web",
+      startedAt: "2026-12-29T10:00:00.000Z",
+      durationMs: 60_000,
+      pagesRead: 5,
+    });
+
+    const activity = await api.getReadingActivity({ bookId: BOOK_ID });
+    expect(activity.summary.currentStreakDays).toBe(2);
+    expect(activity.summary.activeDays).toBe(2);
+    expect(activity.summary.dailyBuckets).toEqual([
+      {
+        date: "2026-12-28",
+        durationMs: 30_000,
+        sessionCount: 1,
+        pagesRead: 2,
+        progressDelta: 0,
+      },
+      {
+        date: "2026-12-29",
+        durationMs: 60_000,
+        sessionCount: 1,
+        pagesRead: 5,
+        progressDelta: 0,
+      },
+    ]);
   });
 
   it("propagates HTTP ApiError without queueing", async () => {

@@ -1,79 +1,29 @@
-import type { EnqueueOperationInput, OutboxRecord, StoredEntityRecord } from "@lector/platform-web";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../lib/http.js";
+import { createFakeStore } from "./__test-utils__/fake-store.js";
 import {
-  type OfflineMutationStore,
   applyNullableField,
   createOfflineAdapter,
   isOfflineOrNetworkError,
+  mergeNullableFields,
   stripNullish,
 } from "./offline-adapter.js";
 
 const ISO_NOW = "2026-12-29T10:00:00.000Z";
 
-function createTestStore(): OfflineMutationStore & {
-  readonly entities: Map<string, StoredEntityRecord>;
-  readonly outbox: OutboxRecord[];
-} {
-  const entities = new Map<string, StoredEntityRecord>();
-  const outbox: OutboxRecord[] = [];
-  let seq = 0;
-
-  return {
-    entities,
-    outbox,
-    async getEntity<TPayload = unknown>(entityType: string, entityPublicId: string) {
-      return (
-        (entities.get(`${entityType}:${entityPublicId}`) as StoredEntityRecord<TPayload>) ?? null
-      );
-    },
-    async putEntity(record) {
-      entities.set(`${record.entityType}:${record.entityPublicId}`, record);
-    },
-    async deleteEntity(entityType, entityPublicId) {
-      entities.delete(`${entityType}:${entityPublicId}`);
-    },
-    async listEntities<TPayload = unknown>(entityType: string) {
-      const out: StoredEntityRecord<TPayload>[] = [];
-      for (const rec of entities.values()) {
-        if (rec.entityType === entityType) {
-          out.push(rec as StoredEntityRecord<TPayload>);
-        }
-      }
-      return out;
-    },
-    async writeEntityAndEnqueue(entityRecord, op: EnqueueOperationInput) {
-      seq += 1;
-      entities.set(`${entityRecord.entityType}:${entityRecord.entityPublicId}`, entityRecord);
-      const storedOp: OutboxRecord = {
-        operationId: op.operationId,
-        deviceId: "dev-1",
-        sequence: seq,
-        entityType: op.entityType,
-        entityPublicId: op.entityPublicId,
-        operationType: op.operationType,
-        ...(op.baseRevision !== undefined ? { baseRevision: op.baseRevision } : {}),
-        payload: op.payload,
-        createdAt: op.createdAt,
-        status: op.status ?? "pending",
-        retryCount: op.retryCount ?? 0,
-      };
-      outbox.push(storedOp);
-      return {
-        entity: entityRecord,
-        operation: storedOp,
-        sequence: seq,
-      } as never;
-    },
-  };
-}
-
 describe("offline-adapter core helpers", () => {
-  it("classifies network errors vs HTTP ApiError accurately", () => {
+  it("classifies network errors vs HTTP ApiError, AbortError, and ZodError accurately", () => {
     expect(isOfflineOrNetworkError(new TypeError("Failed to fetch"))).toBe(true);
     expect(isOfflineOrNetworkError(new ApiError(400, "VALIDATION_ERROR", "Bad"))).toBe(false);
     expect(isOfflineOrNetworkError(new ApiError(503, "CONFIG_UNAVAILABLE", "No DB"))).toBe(false);
-    expect(isOfflineOrNetworkError(new Error("other"))).toBe(false);
+    expect(isOfflineOrNetworkError(new Error("other"), () => false)).toBe(false);
+    expect(isOfflineOrNetworkError(new Error("other"), () => true)).toBe(true);
+    const abortErr = new Error("Aborted");
+    abortErr.name = "AbortError";
+    expect(isOfflineOrNetworkError(abortErr, () => true)).toBe(false);
+    const zodErr = new Error("Invalid payload");
+    zodErr.name = "ZodError";
+    expect(isOfflineOrNetworkError(zodErr, () => true)).toBe(false);
   });
 
   it("strips nullish fields and applies nullable field updates/deletions", () => {
@@ -88,12 +38,19 @@ describe("offline-adapter core helpers", () => {
     applyNullableField(obj, "b", null);
     applyNullableField(obj, "c", "add");
     expect(obj).toEqual({ a: "keep", c: "add" });
+
+    expect(
+      mergeNullableFields<{ a: string; b?: string; c?: string }>(
+        { a: "keep", b: "remove" },
+        { a: undefined, b: null, c: "add" },
+      ),
+    ).toEqual({ a: "keep", c: "add" });
   });
 });
 
 describe("createOfflineAdapter", () => {
   it("caches online reads and falls back to local store when offline or network fails", async () => {
-    const store = createTestStore();
+    const store = createFakeStore();
     let offline = false;
     const adapter = createOfflineAdapter({
       getStore: async () => store,
@@ -127,7 +84,7 @@ describe("createOfflineAdapter", () => {
   });
 
   it("queues writes atomically offline, propagates ApiError, and invokes onEnqueued", async () => {
-    const store = createTestStore();
+    const store = createFakeStore();
     const onEnqueued = vi.fn();
     let offline = true;
     const adapter = createOfflineAdapter({
@@ -185,7 +142,7 @@ describe("createOfflineAdapter", () => {
   });
 
   it("queues deletes atomically offline and removes cache on online delete", async () => {
-    const store = createTestStore();
+    const store = createFakeStore();
     const onEnqueued = vi.fn();
     let offline = true;
     const adapter = createOfflineAdapter({

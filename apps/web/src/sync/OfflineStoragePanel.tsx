@@ -37,10 +37,16 @@ export interface OfflineStoragePanelProps {
 }
 
 function formatBytes(bytes: number | null): string {
-  if (bytes === null || !Number.isFinite(bytes)) return "Unknown";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return "Unknown";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const units = ["KB", "MB", "GB", "TB"] as const;
+  let value = bytes / 1024;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  return `${value.toFixed(1)} ${units[unitIndex]}`;
 }
 
 function statusBadgeLabel(status: OfflineBinaryStatus): string {
@@ -107,14 +113,22 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
   const fileInputRefs = useRef<Map<string, HTMLInputElement | null>>(new Map());
 
   const persistedLabel =
-    persisted === true
-      ? "Protected from auto-cleanup"
-      : persisted === "unsupported"
-        ? "Not supported on this browser"
-        : "Browser may clear when low on space";
+    persisted === null
+      ? "Checking…"
+      : persisted === true
+        ? "Protected from auto-cleanup"
+        : persisted === "unsupported"
+          ? "Not supported on this browser"
+          : "Browser may clear when low on space";
 
   const persistedVariant: BadgeProps["variant"] =
-    persisted === true ? "success" : persisted === "unsupported" ? "neutral" : "warning";
+    persisted === null
+      ? "neutral"
+      : persisted === true
+        ? "success"
+        : persisted === "unsupported"
+          ? "neutral"
+          : "warning";
 
   const usagePercent =
     quota?.supported && quota.quota && quota.quota > 0 && quota.usage !== null
@@ -173,9 +187,11 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
             className="select-text text-[var(--foreground)] tabular-nums"
           >
             Space used:{" "}
-            {quota?.supported
-              ? `${formatBytes(quota.usage)} / ${formatBytes(quota.quota)}`
-              : "Unavailable"}
+            {quota === null
+              ? "Checking…"
+              : quota.supported
+                ? `${formatBytes(quota.usage)} / ${formatBytes(quota.quota)}`
+                : "Unavailable"}
           </span>
           <div className="flex items-center gap-2">
             {usagePercent !== null && (
@@ -229,8 +245,8 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
         {retentionDays !== undefined
           ? `Books you're currently reading stay saved on this device. Other books backed up to Google Drive are removed automatically when space runs low or after ${retentionDays} days unopened. `
           : ""}
-        Removing a book only clears the copy on this device — your notes, saved words, and
-        reading progress stay safe.
+        Removing a book only clears the copy on this device — your notes, saved words, and reading
+        progress stay safe.
       </p>
 
       <Separator className="my-5" />
@@ -304,12 +320,6 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                   >
                     {entry.title}
                   </strong>
-                  <code
-                    data-selectable="true"
-                    className="select-text rounded bg-[var(--background)] px-1.5 py-0.5 font-mono text-[0.7rem] text-[var(--muted-foreground)]"
-                  >
-                    {entry.publicId}
-                  </code>
                   <Badge variant={statusBadgeVariant(entry.status)}>
                     {statusBadgeLabel(entry.status)}
                   </Badge>
@@ -344,6 +354,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                         type="file"
                         accept=".epub,.pdf,.txt,.html,.htm"
                         disabled={busy}
+                        aria-label={`Choose file again for ${entry.title}`}
                         className="sr-only"
                         onChange={(event) => {
                           const file = event.target.files?.[0];
@@ -360,6 +371,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                     variant="ghost"
                     size="sm"
                     disabled={busy}
+                    aria-label={`Remove ${entry.title} from device`}
                     onClick={() => onClearCachedFile(entry.publicId)}
                     className="text-[var(--muted-foreground)] hover:text-[var(--destructive)] pointer-coarse:min-h-10"
                   >

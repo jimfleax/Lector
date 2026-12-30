@@ -202,12 +202,15 @@ describe("Settings components", () => {
     expect(html).toContain("Essential checks only");
     expect(html).toContain("Share anonymous crash reports");
     expect(html).toContain("Save changes");
+    expect(html).toContain('aria-describedby="privacy-personalizedHome-description"');
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled/);
   });
 
   it("renders friendly export copy, download button, formatted size, and date in ExportPanel", () => {
     const html = renderWithMenu(
       createElement(ExportPanel, {
         jobs: EXPORT_JOBS,
+        lastJobId: EXPORT_JOB_ID,
         onDownload: () => undefined,
       }),
     );
@@ -215,6 +218,8 @@ describe("Settings components", () => {
     expect(html).toContain('data-slot="table"');
     expect(html).toContain("Your actual book files are not included.");
     expect(html).toContain("Download my data");
+    expect(html).toContain("Your latest download is ready.");
+    expect(html).not.toContain(EXPORT_JOB_ID);
     expect(html).toContain("Ready");
     expect(html).toContain("2.0 KB");
     expect(html).not.toContain(ISO_NOW);
@@ -252,6 +257,65 @@ describe("Settings components", () => {
     expect(html).toContain("Backups expire in 30 days.");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+
+  it("renders completed and in_progress states in DeleteAccountPanel", () => {
+    const baseJob = FAILED_DELETION_STATUS.job;
+    if (!baseJob) {
+      throw new Error("Expected FAILED_DELETION_STATUS.job fixture");
+    }
+    const inProgressHtml = renderWithMenu(
+      createElement(DeleteAccountPanel, {
+        status: {
+          ...FAILED_DELETION_STATUS,
+          job: {
+            ...baseJob,
+            state: "in_progress",
+            steps: [
+              { name: "sessions", status: "completed", attempts: 1, completedAt: ISO_NOW },
+              { name: "user_data", status: "pending", attempts: 0 },
+            ],
+          },
+        },
+        onStartDeletion: () => undefined,
+      }),
+    );
+    expect(inProgressHtml).toContain("Deletion in progress");
+    expect(inProgressHtml).toContain("Done");
+    expect(inProgressHtml).toContain("Waiting");
+
+    const completedHtml = renderWithMenu(
+      createElement(DeleteAccountPanel, {
+        status: {
+          ...FAILED_DELETION_STATUS,
+          job: {
+            ...baseJob,
+            state: "completed",
+            steps: [{ name: "sessions", status: "completed", attempts: 1, completedAt: ISO_NOW }],
+          },
+        },
+        onStartDeletion: () => undefined,
+        onClearLocalData: () => undefined,
+      }),
+    );
+    expect(completedHtml).toContain("Account deleted");
+    expect(completedHtml).not.toContain('name="confirmAccountDeletion"');
+    expect(completedHtml).toContain("Remove saved books from this device");
+  });
+
+  it("renders loading skeletons in SettingsView when loading without initial data", () => {
+    const api = createSettingsApiClient({
+      fetchFn: vi.fn(async () => jsonResponse({ data: PRIVACY, meta: { requestId: REQ_ID } })),
+    });
+    const html = renderWithMenu(
+      createElement(SettingsView, {
+        api,
+        loading: true,
+      }),
+    );
+    expect(html).toContain('data-slot="skeleton"');
+    expect(html).not.toContain('name="personalizedHome"');
+    expect(html).not.toContain("You haven&#x27;t downloaded a copy of your data yet.");
   });
 
   it("renders SettingsView wrapper with all three panels", () => {

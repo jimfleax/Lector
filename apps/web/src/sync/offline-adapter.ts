@@ -107,19 +107,30 @@ export function defaultIsOffline(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
+function isAbortOrValidationError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const name = "name" in error ? String((error as { name?: unknown }).name ?? "") : "";
+  return name === "AbortError" || name === "ZodError";
+}
+
 /**
  * Returns true only for offline state or fetch network errors (`TypeError`).
- * HTTP 4xx/5xx `ApiError` responses always propagate so validation, CSRF, auth,
- * conflict, and server configuration errors are never silently queued.
+ * HTTP 4xx/5xx `ApiError`, `AbortError`, and `ZodError` responses always propagate
+ * so validation, CSRF, auth, conflict, abort, and contract errors are never silently queued.
  */
-export function isOfflineOrNetworkError(error: unknown): boolean {
-  if (error instanceof ApiError) {
+export function isOfflineOrNetworkError(
+  error: unknown,
+  isOffline: () => boolean = defaultIsOffline,
+): boolean {
+  if (error instanceof ApiError || isAbortOrValidationError(error)) {
     return false;
   }
   if (error instanceof TypeError) {
     return true;
   }
-  return defaultIsOffline();
+  return isOffline();
 }
 
 export function stripNullish(record: Record<string, unknown>): Record<string, unknown> {
@@ -145,6 +156,85 @@ export function applyNullableField<T extends Record<string, unknown>, K extends 
     return;
   }
   (target as Record<string, unknown>)[key] = value;
+}
+
+/**
+ * Returns a shallow copy of `target` with nullable patch fields applied:
+ * `undefined` leaves a field unchanged, `null` deletes the key, and any other value sets it.
+ */
+export function mergeNullableFields<T extends object>(
+  target: T,
+  patch: Partial<Record<keyof T, unknown>>,
+): T {
+  const next = { ...target } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      continue;
+    }
+    if (value === null) {
+      delete next[key];
+    } else {
+      next[key] = value;
+    }
+  }
+  return next as T;
+}
+
+export function resolveAdapter(
+  adapterOrOptions: OfflineAdapter | OfflineAdapterOptions,
+): OfflineAdapter {
+  return "readWithFallback" in adapterOrOptions
+    ? adapterOrOptions
+    : createOfflineAdapter(adapterOrOptions);
+}
+
+export function toCacheEntries<
+  T extends {
+    readonly publicId: string;
+    readonly updatedAt: string;
+    readonly revision?: number | undefined;
+    readonly deletedAt?: string | null | undefined;
+  },
+>(
+  items: readonly T[],
+  options?: { readonly includeRevision?: boolean; readonly defaultDeletedAt?: null },
+): CacheEntityEntry<T>[] {
+  return items.map((item) => ({
+    publicId: item.publicId,
+    payload: item,
+    updatedAt: item.updatedAt,
+    ...(options?.includeRevision && item.revision !== undefined ? { revision: item.revision } : {}),
+    ...(options?.defaultDeletedAt === null
+      ? { deletedAt: item.deletedAt ?? null }
+      : item.deletedAt !== undefined
+        ? { deletedAt: item.deletedAt }
+        : {}),
+  }));
+}
+
+export async function listCachedFiltered<T extends { readonly publicId: string }>(
+  store: OfflineMutationStore,
+  entityType: string,
+  options: {
+    readonly matches: (item: T) => boolean;
+    readonly sortBy: (a: T, b: T) => number;
+    readonly limit: number;
+    readonly excludeDeletedRecords?: boolean;
+  },
+): Promise<{ readonly items: T[]; readonly nextCursor: null }> {
+  const records = await store.listEntities<T>(entityType);
+  const items = records
+    .filter((rec) => !options.excludeDeletedRecords || rec.deletedAt == null)
+    .map((rec) => rec.payload)
+    .filter(
+      (item): item is T =>
+        item !== null &&
+        typeof item === "object" &&
+        typeof item.publicId === "string" &&
+        options.matches(item),
+    )
+    .sort(options.sortBy);
+  return { items: items.slice(0, options.limit), nextCursor: null };
 }
 
 export function createOfflineAdapter(options: OfflineAdapterOptions): OfflineAdapter {
@@ -181,20 +271,18 @@ export function createOfflineAdapter(options: OfflineAdapterOptions): OfflineAda
     if (!store) {
       return;
     }
-    for (const entry of entries) {
-      try {
-        await store.putEntity({
+    await Promise.allSettled(
+      entries.map((entry) =>
+        store.putEntity({
           entityType,
           entityPublicId: entry.publicId,
           payload: entry.payload,
           updatedAt: entry.updatedAt,
           ...(entry.revision !== undefined ? { revision: entry.revision } : {}),
           ...(entry.deletedAt !== undefined ? { deletedAt: entry.deletedAt } : {}),
-        });
-      } catch {
-        // Cache writes are best-effort.
-      }
-    }
+        }),
+      ),
+    );
   };
 
   const deleteCached = async (entityType: string, entityPublicId: string): Promise<void> => {
@@ -214,9 +302,10 @@ export function createOfflineAdapter(options: OfflineAdapterOptions): OfflineAda
   ): Promise<TResult> => {
     if (isOffline()) {
       const store = await options.getStore();
-      if (store) {
-        return spec.readLocal(store);
+      if (!store) {
+        throw new TypeError("Offline storage isn't available on this device right now.");
       }
+      return spec.readLocal(store);
     }
     try {
       const result = await spec.remoteCall();
@@ -225,7 +314,7 @@ export function createOfflineAdapter(options: OfflineAdapterOptions): OfflineAda
       }
       return result;
     } catch (error) {
-      if (!isOfflineOrNetworkError(error)) {
+      if (!isOfflineOrNetworkError(error, isOffline)) {
         throw error;
       }
       const store = await options.getStore();
@@ -278,7 +367,7 @@ export function createOfflineAdapter(options: OfflineAdapterOptions): OfflineAda
       }
       return result;
     } catch (error) {
-      if (!isOfflineOrNetworkError(error)) {
+      if (!isOfflineOrNetworkError(error, isOffline)) {
         throw error;
       }
       return executeLocal();
@@ -327,7 +416,7 @@ export function createOfflineAdapter(options: OfflineAdapterOptions): OfflineAda
       void deleteCached(spec.entityType, spec.entityPublicId);
       return result;
     } catch (error) {
-      if (!isOfflineOrNetworkError(error)) {
+      if (!isOfflineOrNetworkError(error, isOffline)) {
         throw error;
       }
       return executeLocal();

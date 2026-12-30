@@ -22,7 +22,7 @@ import {
   type SyncPushResult,
   type SyncTransportPort,
 } from "@lector/sync-core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SyncApiClient, SyncApiError } from "./api.js";
 
 export type SyncUiStatus = "idle" | "syncing" | "offline" | "auth_expired" | "conflicts" | "error";
@@ -125,15 +125,17 @@ export function createIdbOutboxAdapter(store: IdbStore): SyncOutboxStore {
       }));
     },
     async updateOperations(ops: readonly SyncOperation[]): Promise<void> {
-      for (const op of ops) {
-        await store.updateOutboxOp(op.operationId, {
-          status: op.status,
-          retryCount: op.retryCount,
-          ...(op.lastAttemptAt !== undefined ? { lastAttemptAt: op.lastAttemptAt } : {}),
-          ...(op.nextRetryAt !== undefined ? { nextRetryAt: op.nextRetryAt } : {}),
-          ...(op.errorCode !== undefined ? { errorCode: op.errorCode } : {}),
-        });
-      }
+      await Promise.all(
+        ops.map((op) =>
+          store.updateOutboxOp(op.operationId, {
+            status: op.status,
+            retryCount: op.retryCount,
+            ...(op.lastAttemptAt !== undefined ? { lastAttemptAt: op.lastAttemptAt } : {}),
+            ...(op.nextRetryAt !== undefined ? { nextRetryAt: op.nextRetryAt } : {}),
+            ...(op.errorCode !== undefined ? { errorCode: op.errorCode } : {}),
+          }),
+        ),
+      );
     },
     async countPending(): Promise<number> {
       return store.countPendingOutbox();
@@ -188,25 +190,48 @@ export function createIdbCursorAdapter(
       nextCursor: string | null,
     ): Promise<void> {
       const nowIso = new Date().toISOString();
-      for (const change of changes) {
-        if (change.operationType === "delete") {
-          await store.deleteEntity(change.entityType, change.entityPublicId);
-        } else {
-          await store.putEntity({
-            entityType: change.entityType,
-            entityPublicId: change.entityPublicId,
-            payload: change.payload,
-            updatedAt: change.updatedAt,
-            ...(change.revision !== undefined ? { revision: change.revision } : {}),
-          });
-        }
-      }
+      await Promise.all(
+        changes.map((change) =>
+          change.operationType === "delete"
+            ? store.deleteEntity(change.entityType, change.entityPublicId)
+            : store.putEntity({
+                entityType: change.entityType,
+                entityPublicId: change.entityPublicId,
+                payload: change.payload,
+                updatedAt: change.updatedAt,
+                ...(change.revision !== undefined ? { revision: change.revision } : {}),
+              }),
+        ),
+      );
       await store.setCursor(nextCursor, nowIso);
       if (changes.length > 0 && onChangesApplied !== undefined) {
         onChangesApplied(changes.map((change) => change.entityType));
       }
     },
   };
+}
+
+function classifySyncTransportError(err: unknown):
+  | {
+      readonly ok: false;
+      readonly reason: "auth_expired";
+      readonly status: 401;
+      readonly errorCode: string;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: "server_error";
+      readonly status: number;
+      readonly errorCode: string;
+    }
+  | { readonly ok: false; readonly reason: "network" } {
+  if (err instanceof SyncApiError) {
+    if (err.status === 401) {
+      return { ok: false, reason: "auth_expired", status: 401, errorCode: err.code };
+    }
+    return { ok: false, reason: "server_error", status: err.status, errorCode: err.code };
+  }
+  return { ok: false, reason: "network" };
 }
 
 export function createSyncTransportAdapter(api: SyncApiClient): SyncTransportPort {
@@ -243,13 +268,7 @@ export function createSyncTransportAdapter(api: SyncApiClient): SyncTransportPor
         });
         return { ok: true, outcomes };
       } catch (err) {
-        if (err instanceof SyncApiError) {
-          if (err.status === 401) {
-            return { ok: false, reason: "auth_expired", status: 401, errorCode: err.code };
-          }
-          return { ok: false, reason: "server_error", status: err.status, errorCode: err.code };
-        }
-        return { ok: false, reason: "network" };
+        return classifySyncTransportError(err);
       }
     },
 
@@ -274,13 +293,7 @@ export function createSyncTransportAdapter(api: SyncApiClient): SyncTransportPor
           serverTime: res.serverTime,
         };
       } catch (err) {
-        if (err instanceof SyncApiError) {
-          if (err.status === 401) {
-            return { ok: false, reason: "auth_expired", status: 401, errorCode: err.code };
-          }
-          return { ok: false, reason: "server_error", status: err.status, errorCode: err.code };
-        }
-        return { ok: false, reason: "network" };
+        return classifySyncTransportError(err);
       }
     },
   };
@@ -331,6 +344,20 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
 
   const storeRef = useRef<IdbStore | null>(null);
   const coordinatorRef = useRef<SyncCoordinator | null>(null);
+  const initPromiseRef = useRef<{
+    readonly accountId: string;
+    readonly promise: Promise<{ store: IdbStore; coordinator: SyncCoordinator } | null>;
+  } | null>(null);
+  const syncInFlightRef = useRef(false);
+  const accountEpochRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const ensureCoordinator = useCallback(async (): Promise<{
     store: IdbStore;
@@ -342,38 +369,68 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
     if (storeRef.current && storeRef.current.accountId === accountId && coordinatorRef.current) {
       return { store: storeRef.current, coordinator: coordinatorRef.current };
     }
+    if (initPromiseRef.current && initPromiseRef.current.accountId === accountId) {
+      return initPromiseRef.current.promise;
+    }
     if (storeRef.current) {
       storeRef.current.close();
       storeRef.current = null;
       coordinatorRef.current = null;
     }
-    const store = await openIdbStore({ accountId });
-    const coordinator = new SyncCoordinator({
-      outbox: createIdbOutboxAdapter(store),
-      cursorStore: createIdbCursorAdapter(store, (entityTypes) => {
-        const groups = summarizeChangedEntityGroups(entityTypes);
-        setLastRemoteChanges(groups);
-        setRemoteSyncVersion((v) => v + 1);
-      }),
-      transport: createSyncTransportAdapter(api),
+    const epoch = accountEpochRef.current;
+    const requestedAccountId = accountId;
+    const promise = (async () => {
+      const store = await openIdbStore({ accountId: requestedAccountId });
+      if (!mountedRef.current || accountEpochRef.current !== epoch) {
+        store.close();
+        return null;
+      }
+      const coordinator = new SyncCoordinator({
+        outbox: createIdbOutboxAdapter(store),
+        cursorStore: createIdbCursorAdapter(store, (entityTypes) => {
+          if (!mountedRef.current || accountEpochRef.current !== epoch) {
+            return;
+          }
+          const groups = summarizeChangedEntityGroups(entityTypes);
+          setLastRemoteChanges(groups);
+          setRemoteSyncVersion((v) => v + 1);
+        }),
+        transport: createSyncTransportAdapter(api),
+      });
+      storeRef.current = store;
+      coordinatorRef.current = coordinator;
+      return { store, coordinator };
+    })().finally(() => {
+      if (initPromiseRef.current?.promise === promise) {
+        initPromiseRef.current = null;
+      }
     });
-    storeRef.current = store;
-    coordinatorRef.current = coordinator;
-    return { store, coordinator };
+
+    initPromiseRef.current = { accountId: requestedAccountId, promise };
+    return promise;
   }, [accountId, api]);
 
   const refreshPendingCount = useCallback(async () => {
+    const epoch = accountEpochRef.current;
     const initialized = await ensureCoordinator();
-    if (!initialized) return;
+    if (!initialized || !mountedRef.current || accountEpochRef.current !== epoch) return;
     const count = await initialized.store.countPendingOutbox();
+    if (!mountedRef.current || accountEpochRef.current !== epoch) return;
     setPendingCount(count);
   }, [ensureCoordinator]);
 
   const refreshConflicts = useCallback(async () => {
+    if (!accountId) {
+      setConflicts([]);
+      return;
+    }
+    const epoch = accountEpochRef.current;
     try {
       const page = await api.listSyncConflicts({ status: "open" });
+      if (!mountedRef.current || accountEpochRef.current !== epoch) return;
       setConflicts(page.items);
     } catch (err) {
+      if (!mountedRef.current || accountEpochRef.current !== epoch) return;
       if (err instanceof SyncApiError && err.status === 401) {
         coordinatorRef.current?.pause("auth_expired");
         setPausedReason("auth_expired");
@@ -385,22 +442,34 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
           : "Couldn't check for items with two versions. Please try again.",
       );
     }
-  }, [api]);
+  }, [accountId, api]);
 
   const syncNow = useCallback(async () => {
+    if (syncInFlightRef.current) {
+      return;
+    }
+    const epoch = accountEpochRef.current;
     setErrorMessage(null);
     const initialized = await ensureCoordinator();
-    if (!initialized) {
+    if (!initialized || !mountedRef.current || accountEpochRef.current !== epoch) {
       return;
     }
     const { store, coordinator } = initialized;
+    syncInFlightRef.current = true;
     setSyncing(true);
     try {
       const result = await coordinator.syncOnce();
+      if (!mountedRef.current || accountEpochRef.current !== epoch) {
+        return;
+      }
       const state = coordinator.getState();
       setPausedReason(state.pausedReason);
       setLastSyncAt(state.lastSyncAt);
-      setPendingCount(await store.countPendingOutbox());
+      const count = await store.countPendingOutbox();
+      if (!mountedRef.current || accountEpochRef.current !== epoch) {
+        return;
+      }
+      setPendingCount(count);
 
       if (result.status === "paused") {
         setErrorMessage("You were signed out. Sign in again to continue syncing.");
@@ -412,7 +481,10 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
         await refreshConflicts();
       }
     } finally {
-      setSyncing(false);
+      syncInFlightRef.current = false;
+      if (mountedRef.current && accountEpochRef.current === epoch) {
+        setSyncing(false);
+      }
     }
   }, [ensureCoordinator, refreshConflicts]);
 
@@ -423,6 +495,7 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
       expectedServerRevision: number,
       mergedPayload?: SyncPayload,
     ): Promise<boolean> => {
+      const epoch = accountEpochRef.current;
       setBusy(true);
       setErrorMessage(null);
       try {
@@ -431,10 +504,16 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
           expectedServerRevision,
           ...(mergedPayload !== undefined ? { mergedPayload } : {}),
         });
+        if (!mountedRef.current || accountEpochRef.current !== epoch) {
+          return false;
+        }
         setConflicts((prev) => prev.filter((item) => item.conflictId !== conflictId));
         await refreshPendingCount();
         return true;
       } catch (err) {
+        if (!mountedRef.current || accountEpochRef.current !== epoch) {
+          return false;
+        }
         if (err instanceof SyncApiError && err.status === 401) {
           coordinatorRef.current?.pause("auth_expired");
           setPausedReason("auth_expired");
@@ -445,7 +524,9 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
         }
         return false;
       } finally {
-        setBusy(false);
+        if (mountedRef.current && accountEpochRef.current === epoch) {
+          setBusy(false);
+        }
       }
     },
     [api, refreshPendingCount],
@@ -493,7 +574,32 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
   }, [accountId, autoLoadSync, connectivityMonitor, refreshPendingCount, syncNow]);
 
   useEffect(() => {
+    accountEpochRef.current += 1;
+    syncInFlightRef.current = false;
+    initPromiseRef.current = null;
+    if (storeRef.current && storeRef.current.accountId !== accountId) {
+      storeRef.current.close();
+      storeRef.current = null;
+      coordinatorRef.current = null;
+    } else if (!accountId && storeRef.current) {
+      storeRef.current.close();
+      storeRef.current = null;
+      coordinatorRef.current = null;
+    }
+    setSyncing(false);
+    setBusy(false);
+    setPendingCount(0);
+    setConflicts([]);
+    setLastSyncAt(null);
+    setPausedReason(null);
+    setErrorMessage(null);
+    setLastRemoteChanges(null);
+  }, [accountId]);
+
+  useEffect(() => {
     return () => {
+      accountEpochRef.current += 1;
+      initPromiseRef.current = null;
       storeRef.current?.close();
       storeRef.current = null;
       coordinatorRef.current = null;
@@ -508,20 +614,38 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
     errorMessage,
   });
 
-  return {
-    status,
-    pendingCount,
-    conflicts,
-    lastSyncAt,
-    pausedReason,
-    errorMessage,
-    busy,
-    remoteSyncVersion,
-    lastRemoteChanges,
-    syncNow,
-    refreshPendingCount,
-    refreshConflicts,
-    resolveConflict,
-    resume,
-  };
+  return useMemo(
+    () => ({
+      status,
+      pendingCount,
+      conflicts,
+      lastSyncAt,
+      pausedReason,
+      errorMessage,
+      busy,
+      remoteSyncVersion,
+      lastRemoteChanges,
+      syncNow,
+      refreshPendingCount,
+      refreshConflicts,
+      resolveConflict,
+      resume,
+    }),
+    [
+      busy,
+      conflicts,
+      errorMessage,
+      lastRemoteChanges,
+      lastSyncAt,
+      pausedReason,
+      pendingCount,
+      refreshConflicts,
+      refreshPendingCount,
+      remoteSyncVersion,
+      resolveConflict,
+      resume,
+      status,
+      syncNow,
+    ],
+  );
 }
