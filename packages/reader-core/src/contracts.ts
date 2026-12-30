@@ -225,6 +225,10 @@ export type ReadableReaderContent =
       readonly kind: "dom";
       readonly doc: unknown;
       readonly root: unknown;
+      /** Exact visible DOM Range reported by paginated engines (e.g. foliate-js `relocate` detail.range). */
+      readonly visibleStartRange?: unknown;
+      /** True when rendered in a horizontally paginated iframe where `scrollIntoView()` breaks pagination. */
+      readonly isPaginated?: boolean | undefined;
     }
   | {
       readonly kind: "text";
@@ -234,4 +238,5 @@ export type ReadableReaderContent =
 /** Optional capability exposing current page/chapter readable text for TTS. */
 export interface ReadableContentReaderEngine extends ReaderEngine {
   getReadableContent(): Promise<ReadableReaderContent | null>;
+  revealReadableRange?(range: unknown): Promise<void>;
 }

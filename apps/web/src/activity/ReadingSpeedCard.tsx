@@ -118,10 +118,10 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
             {
               kind: "action",
               id: "copy-global-wpm",
-              label: "Copy global WPM",
+              label: "Copy reading speed",
               icon: <Copy className="size-4" strokeWidth={1.9} />,
               onSelect: () => {
-                void copyTextToClipboard(`${displayWpm} WPM`);
+                void copyTextToClipboard(`${displayWpm} words per minute`);
               },
             },
           ],
@@ -144,8 +144,8 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
           </div>
           <p className="m-0 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
             {overallStatus.label === "Baseline"
-              ? "Read a few sequential pages to calibrate estimates to your natural pace."
-              : `Measured from sequential page turns with idle and outlier filtering (${paceBand.label} pace).`}
+              ? "Read a few pages in a row to personalize your reading speed."
+              : `Estimated from your page turns while ignoring pauses and skips (${paceBand.label} pace).`}
           </p>
         </div>
 
@@ -161,7 +161,10 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
               <CountUp value={displayWpm} />
             )}
           </span>
-          <span className="font-sans text-[0.8125rem] font-medium uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
+          <span
+            title="Words per minute"
+            className="font-sans text-[0.8125rem] font-medium uppercase tracking-[0.06em] text-[var(--muted-foreground)]"
+          >
             WPM
           </span>
         </div>
@@ -182,7 +185,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
           {/* Adult silent reading average tick (238 WPM) */}
           <div
             aria-hidden="true"
-            title={`Average adult reading speed (${DEFAULT_BASELINE_WPM} WPM)`}
+            title={`Average adult reading speed (${DEFAULT_BASELINE_WPM} words per minute)`}
             className="absolute top-[-3px] bottom-[-3px] w-px bg-[var(--muted-foreground)]/50"
             style={{ left: `${baselinePct}%` }}
           />
@@ -216,7 +219,8 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
         </div>
 
         <p className="m-0 font-sans text-[0.7rem] text-[var(--muted-foreground)] tabular-nums">
-          Vertical tick marks the {DEFAULT_BASELINE_WPM} WPM adult silent reading average.
+          Vertical tick marks the {DEFAULT_BASELINE_WPM} words per minute (WPM) average for silent
+          adult reading.
         </p>
       </div>
 
@@ -224,7 +228,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
       <dl className="m-0 grid grid-cols-1 gap-3 rounded-[14px] bg-[var(--background)]/60 px-3.5 py-3 sm:grid-cols-3 sm:gap-4 sm:px-5 sm:py-3.5">
         <div className="flex flex-col gap-0.5">
           <dt className="font-sans text-[0.7rem] font-medium text-[var(--muted-foreground)]">
-            Pace tier
+            Reading pace
           </dt>
           <dd className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
             {paceBand.label}
@@ -232,18 +236,18 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
         </div>
         <div className="flex flex-col gap-0.5">
           <dt className="font-sans text-[0.7rem] font-medium text-[var(--muted-foreground)]">
-            Throughput
+            Per hour
           </dt>
           <dd className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)] tabular-nums">
             {formatWordsPerHour(displayWpm)}{" "}
             <span className="text-[0.75rem] font-normal text-[var(--muted-foreground)]">
-              words/hr
+              words per hour
             </span>
           </dd>
         </div>
         <div className="flex flex-col gap-0.5">
           <dt className="font-sans text-[0.7rem] font-medium text-[var(--muted-foreground)]">
-            Calibrated samples
+            Readings counted
           </dt>
           <dd className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)] tabular-nums">
             {totalSamples}
@@ -260,7 +264,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
               By book
             </h4>
             <span className="font-sans text-[0.75rem] text-[var(--muted-foreground)] tabular-nums">
-              {calibratedBooks.length} calibrated
+              {calibratedBooks.length} ready
             </span>
           </div>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
@@ -289,7 +293,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
                         {
                           kind: "action",
                           id: `copy-speed-wpm-${entry.bookId}`,
-                          label: "Copy WPM",
+                          label: "Copy speed",
                           icon: <Copy className="size-4" strokeWidth={1.9} />,
                           onSelect: () => {
                             void copyTextToClipboard(`${bookWpm} WPM`);
@@ -324,7 +328,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
                     </span>
                     <span className="text-[0.75rem] text-[var(--muted-foreground)]">
                       {entry.snapshot.sampleCount}{" "}
-                      {entry.snapshot.sampleCount === 1 ? "sample" : "samples"}
+                      {entry.snapshot.sampleCount === 1 ? "reading" : "readings"}
                     </span>
                   </div>
                 </li>

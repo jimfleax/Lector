@@ -36,23 +36,23 @@ export function hasGoogleDriveSource(book: Pick<BookRecord, "sources">): boolean
 export function toSafeUploadErrorMessage(error: unknown): string {
   if (error instanceof DriveApiError) {
     if (error.status === 413) {
-      return "Too large for automatic cloud upload right now — saved on this device.";
+      return "This book is too large for automatic Google Drive backup — it’s saved on this device.";
     }
     if (error.code === "DRIVE_NOT_CONNECTED") {
-      return "Google Drive is disconnected. Reconnect to back up this book.";
+      return "Google Drive is disconnected. Reconnect it to back up this book.";
     }
     if (error.code === "UNAUTHENTICATED") {
       return "Your session expired. Sign in again to back up this book.";
     }
     if (error.code === "CONFIG_UNAVAILABLE") {
-      return "Google Drive is unavailable right now — saved on this device.";
+      return "Google Drive isn’t available right now — your book is saved on this device.";
     }
-    return "Cloud upload failed — saved on this device.";
+    return "Couldn’t back up to Google Drive — saved on this device.";
   }
   if (error instanceof TypeError) {
-    return "Network issue during cloud upload — saved on this device.";
+    return "Couldn’t connect to Google Drive — saved on this device.";
   }
-  return "Cloud upload failed — saved on this device.";
+  return "Couldn’t back up to Google Drive — saved on this device.";
 }
 
 function isAbortError(error: unknown): boolean {
@@ -179,7 +179,7 @@ export function useBookTransfers(options: UseBookTransfersOptions): UseBookTrans
               loadedBytes: prev[bookId]?.loadedBytes ?? 0,
               totalBytes: file.size > 0 ? file.size : null,
               fraction: prev[bookId]?.fraction ?? null,
-              errorMessage: "Cloud upload cancelled — saved on this device.",
+              errorMessage: "Google Drive backup cancelled — saved on this device.",
             },
           }));
           return null;
@@ -222,7 +222,8 @@ export function useBookTransfers(options: UseBookTransfersOptions): UseBookTrans
             loadedBytes: 0,
             totalBytes: null,
             fraction: null,
-            errorMessage: "Local file is no longer available. Re-select it to upload.",
+            errorMessage:
+              "This book file isn’t on this device anymore. Choose the file again to back it up.",
           },
         }));
         return null;

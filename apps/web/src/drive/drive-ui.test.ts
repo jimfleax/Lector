@@ -79,7 +79,7 @@ function makeBook(overrides: Partial<BookRecord> = {}): BookRecord {
 }
 
 describe("DriveConnectStep", () => {
-  it("renders optional connect and skip actions with drive.file scope disclosure", () => {
+  it("renders optional connect and skip actions with plain-language access disclosure", () => {
     const html = render(
       createElement(DriveConnectStep, {
         onConnect: () => {},
@@ -88,8 +88,8 @@ describe("DriveConnectStep", () => {
     );
 
     expect(html).toContain('aria-label="Connect Google Drive"');
-    expect(html).toContain("drive.file");
-    expect(html).toMatch(/never scans unrelated/i);
+    expect(html).not.toContain("drive.file");
+    expect(html).toMatch(/never looks at or scans/i);
     expect(html).toContain("Connect Google Drive");
     expect(html).toContain("Skip for now");
   });
@@ -154,7 +154,7 @@ describe("DriveOnboardingPage", () => {
     );
     expect(message).toBe(DRIVE_UNAVAILABLE_MESSAGE);
     expect(toSafeDriveErrorMessage(new TypeError("Failed to fetch"))).toMatch(
-      /local reading still works/i,
+      /books on this device still work/i,
     );
 
     const html = render(
@@ -200,10 +200,10 @@ describe("DriveOnboardingPage", () => {
     expect(html).toContain('role="status"');
     expect(html).not.toContain('role="alert"');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Connect Google Drive<\/button>/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ensure Lector folder<\/button>/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Open Google Picker<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Set up Lector folder<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Choose from Google Drive<\/button>/);
     expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Open<\/button>/);
-    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Refresh status<\/button>/);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Check connection<\/button>/);
   });
 });
 
@@ -239,16 +239,16 @@ describe("DrivePanel", () => {
     );
 
     expect(html).toContain('aria-label="Google Drive"');
-    expect(html).toContain("revocation_pending");
-    expect(html).toContain(REVOCATION_PENDING_MESSAGE);
-    expect(html).toContain("Retry revocation");
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ensure Lector folder<\/button>/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Open Google Picker<\/button>/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Download to offline<\/button>/);
+    expect(html).toContain("Removing access");
+    expect(html).toContain(REVOCATION_PENDING_MESSAGE.replaceAll("'", "&#x27;"));
+    expect(html).toContain("Try removing access again");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Set up Lector folder<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Choose from Google Drive<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Download for offline<\/button>/);
     expect(html).toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
   });
 
-  it("disables Google Picker with clear message when googlePickerApiKey is unset", () => {
+  it("disables Google Drive file chooser with plain message when picker key is unset", () => {
     const drive = makeDriveState({
       status: makeStatus({ status: "connected" }),
       pickerConfigured: false,
@@ -261,9 +261,9 @@ describe("DrivePanel", () => {
       }),
     );
 
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Open Google Picker<\/button>/);
-    expect(html).toMatch(/Google Picker is disabled/i);
-    expect(html).toMatch(/VITE_GOOGLE_PICKER_API_KEY|API key/i);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Choose from Google Drive<\/button>/);
+    expect(html).toMatch(/Choosing files directly from Google Drive isn(&#x27;|')t available/i);
+    expect(html).not.toContain("VITE_GOOGLE_PICKER_API_KEY");
   });
 
   it("shows download progress and cancel button while downloading", () => {
@@ -346,7 +346,7 @@ describe("DrivePanel", () => {
       }),
     );
     expect(nonManagedHtml).toContain("Picked External Book");
-    expect(nonManagedHtml).toContain('aria-label="In Google Drive (linked)"');
+    expect(nonManagedHtml).toContain('aria-label="Linked from Google Drive"');
     expect(nonManagedHtml).not.toContain("Picked Drive file");
     expect(nonManagedHtml).not.toContain("Delete Drive file");
     expect(nonManagedHtml).not.toContain("Confirm delete");
@@ -374,7 +374,7 @@ describe("DrivePanel", () => {
       }),
     );
     expect(managedDefaultHtml).toContain("Delete Drive file");
-    expect(managedDefaultHtml).toContain('aria-label="In Google Drive (Lector-managed)"');
+    expect(managedDefaultHtml).toContain('aria-label="Saved in Google Drive by Lector"');
     expect(managedDefaultHtml).not.toContain("Lector-managed Drive file");
   });
 
@@ -397,7 +397,10 @@ describe("DrivePanel", () => {
   });
 
   it("handles disconnected and error states by disabling Drive actions", () => {
-    for (const statusValue of ["disconnected", "error"] as const) {
+    for (const [statusValue, expectedLabel] of [
+      ["disconnected", "Not connected"],
+      ["error", "Needs attention"],
+    ] as const) {
       const drive = makeDriveState({
         status: makeStatus({ status: statusValue, hasRequiredScope: false, scopes: [] }),
       });
@@ -409,10 +412,10 @@ describe("DrivePanel", () => {
         }),
       );
 
-      expect(html).toContain(statusValue);
+      expect(html).toContain(expectedLabel);
       expect(html).toContain("Connect Google Drive");
-      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ensure Lector folder<\/button>/);
-      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Open Google Picker<\/button>/);
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Set up Lector folder<\/button>/);
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Choose from Google Drive<\/button>/);
     }
   });
 
@@ -432,9 +435,9 @@ describe("DrivePanel", () => {
     );
 
     expect(html).toContain('role="status"');
-    expect(html).toMatch(/Connecting to Google Drive/i);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ensure Lector folder<\/button>/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Open Google Picker<\/button>/);
+    expect(html).toMatch(/Checking your Google Drive connection/i);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Set up Lector folder<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Choose from Google Drive<\/button>/);
     expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Open<\/button>/);
   });
 

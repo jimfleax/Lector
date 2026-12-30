@@ -73,7 +73,7 @@ export function ExportPanel(props: ExportPanelProps) {
     {
       kind: "action",
       id: "export-download-zip",
-      label: "Export data ZIP",
+      label: "Download my data (ZIP)",
       icon: <Download className="size-4" strokeWidth={1.9} />,
       disabled: downloading,
       onSelect: onDownload,
@@ -83,7 +83,7 @@ export function ExportPanel(props: ExportPanelProps) {
           {
             kind: "action" as const,
             id: "export-copy-last-job-id",
-            label: "Copy last job ID",
+            label: "Copy download ID",
             icon: <Copy className="size-4" strokeWidth={1.9} />,
             onSelect: () => {
               void copyTextToClipboard(lastJobId);

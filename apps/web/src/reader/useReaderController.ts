@@ -421,6 +421,7 @@ export interface UseReaderControllerResult {
     descriptors?: FontFaceDescriptors,
   ): Promise<void>;
   getReadableContent?(): Promise<ReadableReaderContent | null>;
+  revealReadableRange?(range: unknown): Promise<void>;
 }
 
 export function useReaderController(
@@ -1113,6 +1114,25 @@ export function useReaderController(
     }
   }, []);
 
+  const revealReadableRange = useCallback(async (range: unknown): Promise<void> => {
+    const engine = engineRef.current;
+    if (!engine || !("revealReadableRange" in engine)) {
+      return;
+    }
+    const fn = (
+      engine as {
+        revealReadableRange?: (r: unknown) => Promise<void>;
+      }
+    ).revealReadableRange;
+    if (typeof fn === "function") {
+      try {
+        await fn.call(engine, range);
+      } catch {
+        // Ignore reveal errors on detached docs.
+      }
+    }
+  }, []);
+
   const resetReadingSpeed = useCallback(() => {
     clearBookReadingSpeed(book.publicId, accountId);
     const estimator = speedEstimatorRef.current;
@@ -1171,5 +1191,6 @@ export function useReaderController(
     applyDecorations,
     registerFontFace,
     getReadableContent,
+    revealReadableRange,
   };
 }

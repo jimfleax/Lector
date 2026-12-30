@@ -200,7 +200,7 @@ describe("home-helpers", () => {
     expect(totalMode).toEqual([
       { id: "pages-today", value: "14", label: "pages read today" },
       { id: "minutes-today", value: "20", label: "min read today" },
-      { id: "vocab-total", value: "11+", label: "vocab collected" },
+      { id: "vocab-total", value: "11+", label: "words saved" },
       { id: "books-shelf", value: "5", label: "books on the shelf" },
       { id: "streak", value: "3", label: "day streak" },
     ]);
@@ -216,7 +216,7 @@ describe("home-helpers", () => {
     expect(todayMode.find((item) => item.id === "vocab-today")).toEqual({
       id: "vocab-today",
       value: "11",
-      label: "vocab collected today",
+      label: "words saved today",
     });
     expect(todayMode.find((item) => item.id === "books-shelf")).toEqual({
       id: "books-shelf",

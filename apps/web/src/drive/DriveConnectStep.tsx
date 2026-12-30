@@ -23,18 +23,14 @@ export function DriveConnectStep(props: DriveConnectStepProps) {
             Connect Google Drive (optional)
           </h2>
           <p className="m-0 max-w-[62ch] text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]">
-            Connect your Google Drive to keep ebooks in your own cloud folder. You can skip this
-            step and continue reading local files.
+            Connect your Google Drive to back up your books in your own Drive folder. You can skip
+            this and keep reading books stored on this device.
           </p>
         </div>
 
         <p className="m-0 max-w-[68ch] rounded-[14px] bg-[var(--background)] px-4 py-3 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
-          Scope disclosure: Lector requests only the{" "}
-          <code className="rounded bg-[var(--surface-soft)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--foreground)]">
-            drive.file
-          </code>{" "}
-          scope. Lector can only access files it creates or files you explicitly pick, and never
-          scans unrelated Drive files.
+          What Lector can access: Only the books Lector saves for you and files you choose to share.
+          Lector never looks at or scans anything else in your Google Drive.
         </p>
 
         {unavailable ? (
@@ -43,7 +39,7 @@ export function DriveConnectStep(props: DriveConnectStepProps) {
             className="m-0 rounded-[12px] bg-[var(--background)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
           >
             {error ??
-              "Google Drive is currently unavailable. You can keep reading and managing local files."}
+              "Google Drive isn't available right now. You can keep reading books on this device."}
           </p>
         ) : (
           error && (
@@ -61,7 +57,7 @@ export function DriveConnectStep(props: DriveConnectStepProps) {
             type="button"
             variant={unavailable ? "secondary" : "default"}
             disabled={busy || unavailable}
-            title={unavailable ? "Google Drive is currently unavailable" : undefined}
+            title={unavailable ? "Google Drive isn't available right now" : undefined}
             onClick={onConnect}
           >
             Connect Google Drive

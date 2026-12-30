@@ -96,7 +96,7 @@ export function createOfflineLibraryApi(
         readLocal: async (store) => {
           const rec = await store.getEntity<BookRecord>("book", bookId);
           if (!rec || rec.deletedAt != null) {
-            throw new TypeError("Book not found in offline cache");
+            throw new TypeError("This book isn't saved on this device for offline reading.");
           }
           return rec.payload;
         },
@@ -219,7 +219,7 @@ export function createOfflineLibraryApi(
         readLocal: async (store) => {
           const rec = await store.getEntity<BookPreferences>("book_preferences", bookId);
           if (!rec) {
-            throw new TypeError("Book preferences not found in offline cache");
+            throw new TypeError("Reading settings for this book aren't saved offline yet.");
           }
           return rec.payload;
         },

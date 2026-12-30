@@ -798,7 +798,7 @@ export function registerLibraryRoutes(
     const { bookId } = c.req.valid("param");
     const body = c.req.valid("json");
     if (body.theme === "sepia") {
-      throw new ValidationError("Unsupported theme preference: sepia");
+      throw new ValidationError("That theme isn't supported.");
     }
 
     const saved = await updateBookPreferences(

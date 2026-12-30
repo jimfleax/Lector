@@ -44,7 +44,7 @@ export async function getUserInterests(
     deps.catalog.getCatalog(),
   ]);
   if (user === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
   return {
     interests: user.interests,
@@ -63,7 +63,7 @@ export async function updateUserInterests(
     deps.catalog.getCatalog(),
   ]);
   if (user === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
 
   const validIds = new Set(catalog.interests.map((item) => item.id));
@@ -72,11 +72,11 @@ export async function updateUserInterests(
 
   for (const rawId of interests) {
     if (typeof rawId !== "string") {
-      throw new ValidationError("Interest IDs must be strings");
+      throw new ValidationError("Please choose valid reading interests.");
     }
     const id = rawId.trim();
     if (id.length === 0 || !validIds.has(id)) {
-      throw new ValidationError(`Unknown discovery interest id: ${id || "(empty)"}`);
+      throw new ValidationError("One of your selected reading interests isn't recognized.");
     }
     if (!seen.has(id)) {
       seen.add(id);
@@ -89,7 +89,7 @@ export async function updateUserInterests(
     updatedAt: deps.clock.now(),
   });
   if (updated === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
 
   return {
@@ -109,7 +109,7 @@ export async function getDiscoverySuggestions(
     deps.catalog.getCatalog(),
   ]);
   if (user === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
 
   const personalized = resolvePrivacySettings(user.preferences.privacy).personalizedHome;

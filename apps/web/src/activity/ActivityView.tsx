@@ -1,5 +1,4 @@
 import type { ActivityStatsSummary, BookRecord, GoalProgressItem } from "@lector/contracts";
-import { READING_ESTIMATION_METHOD } from "@lector/domain";
 import { BarChart3, Clock, Copy, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -452,15 +451,8 @@ export function ActivityView(props: ActivityViewProps) {
               Reading Activity
             </h2>
             <p className="m-0 mt-2 max-w-[68ch] font-sans text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
-              Estimated using{" "}
-              <code
-                data-selectable="true"
-                className="select-text rounded bg-[var(--surface-soft)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--foreground)]"
-              >
-                {READING_ESTIMATION_METHOD}
-              </code>
-              : only real reader events are counted, idle gaps are capped, and hidden tabs or open
-              idle tabs with zero events record zero active time.
+              Only counts time while you’re actively reading. Breaks, hidden tabs, and idle
+              screens aren’t counted.
             </p>
           </div>
 
@@ -509,10 +501,10 @@ export function ActivityView(props: ActivityViewProps) {
             <div className="flex flex-col items-start gap-2 rounded-[16px] bg-[var(--surface-soft)] p-5 sm:rounded-[20px] sm:p-10">
               <Clock className="size-5 text-[var(--muted-foreground)]" aria-hidden="true" />
               <p className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
-                No active reading sessions recorded yet.
+                No reading sessions yet.
               </p>
               <p className="m-0 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
-                Open a book from your library and turn a few pages to start tracking real reading
+                Open a book from your library and turn a few pages to start tracking your reading
                 time.
               </p>
             </div>
@@ -920,7 +912,7 @@ export function ActivityView(props: ActivityViewProps) {
                             {
                               kind: "action",
                               id: `copy-session-method-${session.publicId}`,
-                              label: "Copy estimation method",
+                              label: "Copy tracking method",
                               icon: <Copy className="size-4" strokeWidth={1.9} />,
                               onSelect: () => {
                                 void copyTextToClipboard(session.estimationMethod);
@@ -950,15 +942,12 @@ export function ActivityView(props: ActivityViewProps) {
                         <span className="font-medium text-[var(--foreground)]">
                           {formatDurationMs(session.durationMs)}
                         </span>
-                        <span>{session.activeEventCount} events</span>
+                        <span>
+                          {session.activeEventCount}{" "}
+                          {session.activeEventCount === 1 ? "action" : "actions"}
+                        </span>
                         <span>{session.pagesRead ?? 0} pages</span>
                         <Badge variant="neutral">{session.source}</Badge>
-                        <code
-                          data-selectable="true"
-                          className="select-text rounded bg-[var(--background)] px-1.5 py-0.5 font-mono text-[0.7rem] text-[var(--muted-foreground)]"
-                        >
-                          {session.estimationMethod}
-                        </code>
                       </div>
                     </li>
                   ))}

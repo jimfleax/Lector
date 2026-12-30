@@ -1,6 +1,7 @@
 import type { ReadableReaderContent } from "@lector/reader-core";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  buildDomRangeFromOffsets,
   buildExtractedSurfaceFromContent,
   extractActiveReaderSurface,
   type ExtractedReaderSurface,
@@ -37,6 +38,7 @@ export interface UseTtsOptions {
   readonly isDark: boolean;
   readonly bookLang?: string | undefined;
   readonly getReadableContent?: (() => Promise<ReadableReaderContent | null>) | undefined;
+  readonly revealReadableRange?: ((range: unknown) => Promise<void>) | undefined;
   readonly onAdvancePage?: (() => Promise<void> | void) | undefined;
 }
 
@@ -107,6 +109,7 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
     isDark,
     bookLang,
     getReadableContent,
+    revealReadableRange,
     onAdvancePage,
   } = options;
 
@@ -150,6 +153,8 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
   onAdvancePageRef.current = onAdvancePage;
   const getReadableContentRef = useRef(getReadableContent);
   getReadableContentRef.current = getReadableContent;
+  const revealReadableRangeRef = useRef(revealReadableRange);
+  revealReadableRangeRef.current = revealReadableRange;
 
   const resolveSurface = useCallback(async (): Promise<ExtractedReaderSurface | null> => {
     if (getReadableContentRef.current) {
@@ -294,13 +299,17 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
             if (token !== sessionTokenRef.current) {
               return;
             }
-            let refreshed = await resolveSurface();
-            if (!refreshed || refreshed.fullText === prevText) {
-              await new Promise((r) => setTimeout(r, 180));
+            let refreshed: ExtractedReaderSurface | null = null;
+            for (let attempt = 0; attempt < 8; attempt += 1) {
               if (token !== sessionTokenRef.current) {
                 return;
               }
-              refreshed = await resolveSurface();
+              const candidate = await resolveSurface();
+              if (candidate && candidate.sentences.length > 0 && candidate.fullText !== prevText) {
+                refreshed = candidate;
+                break;
+              }
+              await new Promise((r) => setTimeout(r, 180));
             }
             if (!refreshed || refreshed.sentences.length === 0) {
               setChannel("idle");
@@ -327,6 +336,20 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
           setStatus("speaking");
 
           if (activeSurface.doc) {
+            if (activeSurface.isPaginated && revealReadableRangeRef.current) {
+              const sentenceRange = buildDomRangeFromOffsets(
+                activeSurface.doc,
+                activeSurface.nodeSpans,
+                segment.start,
+                segment.end,
+              );
+              if (sentenceRange) {
+                await revealReadableRangeRef.current(sentenceRange);
+              }
+            }
+            if (token !== sessionTokenRef.current) {
+              return;
+            }
             applyTtsHighlight({
               doc: activeSurface.doc,
               nodeSpans: activeSurface.nodeSpans,
@@ -335,7 +358,7 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
               sentenceEnd: segment.end,
               accentHex: accentHexRef.current,
               isDark: isDarkRef.current,
-              autoScroll: true,
+              autoScroll: !activeSurface.isPaginated,
             });
           }
 
@@ -361,7 +384,7 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
                 wordEnd: wordRange ? segment.start + wordRange.end : undefined,
                 accentHex: accentHexRef.current,
                 isDark: isDarkRef.current,
-                autoScroll: true,
+                autoScroll: !activeSurface.isPaginated,
               });
             },
             onError: (err) => {

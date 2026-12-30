@@ -95,6 +95,66 @@ describe("buildExtractedSurfaceFromContent", () => {
     expect(surface?.sentences[1]?.text).toBe("Current visible sentence.");
   });
 
+  it("uses visibleStartRange DOM boundary comparison for paginated EPUB even when iframeInnerWidth spans the whole chapter", () => {
+    const fresh = makeFakeDomContent({
+      innerWidth: 8387,
+      innerHeight: 518,
+      items: [
+        {
+          text: "Page one opening sentence.",
+          rect: { left: 35, top: 40, right: 430, bottom: 70, width: 395, height: 30 },
+        },
+        {
+          text: "Page three visible sentence.",
+          rect: { left: 1900, top: 40, right: 2300, bottom: 70, width: 400, height: 30 },
+        },
+      ],
+    });
+
+    // Track node identity by text content for DOM order comparison
+    const orderMap = new Map<string, number>([
+      ["Page one opening sentence.", 0],
+      ["Page three visible sentence.", 1],
+    ]);
+    const rawCreateRange = fresh.doc.createRange;
+    fresh.doc.createRange = () => {
+      let startOrder = 0;
+      const base = rawCreateRange();
+      return {
+        setStart: (n) => {
+          startOrder = orderMap.get(n.nodeValue) ?? 0;
+          base.setStart(n);
+        },
+        setEnd: () => {},
+        getBoundingClientRect: () => base.getBoundingClientRect(),
+        __getOrder: () => startOrder,
+      };
+    };
+
+    const visibleStartRange = {
+      startContainer: { ownerDocument: fresh.doc },
+      compareBoundaryPoints: (how: number, sentenceRange: { __getOrder: () => number }) => {
+        // DOM spec: visible.compareBoundaryPoints(Range.END_TO_START = 3, sentence) compares
+        // visible.start vs sentence.end. Visible starts at order 1:
+        // sentence 0 ends at/before visible.start (+1); sentence 1 ends after visible.start (-1).
+        if (how !== 3) {
+          throw new Error(`Expected Range.END_TO_START (3), got ${how}`);
+        }
+        return 1 > sentenceRange.__getOrder() ? 1 : -1;
+      },
+    };
+
+    const surface = buildExtractedSurfaceFromContent({
+      ...fresh,
+      visibleStartRange,
+      isPaginated: true,
+    });
+    expect(surface).not.toBeNull();
+    expect(surface?.isPaginated).toBe(true);
+    expect(surface?.startSentenceIndex).toBe(1);
+    expect(surface?.sentences[1]?.text).toBe("Page three visible sentence.");
+  });
+
   it("returns null for empty text content", () => {
     expect(buildExtractedSurfaceFromContent({ kind: "text", text: "   " })).toBeNull();
     expect(buildExtractedSurfaceFromContent(null)).toBeNull();

@@ -503,7 +503,7 @@ describe("CatalogBookCard", () => {
     expect(html).not.toContain("javascript:");
     expect(html).not.toContain("http://insecure.example.com");
     expect(html).not.toMatch(/<img\b/i);
-    expect(html).toContain("Generated on demand");
+    expect(html).toContain("Prepared when you add it — may take a moment");
     expect(html).toContain("CC BY 4.0");
     expect(html).toContain("In library");
     expect(html).not.toContain("Add to library");
@@ -561,7 +561,7 @@ describe("CatalogSuggestions & CatalogSearchPanel", () => {
     expect(html).toContain("Language");
     expect(html).toContain("Format");
     expect(html).toContain("Sort");
-    expect(html).toContain("No catalog suggestions");
+    expect(html).toContain("No book suggestions match these filters");
   });
 
   it("renders partial-degradation sourcesStatus banner clearly in CatalogSearchPanel", () => {
@@ -569,7 +569,7 @@ describe("CatalogSuggestions & CatalogSearchPanel", () => {
       { source: "gutenberg", status: "ok", itemCount: 1 },
       { source: "openlibrary_ia", status: "timeout", itemCount: 0 },
     ];
-    expect(formatCatalogSourcesStatus(statuses)).toContain("openlibrary_ia timed out");
+    expect(formatCatalogSourcesStatus(statuses)).toContain("Open Library took too long to respond");
 
     const html = render(
       createElement(CatalogSearchPanel, {
@@ -582,7 +582,9 @@ describe("CatalogSuggestions & CatalogSearchPanel", () => {
       }),
     );
 
-    expect(html).toContain("openlibrary_ia timed out — showing other sources");
+    expect(html).toContain(
+      "Open Library took too long to respond — showing books from other sources",
+    );
     expect(html).toContain("Public domain only");
     expect(html).toContain('data-slot="checkbox"');
     expect(html).toContain('role="checkbox"');

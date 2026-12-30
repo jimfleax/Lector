@@ -101,7 +101,7 @@ export interface CreateDriveApiClientOptions {
 function encodeDriveFileId(driveFileId: string): string {
   const trimmed = driveFileId.trim();
   if (trimmed.length === 0 || trimmed.length > 256) {
-    throw new DriveApiError(400, "VALIDATION_ERROR", "Invalid Drive file id");
+    throw new DriveApiError(400, "VALIDATION_ERROR", "That Google Drive file isn't valid.");
   }
   return encodeURIComponent(trimmed);
 }
@@ -116,7 +116,11 @@ function toSafeDriveApiError(status: number, body: unknown): DriveApiError {
       parsed.data.error.requestId,
     );
   }
-  return new DriveApiError(status, "REQUEST_FAILED", `Request failed with status ${status}`);
+  return new DriveApiError(
+    status,
+    "REQUEST_FAILED",
+    "Couldn't complete the Google Drive request. Please try again.",
+  );
 }
 
 function parseContentLength(header: string | null): number | undefined {
@@ -133,17 +137,25 @@ function parseContentLength(header: string | null): number | undefined {
 function resolveDownloadUrl(baseUrl: string, ticketOrPath: string): string {
   const trimmed = ticketOrPath.trim();
   if (trimmed.length === 0) {
-    throw new DriveApiError(400, "VALIDATION_ERROR", "Download ticket or path is required");
+    throw new DriveApiError(
+      400,
+      "VALIDATION_ERROR",
+      "Couldn't start the download. Please try again.",
+    );
   }
   if (trimmed.includes("://") || trimmed.startsWith("//") || trimmed.includes("\\")) {
-    throw new DriveApiError(400, "VALIDATION_ERROR", "Download URL must stay on backend route");
+    throw new DriveApiError(
+      400,
+      "VALIDATION_ERROR",
+      "Couldn't verify that download link. Please try again.",
+    );
   }
   if (trimmed.startsWith("/")) {
     if (!trimmed.startsWith(DRIVE_DOWNLOAD_PATH_PREFIX)) {
       throw new DriveApiError(
         400,
         "VALIDATION_ERROR",
-        "Download path must start with backend Drive downloads route",
+        "Couldn't verify that download link. Please try again.",
       );
     }
     if (/^https?:\/\//i.test(baseUrl)) {
@@ -214,7 +226,11 @@ export function createDriveApiClient(options: CreateDriveApiClientOptions): Driv
       });
       const parsed = DriveConnectResponseEnvelopeSchema.parse(raw);
       if (parsed.data.mode !== "begin") {
-        throw new DriveApiError(500, "INVALID_RESPONSE", "Expected begin connect response");
+        throw new DriveApiError(
+          500,
+          "INVALID_RESPONSE",
+          "Couldn't start connecting to Google Drive. Please try again.",
+        );
       }
       return parsed.data;
     },
@@ -230,7 +246,11 @@ export function createDriveApiClient(options: CreateDriveApiClientOptions): Driv
       });
       const parsed = DriveConnectResponseEnvelopeSchema.parse(raw);
       if (parsed.data.mode !== "complete") {
-        throw new DriveApiError(500, "INVALID_RESPONSE", "Expected complete connect response");
+        throw new DriveApiError(
+          500,
+          "INVALID_RESPONSE",
+          "Couldn't finish connecting to Google Drive. Please try again.",
+        );
       }
       return parsed.data;
     },
@@ -393,7 +413,11 @@ export function createDriveApiClient(options: CreateDriveApiClientOptions): Driv
 
             xhr.onerror = () => {
               cleanup();
-              reject(new TypeError("Network error while uploading book to Google Drive"));
+              reject(
+                new TypeError(
+                  "Connection lost while uploading to Google Drive. Please check your internet and try again.",
+                ),
+              );
             };
 
             xhr.onabort = () => {

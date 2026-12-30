@@ -15,6 +15,7 @@ export interface ExtractedReaderSurface {
   readonly nodeSpans: readonly ExtractedTextNodeSpan[];
   readonly sentences: readonly TextSentenceSegment[];
   readonly startSentenceIndex: number;
+  readonly isPaginated?: boolean | undefined;
 }
 
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "MATH", "TEXTAREA"]);
@@ -257,6 +258,41 @@ function findFirstVisibleSentenceIndex(
   return 0;
 }
 
+function findSentenceIndexAtVisibleRange(
+  doc: Document,
+  nodeSpans: readonly ExtractedTextNodeSpan[],
+  sentences: readonly TextSentenceSegment[],
+  visibleStartRange: unknown,
+): number | null {
+  const visible = visibleStartRange as {
+    readonly startContainer?: { readonly ownerDocument?: unknown } | null;
+    compareBoundaryPoints?: (how: number, sourceRange: unknown) => number;
+  } | null;
+  if (!visible || visible.startContainer?.ownerDocument !== doc) {
+    return null;
+  }
+  // DOM spec: `a.compareBoundaryPoints(how, b)` compares:
+  //   Range.START_TO_END (1): a.end   vs b.start
+  //   Range.END_TO_START (3): a.start vs b.end
+  // We want the FIRST sentence whose END is strictly after `visible.start`,
+  // i.e. `visible.compareBoundaryPoints(Range.END_TO_START, sentenceRange) < 0`.
+  const END_TO_START = 3;
+  for (let i = 0; i < sentences.length; i += 1) {
+    const seg = sentences[i];
+    if (!seg) continue;
+    const range = buildDomRangeFromOffsets(doc, nodeSpans, seg.start, seg.end);
+    if (!range || typeof visible.compareBoundaryPoints !== "function") continue;
+    try {
+      if (visible.compareBoundaryPoints(END_TO_START, range) < 0) {
+        return i;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /**
  * Builds an `ExtractedReaderSurface` directly from an engine-supplied
  * `ReadableReaderContent` handle (works across EPUB closed Shadow DOM, PDF
@@ -286,6 +322,7 @@ export function buildExtractedSurfaceFromContent(
       nodeSpans: [],
       sentences,
       startSentenceIndex: 0,
+      isPaginated: false,
     };
   }
 
@@ -305,19 +342,27 @@ export function buildExtractedSurfaceFromContent(
     return null;
   }
 
-  const win = doc.defaultView;
   let startSentenceIndex = 0;
-  if (win && win.innerWidth > 0 && win.innerHeight > 0) {
-    startSentenceIndex = findFirstVisibleSentenceIndex(doc, nodeSpans, sentences, {
-      left: 0,
-      top: 0,
-      right: win.innerWidth,
-      bottom: win.innerHeight,
-    });
-  } else if (typeof root.getBoundingClientRect === "function") {
-    const rect = root.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      startSentenceIndex = findFirstVisibleSentenceIndex(doc, nodeSpans, sentences, rect);
+  const fromVisibleRange = content.visibleStartRange
+    ? findSentenceIndexAtVisibleRange(doc, nodeSpans, sentences, content.visibleStartRange)
+    : null;
+
+  if (fromVisibleRange !== null) {
+    startSentenceIndex = fromVisibleRange;
+  } else if (!content.isPaginated) {
+    const win = doc.defaultView;
+    if (win && win.innerWidth > 0 && win.innerHeight > 0) {
+      startSentenceIndex = findFirstVisibleSentenceIndex(doc, nodeSpans, sentences, {
+        left: 0,
+        top: 0,
+        right: win.innerWidth,
+        bottom: win.innerHeight,
+      });
+    } else if (typeof root.getBoundingClientRect === "function") {
+      const rect = root.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        startSentenceIndex = findFirstVisibleSentenceIndex(doc, nodeSpans, sentences, rect);
+      }
     }
   }
 
@@ -328,6 +373,7 @@ export function buildExtractedSurfaceFromContent(
     nodeSpans,
     sentences,
     startSentenceIndex,
+    isPaginated: Boolean(content.isPaginated),
   };
 }
 

@@ -29,7 +29,7 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const verifiedSessionByRequest = new WeakMap<Request, SessionCheckSuccess>();
 
 const AI_RETENTION_DISCLOSURE =
-  "Only the selected text and minimal surrounding context are sent to an approved free-tier AI provider. Free-tier providers may retain submitted excerpts for safety monitoring or service improvement.";
+  "Only the text you select and a little surrounding context are sent to an approved free AI service. Free services may keep submitted excerpts to keep things safe or improve quality.";
 
 const errorContent = {
   "application/json": {
@@ -101,7 +101,7 @@ const getAiUsageRoute = createRoute({
 function unauthResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
   const requestId = resolveRequestId(c);
   return c.json(
-    { error: { code: "UNAUTHENTICATED" as const, message: "Authentication required.", requestId } },
+    { error: { code: "UNAUTHENTICATED" as const, message: "Please sign in to continue.", requestId } },
     401,
   );
 }
@@ -252,7 +252,7 @@ export function registerAiRoutes(
       rawJson = await c.req.json();
     } catch {
       return c.json(
-        { error: { code: "VALIDATION_ERROR" as const, message: "Invalid JSON body.", requestId } },
+        { error: { code: "VALIDATION_ERROR" as const, message: "We couldn't read that request. Please try again.", requestId } },
         400,
       );
     }
@@ -262,7 +262,7 @@ export function registerAiRoutes(
         {
           error: {
             code: "VALIDATION_ERROR" as const,
-            message: parsed.error.issues[0]?.message ?? "Invalid AI request body.",
+            message: "We couldn't process that AI request. Please try again.",
             requestId,
           },
         },
@@ -378,7 +378,7 @@ export function registerAiRoutes(
               safeEnqueue(
                 formatSseEvent("error", {
                   code: "AI_PROVIDER_ERROR",
-                  message: "AI request failed.",
+                  message: "AI couldn't complete that request. Please try again.",
                   status: 502,
                   requestId,
                 }),

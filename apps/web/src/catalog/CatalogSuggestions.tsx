@@ -81,7 +81,7 @@ export function CatalogSuggestions({
             type="text"
             value={topics}
             onChange={(event) => setTopics(event.target.value)}
-            placeholder="fiction, science"
+            placeholder="e.g. fiction, science"
           />
         </label>
 
@@ -95,7 +95,7 @@ export function CatalogSuggestions({
             type="text"
             value={languages}
             onChange={(event) => setLanguages(event.target.value)}
-            placeholder="en"
+            placeholder="e.g. en, fr"
           />
         </label>
 
@@ -158,7 +158,7 @@ export function CatalogSuggestions({
 
       {loading && items.length === 0 ? (
         <div className="flex flex-col gap-3">
-          <p className="sr-only">Loading suggestions...</p>
+          <p className="sr-only">Loading book suggestions…</p>
           <Skeleton className="h-[104px] w-full rounded-[14px]" />
           <Skeleton className="h-[104px] w-full rounded-[14px]" />
         </div>
@@ -166,7 +166,7 @@ export function CatalogSuggestions({
 
       {!loading && !error && items.length === 0 ? (
         <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-          No catalog suggestions found.
+          No book suggestions match these filters yet. Try clearing a filter.
         </p>
       ) : null}
 

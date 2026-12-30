@@ -334,7 +334,7 @@ describe("runBookImportPipeline & safe error surfacing", () => {
       "already in your library",
     );
     expect(toSafeImportErrorMessage(new LibraryApiError(409, "CONFLICT", "dup"))).toBe(
-      "This file is already in your library.",
+      "This book is already in your library.",
     );
   });
 });
@@ -523,7 +523,7 @@ describe("LibraryView", () => {
     expect(html).toContain("bg-[var(--surface-soft)]");
     expect(html).toContain("tabular-nums");
     expect(html).toContain("TXT");
-    expect(html).toContain("reading");
+    expect(html).toContain("Reading");
     expect(html).not.toContain("Pinned offline");
     expect(html).not.toContain("Saved offline");
     expect(html).not.toContain("<img");

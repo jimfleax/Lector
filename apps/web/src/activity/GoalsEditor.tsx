@@ -34,7 +34,7 @@ function parseOptionalInt(
   if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
     return {
       value: undefined,
-      error: `${fieldName} must be an integer between ${min} and ${max}.`,
+      error: `${fieldName} must be a whole number between ${min} and ${max}.`,
     };
   }
   return { value: parsed, error: null };
@@ -68,7 +68,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
   const buildPayload = (): { payload: UpsertReadingGoalRequest | null; error: string | null } => {
     const dm = parseOptionalInt(
       dailyTargetMinutes,
-      "dailyTargetMinutes",
+      "Daily minutes",
       1,
       1440,
       goals?.dailyTargetMinutes !== undefined,
@@ -77,7 +77,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
 
     const wm = parseOptionalInt(
       weeklyTargetMinutes,
-      "weeklyTargetMinutes",
+      "Weekly minutes",
       1,
       10080,
       goals?.weeklyTargetMinutes !== undefined,
@@ -86,7 +86,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
 
     const dp = parseOptionalInt(
       dailyTargetPages,
-      "dailyTargetPages",
+      "Daily pages",
       1,
       10000,
       goals?.dailyTargetPages !== undefined,
@@ -95,7 +95,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
 
     const wp = parseOptionalInt(
       weeklyTargetPages,
-      "weeklyTargetPages",
+      "Weekly pages",
       1,
       70000,
       goals?.weeklyTargetPages !== undefined,
@@ -290,14 +290,14 @@ export function GoalsEditor(props: GoalsEditorProps) {
                 htmlFor="goal-timezone"
                 className="font-sans text-[0.8125rem] font-medium text-[var(--foreground)]"
               >
-                Timezone
+                Time zone
               </label>
               <Input
                 id="goal-timezone"
                 name="timezone"
                 type="text"
                 maxLength={64}
-                placeholder="UTC"
+                placeholder="e.g. UTC or America/New_York"
                 value={timezone}
                 disabled={saving}
                 onChange={(event) => setTimezone(event.target.value)}

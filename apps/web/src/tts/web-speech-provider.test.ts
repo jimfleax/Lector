@@ -130,4 +130,37 @@ describe("createWebSpeechTtsProvider", () => {
     await provider.speak({ text: "Stop me", onError });
     expect(onError).not.toHaveBeenCalled();
   });
+
+  it("reports actionable NO_VOICES error when synthesis fails with zero available voices", async () => {
+    (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance = MockUtterance;
+    let capturedLang = "";
+    const synth: SpeechSynthesisLike = {
+      speaking: false,
+      pending: false,
+      paused: false,
+      getVoices: () => [],
+      speak: (utt) => {
+        const mock = utt as unknown as MockUtterance;
+        capturedLang = mock.lang;
+        mock.onerror?.({ error: "synthesis-failed" } as unknown as SpeechSynthesisErrorEvent);
+      },
+      cancel: vi.fn(),
+      pause: vi.fn(),
+      resume: vi.fn(),
+    };
+
+    const provider = createWebSpeechTtsProvider({
+      getSynth: () => synth,
+      createUtterance: (text) => new MockUtterance(text) as unknown as SpeechSynthesisUtterance,
+    });
+    const onError = vi.fn();
+    await provider.speak({ text: "Hello", onError });
+    expect(capturedLang.length).toBeGreaterThan(0);
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: "NO_VOICES",
+        recoverable: true,
+      }),
+    );
+  });
 });

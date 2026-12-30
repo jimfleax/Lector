@@ -19,6 +19,8 @@ export interface CreateWebSpeechProviderOptions {
   readonly getSynth?: (() => SpeechSynthesisLike | null) | undefined;
   readonly createUtterance?: ((text: string) => SpeechSynthesisUtterance) | undefined;
   readonly voiceTimeoutMs?: number | undefined;
+  readonly startTimeoutMs?: number | undefined;
+  readonly cancelDelayMs?: number | undefined;
 }
 
 const WEB_SPEECH_CAPABILITIES: TtsCapabilities = {
@@ -63,10 +65,22 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+function getDefaultBrowserLang(): string {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.language === "string" && navigator.language.trim() !== "") {
+      return navigator.language.trim();
+    }
+  } catch {
+    // Ignore navigator access errors.
+  }
+  return "en-US";
+}
+
 /**
  * Web Speech API (`window.speechSynthesis`) adapter implementing `TtsProvider`.
- * Handles async `voiceschanged` discovery, generation-guarded cancel-before-speak,
- * AbortSignal cancellation, and non-fatal canceled/interrupted events.
+ * Handles async `voiceschanged` discovery, generation-guarded cancel-before-speak
+ * with Chromium race protection, default BCP-47 lang fallback, actionable
+ * zero-voice errors, silent-hang watchdog, and AbortSignal cancellation.
  */
 export function createWebSpeechTtsProvider(
   options: CreateWebSpeechProviderOptions = {},
@@ -74,15 +88,17 @@ export function createWebSpeechTtsProvider(
   const getSynth = options.getSynth ?? defaultGetSynth;
   const createUtterance = options.createUtterance ?? defaultCreateUtterance;
   const voiceTimeoutMs = options.voiceTimeoutMs ?? 1500;
+  const startTimeoutMs = options.startTimeoutMs ?? 4500;
+  const cancelDelayMs = options.cancelDelayMs ?? 35;
 
   let activeGeneration = 0;
-  let activeAbortCleanup: (() => void) | null = null;
+  let activeCleanup: (() => void) | null = null;
   let cachedNativeVoices: SpeechSynthesisVoice[] = [];
 
-  function clearAbortCleanup() {
-    if (activeAbortCleanup) {
-      activeAbortCleanup();
-      activeAbortCleanup = null;
+  function clearActiveCleanup() {
+    if (activeCleanup) {
+      activeCleanup();
+      activeCleanup = null;
     }
   }
 
@@ -147,7 +163,7 @@ export function createWebSpeechTtsProvider(
 
   function stop(): void {
     activeGeneration += 1;
-    clearAbortCleanup();
+    clearActiveCleanup();
     const synth = getSynth();
     if (!synth) {
       return;
@@ -200,113 +216,199 @@ export function createWebSpeechTtsProvider(
       return Promise.resolve();
     }
 
-    // Cancel previous utterance cleanly and bind a new generation guard.
-    stop();
+    // Cancel any active speech safely before starting the next utterance.
+    const needsCancelDelay = cancelDelayMs > 0 && Boolean(synth.speaking || synth.pending);
+    activeGeneration += 1;
+    clearActiveCleanup();
+    if (needsCancelDelay) {
+      try {
+        synth.cancel();
+      } catch {
+        // Ignore cancel errors.
+      }
+    }
     const generation = activeGeneration;
 
     return new Promise<void>((resolve) => {
       let settled = false;
+      let started = false;
+      let startTimer: ReturnType<typeof setTimeout> | null = null;
+      let dispatchTimer: ReturnType<typeof setTimeout> | null = null;
+      let abortListener: (() => void) | null = null;
+
+      const clearTimers = () => {
+        if (startTimer !== null) {
+          clearTimeout(startTimer);
+          startTimer = null;
+        }
+        if (dispatchTimer !== null) {
+          clearTimeout(dispatchTimer);
+          dispatchTimer = null;
+        }
+      };
 
       const finish = () => {
         if (settled) {
           return;
         }
         settled = true;
+        clearTimers();
+        if (abortListener && speakOptions.signal) {
+          speakOptions.signal.removeEventListener("abort", abortListener);
+        }
         if (generation === activeGeneration) {
-          clearAbortCleanup();
+          activeCleanup = null;
         }
         resolve();
       };
 
-      const utterance = createUtterance(speakOptions.text);
-      const nativeVoices = readNativeVoices(synth);
-      if (speakOptions.voiceId) {
-        const match = nativeVoices.find(
-          (v) => (v.voiceURI || `${v.name}::${v.lang}`) === speakOptions.voiceId,
-        );
-        if (match) {
-          utterance.voice = match;
-          utterance.lang = match.lang;
+      activeCleanup = () => {
+        clearTimers();
+        if (abortListener && speakOptions.signal) {
+          speakOptions.signal.removeEventListener("abort", abortListener);
         }
-      }
-      if (!utterance.lang && speakOptions.lang) {
-        utterance.lang = speakOptions.lang;
-      }
-      if (speakOptions.rate !== undefined) {
-        utterance.rate = clamp(speakOptions.rate, 0.5, 2.5);
-      }
-      if (speakOptions.pitch !== undefined) {
-        utterance.pitch = clamp(speakOptions.pitch, 0.5, 1.5);
-      }
-
-      utterance.onstart = () => {
-        if (generation !== activeGeneration) {
-          return;
-        }
-        speakOptions.onStart?.();
-      };
-
-      utterance.onboundary = (event: SpeechSynthesisEvent) => {
-        if (generation !== activeGeneration) {
-          return;
-        }
-        if (event.name !== "word") {
-          return;
-        }
-        const rawLength = (event as SpeechSynthesisEvent & { charLength?: number }).charLength;
-        speakOptions.onWordBoundary?.({
-          charIndex: event.charIndex,
-          ...(typeof rawLength === "number" && rawLength > 0 ? { charLength: rawLength } : {}),
-        });
-      };
-
-      utterance.onend = () => {
-        if (generation === activeGeneration) {
-          speakOptions.onEnd?.();
-        }
-        finish();
-      };
-
-      utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
-        if (generation !== activeGeneration || isCancelErrorCode(event.error)) {
-          finish();
-          return;
-        }
-        const error: TtsError = {
-          code: "SYNTHESIS_FAILED",
-          message: event.error
-            ? "Read aloud ran into a problem. Please try again."
-            : "Read aloud couldn't play this passage. Please try again.",
-          recoverable: true,
-        };
-        speakOptions.onError?.(error);
         finish();
       };
 
       if (speakOptions.signal) {
-        const onAbort = () => {
+        abortListener = () => {
           if (generation === activeGeneration) {
             stop();
           }
           finish();
         };
-        speakOptions.signal.addEventListener("abort", onAbort, { once: true });
-        activeAbortCleanup = () => {
-          speakOptions.signal?.removeEventListener("abort", onAbort);
-        };
+        speakOptions.signal.addEventListener("abort", abortListener, { once: true });
       }
 
-      try {
-        synth.speak(utterance);
-      } catch {
-        if (generation === activeGeneration) {
-          speakOptions.onError?.({
-            code: "SYNTHESIS_FAILED",
-            message: "Couldn't start read aloud right now. Please try again.",
-            recoverable: true,
-          });
+      const dispatchUtterance = () => {
+        if (settled || generation !== activeGeneration || speakOptions.signal?.aborted) {
+          finish();
+          return;
         }
-        finish();
+
+        const utterance = createUtterance(speakOptions.text);
+        const nativeVoices = readNativeVoices(synth);
+        if (speakOptions.voiceId) {
+          const match = nativeVoices.find(
+            (v) => (v.voiceURI || `${v.name}::${v.lang}`) === speakOptions.voiceId,
+          );
+          if (match) {
+            utterance.voice = match;
+            utterance.lang = match.lang;
+          }
+        }
+        if (!utterance.lang) {
+          utterance.lang = speakOptions.lang?.trim() || getDefaultBrowserLang();
+        }
+        if (speakOptions.rate !== undefined) {
+          utterance.rate = clamp(speakOptions.rate, 0.5, 2.5);
+        }
+        if (speakOptions.pitch !== undefined) {
+          utterance.pitch = clamp(speakOptions.pitch, 0.5, 1.5);
+        }
+
+        utterance.onstart = () => {
+          if (generation !== activeGeneration) {
+            return;
+          }
+          started = true;
+          if (startTimer !== null) {
+            clearTimeout(startTimer);
+            startTimer = null;
+          }
+          speakOptions.onStart?.();
+        };
+
+        utterance.onboundary = (event: SpeechSynthesisEvent) => {
+          if (generation !== activeGeneration) {
+            return;
+          }
+          started = true;
+          if (startTimer !== null) {
+            clearTimeout(startTimer);
+            startTimer = null;
+          }
+          if (event.name !== "word") {
+            return;
+          }
+          const rawLength = (event as SpeechSynthesisEvent & { charLength?: number }).charLength;
+          speakOptions.onWordBoundary?.({
+            charIndex: event.charIndex,
+            ...(typeof rawLength === "number" && rawLength > 0 ? { charLength: rawLength } : {}),
+          });
+        };
+
+        utterance.onend = () => {
+          if (generation === activeGeneration) {
+            speakOptions.onEnd?.();
+          }
+          finish();
+        };
+
+        utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
+          if (generation !== activeGeneration || isCancelErrorCode(event.error)) {
+            finish();
+            return;
+          }
+          const noVoices = readNativeVoices(synth).length === 0;
+          const error: TtsError =
+            noVoices || event.error === "voice-unavailable" || event.error === "synthesis-unavailable"
+              ? {
+                  code: "NO_VOICES",
+                  message:
+                    "No reading voices are available in this browser. Install a voice on your device or try a different browser like Chrome or Edge.",
+                  recoverable: true,
+                }
+              : {
+                  code: "SYNTHESIS_FAILED",
+                  message: event.error
+                    ? "Read aloud ran into a problem. Please try again."
+                    : "Read aloud couldn't play this passage. Please try again.",
+                  recoverable: true,
+                };
+          speakOptions.onError?.(error);
+          finish();
+        };
+
+        if (startTimeoutMs > 0) {
+          startTimer = setTimeout(() => {
+            if (!started && !settled && generation === activeGeneration) {
+              const noVoices = readNativeVoices(synth).length === 0;
+              speakOptions.onError?.({
+                code: noVoices ? "NO_VOICES" : "SYNTHESIS_FAILED",
+                message: noVoices
+                  ? "No reading voices are available in this browser. Install a voice on your device or try a different browser like Chrome or Edge."
+                  : "Read aloud didn't start. Check your sound or voice settings and try again.",
+                recoverable: true,
+              });
+              try {
+                synth.cancel();
+              } catch {
+                // Ignore cancel error.
+              }
+              finish();
+            }
+          }, startTimeoutMs);
+        }
+
+        try {
+          synth.speak(utterance);
+        } catch {
+          if (generation === activeGeneration) {
+            speakOptions.onError?.({
+              code: "SYNTHESIS_FAILED",
+              message: "Couldn't start read aloud right now. Please try again.",
+              recoverable: true,
+            });
+          }
+          finish();
+        }
+      };
+
+      if (needsCancelDelay) {
+        dispatchTimer = setTimeout(dispatchUtterance, cancelDelayMs);
+      } else {
+        dispatchUtterance();
       }
     });
   }

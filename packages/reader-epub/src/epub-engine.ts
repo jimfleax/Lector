@@ -172,6 +172,7 @@ interface PaginatorLocationLike {
   readonly fraction?: number;
   readonly size?: number;
   readonly cfi?: string;
+  readonly range?: unknown;
 }
 
 interface PaginatorRuntimeLike {
@@ -182,6 +183,7 @@ interface PaginatorRuntimeLike {
   render?(): void;
   open(book: unknown): Promise<void>;
   goTo?(target: string | { index?: number; anchor?: unknown; fraction?: number }): Promise<void>;
+  scrollToAnchor?(anchor: unknown, select?: boolean): Promise<void>;
   prev?(distance?: number): Promise<void>;
   next?(distance?: number): Promise<void>;
   addEventListener?(type: string, listener: (event: Event) => void): void;
@@ -421,6 +423,7 @@ export class FoliateEpubEngine
   private readonly domWindow: unknown;
   private foliateBook: { destroy?(): void } | null = null;
   private foliateView: PaginatorRuntimeLike | null = null;
+  private lastVisibleRange: unknown = null;
   private lastPaginatorAttrs: PaginatorLayoutAttrs | null = null;
   private relocateListener: ((event: Event) => void) | null = null;
   private loadListener: ((event: Event) => void) | null = null;
@@ -660,6 +663,7 @@ export class FoliateEpubEngine
           const detail = (event as CustomEvent<PaginatorLocationLike>).detail;
           if (!detail || typeof detail.index !== "number") return;
           const frac = resolveFractionFromDetail(detail);
+          this.lastVisibleRange = detail.range ?? null;
           this.currentLocation = this.buildLocator(detail.index, frac, detail.cfi);
           this.emit({ type: "locationchange", locator: this.currentLocation });
         };
@@ -1037,6 +1041,7 @@ export class FoliateEpubEngine
 
   async close(): Promise<void> {
     this.openGeneration += 1;
+    this.lastVisibleRange = null;
     this.cancelReflowProgressSync();
     for (const cleanup of this.iframeDocCleanups.values()) {
       cleanup();
@@ -1323,7 +1328,14 @@ export class FoliateEpubEngine
     if (!this.foliateView) {
       return null;
     }
-    const targetIndex = this.resolveCurrentSpineIndex();
+    const targetIndex =
+      typeof this.foliateView.lastLocation?.index === "number"
+        ? this.foliateView.lastLocation.index
+        : this.resolveCurrentSpineIndex();
+    const candidateRange = (this.lastVisibleRange ?? this.foliateView.lastLocation?.range ?? null) as
+      | { readonly startContainer?: { readonly ownerDocument?: unknown } | null }
+      | null;
+    const isPaginated = this.presentation.layout !== "scroll";
     const contents = this.foliateView.getContents?.();
     if (contents && contents.length > 0) {
       const entries = contents as ReadonlyArray<{
@@ -1337,7 +1349,16 @@ export class FoliateEpubEngine
       for (const entry of ordered) {
         const body = entry?.doc?.body;
         if (body && (body.textContent ?? "").trim() !== "") {
-          return { kind: "dom", doc: entry.doc, root: body };
+          const matchesDoc =
+            candidateRange !== null &&
+            candidateRange.startContainer?.ownerDocument === entry.doc;
+          return {
+            kind: "dom",
+            doc: entry.doc,
+            root: body,
+            ...(matchesDoc ? { visibleStartRange: candidateRange } : {}),
+            isPaginated,
+          };
         }
       }
     }
@@ -1349,11 +1370,62 @@ export class FoliateEpubEngine
           | null
           | undefined;
         if (doc?.body && (doc.body.textContent ?? "").trim() !== "") {
-          return { kind: "dom", doc, root: doc.body };
+          const matchesDoc =
+            candidateRange !== null && candidateRange.startContainer?.ownerDocument === doc;
+          return {
+            kind: "dom",
+            doc,
+            root: doc.body,
+            ...(matchesDoc ? { visibleStartRange: candidateRange } : {}),
+            isPaginated,
+          };
         }
       }
     }
     return null;
+  }
+
+  async revealReadableRange(range: unknown): Promise<void> {
+    if (!this.foliateView?.scrollToAnchor || !range || this.presentation.layout === "scroll") {
+      return;
+    }
+    const target = range as {
+      compareBoundaryPoints?: (how: number, sourceRange: unknown) => number;
+      startContainer?: { readonly ownerDocument?: unknown } | null;
+    };
+    const visible = this.lastVisibleRange as {
+      compareBoundaryPoints?: (how: number, sourceRange: unknown) => number;
+      startContainer?: { readonly ownerDocument?: unknown } | null;
+      collapsed?: boolean;
+    } | null;
+
+    if (
+      visible &&
+      !visible.collapsed &&
+      visible.startContainer?.ownerDocument === target.startContainer?.ownerDocument &&
+      typeof target.compareBoundaryPoints === "function" &&
+      typeof visible.compareBoundaryPoints === "function"
+    ) {
+      try {
+        // DOM spec: `visible.compareBoundaryPoints(how, target)` compares:
+        //   Range.START_TO_END (1): visible.end   vs target.start
+        //   Range.END_TO_START (3): visible.start vs target.end
+        // Skip scroll if sentence overlaps the currently visible spread.
+        const visibleEndsAfterTargetStart = visible.compareBoundaryPoints(1, target) > 0;
+        const visibleStartsBeforeTargetEnd = visible.compareBoundaryPoints(3, target) < 0;
+        if (visibleEndsAfterTargetStart && visibleStartsBeforeTargetEnd) {
+          return;
+        }
+      } catch {
+        // Fall through to reveal range if boundary comparison throws.
+      }
+    }
+
+    try {
+      await this.foliateView.scrollToAnchor(range, false);
+    } catch {
+      // Ignore detached range scroll errors.
+    }
   }
 
   private async registerStoredFontsInDoc(doc: FontCapableDocumentLike): Promise<boolean> {

@@ -94,7 +94,7 @@ export function createDiscoverApiClient(
       const info = extractErrorEnvelope(
         response.status,
         body,
-        `Discovery request failed with status ${response.status}.`,
+        "Couldn’t load book suggestions. Please try again.",
       );
       return new DiscoverApiError(info.status, info.code, info.message, info.requestId);
     },

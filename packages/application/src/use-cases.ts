@@ -67,7 +67,7 @@ export async function signInWithGoogle(
 ): Promise<AuthSessionResult> {
   const idToken = input.idToken.trim();
   if (idToken.length === 0) {
-    throw new ValidationError("Google ID token is required");
+    throw new ValidationError("Please sign in with Google to continue.");
   }
 
   const verified = await deps.googleVerifier.verify(
@@ -75,7 +75,7 @@ export async function signInWithGoogle(
     input.expectedNonce !== undefined ? { expectedNonce: input.expectedNonce } : undefined,
   );
   if (verified.subject.trim().length === 0) {
-    throw new UnauthorizedError("Google identity subject is missing");
+    throw new UnauthorizedError("Couldn't verify your Google account. Please try again.");
   }
 
   const now = deps.clock.now();
@@ -92,10 +92,10 @@ export async function signInWithGoogle(
   if (existingIdentity !== null) {
     user = await deps.users.findByPublicId(existingIdentity.userId);
     if (user === null) {
-      throw new ConflictError("Linked user record is missing");
+      throw new ConflictError("We couldn't find your account. Please try signing in again.");
     }
     if (user.status !== "active") {
-      throw new ForbiddenError("Account is not active");
+      throw new ForbiddenError("This account is currently unavailable.");
     }
     await deps.externalIdentities.updateMetadata("google", verified.subject, {
       email: verifiedEmail,
@@ -149,10 +149,10 @@ export async function signInWithGoogle(
       }
       user = await deps.users.findByPublicId(racedIdentity.userId);
       if (user === null) {
-        throw new ConflictError("Linked user record is missing");
+        throw new ConflictError("We couldn't find your account. Please try signing in again.");
       }
       if (user.status !== "active") {
-        throw new ForbiddenError("Account is not active");
+        throw new ForbiddenError("This account is currently unavailable.");
       }
     }
   }
@@ -258,12 +258,12 @@ export async function refreshSession(
   );
   const now = deps.clock.now();
   if (currentSession === null || !isSessionActive(currentSession, now)) {
-    throw new UnauthorizedError("Session is invalid or expired");
+    throw new UnauthorizedError("You were signed out. Please sign in again.");
   }
 
   const user = await deps.users.findByPublicId(input.actor.userId);
   if (user === null || user.status !== "active") {
-    throw new ForbiddenError("Account is not active");
+    throw new ForbiddenError("This account is currently unavailable.");
   }
 
   await deps.sessions.revoke(input.actor.userId, input.actor.sessionId, now);
@@ -325,7 +325,7 @@ export async function getMyProfile(deps: GetMyProfileDeps, actor: Actor): Promis
 
   const user = await deps.users.findByPublicId(actor.userId);
   if (user === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
   return user;
 }
@@ -354,7 +354,7 @@ export async function updateMyProfile(
 
   const existing = await deps.users.findByPublicId(input.actor.userId);
   if (existing === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
 
   const now = deps.clock.now();
@@ -363,7 +363,7 @@ export async function updateMyProfile(
 
   if (input.attestAdult === true) {
     if (input.acceptAlphaPolicyVersion !== ALPHA_POLICY_VERSION) {
-      throw new ValidationError("Current alpha policy version must be accepted");
+      throw new ValidationError("Please accept the current terms to continue.");
     }
     eligibility = {
       adultAttestedAt: now,
@@ -371,7 +371,7 @@ export async function updateMyProfile(
     };
     attestedAdult = true;
   } else if (input.acceptAlphaPolicyVersion !== undefined) {
-    throw new ValidationError("Adult attestation is required to accept alpha policy");
+    throw new ValidationError("Please confirm you meet the age requirement to continue.");
   }
 
   if (
@@ -381,20 +381,20 @@ export async function updateMyProfile(
     input.preferences.offlineRetentionDays !== 14 &&
     input.preferences.offlineRetentionDays !== 30
   ) {
-    throw new ValidationError("offlineRetentionDays must be one of 3, 7, 14, or 30");
+    throw new ValidationError("Please choose 3, 7, 14, or 30 days for offline books.");
   }
   if (
     input.preferences?.progressMetric !== undefined &&
     !isProgressDisplayMetric(input.preferences.progressMetric)
   ) {
-    throw new ValidationError("progressMetric must be a supported progress display metric");
+    throw new ValidationError("Please choose a supported progress display option.");
   }
   if (
     input.preferences?.readingSpeedWpm !== undefined &&
     (!isValidReadingSpeedWpm(input.preferences.readingSpeedWpm) ||
       !Number.isInteger(input.preferences.readingSpeedWpm))
   ) {
-    throw new ValidationError("readingSpeedWpm must be an integer between 60 and 900");
+    throw new ValidationError("Reading speed must be a whole number between 60 and 900 words per minute.");
   }
 
   const mergedPreferences: UserPreferences | undefined =
@@ -446,7 +446,7 @@ export async function updateMyProfile(
 
   const updated = await deps.users.update(input.actor.userId, patch);
   if (updated === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
 
   deps.logger.info("user.profile_updated", { attestedAdult });

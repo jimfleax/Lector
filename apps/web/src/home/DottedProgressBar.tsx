@@ -31,8 +31,8 @@ export function DottedProgressBar({
     (fileSizeBytes !== undefined && Number.isFinite(fileSizeBytes) && fileSizeBytes > 0);
   const progressTitle = hasLengthHint
     ? lengthUnits !== undefined
-      ? `${percent}% read · relative track length`
-      : `${percent}% read · relative track length estimated from file size`
+      ? `${percent}% read · bar length reflects book length`
+      : `${percent}% read · bar length reflects approximate book length`
     : `${percent}% read`;
 
   return (

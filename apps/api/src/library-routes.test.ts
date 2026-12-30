@@ -892,17 +892,17 @@ describe("library, preferences, collections, and progress routes (T2-11)", () =>
     expect(mapErrorToHttp(new ConflictError("dup"))).toEqual({
       status: 409,
       code: "ACCOUNT_UNAVAILABLE",
-      message: "Account state conflict.",
+      message: "We couldn't update your account right now. Please refresh and try again.",
     });
     expect(mapErrorToHttp(new ConflictError("dup"), "library")).toEqual({
       status: 409,
       code: "CONFLICT",
-      message: "Resource state conflict.",
+      message: "This item changed elsewhere. Please refresh and try again.",
     });
     expect(mapErrorToHttp(new DuplicateBookError(), "library")).toEqual({
       status: 409,
       code: "CONFLICT",
-      message: "A book with identical file content already exists in your library.",
+      message: "This book is already in your library.",
     });
 
     const { testApp } = makeTestApp();

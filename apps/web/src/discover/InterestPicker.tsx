@@ -60,7 +60,7 @@ export function InterestPicker(props: InterestPickerProps) {
 
         {taxonomy.length === 0 ? (
           <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-            No interests available.
+            No reading interests are available right now.
           </p>
         ) : (
           <ul className="m-0 flex list-none flex-wrap gap-x-2 gap-y-2.5 p-0 sm:gap-2">

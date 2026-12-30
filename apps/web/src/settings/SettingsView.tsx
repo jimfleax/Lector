@@ -117,7 +117,11 @@ export function SettingsView(props: SettingsViewProps) {
       const updated = await api.updatePrivacySettings(patch);
       setPrivacy(updated);
     } catch (err) {
-      setPrivacyError(err instanceof Error ? err.message : "Failed to save privacy settings.");
+      setPrivacyError(
+        err instanceof Error
+          ? err.message
+          : "Couldn't save your privacy settings. Please try again.",
+      );
     } finally {
       setPrivacySaving(false);
     }
@@ -145,7 +149,11 @@ export function SettingsView(props: SettingsViewProps) {
       const jobs = await api.listExportJobs();
       setExportJobs(jobs);
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : "Failed to download data export.");
+      setExportError(
+        err instanceof Error
+          ? err.message
+          : "Couldn't prepare your download right now. Please try again.",
+      );
     } finally {
       setDownloading(false);
     }
@@ -163,7 +171,11 @@ export function SettingsView(props: SettingsViewProps) {
         localCleanupInstructions: started.localCleanupInstructions,
       });
     } catch (err) {
-      setDeletionError(err instanceof Error ? err.message : "Failed to start account deletion.");
+      setDeletionError(
+        err instanceof Error
+          ? err.message
+          : "Couldn't start deleting your account. Please try again.",
+      );
     } finally {
       setDeletionBusy(false);
     }
@@ -183,7 +195,11 @@ export function SettingsView(props: SettingsViewProps) {
         localCleanupInstructions: resumed.localCleanupInstructions,
       });
     } catch (err) {
-      setDeletionError(err instanceof Error ? err.message : "Failed to resume account deletion.");
+      setDeletionError(
+        err instanceof Error
+          ? err.message
+          : "Couldn't continue deleting your account. Please try again.",
+      );
     } finally {
       setDeletionBusy(false);
     }
@@ -196,7 +212,7 @@ export function SettingsView(props: SettingsViewProps) {
               {
                 kind: "action" as const,
                 id: "settings-retry-load",
-                label: "Retry load",
+                label: "Try again",
                 icon: <RefreshCw className="size-4" strokeWidth={1.9} />,
                 onSelect: onRetryLoad,
               },

@@ -67,21 +67,21 @@ export function useDesktopBridge(onSessionChanged?: (status: DesktopSessionStatu
       .startOAuth()
       .then((res) => {
         if (!res.ok) {
-          setOauthMessage("Desktop sign-in failed. Please try again.");
+          setOauthMessage("Couldn't sign in on desktop. Please try again.");
           return;
         }
         if (res.data.status === "completed") {
           setOauthMessage(null);
         } else if (res.data.status === "unconfigured") {
-          setOauthMessage("Desktop Google sign-in is not configured in this build.");
+          setOauthMessage("Google sign-in isn't set up in this version of the desktop app.");
         } else if (res.data.status === "failed") {
-          setOauthMessage("Desktop Google sign-in failed. Please try again.");
+          setOauthMessage("Couldn't sign in with Google on desktop. Please try again.");
         } else if (res.data.status === "cancelled") {
           setOauthMessage("Desktop Google sign-in was cancelled.");
         }
       })
       .catch(() => {
-        setOauthMessage("Desktop sign-in failed. Please try again.");
+        setOauthMessage("Couldn't sign in on desktop. Please try again.");
       })
       .finally(() => {
         setOauthBusy(false);

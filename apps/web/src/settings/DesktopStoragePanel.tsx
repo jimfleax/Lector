@@ -93,10 +93,14 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
       if (result.ok) {
         setInfo(result.data);
       } else {
-        setError("Unable to read local desktop storage metrics. Please try again.");
+        setError(
+          "Couldn't check how much space Lector is using on this computer. Please try again.",
+        );
       }
     } catch {
-      setError("Unable to read local desktop storage metrics. Please try again.");
+      setError(
+        "Couldn't check how much space Lector is using on this computer. Please try again.",
+      );
     } finally {
       setLoading(false);
     }
@@ -119,10 +123,10 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
     try {
       const result = await activeBridge.openFolder({ target });
       if (!result.ok) {
-        setError("Unable to open the requested folder. Please try again.");
+        setError("Couldn't open that folder. Please try again.");
       }
     } catch {
-      setError("Unable to open the requested folder. Please try again.");
+      setError("Couldn't open that folder. Please try again.");
     } finally {
       setOpeningTarget(null);
     }
@@ -149,7 +153,7 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
             Desktop storage
           </h3>
           <p className="m-0 font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
-            Local disk usage for your Lector desktop library and app data folders.
+            See how much space your Lector books and settings use on this computer.
           </p>
         </div>
 
@@ -177,7 +181,7 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
 
       {loading && !info ? (
         <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-          Loading local storage metrics…
+          Loading local storage info…
         </p>
       ) : info ? (
         <>
@@ -263,7 +267,7 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
           <div className="flex flex-col gap-2">
             <div className="flex flex-col gap-1">
               <span className="font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-                Books folder path
+                Books folder location
               </span>
               <code
                 data-selectable="true"
@@ -275,7 +279,7 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
             </div>
             <div className="flex flex-col gap-1">
               <span className="font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-                App data folder path
+                App data folder location
               </span>
               <code
                 data-selectable="true"

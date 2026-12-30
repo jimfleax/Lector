@@ -33,7 +33,7 @@ const MAX_TIMEZONE_LENGTH = 64;
 function validatePageLimit(limit: number | undefined): number {
   if (limit === undefined) return DEFAULT_PAGE_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_LIMIT) {
-    throw new ValidationError(`Limit must be an integer between 1 and ${MAX_PAGE_LIMIT}`);
+    throw new ValidationError(`Please choose between 1 and ${MAX_PAGE_LIMIT} items.`);
   }
   return limit;
 }
@@ -113,16 +113,16 @@ export async function startReadingSession(
 
   const now = deps.clock.now();
   if (input.startedAt.getTime() > now.getTime() + MAX_CLOCK_SKEW_MS) {
-    throw new ValidationError("startedAt must not be in the future beyond 5 minutes clock skew");
+    throw new ValidationError("Start time can't be in the future. Please check your device clock.");
   }
 
   if (input.endedAt instanceof Date) {
     validateValidDate(input.endedAt, "endedAt");
     if (input.endedAt.getTime() < input.startedAt.getTime()) {
-      throw new ValidationError("endedAt must not precede startedAt");
+      throw new ValidationError("End time can't be before start time.");
     }
     if (input.endedAt.getTime() > now.getTime() + MAX_CLOCK_SKEW_MS) {
-      throw new ValidationError("endedAt must not be in the future beyond 5 minutes clock skew");
+      throw new ValidationError("End time can't be in the future. Please check your device clock.");
     }
   }
 
@@ -141,7 +141,7 @@ export async function startReadingSession(
   if (input.publicId !== undefined) {
     const existing = await deps.sessions.findByPublicId(input.actor.userId, input.publicId);
     if (existing !== null) {
-      throw new ConflictError("Reading session with this publicId already exists");
+      throw new ConflictError("This reading session was already saved.");
     }
   }
 
@@ -215,10 +215,10 @@ export async function updateReadingSession(
   if (input.endedAt instanceof Date) {
     validateValidDate(input.endedAt, "endedAt");
     if (input.endedAt.getTime() < existing.startedAt.getTime()) {
-      throw new ValidationError("endedAt must not precede startedAt");
+      throw new ValidationError("End time can't be before start time.");
     }
     if (input.endedAt.getTime() > now.getTime() + MAX_CLOCK_SKEW_MS) {
-      throw new ValidationError("endedAt must not be in the future beyond 5 minutes clock skew");
+      throw new ValidationError("End time can't be in the future. Please check your device clock.");
     }
   }
 
@@ -351,10 +351,10 @@ export async function getReadingActivity(
   validateValidDate(from, "from");
   validateValidDate(to, "to");
   if (from.getTime() > to.getTime()) {
-    throw new ValidationError("from must not be after to");
+    throw new ValidationError("Start date must be before or equal to end date.");
   }
   if (to.getTime() - from.getTime() > MAX_ACTIVITY_WINDOW_DAYS * DAY_MS) {
-    throw new ValidationError(`Activity window must not exceed ${MAX_ACTIVITY_WINDOW_DAYS} days`);
+    throw new ValidationError(`Please choose a date range of ${MAX_ACTIVITY_WINDOW_DAYS} days or fewer.`);
   }
 
   const filter = {

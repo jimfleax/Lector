@@ -29,7 +29,7 @@ import type {
 function validatePageLimit(limit: number | undefined): number {
   if (limit === undefined) return DEFAULT_PAGE_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_LIMIT) {
-    throw new ValidationError(`Limit must be an integer between 1 and ${MAX_PAGE_LIMIT}`);
+    throw new ValidationError(`Please choose between 1 and ${MAX_PAGE_LIMIT} items.`);
   }
   return limit;
 }
@@ -37,10 +37,10 @@ function validatePageLimit(limit: number | undefined): number {
 function validateLanguage(language: string): string {
   const trimmed = language.trim();
   if (trimmed.length === 0) {
-    throw new ValidationError("Language must not be empty");
+    throw new ValidationError("Please enter a language.");
   }
   if (trimmed.length > MAX_VOCAB_LANGUAGE_LENGTH) {
-    throw new ValidationError(`Language must not exceed ${MAX_VOCAB_LANGUAGE_LENGTH} characters`);
+    throw new ValidationError("Language name is too long.");
   }
   return trimmed;
 }
@@ -143,7 +143,7 @@ export async function createVocabularyEntry(
       includeDeleted: true,
     });
     if (existing !== null) {
-      throw new ConflictError("Vocabulary entry with this publicId already exists");
+      throw new ConflictError("This word is already saved.");
     }
   }
 
@@ -194,7 +194,7 @@ export async function getVocabularyEntry(
     includeDeleted: input.includeDeleted ?? false,
   });
   if (entry === null) {
-    throw new NotFoundError("Vocabulary entry not found");
+    throw new NotFoundError("We couldn't find that saved word.");
   }
   return entry;
 }
@@ -273,11 +273,11 @@ export async function updateVocabularyEntry(
     includeDeleted: false,
   });
   if (existing === null) {
-    throw new NotFoundError("Vocabulary entry not found");
+    throw new NotFoundError("We couldn't find that saved word.");
   }
 
   if (!canApplyRevision(existing.revision, input.baseRevision)) {
-    throw new ConflictError("Vocabulary entry revision conflict");
+    throw new ConflictError("This word was updated on another device. Please refresh and try again.");
   }
 
   const term = input.term !== undefined ? requireValidTerm(input.term) : undefined;
@@ -332,7 +332,7 @@ export async function updateVocabularyEntry(
 
   const updated = await deps.vocabulary.update(input.actor.userId, input.entryId, patch);
   if (updated === null) {
-    throw new NotFoundError("Vocabulary entry not found");
+    throw new NotFoundError("We couldn't find that saved word.");
   }
 
   deps.logger.info("vocabulary.updated", {
@@ -367,11 +367,11 @@ export async function deleteVocabularyEntry(
     includeDeleted: false,
   });
   if (existing === null) {
-    throw new NotFoundError("Vocabulary entry not found");
+    throw new NotFoundError("We couldn't find that saved word.");
   }
 
   if (!canApplyRevision(existing.revision, input.baseRevision)) {
-    throw new ConflictError("Vocabulary entry revision conflict");
+    throw new ConflictError("This word was updated on another device. Please refresh and try again.");
   }
 
   const now = deps.clock.now();
@@ -381,7 +381,7 @@ export async function deleteVocabularyEntry(
     updatedAt: now,
   });
   if (updated === null) {
-    throw new NotFoundError("Vocabulary entry not found");
+    throw new NotFoundError("We couldn't find that saved word.");
   }
 
   deps.logger.info("vocabulary.deleted", { revision: updated.revision });

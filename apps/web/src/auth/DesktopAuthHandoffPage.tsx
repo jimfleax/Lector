@@ -66,14 +66,14 @@ export function parseDesktopHandoffParams(search: string): ParseDesktopHandoffPa
   if (!redirectUri || parseStrictLoopbackUrl(redirectUri) === null) {
     return {
       ok: false,
-      error: "This desktop sign-in link does not specify a valid local callback address.",
+      error: "This desktop sign-in link looks incomplete or invalid.",
     };
   }
 
   if (state.length < 16 || state.length > 512) {
     return {
       ok: false,
-      error: "This desktop sign-in link is missing a valid security state parameter.",
+      error: "This desktop sign-in link is missing required safety info.",
     };
   }
 
@@ -84,14 +84,14 @@ export function parseDesktopHandoffParams(search: string): ParseDesktopHandoffPa
   ) {
     return {
       ok: false,
-      error: "This desktop sign-in link is missing a valid PKCE code challenge.",
+      error: "This desktop sign-in link is missing required verification info.",
     };
   }
 
   if (codeChallengeMethod !== "S256") {
     return {
       ok: false,
-      error: "This desktop sign-in link must use the S256 PKCE challenge method.",
+      error: "This desktop sign-in link isn't supported by this version of Lector.",
     };
   }
 
@@ -173,19 +173,21 @@ export async function requestDesktopHandoff(
     const info = extractErrorEnvelope(
       response.status,
       body,
-      "Could not connect Lector Desktop. Please try again.",
+      "Couldn't connect Lector Desktop. Please try again.",
     );
     throw new Error(info.message);
   }
 
   const parsed = DesktopHandoffEnvelopeSchema.safeParse(body);
   if (!parsed.success) {
-    throw new Error("Received an invalid response while connecting Lector Desktop.");
+    throw new Error("Couldn't finish connecting Lector Desktop. Please try again.");
   }
 
   const { redirectUrl } = parsed.data.data;
   if (!isMatchingLoopbackRedirectUrl(redirectUrl, options.params.redirectUri)) {
-    throw new Error("Desktop redirect address did not match the requested local callback.");
+    throw new Error(
+      "We couldn't safely redirect back to Lector Desktop. Please start sign-in again from the app.",
+    );
   }
 
   return redirectUrl;
@@ -264,7 +266,7 @@ export function DesktopAuthHandoffPage({
         const message =
           error instanceof Error && error.message.trim().length > 0
             ? error.message
-            : "Could not connect Lector Desktop. Please try again.";
+            : "Couldn't connect Lector Desktop. Please try again.";
         setErrorMessage(message);
         setSubmitting(false);
       });

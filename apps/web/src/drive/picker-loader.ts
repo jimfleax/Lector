@@ -50,7 +50,10 @@ export interface DrivePickerLoaderOptions {
 function defaultLoadScript(url: string): Promise<void> {
   if (typeof document === "undefined") {
     return Promise.reject(
-      new DrivePickerError("PICKER_LOAD_FAILED", "Google Picker requires a browser document"),
+      new DrivePickerError(
+        "PICKER_LOAD_FAILED",
+        "Google Drive file selection only works in the app window.",
+      ),
     );
   }
   const existing = document.querySelector(`script[src="${url}"]`);
@@ -64,7 +67,12 @@ function defaultLoadScript(url: string): Promise<void> {
     script.defer = true;
     script.onload = () => resolve();
     script.onerror = () =>
-      reject(new DrivePickerError("PICKER_LOAD_FAILED", "Failed to load Google Picker script"));
+      reject(
+        new DrivePickerError(
+          "PICKER_LOAD_FAILED",
+          "Couldn't load the Google Drive file chooser. Please check your connection and try again.",
+        ),
+      );
     document.head.appendChild(script);
   });
 }
@@ -103,7 +111,10 @@ interface GapiGlobalLike {
 
 export function normalizePickerFile(raw: unknown): NormalizedPickerFile {
   if (typeof raw !== "object" || raw === null) {
-    throw new DrivePickerError("PICKER_INVALID_SELECTION", "Picker returned invalid file metadata");
+    throw new DrivePickerError(
+      "PICKER_INVALID_SELECTION",
+      "We couldn't read the selected file's details. Please try again.",
+    );
   }
   const doc = raw as Record<string, unknown>;
   const driveFileId =
@@ -118,7 +129,7 @@ export function normalizePickerFile(raw: unknown): NormalizedPickerFile {
   if (!driveFileId || !name) {
     throw new DrivePickerError(
       "PICKER_INVALID_SELECTION",
-      "Picker selection is missing required file id or name",
+      "That file selection was incomplete. Please try choosing a file again.",
     );
   }
 
@@ -128,7 +139,7 @@ export function normalizePickerFile(raw: unknown): NormalizedPickerFile {
     if (!Number.isFinite(parsedSize) || parsedSize < 0) {
       throw new DrivePickerError(
         "PICKER_INVALID_SELECTION",
-        "Picker selection contains invalid file size",
+        "Couldn't read the size of that file. Please try choosing another file.",
       );
     }
     sizeBytes = Math.trunc(parsedSize);
@@ -149,7 +160,10 @@ async function defaultOpenPicker(context: {
 }): Promise<PickerSelectionResult> {
   const gapi = (globalThis as { gapi?: GapiGlobalLike }).gapi;
   if (!gapi || typeof gapi.load !== "function") {
-    throw new DrivePickerError("PICKER_LOAD_FAILED", "Google API loader is unavailable");
+    throw new DrivePickerError(
+      "PICKER_LOAD_FAILED",
+      "Couldn't open the Google Drive file chooser right now. Please try again.",
+    );
   }
 
   await new Promise<void>((resolve) => {
@@ -159,7 +173,10 @@ async function defaultOpenPicker(context: {
   const google = (globalThis as { google?: GoogleGlobalLike }).google;
   const pickerApi = google?.picker;
   if (!pickerApi) {
-    throw new DrivePickerError("PICKER_LOAD_FAILED", "Google Picker API failed to initialize");
+    throw new DrivePickerError(
+      "PICKER_LOAD_FAILED",
+      "Couldn't start the Google Drive file chooser right now. Please try again.",
+    );
   }
 
   return new Promise<PickerSelectionResult>((resolve, reject) => {
@@ -213,9 +230,11 @@ export function createDrivePickerLoader(options: DrivePickerLoaderOptions = {}):
         if (err instanceof DrivePickerError) {
           throw err;
         }
-        throw new DrivePickerError("PICKER_LOAD_FAILED", "Failed to load Google Picker", {
-          cause: err,
-        });
+        throw new DrivePickerError(
+          "PICKER_LOAD_FAILED",
+          "Couldn't load the Google Drive file chooser. Please try again.",
+          { cause: err },
+        );
       });
     }
     return scriptLoadPromise;
@@ -230,7 +249,7 @@ export function createDrivePickerLoader(options: DrivePickerLoaderOptions = {}):
       if (apiKey === undefined) {
         throw new DrivePickerError(
           "PICKER_NOT_CONFIGURED",
-          "Google Picker API key is not configured",
+          "Choosing files directly from Google Drive isn't set up right now.",
         );
       }
 

@@ -133,7 +133,7 @@ function isValidPageLimit(
 ): number {
   if (limit === undefined) return defaultLimit;
   if (!Number.isInteger(limit) || limit < 1 || limit > maxLimit) {
-    throw new ValidationError(`Limit must be an integer between 1 and ${maxLimit}`);
+    throw new ValidationError(`Please choose between 1 and ${maxLimit} items.`);
   }
   return limit;
 }
@@ -160,11 +160,11 @@ function base64UrlEncode(input: string): string {
 
 function base64UrlDecode(encoded: string): string {
   if (!/^[A-Za-z0-9\-_]+$/.test(encoded)) {
-    throw new ValidationError("Invalid sync cursor encoding");
+    throw new ValidationError("Your sync position looks out of date. Please refresh and try syncing again.");
   }
   const paddedLength = encoded.length % 4;
   if (paddedLength === 1) {
-    throw new ValidationError("Invalid sync cursor length");
+    throw new ValidationError("Your sync position looks out of date. Please refresh and try syncing again.");
   }
   const b64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
   const bytes: number[] = [];
@@ -174,7 +174,7 @@ function base64UrlDecode(encoded: string): string {
     const c2 = i + 2 < b64.length ? BASE64_ALPHABET.indexOf(b64[i + 2] ?? "") : -1;
     const c3 = i + 3 < b64.length ? BASE64_ALPHABET.indexOf(b64[i + 3] ?? "") : -1;
     if (c0 < 0 || c1 < 0 || (i + 2 < b64.length && c2 < 0) || (i + 3 < b64.length && c3 < 0)) {
-      throw new ValidationError("Invalid sync cursor character");
+      throw new ValidationError("Your sync position looks out of date. Please refresh and try syncing again.");
     }
     bytes.push((c0 << 2) | (c1 >> 4));
     if (c2 >= 0) bytes.push(((c1 & 0x0f) << 4) | (c2 >> 2));
@@ -194,31 +194,31 @@ export function encodeSyncCursor(cursor: SyncCursorWatermarkMap): string {
 
 export function decodeSyncCursor(raw: string): SyncCursorWatermarkMap {
   if (typeof raw !== "string" || raw.trim().length === 0 || raw.length > MAX_CURSOR_LENGTH) {
-    throw new ValidationError("Invalid sync cursor");
+    throw new ValidationError("Your sync position looks out of date. Please refresh and try syncing again.");
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(base64UrlDecode(raw));
   } catch (err) {
     if (err instanceof ValidationError) throw err;
-    throw new ValidationError("Invalid sync cursor JSON");
+    throw new ValidationError("Your sync position looks out of date. Please refresh and try syncing again.");
   }
   if (!isPlainObject(parsed) || parsed.v !== 1 || !isPlainObject(parsed.watermarks)) {
-    throw new ValidationError("Invalid sync cursor structure");
+    throw new ValidationError("Your sync position looks out of date. Please refresh and try syncing again.");
   }
   const rawWatermarks = parsed.watermarks;
   const watermarks: Partial<Record<SyncEntityType, SyncEntityWatermark>> = {};
   for (const [key, value] of Object.entries(rawWatermarks)) {
     if (!isSyncEntityType(key)) {
-      throw new ValidationError(`Invalid sync cursor entityType: ${key}`);
+      throw new ValidationError("Your sync position looks out of date. Please refresh and try syncing again.");
     }
     if (!isPlainObject(value)) {
-      throw new ValidationError(`Invalid sync cursor watermark for ${key}`);
+      throw new ValidationError("Your sync position looks out of date. Please refresh and try syncing again.");
     }
     const ts = value.ts;
     const id = value.id;
     if (!parseIsoDate(ts) || !isNonEmptyString(id)) {
-      throw new ValidationError(`Invalid sync cursor watermark fields for ${key}`);
+      throw new ValidationError("Your sync position looks out of date. Please refresh and try syncing again.");
     }
     watermarks[key] = { ts: ts as string, id };
   }
@@ -1307,7 +1307,7 @@ export async function pushSyncOperations(
     input.operations.length > SYNC_PUSH_MAX_OPERATIONS
   ) {
     throw new ValidationError(
-      `operations must contain between 1 and ${SYNC_PUSH_MAX_OPERATIONS} items`,
+      `Please sync between 1 and ${SYNC_PUSH_MAX_OPERATIONS} changes at a time.`,
     );
   }
 
@@ -1482,13 +1482,13 @@ export async function resolveSyncConflict(
   const ownerId = assertActiveActor(input.actor);
 
   if (!isSyncConflictResolutionChoice(input.choice)) {
-    throw new ValidationError("Invalid conflict resolution choice");
+    throw new ValidationError("Please choose how you'd like to keep this item.");
   }
   if (!Number.isInteger(input.expectedServerRevision) || input.expectedServerRevision < 0) {
-    throw new ValidationError("expectedServerRevision must be a non-negative integer");
+    throw new ValidationError("This item changed elsewhere. Please refresh and try again.");
   }
   if (input.choice === "manual_merge" && !isPlainObject(input.mergedPayload)) {
-    throw new ValidationError("mergedPayload is required when choice is manual_merge");
+    throw new ValidationError("Please provide the combined version before saving.");
   }
 
   if (input.operationId !== undefined) {
@@ -1501,10 +1501,10 @@ export async function resolveSyncConflict(
 
   const conflict = await deps.conflicts.findByConflictId(ownerId, input.conflictId);
   if (conflict === null) {
-    throw new NotFoundError("Sync conflict not found");
+    throw new NotFoundError("We couldn't find that sync conflict. It may already be resolved.");
   }
   if (conflict.status === "resolved") {
-    throw new ConflictError("Sync conflict is already resolved");
+    throw new ConflictError("This sync conflict was already resolved.");
   }
 
   const now = deps.clock.now();
@@ -1515,11 +1515,11 @@ export async function resolveSyncConflict(
       includeDeleted: true,
     });
     if (current === null) {
-      throw new NotFoundError("Target annotation not found");
+      throw new NotFoundError("We couldn't find that note or highlight.");
     }
     if (current.revision !== input.expectedServerRevision) {
       throw new ConflictError(
-        `Stale expectedServerRevision: expected ${input.expectedServerRevision}, current is ${current.revision}`,
+        "This item was updated on another device. Please refresh and choose again.",
       );
     }
     if (input.choice === "keep_server") {
@@ -1528,12 +1528,12 @@ export async function resolveSyncConflict(
       const sourcePayload =
         input.choice === "keep_device" ? conflict.clientPayload : input.mergedPayload;
       if (sourcePayload === undefined) {
-        throw new ValidationError("mergedPayload is required for manual_merge resolution");
+        throw new ValidationError("Please provide the combined version before saving.");
       }
       const rev = nextRevision(current.revision);
       const patchOrErr = buildAnnotationPatchFromPayload(sourcePayload, rev, now);
       if (typeof patchOrErr === "string") {
-        throw new ValidationError(`Invalid resolution payload: ${patchOrErr}`);
+        throw new ValidationError("We couldn't save your merged changes. Please check them and try again.");
       }
       const updated = await deps.annotations.update(ownerId, conflict.entityPublicId, {
         ...patchOrErr,
@@ -1546,11 +1546,11 @@ export async function resolveSyncConflict(
       includeDeleted: true,
     });
     if (current === null) {
-      throw new NotFoundError("Target vocabulary entry not found");
+      throw new NotFoundError("We couldn't find that saved word.");
     }
     if (current.revision !== input.expectedServerRevision) {
       throw new ConflictError(
-        `Stale expectedServerRevision: expected ${input.expectedServerRevision}, current is ${current.revision}`,
+        "This item was updated on another device. Please refresh and choose again.",
       );
     }
     if (input.choice === "keep_server") {
@@ -1559,12 +1559,12 @@ export async function resolveSyncConflict(
       const sourcePayload =
         input.choice === "keep_device" ? conflict.clientPayload : input.mergedPayload;
       if (sourcePayload === undefined) {
-        throw new ValidationError("mergedPayload is required for manual_merge resolution");
+        throw new ValidationError("Please provide the combined version before saving.");
       }
       const rev = nextRevision(current.revision);
       const patchOrErr = buildVocabularyPatchFromPayload(sourcePayload, rev, now);
       if (typeof patchOrErr === "string") {
-        throw new ValidationError(`Invalid resolution payload: ${patchOrErr}`);
+        throw new ValidationError("We couldn't save your merged changes. Please check them and try again.");
       }
       const updated = await deps.vocabulary.update(ownerId, conflict.entityPublicId, {
         ...patchOrErr,
@@ -1582,7 +1582,7 @@ export async function resolveSyncConflict(
     expiresAt: addDays(now, SYNC_CONFLICT_RESOLVED_RETENTION_DAYS),
   });
   if (resolved === null) {
-    throw new NotFoundError("Sync conflict not found");
+    throw new NotFoundError("We couldn't find that sync conflict. It may already be resolved.");
   }
 
   if (input.operationId !== undefined) {
