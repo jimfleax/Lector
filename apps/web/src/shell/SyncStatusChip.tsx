@@ -136,16 +136,20 @@ export function SyncStatusChip({
             </div>
 
             <div className="flex flex-col gap-1 text-[0.76rem] text-[var(--muted-foreground)]">
-              {pendingCount > 0 && <span>{pendingCount} pending changes</span>}
+              {pendingCount > 0 && (
+                <span>
+                  {pendingCount} {pendingCount === 1 ? "change" : "changes"} waiting to sync
+                </span>
+              )}
               {conflictCount > 0 && (
                 <span>
-                  {conflictCount} {conflictCount === 1 ? "conflict" : "conflicts"} to resolve
+                  {conflictCount} {conflictCount === 1 ? "item needs" : "items need"} your choice
                 </span>
               )}
               {lastSyncAt ? (
                 <span className="select-text">Last synced: {lastSyncAt}</span>
               ) : (
-                <span>No sync completed this session.</span>
+                <span>Hasn&apos;t synced yet since you opened Lector.</span>
               )}
             </div>
 

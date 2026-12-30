@@ -35,19 +35,19 @@ function toSafeAuthMessage(error: unknown): string {
   if (error instanceof AuthApiError) {
     switch (error.code) {
       case "CSRF_REJECTED":
-        return "Security check failed. Please refresh the page and try again.";
+        return "Our security check failed. Please refresh the page and try again.";
       case "UNAUTHENTICATED":
-        return "Your session expired. Please sign in again.";
+        return "You were signed out. Please sign in again.";
       case "INVALID_ID_TOKEN":
-        return "Google sign-in could not be verified. Please try again.";
+        return "We couldn't verify your Google sign-in. Please try again.";
       case "ACCOUNT_UNAVAILABLE":
-        return "This account is currently unavailable.";
+        return "This account isn't available right now. Please try again later.";
       case "CONFIG_UNAVAILABLE":
-        return "Sign-in is not yet configured on the server.";
+        return "Sign-in isn't set up yet. Please try again later.";
       case "VALIDATION_ERROR":
-        return "Please check your input and try again.";
+        return "Please check what you entered and try again.";
       default:
-        return "Unable to complete the request. Please try again.";
+        return "Couldn't finish that right now. Please try again.";
     }
   }
   return "Something went wrong. Please try again.";
