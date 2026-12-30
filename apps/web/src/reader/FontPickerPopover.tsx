@@ -4,17 +4,13 @@ import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { Separator } from "@/components/ui/separator.js";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet.js";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
 import { cn } from "@/lib/utils.js";
+import {
+  ResponsiveReaderPopover,
+  type ResponsiveReaderPopoverMode,
+} from "./ResponsiveReaderPopover.js";
 import { BUNDLED_DEFAULT_FONT, type FontCatalogEntry } from "./font-catalog-service.js";
 import type { ReaderThemeCssProperties } from "./reader-themes.js";
 import {
@@ -366,7 +362,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
 export interface FontPickerPopoverProps {
   readonly currentFontFamily?: string;
   readonly onApplyFont?: (family: string | undefined) => void;
-  readonly mode?: "popover" | "sheet";
+  readonly mode?: ResponsiveReaderPopoverMode;
   readonly open?: boolean;
   readonly defaultOpen?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
@@ -377,12 +373,12 @@ export interface FontPickerPopoverProps {
 }
 
 /**
- * Accessible reader font picker wrapped in a Radix Popover (desktop) or Sheet (mobile).
+ * Accessible reader font picker wrapped in a Radix Popover (desktop) or bottom Sheet (mobile).
  */
 export function FontPickerPopover({
   currentFontFamily,
   onApplyFont,
-  mode = "popover",
+  mode = "auto",
   open,
   defaultOpen,
   onOpenChange,
@@ -425,35 +421,20 @@ export function FontPickerPopover({
     </button>
   );
 
-  if (mode === "sheet") {
-    return (
-      <Sheet open={isOpen} onOpenChange={setIsOpen}>
-        <SheetTrigger asChild>{triggerButton}</SheetTrigger>
-        <SheetContent
-          side="right"
-          style={themeVars}
-          className="w-[min(560px,96vw)] max-w-[96vw] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas,var(--popover))] text-[var(--reader-ink,var(--popover-foreground))]"
-        >
-          <SheetHeader>
-            <SheetTitle>Reader fonts</SheetTitle>
-          </SheetHeader>
-          <FontPickerPanel fonts={fonts} onApplied={() => setIsOpen(false)} />
-        </SheetContent>
-      </Sheet>
-    );
-  }
-
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
-      <PopoverContent
-        align={align}
-        style={themeVars}
-        className="w-[min(640px,calc(100vw-1rem))] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas,var(--popover))] p-2.5 text-[var(--reader-ink,var(--popover-foreground))] sm:w-[min(640px,92vw)] sm:p-4"
-      >
-        <FontPickerPanel fonts={fonts} onApplied={() => setIsOpen(false)} />
-      </PopoverContent>
-    </Popover>
+    <ResponsiveReaderPopover
+      title="Reader fonts"
+      showTitle
+      mode={mode}
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      align={align}
+      style={themeVars}
+      popoverClassName="w-[min(640px,calc(100vw-1rem))] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas,var(--popover))] p-2.5 text-[var(--reader-ink,var(--popover-foreground))] sm:w-[min(640px,92vw)] sm:p-4"
+      trigger={triggerButton}
+    >
+      <FontPickerPanel fonts={fonts} onApplied={() => setIsOpen(false)} />
+    </ResponsiveReaderPopover>
   );
 }
 

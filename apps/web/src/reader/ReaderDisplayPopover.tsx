@@ -21,7 +21,6 @@ import {
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import {
   Select,
   SelectContent,
@@ -51,6 +50,7 @@ import {
   clampIdleTimeoutMinutes,
 } from "./screen-awake-prefs.js";
 import { deriveControlVisibility } from "./useReaderController.js";
+import { ResponsiveReaderPopover } from "./ResponsiveReaderPopover.js";
 import type { ReaderPinPrefs } from "./useReaderPreferences.js";
 
 export type ReaderDisplayTab = "theme" | "text" | "controls";
@@ -920,8 +920,17 @@ export function ReaderDisplayPopover({
   const activePalette = resolveReaderTheme(bodyProps.theme, bodyProps.prefersDark);
   const themeVars = getReaderThemeCssVars(bodyProps.theme, bodyProps.prefersDark);
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
+    <ResponsiveReaderPopover
+      title="Display settings"
+      open={open}
+      onOpenChange={onOpenChange}
+      align="end"
+      sideOffset={8}
+      dataReaderTheme={activePalette.id}
+      style={themeVars}
+      popoverClassName="w-[336px] max-w-[calc(100vw-1rem)] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas)] p-2.5 text-[var(--reader-ink)] shadow-lg sm:p-4"
+      sheetBodyClassName="px-3.5 pt-1 pb-5"
+      trigger={
         <Button
           type="button"
           variant="ghost"
@@ -934,16 +943,9 @@ export function ReaderDisplayPopover({
         >
           Aa
         </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        sideOffset={8}
-        data-reader-theme={activePalette.id}
-        style={themeVars}
-        className="w-[336px] max-w-[calc(100vw-1rem)] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas)] p-2.5 text-[var(--reader-ink)] shadow-lg sm:p-4"
-      >
-        <ReaderDisplayPanelBody {...bodyProps} />
-      </PopoverContent>
-    </Popover>
+      }
+    >
+      <ReaderDisplayPanelBody {...bodyProps} />
+    </ResponsiveReaderPopover>
   );
 }
