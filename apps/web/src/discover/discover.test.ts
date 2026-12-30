@@ -276,7 +276,7 @@ describe("InterestPicker & DiscoverView", () => {
     expect(html).toContain("Pride and Prejudice");
     expect(html).toContain("Public Domain (US)");
     expect(html).toContain("Add to library");
-    expect(html).toContain("openlibrary_ia timed out");
+    expect(html).toContain("Open Library took too long to respond");
     expect(html).toContain('href="https://www.gutenberg.org/ebooks/1342"');
     expect(html).not.toContain('id="suggestions-heading"');
   });

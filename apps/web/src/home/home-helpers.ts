@@ -358,13 +358,13 @@ export function computeHomeMetrics(input: ComputeHomeMetricsInput): readonly Hom
     lines.push({
       id: "vocab-today",
       value: `${vocabTodayCount}`,
-      label: "vocab collected today",
+      label: "words saved today",
     });
   } else if (vocabTotalCount > 0) {
     lines.push({
       id: "vocab-total",
       value: vocabHasMore ? `${vocabTotalCount}+` : `${vocabTotalCount}`,
-      label: "vocab collected",
+      label: "words saved",
     });
   }
 

@@ -244,8 +244,7 @@ export function LibraryView(props: LibraryViewProps) {
             role="status"
             className="rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--muted-foreground)]"
           >
-            Connecting to Google Drive… Cloud backup and remote book downloads will be ready
-            shortly.
+            Connecting to Google Drive… Backup and downloads will be ready in a moment.
           </div>
         </Reveal>
       )}
@@ -397,7 +396,14 @@ export function LibraryView(props: LibraryViewProps) {
                         const showStatusBadge =
                           book.status !== "want_to_read" &&
                           !(book.status === "reading" && hasProgress);
-                        const statusLabel = book.status.replace(/_/g, " ");
+                        const statusLabel =
+                          book.status === "want_to_read"
+                            ? "Want to read"
+                            : book.status === "reading"
+                              ? "Reading"
+                              : book.status === "finished"
+                                ? "Finished"
+                                : book.status.replace(/_/g, " ");
                         const titleAndAuthor =
                           book.authors.length > 0
                             ? `${book.title} — ${book.authors.join(", ")}`

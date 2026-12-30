@@ -76,7 +76,9 @@ describe("desktop-file-store", () => {
 
   it("throws when importBookBytes is unavailable or returns error", async () => {
     const file = new File(["x"], "x.txt", { type: "text/plain" });
-    await expect(persistBookToDesktop(makeBridge(), file)).rejects.toThrow(/importBookBytes/i);
+    await expect(persistBookToDesktop(makeBridge(), file)).rejects.toThrow(
+      /Saving books isn’t supported/i,
+    );
 
     const bridge = makeBridge({
       importBookBytes: vi.fn(async () => ({

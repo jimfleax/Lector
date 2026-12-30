@@ -369,7 +369,7 @@ describe("ActivityView & GoalsEditor", () => {
     clearError: () => {},
   };
 
-  it("renders honest zero-state without fabricated stats and explains active_events_capped_idle_v1", () => {
+  it("renders honest zero-state without fabricated stats and explains active reading tracking", () => {
     const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
@@ -377,8 +377,8 @@ describe("ActivityView & GoalsEditor", () => {
       }),
     );
 
-    expect(html).toContain("active_events_capped_idle_v1");
-    expect(html).toContain("No active reading sessions recorded yet");
+    expect(html).toContain("Only counts time while you’re actively reading");
+    expect(html).toContain("No reading sessions yet.");
     expect(html).not.toContain("<table");
   });
 
@@ -394,7 +394,7 @@ describe("ActivityView & GoalsEditor", () => {
       }),
     );
 
-    expect(html).toContain("active_events_capped_idle_v1");
+    expect(html).toContain("Only counts time while you’re actively reading");
     expect(html).toContain("3m");
     expect(html).toContain("2026-12-27");
     expect(html).toContain("<table");
@@ -645,7 +645,7 @@ describe("ReadingSpeedCard", () => {
 
     expect(html).toContain("238");
     expect(html).toContain("Baseline");
-    expect(html).toContain("Read a few sequential pages");
+    expect(html).toContain("Read a few pages in a row");
   });
 
   it("renders ReadingSpeedCard inside ActivityView using globalReadingSpeedWpm", () => {

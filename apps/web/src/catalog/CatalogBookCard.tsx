@@ -58,7 +58,7 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
         {
           kind: "action",
           id: `catalog-open-url-${book.catalogId}`,
-          label: "Open source attribution",
+          label: "Open book source",
           icon: <ExternalLink className="size-4" strokeWidth={1.75} />,
           onSelect: () => {
             if (typeof window !== "undefined") {
@@ -69,7 +69,7 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
         {
           kind: "action",
           id: `catalog-copy-url-${book.catalogId}`,
-          label: "Copy attribution URL",
+          label: "Copy source link",
           icon: <Copy className="size-4" strokeWidth={1.75} />,
           onSelect: () => {
             void copyTextToClipboard(safeAttributionUrl);
@@ -153,7 +153,7 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
 
           {activeAsset?.requiresGeneration ? (
             <p className="m-0 mt-1 font-sans text-[0.75rem] text-[var(--warning)]">
-              Generated on demand — may take longer
+              Prepared when you add it — may take a moment
             </p>
           ) : null}
 
@@ -165,7 +165,7 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-[var(--ns-accent)] underline-offset-4 hover:underline pointer-coarse:py-2"
               >
-                Source attribution
+                View source
                 <ArrowUpRight className="size-3.5" aria-hidden="true" />
               </a>
             </p>
