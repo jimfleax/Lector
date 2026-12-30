@@ -27,7 +27,7 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "lector-popover-surface z-50 w-72 rounded-[14px] p-3.5 font-sans text-[var(--popover-foreground)] outline-none",
+          "lector-popover-surface z-50 w-[min(18rem,calc(100vw-1.5rem))] max-w-[calc(100vw-1.5rem)] rounded-[14px] p-3 sm:p-3.5 font-sans text-[var(--popover-foreground)] outline-none",
           "data-[state=open]:animate-in data-[state=closed]:animate-out",
           "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
           "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",

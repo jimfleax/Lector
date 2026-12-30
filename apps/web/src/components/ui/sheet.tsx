@@ -70,7 +70,7 @@ function SheetContent({
 }
 
 function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="sheet-header" className={cn("mb-4 pr-8", className)} {...props} />;
+  return <div data-slot="sheet-header" className={cn("mb-3 sm:mb-4 pr-8", className)} {...props} />;
 }
 
 function SheetTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
@@ -78,7 +78,7 @@ function SheetTitle({ className, ...props }: React.ComponentProps<typeof DialogP
     <DialogPrimitive.Title
       data-slot="sheet-title"
       className={cn(
-        "m-0 font-display text-[1.5rem] font-medium text-[var(--ns-accent)]",
+        "m-0 font-display text-[1.25rem] sm:text-[1.5rem] font-medium text-[var(--ns-accent)]",
         className,
       )}
       {...props}
