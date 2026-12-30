@@ -148,12 +148,14 @@ describe("ReaderLookupSidebar", () => {
             onCancelConsent: () => {},
             onRevokeConsent: () => {},
             onSaveWord: () => {},
+            onSpeak: () => {},
           },
         }),
       ),
     );
 
     expect(html).toContain('aria-label="Lookup sidebar"');
+    expect(html).toContain('aria-label="Listen to selection"');
     expect(html).toContain('data-selectable="true"');
     expect(html).toContain("select-text");
     expect(html).toContain('data-slot="toggle-group"');

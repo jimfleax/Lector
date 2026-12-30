@@ -310,11 +310,13 @@ describe("SelectionPopover", () => {
           onCancelConsent: () => {},
           onExpandToPanel: () => {},
           onSaveWordWithDef: () => {},
+          onSpeak: () => {},
         },
       }),
     );
 
     expect(html).toContain('aria-label="Open in panel"');
+    expect(html).toContain('aria-label="Listen to selection"');
     expect(html).toContain('aria-label="More selection actions"');
     expect(html).not.toContain('aria-label="Dismiss selection"');
     expect(html).toContain('role="tablist"');

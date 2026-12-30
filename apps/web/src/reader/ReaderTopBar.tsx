@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Bookmark,
   BookOpen,
+  Headphones,
   List,
   Maximize2,
   MessageSquareText,
@@ -40,6 +41,8 @@ export interface ReaderTopBarProps {
   readonly onToggleLookup?: (() => void) | undefined;
   readonly annotationsOpen?: boolean | undefined;
   readonly onToggleAnnotations?: (() => void) | undefined;
+  readonly ttsActive?: boolean | undefined;
+  readonly onToggleReadAloud?: (() => void) | undefined;
   readonly bookmarked?: boolean | undefined;
   readonly onBookmark?: (() => void) | undefined;
   readonly readerMode?: boolean | undefined;
@@ -74,6 +77,8 @@ export function ReaderTopBar({
   onToggleLookup,
   annotationsOpen = false,
   onToggleAnnotations,
+  ttsActive = false,
+  onToggleReadAloud,
   bookmarked = false,
   onBookmark,
   readerMode = false,
@@ -89,6 +94,7 @@ export function ReaderTopBar({
   const hasSecondaryControls = Boolean(
     onToggleLookup ||
       onToggleAnnotations ||
+      onToggleReadAloud ||
       onBookmark ||
       onToggleReaderMode ||
       (fullscreenSupported && onToggleFullscreen) ||
@@ -205,6 +211,29 @@ export function ReaderTopBar({
             </span>
           ) : null}
 
+          {onToggleReadAloud ? (
+            <span className="hidden sm:inline-flex">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Read aloud"
+                    aria-pressed={ttsActive}
+                    onClick={onToggleReadAloud}
+                    className={READER_ICON_BUTTON_CLASS}
+                  >
+                    <Headphones className="size-4" strokeWidth={1.75} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {ttsActive ? "Pause / resume read aloud (L)" : "Read aloud (L)"}
+                </TooltipContent>
+              </Tooltip>
+            </span>
+          ) : null}
+
           {onBookmark ? (
             <span className="hidden sm:inline-flex">
               <Tooltip>
@@ -314,6 +343,15 @@ export function ReaderTopBar({
                     >
                       <MessageSquareText className="size-4" strokeWidth={1.75} aria-hidden="true" />
                       <span>{annotationsOpen ? "Hide annotations" : "Annotations"}</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onToggleReadAloud ? (
+                    <DropdownMenuItem
+                      onSelect={onToggleReadAloud}
+                      className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
+                    >
+                      <Headphones className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>{ttsActive ? "Pause read aloud" : "Read aloud"}</span>
                     </DropdownMenuItem>
                   ) : null}
                   {onBookmark ? (

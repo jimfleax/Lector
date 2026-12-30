@@ -10,6 +10,7 @@ export type ReaderShortcutAction =
   | "toggle-fullscreen"
   | "toggle-toc"
   | "toggle-annotations"
+  | "toggle-read-aloud"
   | "bookmark"
   | "decrease-font-size"
   | "increase-font-size"
@@ -105,6 +106,9 @@ export function classifyReaderKeyEvent(event: ReaderKeyEventLike): ReaderShortcu
     case "a":
     case "A":
       return "toggle-annotations";
+    case "l":
+    case "L":
+      return "toggle-read-aloud";
     case "b":
     case "B":
       return "bookmark";
@@ -131,6 +135,7 @@ export interface ReaderShortcutHandlers {
   readonly onToggleFullscreen?: (() => void) | undefined;
   readonly onToggleToc?: (() => void) | undefined;
   readonly onToggleAnnotations?: (() => void) | undefined;
+  readonly onToggleReadAloud?: (() => void) | undefined;
   readonly onBookmark?: (() => void) | undefined;
   readonly onDecreaseFontSize?: (() => void) | undefined;
   readonly onIncreaseFontSize?: (() => void) | undefined;
@@ -179,6 +184,10 @@ function dispatchShortcut(action: ReaderShortcutAction, handlers: ReaderShortcut
     case "toggle-annotations":
       if (!handlers.onToggleAnnotations) return false;
       handlers.onToggleAnnotations();
+      return true;
+    case "toggle-read-aloud":
+      if (!handlers.onToggleReadAloud) return false;
+      handlers.onToggleReadAloud();
       return true;
     case "bookmark":
       if (!handlers.onBookmark) return false;
@@ -275,6 +284,7 @@ export const READER_SHORTCUT_SPECS: readonly ReaderShortcutSpec[] = [
   },
   { action: "toggle-toc", group: "Reading & panels", label: "Table of contents", keys: ["T"] },
   { action: "toggle-annotations", group: "Reading & panels", label: "Annotations", keys: ["A"] },
+  { action: "toggle-read-aloud", group: "Reading & panels", label: "Read aloud", keys: ["L"] },
   { action: "bookmark", group: "Reading & panels", label: "Bookmark location", keys: ["B"] },
   {
     action: "toggle-shortcuts",

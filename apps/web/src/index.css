@@ -402,6 +402,36 @@
     background-color: color-mix(in srgb, var(--reader-muted, var(--muted-foreground)) 50%, transparent);
   }
 
+  @keyframes lector-eq-pulse {
+    0%,
+    100% {
+      transform: scaleY(0.45);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
+
+  .lector-eq-bar {
+    transform-origin: bottom;
+    animation: lector-eq-pulse 0.85s ease-in-out infinite;
+  }
+
+  .lector-eq-bar-2 {
+    animation-delay: 0.18s;
+  }
+
+  .lector-eq-bar-3 {
+    animation-delay: 0.34s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lector-eq-bar {
+      animation: none;
+      transform: scaleY(0.8);
+    }
+  }
+
   .lector-context-menu-scroll {
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--muted-foreground) 34%, transparent) transparent;

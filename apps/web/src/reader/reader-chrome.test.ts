@@ -162,6 +162,8 @@ describe("classifyReaderKeyEvent", () => {
     expect(classifyReaderKeyEvent({ key: "F" })).toBe("toggle-fullscreen");
     expect(classifyReaderKeyEvent({ key: "t" })).toBe("toggle-toc");
     expect(classifyReaderKeyEvent({ key: "a" })).toBe("toggle-annotations");
+    expect(classifyReaderKeyEvent({ key: "l" })).toBe("toggle-read-aloud");
+    expect(classifyReaderKeyEvent({ key: "L" })).toBe("toggle-read-aloud");
     expect(classifyReaderKeyEvent({ key: "b" })).toBe("bookmark");
     expect(classifyReaderKeyEvent({ key: "[" })).toBe("decrease-font-size");
     expect(classifyReaderKeyEvent({ key: "]" })).toBe("increase-font-size");
@@ -204,6 +206,8 @@ describe("reader chrome SSR rendering", () => {
         fontPopover: createElement("button", { type: "button" }, "Font"),
         annotationsOpen: true,
         onToggleAnnotations: vi.fn(),
+        ttsActive: true,
+        onToggleReadAloud: vi.fn(),
         bookmarked: true,
         onBookmark: vi.fn(),
         readerMode: true,
@@ -220,6 +224,7 @@ describe("reader chrome SSR rendering", () => {
     expect(htmlSupported).toContain("font-display");
     expect(htmlSupported).toContain('aria-label="Table of contents"');
     expect(htmlSupported).toContain('aria-label="Annotations"');
+    expect(htmlSupported).toContain('aria-label="Read aloud"');
     expect(htmlSupported).toContain('aria-label="Bookmark"');
     expect(htmlSupported).toContain('aria-label="Reader Mode"');
     expect(htmlSupported).toContain('aria-pressed="true"');

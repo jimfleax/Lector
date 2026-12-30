@@ -38,7 +38,9 @@ import { Separator } from "@/components/ui/separator.js";
 import { Switch } from "@/components/ui/switch.js";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { cn } from "@/lib/utils.js";
+import { SpeakButton } from "@/tts/SpeakButton.js";
 import type { ReaderThemeCssProperties } from "./reader-themes.js";
 
 export type ReaderSidebarTab = "lookup" | "annotations" | "review";
@@ -64,6 +66,8 @@ export interface ReaderLookupState {
   readonly onCancelLoading?: (() => void) | undefined;
   readonly onSaveWord?: ((term: string, aiDefinition?: string) => void) | undefined;
   readonly onCopyOutput?: ((text: string) => void) | undefined;
+  readonly isSpeaking?: boolean | undefined;
+  readonly onSpeak?: ((text: string) => void) | undefined;
 }
 
 export interface ReaderLookupSidebarProps {
@@ -501,12 +505,24 @@ export function ReaderLookupPanelBody({
       {/* Selected excerpt + task controls */}
       {hasSelection && lookup.selectedText !== null ? (
         <div className="flex flex-col gap-3">
-          <blockquote
-            data-selectable="true"
-            className="m-0 select-text border-l-2 border-[var(--reader-accent)]/60 pl-3 font-display text-[1.0625rem] italic leading-snug text-[var(--reader-ink)]"
-          >
-            {truncateSelectionQuote(lookup.selectedText, 240)}
-          </blockquote>
+          <div className="flex items-start justify-between gap-2">
+            <blockquote
+              data-selectable="true"
+              className="m-0 min-w-0 flex-1 select-text border-l-2 border-[var(--reader-accent)]/60 pl-3 font-display text-[1.0625rem] italic leading-snug text-[var(--reader-ink)]"
+            >
+              {truncateSelectionQuote(lookup.selectedText, 240)}
+            </blockquote>
+            {lookup.onSpeak && (
+              <TooltipProvider delayDuration={300}>
+                <SpeakButton
+                  speaking={Boolean(lookup.isSpeaking)}
+                  label="Listen to selection"
+                  tooltipSide="left"
+                  onClick={() => lookup.onSpeak?.(lookup.selectedText ?? "")}
+                />
+              </TooltipProvider>
+            )}
+          </div>
 
           <Tabs
             value={lookup.activeTask}

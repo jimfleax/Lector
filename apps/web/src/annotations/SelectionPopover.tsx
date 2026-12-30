@@ -12,11 +12,12 @@ import {
   ShieldOff,
   Sparkles,
   Trash2,
+  Volume2,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import type { AiStructuredError } from "../ai/api.js";
-import { TRANSLATE_LANGUAGE_OPTIONS } from "../ai/auto-lookup.js";
+import { TRANSLATE_LANGUAGE_OPTIONS, truncateSelectionQuote } from "../ai/auto-lookup.js";
 import type { PendingAiConsent } from "../ai/useAi.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -52,6 +53,7 @@ import {
   LOOKUP_TASKS,
   getCacheBadge,
 } from "../reader/ReaderLookupSidebar.js";
+import { SpeakButton } from "../tts/SpeakButton.js";
 import type { ReaderThemeCssProperties } from "../reader/reader-themes.js";
 
 export type SelectableHighlightColor = Exclude<HighlightColor, "none">;
@@ -249,6 +251,8 @@ export interface SelectionPopoverLookupProps {
   readonly onExpandToPanel?: (() => void) | undefined;
   readonly onSaveWordWithDef?: ((aiDefinition?: string) => void) | undefined;
   readonly onCopyOutput?: ((text: string) => void) | undefined;
+  readonly isSpeaking?: boolean | undefined;
+  readonly onSpeak?: (() => void) | undefined;
 }
 
 export interface SelectionPopoverProps {
@@ -264,10 +268,12 @@ export interface SelectionPopoverProps {
   readonly showVocabulary?: boolean | undefined;
   readonly themeVars?: ReaderThemeCssProperties | undefined;
   readonly lookup?: SelectionPopoverLookupProps | undefined;
+  readonly isSpeaking?: boolean | undefined;
   readonly onHighlight: (color: SelectableHighlightColor) => void;
   readonly onDelete?: (() => void) | undefined;
   readonly onAddNote: () => void;
   readonly onSaveWord: () => void;
+  readonly onSpeak?: (() => void) | undefined;
   readonly onDefine?: (() => void) | undefined;
   readonly onExplain?: (() => void) | undefined;
   readonly onTranslate?: (() => void) | undefined;
@@ -291,6 +297,7 @@ function getTaskActionLabel(task: AiTask): string {
 
 export function SelectionPopover(props: SelectionPopoverProps) {
   const {
+    selectedText,
     activeColor,
     defaultAiTask = "define",
     placement = "below",
@@ -302,10 +309,12 @@ export function SelectionPopover(props: SelectionPopoverProps) {
     showVocabulary = true,
     themeVars,
     lookup,
+    isSpeaking = false,
     onHighlight,
     onDelete,
     onAddNote,
     onSaveWord,
+    onSpeak,
     onDefine,
     onExplain,
     onTranslate,
@@ -319,6 +328,8 @@ export function SelectionPopover(props: SelectionPopoverProps) {
 
   const isExpanded = Boolean(lookup?.expanded);
   const effectiveExpand = lookup?.onExpandToPanel ?? onExpandToPanel;
+  const effectiveSpeak = lookup?.onSpeak ?? onSpeak;
+  const effectiveSpeaking = Boolean(lookup?.isSpeaking ?? isSpeaking);
   const isHighlightEdit = onDelete !== undefined;
 
   const primaryTask = defaultAiTask === "explain" ? "explain" : defaultAiTask === "summarize" ? "summarize" : "define";
@@ -353,7 +364,11 @@ export function SelectionPopover(props: SelectionPopoverProps) {
     return true;
   });
 
-  const hasGroupOne = showAnnotations || (showVocabulary && !isExpanded) || onCopy !== undefined;
+  const hasGroupOne =
+    showAnnotations ||
+    (showVocabulary && !isExpanded) ||
+    onCopy !== undefined ||
+    (!isExpanded && effectiveSpeak !== undefined);
   const hasGroupTwo = taskMenuItems.length > 0;
   const hasGroupThree = !isExpanded && effectiveExpand !== undefined;
   const hasGroupFour = lookup !== undefined;
@@ -517,6 +532,15 @@ export function SelectionPopover(props: SelectionPopoverProps) {
                   <span>Save word</span>
                 </DropdownMenuItem>
               )}
+              {!isExpanded && effectiveSpeak !== undefined && (
+                <DropdownMenuItem
+                  onSelect={effectiveSpeak}
+                  className="text-[var(--reader-ink,var(--popover-foreground))] data-[highlighted]:bg-[var(--reader-surface,var(--surface-hover))]"
+                >
+                  <Volume2 aria-hidden="true" className="size-3.5 opacity-80" />
+                  <span>{effectiveSpeaking ? "Stop listening" : "Listen"}</span>
+                </DropdownMenuItem>
+              )}
               {onCopy !== undefined && (
                 <DropdownMenuItem
                   onSelect={onCopy}
@@ -670,8 +694,10 @@ export function SelectionPopover(props: SelectionPopoverProps) {
               })}
             </div>
 
-            {/* Translate language selector row */}
-            {(lookup.activeTask === "translate" || (cacheBadge !== null && lookup.pendingConsent === null && !lookup.loading)) && (
+            {/* Selected excerpt + speaker button (+ translate picker / cache badge) */}
+            {(effectiveSpeak !== undefined ||
+              lookup.activeTask === "translate" ||
+              (cacheBadge !== null && lookup.pendingConsent === null && !lookup.loading)) && (
               <div className="flex items-center justify-between gap-2">
                 {lookup.activeTask === "translate" ? (
                   <div className="flex items-center gap-1.5">
@@ -700,13 +726,44 @@ export function SelectionPopover(props: SelectionPopoverProps) {
                         ))}
                       </SelectContent>
                     </Select>
+                    {effectiveSpeak && (
+                      <SpeakButton
+                        speaking={effectiveSpeaking}
+                        label="Listen to selection"
+                        tooltipSide="top"
+                        onClick={effectiveSpeak}
+                      />
+                    )}
                   </div>
                 ) : (
-                  <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-[var(--reader-muted,var(--muted-foreground))]">
-                    {lookup.result?.task}
-                  </span>
+                  <div className="flex min-w-0 items-center gap-1">
+                    {selectedText ? (
+                      <span
+                        title={selectedText}
+                        className="truncate font-display text-[0.9375rem] italic text-[var(--reader-ink,var(--popover-foreground))]"
+                      >
+                        {truncateSelectionQuote(selectedText, 36)}
+                      </span>
+                    ) : (
+                      <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-[var(--reader-muted,var(--muted-foreground))]">
+                        {lookup.result?.task ?? lookup.activeTask}
+                      </span>
+                    )}
+                    {effectiveSpeak && (
+                      <SpeakButton
+                        speaking={effectiveSpeaking}
+                        label="Listen to selection"
+                        tooltipSide="top"
+                        onClick={effectiveSpeak}
+                      />
+                    )}
+                  </div>
                 )}
-                {cacheBadge && <Badge variant={cacheBadge.variant}>{cacheBadge.label}</Badge>}
+                {cacheBadge && !lookup.loading && lookup.pendingConsent === null && (
+                  <Badge variant={cacheBadge.variant} className="shrink-0">
+                    {cacheBadge.label}
+                  </Badge>
+                )}
               </div>
             )}
 

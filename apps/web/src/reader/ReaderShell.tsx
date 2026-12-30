@@ -92,6 +92,8 @@ import type { PersistentFileStore } from "../library/persistent-file-store.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
 import { hasGoogleDriveSource } from "../library/useBookTransfers.js";
 import { BookReviewCard } from "../reviews/BookReviewCard.js";
+import { TtsMiniPlayer } from "../tts/TtsMiniPlayer.js";
+import { useTts } from "../tts/useTts.js";
 import type { VocabularyApiClient } from "../vocabulary/api.js";
 import { type UseVocabularyResult, useVocabulary } from "../vocabulary/useVocabulary.js";
 import { FontPickerPopover } from "./FontPickerPopover.js";
@@ -480,6 +482,10 @@ export function ReaderShell(props: ReaderShellProps) {
   const { openContextMenu, openContextMenuAt } = useContextMenu();
   const prefs = useReaderPreferences();
   const fullscreen = useFullscreen(readerRootRef);
+  const themePalette = useMemo(
+    () => resolveReaderTheme(prefs.theme, prefs.prefersDark),
+    [prefs.prefersDark, prefs.theme],
+  );
   const themeVars = useMemo(
     () => getReaderThemeCssVars(prefs.theme, prefs.prefersDark),
     [prefs.prefersDark, prefs.theme],
@@ -1822,23 +1828,6 @@ export function ReaderShell(props: ReaderShellProps) {
   const firstTocItem = hasToc ? controller.toc[0] : undefined;
   const lastTocItem = hasToc ? controller.toc[controller.toc.length - 1] : undefined;
 
-  useReaderShortcuts({
-    onNextPage: controller.controls.showPagination ? () => void controller.stepPage(1) : undefined,
-    onPrevPage: controller.controls.showPagination ? () => void controller.stepPage(-1) : undefined,
-    onGoStart: firstTocItem ? () => void controller.goTo(firstTocItem.anchor) : undefined,
-    onGoEnd: lastTocItem ? () => void controller.goTo(lastTocItem.anchor) : undefined,
-    onGoToLocation: controller.metricsIndex ? () => setJumpDialogOpen(true) : undefined,
-    onToggleReaderMode: prefs.toggleReaderMode,
-    onToggleFullscreen: () => void fullscreen.toggleFullscreen(),
-    onToggleToc: hasToc ? handleToggleToc : undefined,
-    onToggleAnnotations: annotationsEnabled ? handleToggleAnnotations : undefined,
-    onBookmark: annotationsEnabled ? handleBookmark : undefined,
-    onDecreaseFontSize: controller.controls.showFontControls ? () => adjustFontSize(-1) : undefined,
-    onIncreaseFontSize: controller.controls.showFontControls ? () => adjustFontSize(1) : undefined,
-    onToggleShortcuts: () => setShortcutsOpen((prev) => !prev),
-    onEscape: handleEscape,
-  });
-
   const handleSeekProgress = useMemo(() => {
     if (controller.locator?.native.kind !== "epub") {
       return undefined;
@@ -1943,6 +1932,49 @@ export function ReaderShell(props: ReaderShellProps) {
     },
     [controller.mountRef],
   );
+
+  const tts = useTts({
+    surfaceRef,
+    isReady: controller.status === "ready" && !controller.missingFile,
+    bookId: book.publicId,
+    chapterKey: currentChapterLabel,
+    progress: controller.progress,
+    accentHex: themePalette.accent,
+    isDark: themePalette.isDark,
+    onAdvancePage: controller.controls.showPagination
+      ? () => controller.stepPage(1)
+      : undefined,
+  });
+
+  useEffect(() => {
+    if (tts.channel !== "book" || tts.status !== "speaking" || !tts.prefs.keepScreenAwake) {
+      return;
+    }
+    setScreenAwakeIdle(false);
+    idleWatchdogRef.current?.reset();
+    const timer = setInterval(() => {
+      idleWatchdogRef.current?.recordActivity(false);
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [tts.channel, tts.prefs.keepScreenAwake, tts.status]);
+
+  useReaderShortcuts({
+    onNextPage: controller.controls.showPagination ? () => void controller.stepPage(1) : undefined,
+    onPrevPage: controller.controls.showPagination ? () => void controller.stepPage(-1) : undefined,
+    onGoStart: firstTocItem ? () => void controller.goTo(firstTocItem.anchor) : undefined,
+    onGoEnd: lastTocItem ? () => void controller.goTo(lastTocItem.anchor) : undefined,
+    onGoToLocation: controller.metricsIndex ? () => setJumpDialogOpen(true) : undefined,
+    onToggleReaderMode: prefs.toggleReaderMode,
+    onToggleFullscreen: () => void fullscreen.toggleFullscreen(),
+    onToggleToc: hasToc ? handleToggleToc : undefined,
+    onToggleAnnotations: annotationsEnabled ? handleToggleAnnotations : undefined,
+    onToggleReadAloud: tts.supported && !controller.missingFile ? tts.toggleBookReadAloud : undefined,
+    onBookmark: annotationsEnabled ? handleBookmark : undefined,
+    onDecreaseFontSize: controller.controls.showFontControls ? () => adjustFontSize(-1) : undefined,
+    onIncreaseFontSize: controller.controls.showFontControls ? () => adjustFontSize(1) : undefined,
+    onToggleShortcuts: () => setShortcutsOpen((prev) => !prev),
+    onEscape: handleEscape,
+  });
 
   useReaderTouchNav(surfaceRef, {
     enabled: showEdgeNav && !hasOpenOverlay,
@@ -2095,6 +2127,14 @@ export function ReaderShell(props: ReaderShellProps) {
         setPopoverLookupOpen(false);
       },
       onExpandToPanel: handleExpandLookupToSidebar,
+      isSpeaking:
+        tts.channel === "snippet" &&
+        tts.status === "speaking" &&
+        Boolean(stripText && tts.speakingSnippetText === stripText.trim()),
+      onSpeak:
+        tts.supported && stripText
+          ? () => tts.toggleSnippet(stripText)
+          : undefined,
       onSaveWordWithDef: vocabularyEnabled
         ? (aiDef?: string) => {
             const term = stripText ?? lookupSelection?.text;
@@ -2119,6 +2159,7 @@ export function ReaderShell(props: ReaderShellProps) {
     stripSuffix,
     stripText,
     translateTarget,
+    tts,
     vocabularyEnabled,
   ]);
 
@@ -2524,6 +2565,14 @@ export function ReaderShell(props: ReaderShellProps) {
       },
       onCancelLoading: () => ai.cancelActiveRequest(),
       onSaveWord: vocabularyEnabled ? handleSaveWordFromLookup : undefined,
+      isSpeaking:
+        tts.channel === "snippet" &&
+        tts.status === "speaking" &&
+        Boolean(
+          (lookupSelection?.text ?? activeSelectionText) &&
+            tts.speakingSnippetText === (lookupSelection?.text ?? activeSelectionText)?.trim(),
+        ),
+      onSpeak: tts.supported ? (text: string) => tts.toggleSnippet(text) : undefined,
     };
   }, [
     activeLookupTask,
@@ -2538,6 +2587,7 @@ export function ReaderShell(props: ReaderShellProps) {
     prefs.autoLookup,
     prefs.setAutoLookup,
     translateTarget,
+    tts,
     vocabularyEnabled,
   ]);
 
@@ -2821,6 +2871,10 @@ export function ReaderShell(props: ReaderShellProps) {
             }
             annotationsOpen={showAnnotations}
             onToggleAnnotations={annotationsEnabled ? handleToggleAnnotations : undefined}
+            ttsActive={tts.channel === "book" && (tts.status === "speaking" || tts.status === "paused")}
+            onToggleReadAloud={
+              tts.supported && !controller.missingFile ? tts.toggleBookReadAloud : undefined
+            }
             bookmarked={bookmarked}
             onBookmark={annotationsEnabled ? handleBookmark : undefined}
             readerMode={prefs.readerMode}
@@ -3092,10 +3146,20 @@ export function ReaderShell(props: ReaderShellProps) {
                     }
                     themeVars={themeVars}
                     lookup={popoverLookupProps}
+                    isSpeaking={
+                      tts.channel === "snippet" &&
+                      tts.status === "speaking" &&
+                      Boolean(stripText && tts.speakingSnippetText === stripText.trim())
+                    }
                     onHighlight={handleHighlight}
                     onDelete={isEditingHighlight ? handleDeleteActiveHighlight : undefined}
                     onAddNote={handleStartNote}
                     onSaveWord={handleStartSaveWord}
+                    onSpeak={
+                      tts.supported && stripText
+                        ? () => tts.toggleSnippet(stripText)
+                        : undefined
+                    }
                     onDefine={showAiActions ? () => handleAiAction("define") : undefined}
                     onExplain={showAiActions ? () => handleAiAction("explain") : undefined}
                     onTranslate={showAiActions ? () => handleAiAction("translate") : undefined}
@@ -3113,6 +3177,42 @@ export function ReaderShell(props: ReaderShellProps) {
                     }}
                   />
                 </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {tts.channel === "book" && (
+              <div
+                key="lector-tts-mini-player"
+                className="pointer-events-none fixed inset-x-0 bottom-[calc(3.25rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-3"
+              >
+                <TtsMiniPlayer
+                  status={tts.status}
+                  error={tts.error}
+                  providers={tts.providers}
+                  activeProvider={tts.activeProvider}
+                  voices={tts.voices}
+                  activeVoice={tts.activeVoice}
+                  prefs={tts.prefs}
+                  sleepTimerMode={tts.sleepTimerMode}
+                  sleepRemainingSeconds={tts.sleepRemainingSeconds}
+                  currentSentenceIndex={tts.currentSentenceIndex}
+                  totalSentences={tts.totalSentences}
+                  themeVars={themeVars}
+                  onPlayPause={tts.toggleBookReadAloud}
+                  onPrevSentence={tts.prevSentence}
+                  onNextSentence={tts.nextSentence}
+                  onStop={tts.stopAll}
+                  onRetry={tts.startBookReadAloud}
+                  onChangeRate={tts.setRate}
+                  onChangeVoiceId={tts.setVoiceId}
+                  onChangeProviderId={tts.setProviderId}
+                  onChangeHighlightMode={tts.setHighlightMode}
+                  onChangeAutoAdvance={tts.setAutoAdvancePages}
+                  onChangeKeepScreenAwake={tts.setKeepScreenAwake}
+                  onChangeSleepTimer={tts.setSleepTimer}
+                />
               </div>
             )}
           </AnimatePresence>
