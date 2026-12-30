@@ -150,6 +150,17 @@ interface DomSelectionLike {
   removeAllRanges?(): void;
 }
 
+interface TouchPointLike {
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
+interface TouchEventLike {
+  readonly touches?: ArrayLike<TouchPointLike> | undefined;
+  readonly changedTouches?: ArrayLike<TouchPointLike> | undefined;
+  readonly target?: unknown;
+}
+
 interface IframeDocLike extends FontCapableDocumentLike {
   readonly body?: DomNodeLike | null | undefined;
   readonly defaultView?:
@@ -161,7 +172,11 @@ interface IframeDocLike extends FontCapableDocumentLike {
     | undefined;
   getSelection?(): DomSelectionLike | null;
   createRange?(): DomRangeLike;
-  addEventListener?(type: string, listener: (event: KeyEventLike) => void, options?: boolean): void;
+  addEventListener?(
+    type: string,
+    listener: (event: KeyEventLike) => void,
+    options?: boolean | { readonly passive?: boolean },
+  ): void;
   removeEventListener?(
     type: string,
     listener: (event: KeyEventLike) => void,
@@ -196,7 +211,7 @@ interface PaginatorRuntimeLike {
 }
 
 interface GlobalWindowLike {
-  readonly CustomEvent?: new (type: string) => Event;
+  readonly CustomEvent?: new (type: string, init?: { readonly detail?: unknown }) => Event;
   readonly KeyboardEvent?: new (
     type: string,
     init: {
@@ -899,6 +914,114 @@ export class FoliateEpubEngine
           };
           doc.addEventListener("pointerdown", forwardOutsidePointerDown, true);
 
+          // Forward completed single-finger taps from inside the chapter iframe
+          // in host viewport coordinates so configurable edge-tap zones work on EPUBs.
+          // Swipes are intentionally NOT forwarded so foliate-js retains native drag/snap.
+          const TAP_INTERACTIVE_SELECTOR =
+            "button, a, input, select, textarea, [role=button], [role=slider], [contenteditable], [data-no-touch-nav], mark[data-lector-highlight-id]";
+          const TAP_MAX_MOVE_PX = 12;
+          let tapStart: { x: number; y: number } | null = null;
+          let tapCancelled = false;
+
+          const hasNonEmptySelection = () => {
+            const sel = doc.getSelection?.();
+            return Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
+          };
+          const isInteractiveTouchTarget = (target: unknown) => {
+            const el = target as { closest?: (selector: string) => unknown } | null;
+            return Boolean(el?.closest?.(TAP_INTERACTIVE_SELECTOR));
+          };
+          const toHostPoint = (touch: TouchPointLike) => {
+            const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect?.();
+            return {
+              x: touch.clientX + (frameRect?.left ?? 0),
+              y: touch.clientY + (frameRect?.top ?? 0),
+            };
+          };
+          const resetTap = () => {
+            tapStart = null;
+            tapCancelled = false;
+          };
+          const handleIframeTouchStart = (rawEvent: KeyEventLike) => {
+            const e = rawEvent as unknown as TouchEventLike;
+            if (!e.touches || e.touches.length !== 1) {
+              tapCancelled = true;
+              tapStart = null;
+              return;
+            }
+            if (hasNonEmptySelection() || isInteractiveTouchTarget(e.target)) {
+              resetTap();
+              return;
+            }
+            const touch = e.touches[0];
+            if (!touch) {
+              resetTap();
+              return;
+            }
+            tapStart = toHostPoint(touch);
+            tapCancelled = false;
+          };
+          const handleIframeTouchMove = (rawEvent: KeyEventLike) => {
+            const e = rawEvent as unknown as TouchEventLike;
+            if (e.touches && e.touches.length > 1) {
+              tapCancelled = true;
+              tapStart = null;
+            }
+          };
+          const handleIframeTouchCancel = () => {
+            resetTap();
+          };
+          const handleIframeTouchEnd = (rawEvent: KeyEventLike) => {
+            const e = rawEvent as unknown as TouchEventLike;
+            if (tapCancelled || !tapStart) {
+              resetTap();
+              return;
+            }
+            if ((e.touches?.length ?? 0) > 0 || e.changedTouches?.length !== 1) {
+              resetTap();
+              return;
+            }
+            if (hasNonEmptySelection()) {
+              resetTap();
+              return;
+            }
+            const touch = e.changedTouches[0];
+            if (!touch) {
+              resetTap();
+              return;
+            }
+            const end = toHostPoint(touch);
+            const start = tapStart;
+            resetTap();
+            if (
+              Math.abs(end.x - start.x) > TAP_MAX_MOVE_PX ||
+              Math.abs(end.y - start.y) > TAP_MAX_MOVE_PX
+            ) {
+              return;
+            }
+            const win = (globalThis as { window?: GlobalWindowLike }).window;
+            if (!win || typeof win.dispatchEvent !== "function") {
+              return;
+            }
+            const detail = {
+              startX: start.x,
+              startY: start.y,
+              endX: end.x,
+              endY: end.y,
+            };
+            const evt =
+              typeof win.CustomEvent === "function"
+                ? new win.CustomEvent("lector-reader-iframe-touch", { detail })
+                : null;
+            if (evt) {
+              win.dispatchEvent(evt);
+            }
+          };
+          doc.addEventListener("touchstart", handleIframeTouchStart, { passive: true });
+          doc.addEventListener("touchmove", handleIframeTouchMove, { passive: true });
+          doc.addEventListener("touchcancel", handleIframeTouchCancel, { passive: true });
+          doc.addEventListener("touchend", handleIframeTouchEnd, { passive: true });
+
           const findReferenceAnchor = (target: unknown) => {
             const el = target as {
               closest?: (selector: string) => {
@@ -1068,6 +1191,10 @@ export class FoliateEpubEngine
           this.iframeDocCleanups.set(doc, () => {
             doc.removeEventListener?.("keydown", forwardKey);
             doc.removeEventListener?.("pointerdown", forwardOutsidePointerDown, true);
+            doc.removeEventListener?.("touchstart", handleIframeTouchStart);
+            doc.removeEventListener?.("touchmove", handleIframeTouchMove);
+            doc.removeEventListener?.("touchcancel", handleIframeTouchCancel);
+            doc.removeEventListener?.("touchend", handleIframeTouchEnd);
             doc.removeEventListener?.("click", handleReferenceClick, true);
             doc.removeEventListener?.("click", handleHighlightClick);
             if (selectionTimer !== null) {

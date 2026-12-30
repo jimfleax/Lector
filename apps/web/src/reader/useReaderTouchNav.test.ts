@@ -1,8 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { EdgeTapZoneControl, EdgeTapZoneIllustration } from "./EdgeTapZoneControl.js";
 import {
+  DEFAULT_EDGE_TAP_THRESHOLD,
   DEFAULT_VERTICAL_ZONE_RATIO,
+  EDGE_TAP_THRESHOLDS,
+  EDGE_TAP_THRESHOLD_RATIOS,
   classifyTouchNavGesture,
+  isEdgeTapThreshold,
   isTouchNavInteractiveTarget,
+  resolveEdgeTapRatio,
 } from "./useReaderTouchNav.js";
 
 describe("classifyTouchNavGesture", () => {
@@ -188,5 +196,101 @@ describe("isTouchNavInteractiveTarget", () => {
     ).toBe(false);
 
     expect(isTouchNavInteractiveTarget(null)).toBe(false);
+  });
+});
+
+describe("edge tap threshold presets", () => {
+  it("exposes exactly three levels with medium as default", () => {
+    expect(EDGE_TAP_THRESHOLDS).toEqual(["narrow", "medium", "wide"]);
+    expect(DEFAULT_EDGE_TAP_THRESHOLD).toBe("medium");
+    expect(EDGE_TAP_THRESHOLD_RATIOS).toEqual({
+      narrow: 0.12,
+      medium: 0.18,
+      wide: 0.26,
+    });
+    expect(isEdgeTapThreshold("narrow")).toBe(true);
+    expect(isEdgeTapThreshold("medium")).toBe(true);
+    expect(isEdgeTapThreshold("wide")).toBe(true);
+    expect(isEdgeTapThreshold("huge")).toBe(false);
+    expect(resolveEdgeTapRatio("narrow")).toBe(0.12);
+    expect(resolveEdgeTapRatio("medium")).toBe(0.18);
+    expect(resolveEdgeTapRatio("wide")).toBe(0.26);
+  });
+
+  it("classifies boundary taps differently across narrow, medium, and wide", () => {
+    // At x=150 on a 1000px-wide surface (15% from left edge):
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 150, y: 300 },
+        end: { x: 150, y: 300 },
+        containerWidth: 1000,
+        edgeRatio: resolveEdgeTapRatio("narrow"),
+      }),
+    ).toBe("center-tap");
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 150, y: 300 },
+        end: { x: 150, y: 300 },
+        containerWidth: 1000,
+        edgeRatio: resolveEdgeTapRatio("medium"),
+      }),
+    ).toBe("prev-page");
+
+    // At x=780 on a 1000px-wide surface (22% from right edge):
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 780, y: 300 },
+        end: { x: 780, y: 300 },
+        containerWidth: 1000,
+        edgeRatio: resolveEdgeTapRatio("medium"),
+      }),
+    ).toBe("center-tap");
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 780, y: 300 },
+        end: { x: 780, y: 300 },
+        containerWidth: 1000,
+        edgeRatio: resolveEdgeTapRatio("wide"),
+      }),
+    ).toBe("next-page");
+  });
+});
+
+describe("EdgeTapZoneControl SSR rendering", () => {
+  it("renders proportional widths matching each threshold level", () => {
+    const narrowHtml = renderToStaticMarkup(
+      createElement(EdgeTapZoneIllustration, { threshold: "narrow" }),
+    );
+    expect(narrowHtml).toContain("width:12%");
+    expect(narrowHtml).toContain("width:76%");
+    expect(narrowHtml).toContain("12% left · 76% center · 12% right");
+
+    const mediumHtml = renderToStaticMarkup(
+      createElement(EdgeTapZoneIllustration, { threshold: "medium" }),
+    );
+    expect(mediumHtml).toContain("width:18%");
+    expect(mediumHtml).toContain("width:64%");
+    expect(mediumHtml).toContain("18% left · 64% center · 18% right");
+
+    const wideHtml = renderToStaticMarkup(
+      createElement(EdgeTapZoneIllustration, { threshold: "wide" }),
+    );
+    expect(wideHtml).toContain("width:26%");
+    expect(wideHtml).toContain("width:48%");
+    expect(wideHtml).toContain("26% left · 48% center · 26% right");
+  });
+
+  it("renders three-level toggle group and illustration", () => {
+    const html = renderToStaticMarkup(
+      createElement(EdgeTapZoneControl, { value: "medium", onChange: vi.fn() }),
+    );
+    expect(html).toContain("Touch edge zones");
+    expect(html).toContain('aria-label="Touch edge tap threshold"');
+    expect(html).toContain("Narrow");
+    expect(html).toContain("Medium");
+    expect(html).toContain("Wide");
+    expect(html).toContain('data-slot="edge-tap-illustration"');
+    expect(html).toContain("Prev");
+    expect(html).toContain("Next");
   });
 });

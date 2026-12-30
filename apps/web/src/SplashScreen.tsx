@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { useLoaderWakeLock } from "./lib/useLoaderWakeLock.js";
 
 export const SPLASH_TEXT = "Lector";
 export const SPLASH_COLOR = "#395fa2";
@@ -107,6 +108,7 @@ export function SplashLoadingBar({
   labelColor = "rgba(57, 95, 162, 0.78)",
   width = 96,
 }: SplashLoadingBarProps) {
+  useLoaderWakeLock(true);
   const prefersReducedMotion = useReducedMotion() === true;
 
   return (
@@ -171,6 +173,7 @@ export interface SplashScreenProps {
 const EASE_OUT_EXPO: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export function SplashScreen({ isAppReady, loadingMessage, onComplete }: SplashScreenProps) {
+  useLoaderWakeLock(true);
   const prefersReducedMotion = useReducedMotion() === true;
   const [fontReady, setFontReady] = useState(false);
   const [visibleCount, setVisibleCount] = useState(0);

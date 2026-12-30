@@ -21,6 +21,11 @@ export const DEFAULT_SCREEN_AWAKE_PREFS: ScreenAwakePrefs = {
   idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES,
 };
 
+type ScreenAwakePrefsListener = (prefs: ScreenAwakePrefs) => void;
+
+const listeners = new Set<ScreenAwakePrefsListener>();
+let storageListenerAttached = false;
+
 function getSafeStorage(): Storage | null {
   try {
     if (typeof window === "undefined" || !window.localStorage) {
@@ -30,6 +35,43 @@ function getSafeStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+function notifyListeners(prefs: ScreenAwakePrefs): void {
+  for (const listener of [...listeners]) {
+    listener(prefs);
+  }
+}
+
+function handleStorageEvent(event: StorageEvent): void {
+  if (event.key !== null && event.key !== SCREEN_AWAKE_PREFS_STORAGE_KEY) {
+    return;
+  }
+  notifyListeners(readStoredScreenAwakePrefs());
+}
+
+function attachStorageListener(): void {
+  if (
+    storageListenerAttached ||
+    typeof window === "undefined" ||
+    typeof window.addEventListener !== "function"
+  ) {
+    return;
+  }
+  window.addEventListener("storage", handleStorageEvent);
+  storageListenerAttached = true;
+}
+
+function detachStorageListener(): void {
+  if (
+    !storageListenerAttached ||
+    typeof window === "undefined" ||
+    typeof window.removeEventListener !== "function"
+  ) {
+    return;
+  }
+  window.removeEventListener("storage", handleStorageEvent);
+  storageListenerAttached = false;
 }
 
 export function clampIdleTimeoutMinutes(value: number): number {
@@ -87,4 +129,45 @@ export function writeStoredScreenAwakePrefs(
   } catch {
     // Ignore quota/private-mode storage failures cleanly.
   }
+}
+
+export function subscribeScreenAwakePrefs(listener: ScreenAwakePrefsListener): () => void {
+  if (listeners.size === 0) {
+    attachStorageListener();
+  }
+  listeners.add(listener);
+
+  let active = true;
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      detachStorageListener();
+    }
+  };
+}
+
+export function updateStoredScreenAwakePrefs(
+  patch: Partial<ScreenAwakePrefs>,
+  storage: Storage | null = getSafeStorage(),
+): ScreenAwakePrefs {
+  const current = readStoredScreenAwakePrefs(storage);
+  const next: ScreenAwakePrefs = {
+    hasAsked: patch.hasAsked !== undefined ? patch.hasAsked === true : current.hasAsked,
+    enabled: patch.enabled !== undefined ? patch.enabled === true : current.enabled,
+    autoReleaseOnIdle:
+      patch.autoReleaseOnIdle !== undefined
+        ? patch.autoReleaseOnIdle !== false
+        : current.autoReleaseOnIdle,
+    idleTimeoutMinutes:
+      patch.idleTimeoutMinutes !== undefined
+        ? clampIdleTimeoutMinutes(patch.idleTimeoutMinutes)
+        : current.idleTimeoutMinutes,
+  };
+  writeStoredScreenAwakePrefs(next, storage);
+  notifyListeners(next);
+  return next;
 }

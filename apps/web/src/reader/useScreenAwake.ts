@@ -8,9 +8,9 @@ import {
 import {
   DEFAULT_LOW_BATTERY_THRESHOLD,
   type ScreenAwakePrefs,
-  clampIdleTimeoutMinutes,
   readStoredScreenAwakePrefs,
-  writeStoredScreenAwakePrefs,
+  subscribeScreenAwakePrefs,
+  updateStoredScreenAwakePrefs,
 } from "./screen-awake-prefs.js";
 
 export interface UseScreenAwakeOptions {
@@ -27,6 +27,15 @@ export interface UseScreenAwakeResult {
   readonly setAutoReleaseOnIdle: (enabled: boolean) => void;
   readonly setIdleTimeoutMinutes: (minutes: number) => void;
   readonly retry: () => Promise<void>;
+}
+
+function prefsEqual(a: ScreenAwakePrefs, b: ScreenAwakePrefs): boolean {
+  return (
+    a.hasAsked === b.hasAsked &&
+    a.enabled === b.enabled &&
+    a.autoReleaseOnIdle === b.autoReleaseOnIdle &&
+    a.idleTimeoutMinutes === b.idleTimeoutMinutes
+  );
 }
 
 function createInitialSnapshot(enabled: boolean): ScreenAwakeSnapshot {
@@ -66,6 +75,15 @@ export function useScreenAwake({
   };
 
   useEffect(() => {
+    const syncPrefs = (next: ScreenAwakePrefs) => {
+      setPrefs((prev) => (prefsEqual(prev, next) ? prev : next));
+    };
+    const unsubscribe = subscribeScreenAwakePrefs(syncPrefs);
+    syncPrefs(readStoredScreenAwakePrefs());
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
     const controller = createScreenAwakeController(latestOptionsRef.current);
     controllerRef.current = controller;
     setSnapshot(controller.getSnapshot());
@@ -88,42 +106,29 @@ export function useScreenAwake({
   }, [prefs.enabled, prefs.autoReleaseOnIdle, isIdle, lowBatteryThreshold]);
 
   const respondToPrompt = useCallback((enabled: boolean) => {
-    setPrefs((prev) => {
-      const next: ScreenAwakePrefs = { ...prev, hasAsked: true, enabled };
-      writeStoredScreenAwakePrefs(next);
-      return next;
-    });
+    const next = updateStoredScreenAwakePrefs({ hasAsked: true, enabled });
+    setPrefs(next);
     // Trigger synchronously inside the click handler to preserve Safari iOS user gesture activation.
-    controllerRef.current?.updateOptions({ enabled });
+    controllerRef.current?.updateOptions({ enabled: next.enabled });
   }, []);
 
   const setEnabled = useCallback((enabled: boolean) => {
-    setPrefs((prev) => {
-      const next: ScreenAwakePrefs = { ...prev, enabled };
-      writeStoredScreenAwakePrefs(next);
-      return next;
-    });
+    const next = updateStoredScreenAwakePrefs({ enabled });
+    setPrefs(next);
     // Trigger synchronously inside the click handler to preserve Safari iOS user gesture activation.
-    controllerRef.current?.updateOptions({ enabled });
+    controllerRef.current?.updateOptions({ enabled: next.enabled });
   }, []);
 
   const setAutoReleaseOnIdle = useCallback((enabled: boolean) => {
-    setPrefs((prev) => {
-      const next: ScreenAwakePrefs = { ...prev, autoReleaseOnIdle: enabled };
-      writeStoredScreenAwakePrefs(next);
-      return next;
-    });
+    const next = updateStoredScreenAwakePrefs({ autoReleaseOnIdle: enabled });
+    setPrefs(next);
     // Trigger synchronously inside the click handler to preserve Safari iOS user gesture activation.
-    controllerRef.current?.updateOptions({ autoReleaseOnIdle: enabled });
+    controllerRef.current?.updateOptions({ autoReleaseOnIdle: next.autoReleaseOnIdle });
   }, []);
 
   const setIdleTimeoutMinutes = useCallback((minutes: number) => {
-    const clamped = clampIdleTimeoutMinutes(minutes);
-    setPrefs((prev) => {
-      const next: ScreenAwakePrefs = { ...prev, idleTimeoutMinutes: clamped };
-      writeStoredScreenAwakePrefs(next);
-      return next;
-    });
+    const next = updateStoredScreenAwakePrefs({ idleTimeoutMinutes: minutes });
+    setPrefs(next);
   }, []);
 
   const retry = useCallback(async (): Promise<void> => {

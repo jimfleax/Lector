@@ -90,6 +90,7 @@ import { PortalContainerProvider } from "../components/ui/portal-container.js";
 import { Progress } from "../components/ui/progress.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../components/ui/sheet.js";
 import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
+import { useLoaderWakeLock } from "../lib/useLoaderWakeLock.js";
 import type { LibraryApiClient } from "../library/api.js";
 import type { PersistentFileStore } from "../library/persistent-file-store.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
@@ -153,6 +154,7 @@ import { useReaderShortcuts } from "./useReaderShortcuts.js";
 import {
   DEFAULT_VERTICAL_ZONE_RATIO,
   isTouchNavInteractiveTarget,
+  resolveEdgeTapRatio,
   useReaderTouchNav,
 } from "./useReaderTouchNav.js";
 
@@ -797,6 +799,7 @@ export function ReaderShell(props: ReaderShellProps) {
     ...(pdfWorkerSrc !== undefined ? { pdfWorkerSrc } : {}),
   });
   const controller = externalController ?? internalController;
+  useLoaderWakeLock(controller.status === "downloading");
 
   const lastHydratedRemoteMetricRef = useRef<ProgressDisplayMetric | undefined>(undefined);
   useEffect(() => {
@@ -2186,6 +2189,7 @@ export function ReaderShell(props: ReaderShellProps) {
     enabled: (showEdgeNav || hasReaderModeZoneBars) && !hasOpenOverlay,
     enableVerticalZones: hasReaderModeZoneBars,
     verticalZoneRatio: DEFAULT_VERTICAL_ZONE_RATIO,
+    edgeRatio: resolveEdgeTapRatio(prefs.edgeTapThreshold),
     onPrevPage: showEdgeNav ? () => void controller.stepPage(-1) : undefined,
     onNextPage: showEdgeNav ? () => void controller.stepPage(1) : undefined,
     onTopTap: isTopBarOverlay ? handleTopZoneToggle : undefined,
@@ -3032,6 +3036,8 @@ export function ReaderShell(props: ReaderShellProps) {
       theme={prefs.theme}
       prefersDark={prefs.prefersDark}
       pinPrefs={prefs.pinPrefs}
+      edgeTapThreshold={prefs.edgeTapThreshold}
+      onChangeEdgeTapThreshold={prefs.setEdgeTapThreshold}
       autoLookup={hasAiIntegration ? prefs.autoLookup : undefined}
       onChangeAutoLookup={hasAiIntegration ? prefs.setAutoLookup : undefined}
       screenAwake={{

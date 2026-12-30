@@ -16,18 +16,22 @@ import {
   resolveReaderTheme,
 } from "./reader-themes.js";
 import {
+  DEFAULT_EDGE_TAP_THRESHOLD,
   DEFAULT_PROGRESS_DISPLAY_METRIC,
   DEFAULT_READER_COLUMN_COUNT,
   DEFAULT_READER_PIN_PREFS,
   PROGRESS_METRIC_STORAGE_KEY,
   READER_COLUMN_COUNT_STORAGE_KEY,
+  READER_EDGE_TAP_THRESHOLD_STORAGE_KEY,
   READER_MODE_PREFS_STORAGE_KEY,
   READER_THEME_STORAGE_KEY,
   readStoredColumnCount,
+  readStoredEdgeTapThreshold,
   readStoredPinPrefs,
   readStoredProgressMetric,
   readStoredTheme,
   writeStoredColumnCount,
+  writeStoredEdgeTapThreshold,
   writeStoredPinPrefs,
   writeStoredProgressMetric,
   writeStoredTheme,
@@ -119,6 +123,15 @@ describe("useReaderPreferences storage helpers", () => {
     expect(readStoredProgressMetric(storage)).toBe("time-left-in-chapter");
     map.set(PROGRESS_METRIC_STORAGE_KEY, "unknown-metric");
     expect(readStoredProgressMetric(storage)).toBe(DEFAULT_PROGRESS_DISPLAY_METRIC);
+
+    expect(readStoredEdgeTapThreshold(storage)).toBe(DEFAULT_EDGE_TAP_THRESHOLD);
+    writeStoredEdgeTapThreshold("wide", storage);
+    expect(map.get(READER_EDGE_TAP_THRESHOLD_STORAGE_KEY)).toBe("wide");
+    expect(readStoredEdgeTapThreshold(storage)).toBe("wide");
+    writeStoredEdgeTapThreshold("narrow", storage);
+    expect(readStoredEdgeTapThreshold(storage)).toBe("narrow");
+    map.set(READER_EDGE_TAP_THRESHOLD_STORAGE_KEY, "invalid-threshold");
+    expect(readStoredEdgeTapThreshold(storage)).toBe(DEFAULT_EDGE_TAP_THRESHOLD);
   });
 
   it("falls back cleanly when storage throws", () => {
@@ -142,9 +155,11 @@ describe("useReaderPreferences storage helpers", () => {
     expect(readStoredPinPrefs(brokenStorage)).toEqual(DEFAULT_READER_PIN_PREFS);
     expect(readStoredTheme(true, brokenStorage)).toBe("matte-charcoal");
     expect(readStoredColumnCount(brokenStorage)).toBe(DEFAULT_READER_COLUMN_COUNT);
+    expect(readStoredEdgeTapThreshold(brokenStorage)).toBe(DEFAULT_EDGE_TAP_THRESHOLD);
     expect(() => writeStoredPinPrefs(DEFAULT_READER_PIN_PREFS, brokenStorage)).not.toThrow();
     expect(() => writeStoredTheme("soft-sage", brokenStorage)).not.toThrow();
     expect(() => writeStoredColumnCount(1, brokenStorage)).not.toThrow();
+    expect(() => writeStoredEdgeTapThreshold("wide", brokenStorage)).not.toThrow();
   });
 });
 
@@ -399,6 +414,44 @@ describe("reader chrome SSR rendering", () => {
     expect(html).toContain("264 WPM");
     expect(html).toContain("Calibrated");
     expect(html).toContain("Reset speed");
+  });
+
+  it("renders Touch edge zones control only when paginated and callback is provided", () => {
+    const paginatedHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: { fontSize: 18, layout: "paginated" },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        edgeTapThreshold: "wide",
+        onChangeEdgeTapThreshold: vi.fn(),
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    expect(paginatedHtml).toContain("Touch edge zones");
+    expect(paginatedHtml).toContain('data-slot="edge-tap-illustration"');
+    expect(paginatedHtml).toContain("26% left · 48% center · 26% right");
+
+    const scrollHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: { fontSize: 18, layout: "scroll" },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        edgeTapThreshold: "wide",
+        onChangeEdgeTapThreshold: vi.fn(),
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    expect(scrollHtml).not.toContain("Touch edge zones");
   });
 
   it("renders ReaderDisplayPopover trigger and capability-gated ReaderDisplayPanelBody", () => {

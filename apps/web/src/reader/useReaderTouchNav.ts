@@ -1,10 +1,39 @@
 import { type RefObject, useEffect, useRef } from "react";
 
-export const DEFAULT_EDGE_TAP_RATIO = 0.18;
+export type EdgeTapThreshold = "narrow" | "medium" | "wide";
+
+export const DEFAULT_EDGE_TAP_THRESHOLD: EdgeTapThreshold = "medium";
+
+export const EDGE_TAP_THRESHOLD_RATIOS: Readonly<Record<EdgeTapThreshold, number>> = {
+  narrow: 0.12,
+  medium: 0.18,
+  wide: 0.26,
+};
+
+export const EDGE_TAP_THRESHOLDS: readonly EdgeTapThreshold[] = ["narrow", "medium", "wide"];
+
+export const DEFAULT_EDGE_TAP_RATIO = EDGE_TAP_THRESHOLD_RATIOS[DEFAULT_EDGE_TAP_THRESHOLD];
 export const DEFAULT_VERTICAL_ZONE_RATIO = 0.25;
 export const DEFAULT_SWIPE_MIN_DISTANCE_PX = 60;
 export const DEFAULT_SWIPE_DIRECTION_RATIO = 1.5;
 export const DEFAULT_TAP_MAX_MOVE_PX = 12;
+
+export const IFRAME_TOUCH_EVENT_NAME = "lector-reader-iframe-touch";
+
+export interface IframeTouchTapDetail {
+  readonly startX: number;
+  readonly startY: number;
+  readonly endX: number;
+  readonly endY: number;
+}
+
+export function isEdgeTapThreshold(value: unknown): value is EdgeTapThreshold {
+  return value === "narrow" || value === "medium" || value === "wide";
+}
+
+export function resolveEdgeTapRatio(threshold: EdgeTapThreshold): number {
+  return EDGE_TAP_THRESHOLD_RATIOS[threshold] ?? DEFAULT_EDGE_TAP_RATIO;
+}
 
 const INTERACTIVE_SELECTOR =
   "button, a, input, select, textarea, [role=button], [role=slider], [contenteditable], [data-no-touch-nav]";
@@ -283,16 +312,61 @@ export function useReaderTouchNav<T extends HTMLElement>(
       }
     };
 
+    const handleIframeTap = (event: Event) => {
+      if (hasActiveTextSelection()) {
+        return;
+      }
+      const detail = (event as CustomEvent<IframeTouchTapDetail>).detail;
+      if (
+        !detail ||
+        !Number.isFinite(detail.startX) ||
+        !Number.isFinite(detail.startY) ||
+        !Number.isFinite(detail.endX) ||
+        !Number.isFinite(detail.endY)
+      ) {
+        return;
+      }
+      const rect = node.getBoundingClientRect();
+      const action = classifyTouchNavGesture({
+        start: { x: detail.startX - rect.left, y: detail.startY - rect.top },
+        end: { x: detail.endX - rect.left, y: detail.endY - rect.top },
+        containerWidth: rect.width,
+        containerHeight: configRef.current.enableVerticalZones ? rect.height : undefined,
+        verticalZoneRatio: configRef.current.verticalZoneRatio,
+        edgeRatio: configRef.current.edgeRatio,
+        swipeMinDistancePx: configRef.current.swipeMinDistancePx,
+        swipeDirectionRatio: configRef.current.swipeDirectionRatio,
+        tapMaxMovePx: configRef.current.tapMaxMovePx,
+      });
+      if (action === "prev-page") {
+        handlersRef.current.onPrevPage?.();
+      } else if (action === "next-page") {
+        handlersRef.current.onNextPage?.();
+      } else if (action === "center-tap") {
+        handlersRef.current.onCenterTap?.();
+      } else if (action === "top-tap") {
+        handlersRef.current.onTopTap?.();
+      } else if (action === "bottom-tap") {
+        handlersRef.current.onBottomTap?.();
+      }
+    };
+
     node.addEventListener("touchstart", handleTouchStart, { passive: true });
     node.addEventListener("touchmove", handleTouchMove, { passive: true });
     node.addEventListener("touchend", handleTouchEnd, { passive: true });
     node.addEventListener("touchcancel", handleTouchCancel, { passive: true });
+    if (typeof window !== "undefined") {
+      window.addEventListener(IFRAME_TOUCH_EVENT_NAME, handleIframeTap);
+    }
 
     return () => {
       node.removeEventListener("touchstart", handleTouchStart);
       node.removeEventListener("touchmove", handleTouchMove);
       node.removeEventListener("touchend", handleTouchEnd);
       node.removeEventListener("touchcancel", handleTouchCancel);
+      if (typeof window !== "undefined") {
+        window.removeEventListener(IFRAME_TOUCH_EVENT_NAME, handleIframeTap);
+      }
     };
   }, [enabled, ref]);
 }

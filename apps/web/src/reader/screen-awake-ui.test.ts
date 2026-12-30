@@ -128,7 +128,7 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
     expect(html).not.toMatch(/wakeLock|wake lock|NotAllowedError|sentinel|\bAPI\b/i);
   });
 
-  it("hides the idle timeout selector when autoReleaseOnIdle is false", () => {
+  it("shows the Pause after selector set to Indefinite when autoReleaseOnIdle is false", () => {
     const html = renderDisplayPanel(
       createScreenAwakeControls({
         enabled: true,
@@ -139,7 +139,25 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
     );
 
     expect(html).toContain("Pause when idle");
-    expect(html).not.toContain('aria-label="Pause after"');
+    expect(html).toMatch(/aria-checked="false"[^>]*id="screen-awake-auto-release"/);
+    expect(html).toContain('aria-label="Pause after"');
+    expect(html).toContain("Indefinite");
+    expect(html).not.toContain('aria-label="Custom pause time in minutes"');
+    expect(html).not.toMatch(/wakeLock|wake lock|NotAllowedError|sentinel|\bAPI\b/i);
+  });
+
+  it("hides the custom numeric input when autoReleaseOnIdle is false even with a non-preset timeout", () => {
+    const html = renderDisplayPanel(
+      createScreenAwakeControls({
+        enabled: true,
+        status: "active",
+        autoReleaseOnIdle: false,
+        idleTimeoutMinutes: 7,
+      }),
+    );
+
+    expect(html).toContain('aria-label="Pause after"');
+    expect(html).toContain("Indefinite");
     expect(html).not.toContain('aria-label="Custom pause time in minutes"');
   });
 

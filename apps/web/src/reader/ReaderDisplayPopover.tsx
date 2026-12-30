@@ -50,8 +50,9 @@ import {
   clampIdleTimeoutMinutes,
 } from "./screen-awake-prefs.js";
 import { deriveControlVisibility } from "./useReaderController.js";
+import { EdgeTapZoneControl } from "./EdgeTapZoneControl.js";
 import { ResponsiveReaderPopover } from "./ResponsiveReaderPopover.js";
-import type { ReaderPinPrefs } from "./useReaderPreferences.js";
+import type { EdgeTapThreshold, ReaderPinPrefs } from "./useReaderPreferences.js";
 
 export type ReaderDisplayTab = "theme" | "text" | "controls";
 
@@ -76,6 +77,8 @@ export interface ReaderDisplayPopoverProps {
   readonly theme: ReaderTheme;
   readonly prefersDark?: boolean | undefined;
   readonly pinPrefs: ReaderPinPrefs;
+  readonly edgeTapThreshold?: EdgeTapThreshold | undefined;
+  readonly onChangeEdgeTapThreshold?: ((threshold: EdgeTapThreshold) => void) | undefined;
   readonly autoLookup?: boolean | undefined;
   readonly onChangeAutoLookup?: ((enabled: boolean) => void) | undefined;
   readonly screenAwake?: ReaderScreenAwakeControls | undefined;
@@ -191,7 +194,16 @@ function ReaderScreenAwakeSection({
   }, [screenAwake.idleTimeoutMinutes]);
 
   const showCustomInput = customMode || !isPreset;
-  const selectValue = showCustomInput ? "custom" : String(screenAwake.idleTimeoutMinutes);
+  const selectValue = !screenAwake.autoReleaseOnIdle
+    ? "indefinite"
+    : showCustomInput
+      ? "custom"
+      : String(screenAwake.idleTimeoutMinutes);
+  const selectLabel = !screenAwake.autoReleaseOnIdle
+    ? "Indefinite"
+    : showCustomInput
+      ? "Custom…"
+      : `${screenAwake.idleTimeoutMinutes} min`;
   const showRetry =
     (screenAwake.pauseReason === "system-override" || screenAwake.pauseReason === "error") &&
     screenAwake.onRetry !== undefined;
@@ -259,89 +271,97 @@ function ReaderScreenAwakeSection({
                 </p>
               </div>
 
-              {screenAwake.autoReleaseOnIdle ? (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-[0.8125rem] text-[var(--reader-ink)]">Pause after</span>
-                    <Select
-                      value={selectValue}
-                      onValueChange={(value) => {
-                        if (value === "custom") {
-                          setCustomMode(true);
-                          setCustomDraft(String(screenAwake.idleTimeoutMinutes));
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[0.8125rem] text-[var(--reader-ink)]">Pause after</span>
+                  <Select
+                    value={selectValue}
+                    onValueChange={(value) => {
+                      if (value === "indefinite") {
+                        setCustomMode(false);
+                        screenAwake.onChangeAutoReleaseOnIdle(false);
+                        return;
+                      }
+                      if (value === "custom") {
+                        setCustomMode(true);
+                        setCustomDraft(String(screenAwake.idleTimeoutMinutes));
+                        if (!screenAwake.autoReleaseOnIdle) {
+                          screenAwake.onChangeAutoReleaseOnIdle(true);
+                        }
+                        return;
+                      }
+                      const parsed = Number(value);
+                      if (Number.isFinite(parsed)) {
+                        setCustomMode(false);
+                        setCustomDraft(String(parsed));
+                        if (!screenAwake.autoReleaseOnIdle) {
+                          screenAwake.onChangeAutoReleaseOnIdle(true);
+                        }
+                        screenAwake.onChangeIdleTimeoutMinutes(parsed);
+                      }
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Pause after"
+                      className="h-8 w-28 rounded-[10px] border-0 bg-[var(--reader-surface)] px-2.5 text-[0.75rem] tabular-nums text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-accent)]"
+                    >
+                      <SelectValue>{selectLabel}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent
+                      data-reader-theme={activePaletteId}
+                      style={themeVars}
+                      className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+                    >
+                      {IDLE_TIMEOUT_PRESET_MINUTES.map((minutes) => (
+                        <SelectItem key={minutes} value={String(minutes)}>
+                          {minutes} min
+                        </SelectItem>
+                      ))}
+                      <SelectItem value="custom">Custom…</SelectItem>
+                      <SelectItem value="indefinite">Indefinite</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {screenAwake.autoReleaseOnIdle && showCustomInput ? (
+                  <div className="flex items-center justify-end gap-2">
+                    <Input
+                      id="screen-awake-custom-timeout"
+                      aria-label="Custom pause time in minutes"
+                      type="number"
+                      min={MIN_IDLE_TIMEOUT_MINUTES}
+                      max={MAX_IDLE_TIMEOUT_MINUTES}
+                      step={1}
+                      value={customDraft}
+                      onChange={(event) => {
+                        const raw = event.target.value;
+                        setCustomDraft(raw);
+                        if (!/^\d+$/.test(raw.trim())) {
                           return;
                         }
-                        const parsed = Number(value);
-                        if (Number.isFinite(parsed)) {
-                          setCustomMode(false);
-                          setCustomDraft(String(parsed));
+                        const parsed = Number(raw);
+                        if (
+                          Number.isInteger(parsed) &&
+                          parsed >= MIN_IDLE_TIMEOUT_MINUTES &&
+                          parsed <= MAX_IDLE_TIMEOUT_MINUTES
+                        ) {
                           screenAwake.onChangeIdleTimeoutMinutes(parsed);
                         }
                       }}
-                    >
-                      <SelectTrigger
-                        aria-label="Pause after"
-                        className="h-8 w-28 rounded-[10px] border-0 bg-[var(--reader-surface)] px-2.5 text-[0.75rem] tabular-nums text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-accent)]"
-                      >
-                        <SelectValue>
-                          {showCustomInput ? "Custom…" : `${screenAwake.idleTimeoutMinutes} min`}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent
-                        data-reader-theme={activePaletteId}
-                        style={themeVars}
-                        className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-                      >
-                        {IDLE_TIMEOUT_PRESET_MINUTES.map((minutes) => (
-                          <SelectItem key={minutes} value={String(minutes)}>
-                            {minutes} min
-                          </SelectItem>
-                        ))}
-                        <SelectItem value="custom">Custom…</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      onBlur={() => {
+                        const parsed = Number(customDraft);
+                        const next = clampIdleTimeoutMinutes(parsed);
+                        setCustomDraft(String(next));
+                        if (next !== screenAwake.idleTimeoutMinutes) {
+                          screenAwake.onChangeIdleTimeoutMinutes(next);
+                        }
+                      }}
+                      className="h-8 w-20 rounded-[10px] border-[var(--reader-border)] bg-[var(--reader-surface)] px-2.5 text-right text-[0.75rem] tabular-nums text-[var(--reader-ink)] focus-visible:border-[var(--reader-accent)] focus-visible:bg-[var(--reader-canvas)] focus-visible:ring-[var(--reader-accent-ring)]"
+                    />
+                    <span className="text-[0.75rem] text-[var(--reader-muted)]">min</span>
                   </div>
-
-                  {showCustomInput ? (
-                    <div className="flex items-center justify-end gap-2">
-                      <Input
-                        id="screen-awake-custom-timeout"
-                        aria-label="Custom pause time in minutes"
-                        type="number"
-                        min={MIN_IDLE_TIMEOUT_MINUTES}
-                        max={MAX_IDLE_TIMEOUT_MINUTES}
-                        step={1}
-                        value={customDraft}
-                        onChange={(event) => {
-                          const raw = event.target.value;
-                          setCustomDraft(raw);
-                          if (!/^\d+$/.test(raw.trim())) {
-                            return;
-                          }
-                          const parsed = Number(raw);
-                          if (
-                            Number.isInteger(parsed) &&
-                            parsed >= MIN_IDLE_TIMEOUT_MINUTES &&
-                            parsed <= MAX_IDLE_TIMEOUT_MINUTES
-                          ) {
-                            screenAwake.onChangeIdleTimeoutMinutes(parsed);
-                          }
-                        }}
-                        onBlur={() => {
-                          const parsed = Number(customDraft);
-                          const next = clampIdleTimeoutMinutes(parsed);
-                          setCustomDraft(String(next));
-                          if (next !== screenAwake.idleTimeoutMinutes) {
-                            screenAwake.onChangeIdleTimeoutMinutes(next);
-                          }
-                        }}
-                        className="h-8 w-20 rounded-[10px] border-[var(--reader-border)] bg-[var(--reader-surface)] px-2.5 text-right text-[0.75rem] tabular-nums text-[var(--reader-ink)] focus-visible:border-[var(--reader-accent)] focus-visible:bg-[var(--reader-canvas)] focus-visible:ring-[var(--reader-accent-ring)]"
-                      />
-                      <span className="text-[0.75rem] text-[var(--reader-muted)]">min</span>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
+                ) : null}
+              </div>
             </>
           ) : null}
         </>
@@ -362,6 +382,8 @@ export function ReaderDisplayPanelBody({
   theme,
   prefersDark = false,
   pinPrefs,
+  edgeTapThreshold = "medium",
+  onChangeEdgeTapThreshold,
   autoLookup = true,
   onChangeAutoLookup,
   screenAwake,
@@ -408,6 +430,8 @@ export function ReaderDisplayPanelBody({
     onChangeProgressMetric !== undefined &&
     availableProgressMetrics !== undefined &&
     availableProgressMetrics.length > 0;
+  const showEdgeTapControl =
+    controls.showPagination && layout === "paginated" && onChangeEdgeTapThreshold !== undefined;
 
   return (
     <Tabs
@@ -580,8 +604,8 @@ export function ReaderDisplayPanelBody({
                     </ToggleGroupItem>
                   </ToggleGroup>
                   <p className="m-0 text-[0.6875rem] leading-snug text-[var(--reader-muted)]">
-                    Margins, line width, and spacing adapt to{" "}
-                    {columnCount === 1 ? "single" : "two"}-column view.
+                    Margins, line width, and spacing adapt to {columnCount === 1 ? "single" : "two"}
+                    -column view.
                   </p>
                 </section>
               ) : null}
@@ -825,9 +849,18 @@ export function ReaderDisplayPanelBody({
           </section>
         ) : null}
 
-        {onChangeAutoLookup ? (
+        {showEdgeTapControl && onChangeEdgeTapThreshold ? (
           <>
             {hasProgressControls ? <Separator className="bg-[var(--reader-border)]" /> : null}
+            <EdgeTapZoneControl value={edgeTapThreshold} onChange={onChangeEdgeTapThreshold} />
+          </>
+        ) : null}
+
+        {onChangeAutoLookup ? (
+          <>
+            {hasProgressControls || showEdgeTapControl ? (
+              <Separator className="bg-[var(--reader-border)]" />
+            ) : null}
             <section aria-label="Reading tools" className="flex flex-col gap-2.5">
               <span className={SECTION_LABEL_CLASS}>Reading tools</span>
               <div className="flex items-center justify-between gap-3">
@@ -849,7 +882,7 @@ export function ReaderDisplayPanelBody({
 
         {screenAwake ? (
           <>
-            {hasProgressControls || onChangeAutoLookup ? (
+            {hasProgressControls || showEdgeTapControl || onChangeAutoLookup ? (
               <Separator className="bg-[var(--reader-border)]" />
             ) : null}
             <ReaderScreenAwakeSection
@@ -860,7 +893,7 @@ export function ReaderDisplayPanelBody({
           </>
         ) : null}
 
-        {hasProgressControls || onChangeAutoLookup || screenAwake ? (
+        {hasProgressControls || showEdgeTapControl || onChangeAutoLookup || screenAwake ? (
           <Separator className="bg-[var(--reader-border)]" />
         ) : null}
 

@@ -23,6 +23,7 @@ import { DesktopStoragePanel } from "./DesktopStoragePanel.js";
 import { ExportPanel } from "./ExportPanel.js";
 import { OfflineRetentionPanel } from "./OfflineRetentionPanel.js";
 import { PrivacyPanel } from "./PrivacyPanel.js";
+import { ScreenAwakeSettingsPanel } from "./ScreenAwakeSettingsPanel.js";
 import type { SettingsApiClient } from "./settings-api.js";
 
 const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
@@ -354,6 +355,10 @@ export function SettingsView(props: SettingsViewProps) {
           </section>
         </Reveal>
       )}
+
+      <Reveal delay={0.075}>
+        <ScreenAwakeSettingsPanel />
+      </Reveal>
 
       <Separator />
 

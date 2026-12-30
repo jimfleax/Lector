@@ -1,41 +1,26 @@
+import {
+  type DocumentVisibilityLike,
+  type ScreenAwakeEnvironment,
+  type WakeLockLease,
+  type WakeLockManagerSnapshot,
+  createWakeLockManager,
+  getSharedWakeLockManager,
+} from "@/lib/wake-lock-manager.js";
 import { DEFAULT_LOW_BATTERY_THRESHOLD } from "./screen-awake-prefs.js";
+
+export {
+  type BatteryManagerLike,
+  type DocumentVisibilityLike,
+  type ScreenAwakeEnvironment,
+  type WakeLockLike,
+  type WakeLockSentinelLike,
+  isWakeLockSupported,
+} from "@/lib/wake-lock-manager.js";
 
 export type ScreenAwakeStatus = "unsupported" | "disabled" | "active" | "paused";
 
 export type ScreenAwakePauseReason =
   "idle" | "hidden" | "low-battery" | "system-override" | "error" | null;
-
-export interface WakeLockSentinelLike {
-  readonly released: boolean;
-  readonly type: string;
-  release(): Promise<void>;
-  addEventListener(type: "release", listener: () => void): void;
-  removeEventListener(type: "release", listener: () => void): void;
-}
-
-export interface WakeLockLike {
-  request(type: "screen"): Promise<WakeLockSentinelLike>;
-}
-
-export interface BatteryManagerLike {
-  readonly level: number;
-  readonly charging: boolean;
-  addEventListener(type: "levelchange" | "chargingchange", listener: () => void): void;
-  removeEventListener(type: "levelchange" | "chargingchange", listener: () => void): void;
-}
-
-export interface DocumentVisibilityLike {
-  readonly hidden?: boolean;
-  readonly visibilityState: DocumentVisibilityState | string;
-  addEventListener(type: "visibilitychange", listener: () => void): void;
-  removeEventListener(type: "visibilitychange", listener: () => void): void;
-}
-
-export interface ScreenAwakeEnvironment {
-  readonly wakeLock?: WakeLockLike | null;
-  readonly getBattery?: (() => Promise<BatteryManagerLike>) | null;
-  readonly document?: DocumentVisibilityLike | null;
-}
 
 export interface ScreenAwakeControllerOptions {
   readonly enabled: boolean;
@@ -62,90 +47,29 @@ export interface ScreenAwakeController {
   dispose(): void;
 }
 
-interface ResolvedEnvironment {
-  readonly wakeLock: WakeLockLike | null;
-  readonly getBattery: (() => Promise<BatteryManagerLike>) | null;
-  readonly document: DocumentVisibilityLike | null;
-}
-
-type NavigatorWithCapabilities = {
-  readonly wakeLock?: unknown;
-  readonly getBattery?: unknown;
-};
-
-function readGlobalEnvironment(): ResolvedEnvironment {
-  let wakeLock: WakeLockLike | null = null;
-  let getBattery: (() => Promise<BatteryManagerLike>) | null = null;
-  let doc: DocumentVisibilityLike | null = null;
-
-  try {
-    if (typeof navigator !== "undefined") {
-      const nav = navigator as unknown as NavigatorWithCapabilities;
-      if (isWakeLockLike(nav.wakeLock)) {
-        wakeLock = nav.wakeLock;
-      }
-      if (typeof nav.getBattery === "function") {
-        const fn = nav.getBattery as () => Promise<BatteryManagerLike>;
-        getBattery = () => fn.call(navigator);
-      }
-    }
-  } catch {
-    // Ignore restricted navigator property access.
-  }
-
-  try {
-    if (typeof document !== "undefined") {
-      doc = document;
-    }
-  } catch {
-    // Ignore restricted document access.
-  }
-
-  return { wakeLock, getBattery, document: doc };
-}
-
-function isWakeLockLike(value: unknown): value is WakeLockLike {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "request" in value &&
-    typeof (value as { request?: unknown }).request === "function"
-  );
-}
-
-function resolveEnvironment(env?: ScreenAwakeEnvironment): ResolvedEnvironment {
-  if (!env) {
-    return readGlobalEnvironment();
-  }
-  return {
-    wakeLock: isWakeLockLike(env.wakeLock) ? env.wakeLock : null,
-    getBattery: typeof env.getBattery === "function" ? env.getBattery : null,
-    document: env.document ?? null,
-  };
-}
-
-export function isWakeLockSupported(env?: ScreenAwakeEnvironment): boolean {
-  return resolveEnvironment(env).wakeLock !== null;
-}
-
-function normalizeUnitInterval(value: unknown): number | null {
+function normalizeThreshold(value: number | undefined): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    return null;
+    return DEFAULT_LOW_BATTERY_THRESHOLD;
   }
   return Math.max(0, Math.min(1, value));
 }
 
-function normalizeThreshold(value: number | undefined): number {
-  const normalized = normalizeUnitInterval(value);
-  return normalized ?? DEFAULT_LOW_BATTERY_THRESHOLD;
+function readDocumentHidden(doc: DocumentVisibilityLike | null): boolean {
+  if (!doc) {
+    return false;
+  }
+  if (doc.hidden === true) {
+    return true;
+  }
+  return doc.visibilityState !== "visible";
 }
 
-function getErrorName(error: unknown): string | null {
-  if (typeof error === "object" && error !== null && "name" in error) {
-    const name = (error as { name?: unknown }).name;
-    return typeof name === "string" ? name : null;
+function getGlobalDocument(): DocumentVisibilityLike | null {
+  try {
+    return typeof document !== "undefined" ? document : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function snapshotsEqual(a: ScreenAwakeSnapshot, b: ScreenAwakeSnapshot): boolean {
@@ -163,49 +87,30 @@ export function createScreenAwakeController(
   initialOptions: ScreenAwakeControllerOptions,
   env?: ScreenAwakeEnvironment,
 ): ScreenAwakeController {
-  const resolvedEnv = resolveEnvironment(env);
-  const { wakeLock, getBattery: getBatteryFn, document: doc } = resolvedEnv;
+  const ownsManager = env !== undefined;
+  const manager = ownsManager ? createWakeLockManager(env) : getSharedWakeLockManager();
+  const doc = ownsManager ? (env.document ?? null) : getGlobalDocument();
 
   let enabled = initialOptions.enabled;
   let autoReleaseOnIdle = initialOptions.autoReleaseOnIdle;
   let isIdle = initialOptions.isIdle;
   let lowBatteryThreshold = normalizeThreshold(initialOptions.lowBatteryThreshold);
 
-  let supported = wakeLock !== null;
   let started = false;
   let disposed = false;
-  let systemBlocked = false;
-  let lastError = false;
 
-  let batteryObservationStarted = false;
-  let batteryManager: BatteryManagerLike | null = null;
-  let batterySupported = false;
-  let batteryLevel: number | null = null;
-  let batteryCharging: boolean | null = null;
-
-  let activeSentinel: WakeLockSentinelLike | null = null;
-  let activeReleaseListener: (() => void) | null = null;
-  const appReleasedSentinels = new WeakSet<WakeLockSentinelLike>();
-
-  let requestSeq = 0;
-  let inFlightAcquire: Promise<void> | null = null;
-  let inFlightSeq: number | null = null;
+  let activeLease: WakeLockLease | null = null;
+  let activeLeaseThreshold: number | null = null;
+  let unsubscribeManager: (() => void) | null = null;
+  let fallbackVisibilityAttached = false;
 
   const listeners = new Set<(snapshot: ScreenAwakeSnapshot) => void>();
 
-  function isDocumentHidden(): boolean {
-    if (!doc) {
-      return false;
-    }
-    if (doc.hidden === true) {
-      return true;
-    }
-    return doc.visibilityState !== "visible";
-  }
-
-  function isLowBattery(): boolean {
+  function isLowBattery(managerSnap: WakeLockManagerSnapshot): boolean {
     return (
-      batteryLevel !== null && batteryCharging === false && batteryLevel <= lowBatteryThreshold
+      managerSnap.batteryLevel !== null &&
+      managerSnap.batteryCharging === false &&
+      managerSnap.batteryLevel <= lowBatteryThreshold
     );
   }
 
@@ -213,62 +118,45 @@ export function createScreenAwakeController(
     return autoReleaseOnIdle && isIdle;
   }
 
-  function computePauseReason(): ScreenAwakePauseReason {
-    if (!supported || !enabled) {
-      return null;
-    }
-    if (isDocumentHidden()) {
-      return "hidden";
-    }
-    if (isLowBattery()) {
-      return "low-battery";
-    }
-    if (shouldPauseForIdle()) {
-      return "idle";
-    }
-    if (systemBlocked) {
-      return "system-override";
-    }
-    if (lastError) {
-      return "error";
-    }
-    return null;
+  function shouldHoldLease(): boolean {
+    return started && !disposed && enabled && !shouldPauseForIdle();
   }
 
-  function shouldHoldLock(): boolean {
-    return (
-      started &&
-      !disposed &&
-      supported &&
-      enabled &&
-      !isDocumentHidden() &&
-      !isLowBattery() &&
-      !shouldPauseForIdle() &&
-      !systemBlocked &&
-      !lastError
-    );
+  function isDocumentHidden(managerSnap: WakeLockManagerSnapshot): boolean {
+    return activeLease !== null ? managerSnap.hidden : readDocumentHidden(doc);
   }
 
   function computeSnapshot(): ScreenAwakeSnapshot {
+    const managerSnap = manager.getSnapshot();
     let status: ScreenAwakeStatus;
     let pauseReason: ScreenAwakePauseReason = null;
 
-    if (!supported) {
+    if (!managerSnap.supported) {
       status = "unsupported";
     } else if (!enabled) {
       status = "disabled";
     } else {
-      pauseReason = computePauseReason();
-      status = pauseReason === null && activeSentinel !== null ? "active" : "paused";
+      if (isDocumentHidden(managerSnap)) {
+        pauseReason = "hidden";
+      } else if (isLowBattery(managerSnap)) {
+        pauseReason = "low-battery";
+      } else if (shouldPauseForIdle()) {
+        pauseReason = "idle";
+      } else if (managerSnap.systemBlocked) {
+        pauseReason = "system-override";
+      } else if (managerSnap.hasError) {
+        pauseReason = "error";
+      }
+      status = pauseReason === null && managerSnap.active ? "active" : "paused";
     }
 
     return {
-      supported,
+      supported: managerSnap.supported,
       status,
       pauseReason,
-      batterySupported,
-      batteryLevel,
-      batteryCharging,
+      batterySupported: managerSnap.batterySupported,
+      batteryLevel: managerSnap.batteryLevel,
+      batteryCharging: managerSnap.batteryCharging,
     };
   }
 
@@ -288,194 +176,59 @@ export function createScreenAwakeController(
     }
   }
 
-  function releaseAppInitiated(sentinel: WakeLockSentinelLike): void {
-    appReleasedSentinels.add(sentinel);
-    try {
-      void sentinel.release().catch(() => {});
-    } catch {
-      // Ignore synchronous release errors cleanly.
-    }
-  }
-
-  function releaseActiveSentinel(): void {
-    const sentinel = activeSentinel;
-    const listener = activeReleaseListener;
-    activeSentinel = null;
-    activeReleaseListener = null;
-
-    if (!sentinel) {
-      return;
-    }
-    if (listener) {
-      sentinel.removeEventListener("release", listener);
-    }
-    releaseAppInitiated(sentinel);
-  }
-
-  function cancelPendingAndRelease(): void {
-    requestSeq += 1;
-    inFlightAcquire = null;
-    inFlightSeq = null;
-    releaseActiveSentinel();
-  }
-
-  function handleAcquireError(error: unknown, seq: number): void {
-    if (disposed || seq !== requestSeq) {
-      return;
-    }
-    const name = getErrorName(error);
-    if (name === "NotSupportedError") {
-      supported = false;
-      emitSnapshot();
-      return;
-    }
-    if (name === "NotAllowedError") {
-      if (!isDocumentHidden()) {
-        systemBlocked = true;
-      }
-      emitSnapshot();
-      return;
-    }
-    if (name === "AbortError" && isDocumentHidden()) {
-      emitSnapshot();
-      return;
-    }
-    lastError = true;
+  const handleFallbackVisibilityChange = (): void => {
     emitSnapshot();
+  };
+
+  // Used only for private test managers while no lease is held (since WakeLockManager
+  // attaches its own visibilitychange listener strictly while leases.size > 0).
+  // In production we share the singleton manager with zero extra document listeners.
+  function attachFallbackVisibilityListener(): void {
+    if (!ownsManager || fallbackVisibilityAttached || !doc || disposed) {
+      return;
+    }
+    doc.addEventListener("visibilitychange", handleFallbackVisibilityChange);
+    fallbackVisibilityAttached = true;
   }
 
-  function acquire(): void {
-    if (!wakeLock || !shouldHoldLock()) {
+  function detachFallbackVisibilityListener(): void {
+    if (!fallbackVisibilityAttached || !doc) {
       return;
     }
-    if (activeSentinel !== null) {
-      emitSnapshot();
-      return;
-    }
-    if (inFlightAcquire !== null && inFlightSeq === requestSeq) {
-      return;
-    }
-
-    requestSeq += 1;
-    const seq = requestSeq;
-    inFlightSeq = seq;
-
-    const promise = (async () => {
-      try {
-        const sentinel = await wakeLock.request("screen");
-        if (disposed || seq !== requestSeq || !shouldHoldLock()) {
-          releaseAppInitiated(sentinel);
-          return;
-        }
-        if (sentinel.released) {
-          if (!isDocumentHidden()) {
-            systemBlocked = true;
-          }
-          emitSnapshot();
-          return;
-        }
-        activeSentinel = sentinel;
-        const onRelease = () => {
-          if (disposed || appReleasedSentinels.has(sentinel) || sentinel !== activeSentinel) {
-            return;
-          }
-          sentinel.removeEventListener("release", onRelease);
-          if (activeReleaseListener === onRelease) {
-            activeReleaseListener = null;
-          }
-          activeSentinel = null;
-          requestSeq += 1;
-          inFlightAcquire = null;
-          inFlightSeq = null;
-          if (isDocumentHidden()) {
-            reconcile();
-          } else {
-            systemBlocked = true;
-            emitSnapshot();
-          }
-        };
-        activeReleaseListener = onRelease;
-        sentinel.addEventListener("release", onRelease);
-        emitSnapshot();
-      } catch (error) {
-        handleAcquireError(error, seq);
-      } finally {
-        if (inFlightSeq === seq) {
-          inFlightAcquire = null;
-          inFlightSeq = null;
-        }
-      }
-    })();
-
-    inFlightAcquire = promise;
-    emitSnapshot();
+    doc.removeEventListener("visibilitychange", handleFallbackVisibilityChange);
+    fallbackVisibilityAttached = false;
   }
 
-  function reconcile(): void {
+  function releaseLease(): void {
+    const lease = activeLease;
+    activeLease = null;
+    activeLeaseThreshold = null;
+    lease?.release();
+  }
+
+  function syncLease(): void {
     if (disposed) {
       return;
     }
-    if (!shouldHoldLock()) {
-      cancelPendingAndRelease();
-      emitSnapshot();
+    if (!shouldHoldLease()) {
+      releaseLease();
+      if (started && ownsManager) {
+        attachFallbackVisibilityListener();
+      }
       return;
     }
-    acquire();
-  }
-
-  const handleVisibilityChange = (): void => {
-    reconcile();
-  };
-
-  function syncBatteryState(manager: BatteryManagerLike, allowRecovery: boolean): void {
-    const prevCharging = batteryCharging;
-    batteryLevel = normalizeUnitInterval(manager.level);
-    batteryCharging = typeof manager.charging === "boolean" ? manager.charging : null;
-
-    if (allowRecovery && prevCharging === false && batteryCharging === true) {
-      systemBlocked = false;
-      lastError = false;
-    }
-    reconcile();
-  }
-
-  const handleBatteryLevelChange = (): void => {
-    if (disposed || !batteryManager) {
+    detachFallbackVisibilityListener();
+    if (activeLease !== null && activeLeaseThreshold === lowBatteryThreshold) {
       return;
     }
-    syncBatteryState(batteryManager, false);
-  };
-
-  const handleBatteryChargingChange = (): void => {
-    if (disposed || !batteryManager) {
-      return;
-    }
-    syncBatteryState(batteryManager, true);
-  };
-
-  function startBatteryObservation(): void {
-    if (batteryObservationStarted || !getBatteryFn) {
-      return;
-    }
-    batteryObservationStarted = true;
-    try {
-      void getBatteryFn()
-        .then((manager) => {
-          if (disposed) {
-            return;
-          }
-          batteryManager = manager;
-          batterySupported = true;
-          manager.addEventListener("levelchange", handleBatteryLevelChange);
-          manager.addEventListener("chargingchange", handleBatteryChargingChange);
-          syncBatteryState(manager, false);
-        })
-        .catch(() => {
-          // Leave batterySupported false and keep wake lock working normally.
-        });
-    } catch {
-      // Leave batterySupported false and keep wake lock working normally.
-    }
+    const previousLease = activeLease;
+    activeLeaseThreshold = lowBatteryThreshold;
+    activeLease = manager.acquire({
+      source: "reader",
+      lowBatteryThreshold,
+      batteryComparison: "lte",
+    });
+    previousLease?.release();
   }
 
   function start(): void {
@@ -483,9 +236,12 @@ export function createScreenAwakeController(
       return;
     }
     started = true;
-    doc?.addEventListener("visibilitychange", handleVisibilityChange);
-    startBatteryObservation();
-    reconcile();
+    unsubscribeManager = manager.subscribe(() => {
+      emitSnapshot();
+    });
+    manager.observeBattery();
+    syncLease();
+    emitSnapshot();
   }
 
   function updateOptions(patch: Partial<ScreenAwakeControllerOptions>): void {
@@ -506,28 +262,26 @@ export function createScreenAwakeController(
       lowBatteryThreshold = normalizeThreshold(patch.lowBatteryThreshold);
     }
 
-    if (!prevEnabled && enabled) {
-      systemBlocked = false;
-      lastError = false;
+    syncLease();
+
+    if (!prevEnabled && enabled && started) {
+      void manager.retry();
     }
 
-    reconcile();
+    emitSnapshot();
   }
 
   async function retry(): Promise<void> {
     if (disposed) {
       return;
     }
-    systemBlocked = false;
-    lastError = false;
     if (!started) {
       emitSnapshot();
       return;
     }
-    reconcile();
-    if (inFlightAcquire) {
-      await inFlightAcquire;
-    }
+    syncLease();
+    await manager.retry();
+    emitSnapshot();
   }
 
   function getSnapshot(): ScreenAwakeSnapshot {
@@ -549,19 +303,13 @@ export function createScreenAwakeController(
       return;
     }
     disposed = true;
-    requestSeq += 1;
-    inFlightAcquire = null;
-    inFlightSeq = null;
-
-    doc?.removeEventListener("visibilitychange", handleVisibilityChange);
-
-    if (batteryManager) {
-      batteryManager.removeEventListener("levelchange", handleBatteryLevelChange);
-      batteryManager.removeEventListener("chargingchange", handleBatteryChargingChange);
-      batteryManager = null;
+    detachFallbackVisibilityListener();
+    unsubscribeManager?.();
+    unsubscribeManager = null;
+    releaseLease();
+    if (ownsManager) {
+      manager.dispose();
     }
-
-    releaseActiveSentinel();
     listeners.clear();
   }
 

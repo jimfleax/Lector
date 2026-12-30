@@ -9,8 +9,14 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { readStoredAutoLookup, writeStoredAutoLookup } from "@/ai/auto-lookup.js";
 import { READER_THEMES, type ReaderThemeId } from "./reader-themes.js";
+import {
+  DEFAULT_EDGE_TAP_THRESHOLD,
+  type EdgeTapThreshold,
+  isEdgeTapThreshold,
+} from "./useReaderTouchNav.js";
 
 export { DEFAULT_PROGRESS_DISPLAY_METRIC } from "@lector/reader-core";
+export { DEFAULT_EDGE_TAP_THRESHOLD, type EdgeTapThreshold } from "./useReaderTouchNav.js";
 
 export const READER_MODE_PREFS_STORAGE_KEY = "lector:reader-mode-prefs:v1";
 export const READER_THEME_STORAGE_KEY = "lector:reader-theme:v1";
@@ -18,6 +24,7 @@ export const READER_COLUMN_COUNT_STORAGE_KEY = "lector:reader-column-count:v1";
 export const READER_PRESENTATION_STORAGE_KEY = "lector:reader-presentation:v1";
 export const READER_ZOOM_STORAGE_KEY = "lector:reader-zoom:v1";
 export const PROGRESS_METRIC_STORAGE_KEY = "lector:progress-metric:v1";
+export const READER_EDGE_TAP_THRESHOLD_STORAGE_KEY = "lector:reader-edge-tap-threshold:v1";
 export const DEFAULT_READER_COLUMN_COUNT: ReaderColumnCount = 2;
 
 export interface ReaderPinPrefs {
@@ -331,6 +338,34 @@ export function writeStoredProgressMetric(
   }
 }
 
+export function readStoredEdgeTapThreshold(
+  storage: Storage | null = getSafeStorage(),
+): EdgeTapThreshold {
+  if (!storage) {
+    return DEFAULT_EDGE_TAP_THRESHOLD;
+  }
+  try {
+    const raw = storage.getItem(READER_EDGE_TAP_THRESHOLD_STORAGE_KEY);
+    return isEdgeTapThreshold(raw) ? raw : DEFAULT_EDGE_TAP_THRESHOLD;
+  } catch {
+    return DEFAULT_EDGE_TAP_THRESHOLD;
+  }
+}
+
+export function writeStoredEdgeTapThreshold(
+  threshold: EdgeTapThreshold,
+  storage: Storage | null = getSafeStorage(),
+): void {
+  if (!storage || !isEdgeTapThreshold(threshold)) {
+    return;
+  }
+  try {
+    storage.setItem(READER_EDGE_TAP_THRESHOLD_STORAGE_KEY, threshold);
+  } catch {
+    // Ignore quota/private-mode storage failures cleanly.
+  }
+}
+
 export interface UseReaderPreferencesResult {
   readonly readerMode: boolean;
   readonly toggleReaderMode: () => void;
@@ -343,6 +378,8 @@ export interface UseReaderPreferencesResult {
   readonly setColumnCount: (columnCount: ReaderColumnCount) => void;
   readonly progressMetric: ProgressDisplayMetric;
   readonly setProgressMetric: (metric: ProgressDisplayMetric) => void;
+  readonly edgeTapThreshold: EdgeTapThreshold;
+  readonly setEdgeTapThreshold: (threshold: EdgeTapThreshold) => void;
   readonly autoLookup: boolean;
   readonly setAutoLookup: (enabled: boolean) => void;
   readonly prefersDark: boolean;
@@ -358,6 +395,9 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
   );
   const [progressMetric, setProgressMetricState] = useState<ProgressDisplayMetric>(() =>
     readStoredProgressMetric(),
+  );
+  const [edgeTapThreshold, setEdgeTapThresholdState] = useState<EdgeTapThreshold>(() =>
+    readStoredEdgeTapThreshold(),
   );
   const [autoLookup, setAutoLookupState] = useState<boolean>(() => readStoredAutoLookup());
 
@@ -418,6 +458,14 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     writeStoredProgressMetric(nextMetric);
   }, []);
 
+  const setEdgeTapThreshold = useCallback((nextThreshold: EdgeTapThreshold) => {
+    if (!isEdgeTapThreshold(nextThreshold)) {
+      return;
+    }
+    setEdgeTapThresholdState(nextThreshold);
+    writeStoredEdgeTapThreshold(nextThreshold);
+  }, []);
+
   const setAutoLookup = useCallback((enabled: boolean) => {
     setAutoLookupState(enabled);
     writeStoredAutoLookup(enabled);
@@ -435,6 +483,8 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     setColumnCount,
     progressMetric,
     setProgressMetric,
+    edgeTapThreshold,
+    setEdgeTapThreshold,
     autoLookup,
     setAutoLookup,
     prefersDark,
