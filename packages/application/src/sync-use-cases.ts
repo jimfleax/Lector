@@ -15,7 +15,7 @@ import {
   defaultColorForAnnotationType,
   isAnchorState,
   isAnnotationType,
-  isAlphaFormat,
+  isSupportedFormat,
   isHighlightColor,
   isSyncConflictResolutionChoice,
   isSyncEntityType,
@@ -845,7 +845,7 @@ async function applyReadingProgressOp(
 
   const rawFormat = op.payload.format;
   const format: BookFormat =
-    typeof rawFormat === "string" && isAlphaFormat(rawFormat) ? rawFormat : book.format;
+    typeof rawFormat === "string" && isSupportedFormat(rawFormat) ? rawFormat : book.format;
 
   const existing = await deps.progress.findByBook(ownerId, bookId);
   const existingCandidate: ProgressCandidate | null = existing
@@ -1035,7 +1035,7 @@ async function applyBookOp(
     if (!titleRes.ok) return { status: "rejected", reason: "INVALID_TITLE" };
 
     const rawFormat = op.payload.format;
-    if (typeof rawFormat !== "string" || !isAlphaFormat(rawFormat)) {
+    if (typeof rawFormat !== "string" || !isSupportedFormat(rawFormat)) {
       return { status: "rejected", reason: "INVALID_FORMAT" };
     }
     const authors = Array.isArray(op.payload.authors)
@@ -1127,7 +1127,7 @@ async function applyBookPreferencesOp(
     return { status: "applied", serverRevision: 0 };
   }
   const rawFormat = op.payload.format;
-  if (typeof rawFormat !== "string" || !isAlphaFormat(rawFormat)) {
+  if (typeof rawFormat !== "string" || !isSupportedFormat(rawFormat)) {
     return { status: "rejected", reason: "INVALID_FORMAT" };
   }
   let readingSpeedPatch: BookPreferencesUpdatePatch["readingSpeed"];

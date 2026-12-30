@@ -96,17 +96,9 @@ export function PrivacyPolicyView({ onBack }: PrivacyPolicyViewProps) {
                 Privacy Policy
               </h1>
               <p className="mt-3 font-sans text-[0.875rem] text-[var(--muted-foreground)] tabular-nums">
-                Draft · Last updated December 2026
+                Last updated December 2026
               </p>
             </div>
-
-            <aside
-              aria-label="Draft notice"
-              className="mt-6 rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 font-sans text-[0.875rem] leading-[1.6] text-[var(--muted-foreground)] sm:mt-8 sm:rounded-[16px] sm:px-5 sm:py-4"
-            >
-              This document is a working draft that outlines how Lector handles your data today. A
-              finalized version will replace this notice after formal legal review.
-            </aside>
 
             <Separator className="my-8" />
 

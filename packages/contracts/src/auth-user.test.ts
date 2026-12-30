@@ -11,7 +11,6 @@ import {
   HealthEnvelopeSchema,
   SessionSummarySchema,
   UpdateMeRequestSchema,
-  UserEligibilitySchema,
   UserPreferencesSchema,
   UserProfileEnvelopeSchema,
   UserProfileSchema,
@@ -36,11 +35,6 @@ function makeValidUser() {
       defaultReaderSettings: { fontSize: 18 },
       privacy: { analyticsOptIn: false },
     },
-    eligibility: {
-      adultAttestedAt: VALID_TIMESTAMP,
-      alphaPolicyVersion: "2026-12-alpha-1",
-    },
-    onboardingComplete: true,
     createdAt: VALID_TIMESTAMP,
     updatedAt: VALID_TIMESTAMP,
   };
@@ -237,7 +231,7 @@ describe("AuthLogoutDataSchema and AuthLogoutEnvelopeSchema", () => {
   });
 });
 
-describe("UserProfileSchema, UserPreferencesSchema, and UserEligibilitySchema", () => {
+describe("UserProfileSchema and UserPreferencesSchema", () => {
   it("accepts valid user profile and envelope", () => {
     expect(UserProfileSchema.safeParse(makeValidUser()).success).toBe(true);
     expect(
@@ -292,33 +286,20 @@ describe("UserProfileSchema, UserPreferencesSchema, and UserEligibilitySchema", 
     }
     expect(UserPreferencesSchema.safeParse({ privacy: tooManyPrivacyKeys }).success).toBe(false);
   });
-
-  it("validates minimal UserEligibilitySchema and rejects DOB/ID fields", () => {
-    expect(
-      UserEligibilitySchema.safeParse({
-        adultAttestedAt: VALID_TIMESTAMP,
-        alphaPolicyVersion: "2026-12-alpha-1",
-      }).success,
-    ).toBe(true);
-    expect(UserEligibilitySchema.safeParse({}).success).toBe(true);
-    expect(UserEligibilitySchema.safeParse({ dateOfBirth: "2000-01-01" }).success).toBe(false);
-  });
 });
 
 describe("UpdateMeRequestSchema (strict PATCH /users/me)", () => {
-  it("accepts allowed profile, preferences, interests, and attestation updates", () => {
+  it("accepts allowed profile, preferences, and interests updates", () => {
     expect(
       UpdateMeRequestSchema.safeParse({
         displayName: "Grace Hopper",
         interests: ["computing"],
         preferences: { theme: "light", language: "en" },
-        attestAdult: true,
-        acceptAlphaPolicyVersion: "2026-12-alpha-1",
       }).success,
     ).toBe(true);
   });
 
-  it("rejects ownerId, userId, _id, id, email, role, status, schemaVersion, adultAttestedAt", () => {
+  it("rejects ownerId, userId, _id, id, email, role, status, schemaVersion, and removed attestation fields", () => {
     const forbiddenFields: Array<Record<string, unknown>> = [
       { ownerId: VALID_UUID },
       { userId: VALID_UUID },
@@ -329,16 +310,14 @@ describe("UpdateMeRequestSchema (strict PATCH /users/me)", () => {
       { status: "active" },
       { schemaVersion: 99 },
       { adultAttestedAt: VALID_TIMESTAMP },
+      { attestAdult: true },
+      { acceptAlphaPolicyVersion: "2026-12-alpha-1" },
       { providerSubject: "sub-123" },
       { dateOfBirth: "1990-01-01" },
     ];
     for (const payload of forbiddenFields) {
       expect(UpdateMeRequestSchema.safeParse(payload).success).toBe(false);
     }
-  });
-
-  it("rejects attestAdult: false", () => {
-    expect(UpdateMeRequestSchema.safeParse({ attestAdult: false }).success).toBe(false);
   });
 });
 

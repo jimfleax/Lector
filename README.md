@@ -17,7 +17,6 @@
   <img src="https://img.shields.io/badge/node-%3E%3D22-395fa2?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node >=22" />
   <img src="https://img.shields.io/badge/pnpm-%3E%3D9-395fa2?style=flat-square&logo=pnpm&logoColor=white" alt="pnpm >=9" />
   <img src="https://img.shields.io/badge/TypeScript-5.8-395fa2?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.8" />
-  <img src="https://img.shields.io/badge/status-alpha-526074?style=flat-square" alt="Alpha" />
 </p>
 
 <p>
@@ -63,7 +62,7 @@ Books stay yours: local files live in browser or desktop storage, cloud backups 
 | Layer        | Technologies                                                              |
 | :----------- | :------------------------------------------------------------------------ |
 | **Web App**  | React 19, Vite, Tailwind CSS v4, Radix UI, Motion                         |
-| **Desktop**  | Electron (unsigned alpha shell), shared web renderer                      |
+| **Desktop**  | Electron (unsigned), shared web renderer                                  |
 | **API**      | Hono, OpenAPI (`@hono/zod-openapi`), Zod                                  |
 | **Database** | MongoDB, Mongoose                                                         |
 | **Readers**  | `foliate-js` (EPUB), `pdfjs-dist` (PDF), TXT/HTML adapter                 |
@@ -76,7 +75,7 @@ Lector/
 ├── apps/
 │   ├── web/            # React + Vite browser app (launch platform)
 │   ├── api/            # Hono REST + OpenAPI backend
-│   └── desktop/        # Electron desktop shell (unsigned alpha)
+│   └── desktop/        # Electron desktop shell (unsigned)
 ├── packages/
 │   ├── domain/         # Pure entities, value objects, and invariants
 │   ├── application/    # Use cases and port interfaces
@@ -138,8 +137,8 @@ See [`.env.example`](./.env.example) for required environment variables (MongoDB
 ## Status
 
 - **Web & API:** Core reading, auth/sessions, offline sync, Google Drive integration, AI assistance, export, discovery, and account deletion are implemented.
-- **Desktop:** Hardened Electron alpha shell with local library storage, encrypted secrets fallback, and a 3-OS unsigned build workflow. Code signing and live desktop OAuth remain open external items.
-- **Operations:** Backup tooling, runbooks, and alpha launch checklists are in place; external production backups and live restore drills remain open.
+- **Desktop:** Hardened Electron shell with local library storage, encrypted secrets fallback, and a 3-OS unsigned build workflow. Code signing and live desktop OAuth remain open external items.
+- **Operations:** Backup tooling, runbooks, and launch checklists are in place; external production backups and live restore drills remain open.
 
 ## Documentation
 
@@ -150,7 +149,7 @@ See [`.env.example`](./.env.example) for required environment variables (MongoDB
 | [`docs/01_PRODUCT_PRD.md`](./docs/01_PRODUCT_PRD.md)                             | Product vision, scope, and principles            |
 | [`docs/03_SYSTEM_ARCHITECTURE.md`](./docs/03_SYSTEM_ARCHITECTURE.md)             | Topology, monorepo boundaries, and data flows    |
 | [`docs/adr/README.md`](./docs/adr/README.md)                                     | Architecture Decision Records                    |
-| [`docs/alpha/public-alpha-checklist.md`](./docs/alpha/public-alpha-checklist.md) | Public alpha readiness checklist                 |
+| [`docs/alpha/public-alpha-checklist.md`](./docs/alpha/public-alpha-checklist.md) | Launch readiness checklist (historical)          |
 | [`docs/runbooks/`](./docs/runbooks/incident-triage-comms.md)                     | Operational runbooks                             |
 
 ## Insights
@@ -181,7 +180,7 @@ See [`.env.example`](./.env.example) for required environment variables (MongoDB
 ---
 
 <p align="center">
-  <sub>Private alpha · Built with restraint and curiosity.</sub>
+  <sub>Built with restraint and curiosity.</sub>
 </p>
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:395fa2,100:7aa0e0&height=70&section=footer" width="100%" alt="" />

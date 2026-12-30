@@ -35,10 +35,7 @@ const ACCOUNT_B: TestAccount = {
   email: "vikram@example.com",
 };
 
-function buildUserProfile(
-  account: TestAccount,
-  options: { adultAttestedAt: string | null; policyVersion: string | null },
-) {
+function buildUserProfile(account: TestAccount) {
   return {
     id: account.id,
     status: "active",
@@ -46,11 +43,6 @@ function buildUserProfile(
     email: account.email,
     interests: [],
     preferences: { theme: "system" },
-    eligibility: {
-      adultAttestedAt: options.adultAttestedAt,
-      alphaPolicyVersion: options.policyVersion,
-    },
-    onboardingComplete: options.adultAttestedAt !== null,
     createdAt: ISO_NOW,
     updatedAt: ISO_NOW,
   };
@@ -163,7 +155,7 @@ async function setupBaseMockRoutes(
       body: JSON.stringify({
         data: {
           authenticated: true,
-          user: buildUserProfile(account, { adultAttestedAt: null, policyVersion: null }),
+          user: buildUserProfile(account),
           session: {
             sessionId: TEST_SESSION_ID,
             platform: "web",
@@ -188,19 +180,11 @@ async function setupBaseMockRoutes(
 
   await page.route("**/api/v1/users/me", async (route) => {
     const account = options.getCurrentAccount();
-    const patchBody = route.request().postDataJSON() as Record<string, unknown>;
-    const policyVersion =
-      typeof patchBody.acceptAlphaPolicyVersion === "string"
-        ? patchBody.acceptAlphaPolicyVersion
-        : "alpha-v1";
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        data: buildUserProfile(account, {
-          adultAttestedAt: "2026-12-27T10:01:00.000Z",
-          policyVersion,
-        }),
+        data: buildUserProfile(account),
         meta: { requestId: TEST_REQUEST_ID },
       }),
     });

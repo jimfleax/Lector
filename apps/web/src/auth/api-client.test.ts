@@ -24,8 +24,6 @@ function makeUser(overrides: Partial<UserProfile> = {}): UserProfile {
     email: "aarav@example.com",
     interests: [],
     preferences: { theme: "system" },
-    eligibility: {},
-    onboardingComplete: false,
     createdAt: ISO_NOW,
     updatedAt: ISO_NOW,
     ...overrides,
@@ -152,15 +150,14 @@ describe("createAuthApiClient", () => {
 
   it("caches csrfToken from authenticated session response and sends X-CSRF-Token on mutations", async () => {
     const authData = makeAuthData({ csrfToken: "session-csrf-token-123" });
-    const attestedUser = makeUser({
-      eligibility: { adultAttestedAt: ISO_NOW, alphaPolicyVersion: "2026-12-alpha-1" },
-      onboardingComplete: true,
+    const updatedUser = makeUser({
+      displayName: "Aarav Updated",
     });
 
     const fetchFn = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ data: authData, meta: { requestId: REQUEST_ID } }))
-      .mockResolvedValueOnce(jsonResponse({ data: attestedUser, meta: { requestId: REQUEST_ID } }))
+      .mockResolvedValueOnce(jsonResponse({ data: updatedUser, meta: { requestId: REQUEST_ID } }))
       .mockResolvedValueOnce(
         jsonResponse({ data: { revoked: true }, meta: { requestId: REQUEST_ID } }),
       );
@@ -175,10 +172,9 @@ describe("createAuthApiClient", () => {
     expect(session.authenticated).toBe(true);
 
     const updated = await client.updateMe({
-      attestAdult: true,
-      acceptAlphaPolicyVersion: "2026-12-alpha-1",
+      displayName: "Aarav Updated",
     });
-    expect(updated.eligibility.adultAttestedAt).toBe(ISO_NOW);
+    expect(updated.displayName).toBe("Aarav Updated");
 
     const [, patchInit] = getFetchCall(fetchFn, 1);
     expect(patchInit?.method).toBe("PATCH");
@@ -187,8 +183,7 @@ describe("createAuthApiClient", () => {
     expect(patchHeaders.get("X-CSRF-Token")).toBe("session-csrf-token-123");
     expect(patchHeaders.get("Content-Type")).toBe("application/json");
     expect(JSON.parse(String(patchInit?.body))).toEqual({
-      attestAdult: true,
-      acceptAlphaPolicyVersion: "2026-12-alpha-1",
+      displayName: "Aarav Updated",
     });
 
     const logoutResult = await client.logout();
@@ -312,7 +307,7 @@ describe("createAuthApiClient", () => {
     const client = createAuthApiClient({ baseUrl: "/api/v1", fetchFn });
 
     const spoofed = {
-      attestAdult: true,
+      displayName: "Aarav",
       ownerId: "attacker-controlled-id",
     } as unknown as Parameters<typeof client.updateMe>[0];
 

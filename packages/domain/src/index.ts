@@ -41,9 +41,6 @@ export function normalizeProgress(progress: number): number {
   return progress;
 }
 
-/** Current alpha policy version required for adult-only attestation. */
-export const ALPHA_POLICY_VERSION = "2026-12-alpha-1" as const;
-
 export type UserStatus = "active" | "deleting" | "deleted" | "suspended";
 
 export const OFFLINE_RETENTION_DAYS_OPTIONS = [3, 7, 14, 30] as const;
@@ -71,15 +68,6 @@ export interface UserPreferences {
   readonly driveAutoUpload?: boolean | undefined;
 }
 
-/**
- * Minimal adult-only alpha attestation.
- * Do NOT store date of birth or identity-document data.
- */
-export interface UserEligibility {
-  readonly adultAttestedAt?: Date | undefined;
-  readonly alphaPolicyVersion?: string | undefined;
-}
-
 export interface UserRecord {
   readonly publicId: PublicId;
   readonly status: UserStatus;
@@ -89,7 +77,6 @@ export interface UserRecord {
   readonly avatarUrl?: string | undefined;
   readonly interests: readonly string[];
   readonly preferences: UserPreferences;
-  readonly eligibility: UserEligibility;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly schemaVersion: number;
@@ -136,12 +123,4 @@ export function isSessionActive(
   const expiresMs = session.expiresAt.getTime();
   if (!Number.isFinite(nowMs) || !Number.isFinite(expiresMs)) return false;
   return expiresMs > nowMs;
-}
-
-export function isAdultAttested(user: Pick<UserRecord, "eligibility">): boolean {
-  const { adultAttestedAt, alphaPolicyVersion } = user.eligibility;
-  if (!(adultAttestedAt instanceof Date) || !Number.isFinite(adultAttestedAt.getTime())) {
-    return false;
-  }
-  return alphaPolicyVersion === ALPHA_POLICY_VERSION;
 }

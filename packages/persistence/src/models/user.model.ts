@@ -12,11 +12,6 @@ export interface UserPreferencesDoc {
   driveAutoUpload?: boolean;
 }
 
-export interface UserEligibilityDoc {
-  adultAttestedAt?: Date;
-  alphaPolicyVersion?: string;
-}
-
 export interface UserDoc {
   _id: Types.ObjectId;
   publicId: string;
@@ -26,7 +21,6 @@ export interface UserDoc {
   avatarUrl?: string;
   interests: string[];
   preferences: UserPreferencesDoc;
-  eligibility: UserEligibilityDoc;
   schemaVersion: number;
   createdAt: Date;
   updatedAt: Date;
@@ -49,14 +43,6 @@ const userPreferencesSchema = new Schema<UserPreferencesDoc>(
   { _id: false },
 );
 
-const userEligibilitySchema = new Schema<UserEligibilityDoc>(
-  {
-    adultAttestedAt: { type: Date },
-    alphaPolicyVersion: { type: String, maxlength: 64 },
-  },
-  { _id: false },
-);
-
 export const userSchema = new Schema<UserDoc>(
   {
     publicId: { type: String, required: true, unique: true, index: true },
@@ -71,7 +57,6 @@ export const userSchema = new Schema<UserDoc>(
     avatarUrl: { type: String, maxlength: 2048 },
     interests: { type: [String], required: true, default: [] },
     preferences: { type: userPreferencesSchema, required: true, default: () => ({}) },
-    eligibility: { type: userEligibilitySchema, required: true, default: () => ({}) },
     schemaVersion: { type: Number, required: true, default: 1 },
   },
   {

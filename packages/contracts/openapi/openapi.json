@@ -4219,6 +4219,756 @@
         ]
       }
     },
+    "/api/v1/auth/desktop/exchange": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "maxLength": 256,
+                    "minLength": 16,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "type": "string"
+                  },
+                  "codeVerifier": {
+                    "maxLength": 128,
+                    "minLength": 43,
+                    "type": "string"
+                  },
+                  "deviceName": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "redirectUri": {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "state": {
+                    "maxLength": 512,
+                    "minLength": 16,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "codeVerifier",
+                  "redirectUri",
+                  "state"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "authenticated": {
+                          "enum": [
+                            true
+                          ],
+                          "type": "boolean"
+                        },
+                        "csrfToken": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "session": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "deviceLabel": {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "issuedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "platform": {
+                              "enum": [
+                                "web",
+                                "desktop"
+                              ],
+                              "type": "string"
+                            },
+                            "sessionId": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sessionId",
+                            "platform",
+                            "issuedAt",
+                            "expiresAt"
+                          ],
+                          "type": "object"
+                        },
+                        "sessionToken": {
+                          "maxLength": 2048,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "user": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "avatarUrl": {
+                              "format": "uri",
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            "createdAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "displayName": {
+                              "maxLength": 120,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "email": {
+                              "format": "email",
+                              "maxLength": 254,
+                              "type": "string"
+                            },
+                            "id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "interests": {
+                              "items": {
+                                "maxLength": 64,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "preferences": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "defaultReaderSettings": {
+                                  "additionalProperties": {
+                                    "nullable": true
+                                  },
+                                  "type": "object"
+                                },
+                                "driveAutoUpload": {
+                                  "type": "boolean"
+                                },
+                                "language": {
+                                  "maxLength": 35,
+                                  "minLength": 2,
+                                  "type": "string"
+                                },
+                                "offlineRetentionDays": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        3
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        7
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        14
+                                      ],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "enum": [
+                                        30
+                                      ],
+                                      "type": "number"
+                                    }
+                                  ]
+                                },
+                                "privacy": {
+                                  "allOf": [
+                                    {
+                                      "additionalProperties": {
+                                        "type": "boolean"
+                                      },
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": {
+                                        "nullable": true
+                                      },
+                                      "properties": {
+                                        "includeAiHistoryInExport": {
+                                          "type": "boolean"
+                                        },
+                                        "minimalDiagnosticsOnly": {
+                                          "type": "boolean"
+                                        },
+                                        "personalizedHome": {
+                                          "type": "boolean"
+                                        },
+                                        "shareAnonymousCrashReports": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "type": "object"
+                                    }
+                                  ]
+                                },
+                                "progressMetric": {
+                                  "enum": [
+                                    "percentage",
+                                    "location",
+                                    "time-left-in-chapter",
+                                    "time-left-in-book",
+                                    "page"
+                                  ],
+                                  "type": "string"
+                                },
+                                "readingSpeedWpm": {
+                                  "maximum": 900,
+                                  "minimum": 60,
+                                  "type": "integer"
+                                },
+                                "theme": {
+                                  "enum": [
+                                    "light",
+                                    "dark",
+                                    "system"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "status": {
+                              "enum": [
+                                "active",
+                                "deleting",
+                                "deleted",
+                                "suspended"
+                              ],
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "status",
+                            "interests",
+                            "preferences",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "authenticated",
+                        "user",
+                        "session"
+                      ],
+                      "type": "object"
+                    },
+                    "meta": {
+                      "properties": {
+                        "nextCursor": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authenticated desktop session created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid or expired handoff code"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Account unavailable"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service not configured"
+          }
+        },
+        "summary": "Exchange a single-use website-to-desktop PKCE handoff code for a Lector session",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/desktop/handoff": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "codeChallenge": {
+                    "maxLength": 128,
+                    "minLength": 43,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "type": "string"
+                  },
+                  "codeChallengeMethod": {
+                    "enum": [
+                      "S256"
+                    ],
+                    "type": "string"
+                  },
+                  "deviceName": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "redirectUri": {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "state": {
+                    "maxLength": 512,
+                    "minLength": 16,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "redirectUri",
+                  "state",
+                  "codeChallenge",
+                  "codeChallengeMethod"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "maxLength": 256,
+                          "minLength": 16,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "redirectUrl": {
+                          "maxLength": 2048,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "expiresAt",
+                        "redirectUrl"
+                      ],
+                      "type": "object"
+                    },
+                    "meta": {
+                      "properties": {
+                        "nextCursor": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Single-use handoff code created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "CSRF rejected"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "items": {
+                            "nullable": true
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service not configured"
+          }
+        },
+        "summary": "Create a short-lived single-use website-to-desktop PKCE handoff code",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/auth/google": {
       "post": {
         "requestBody": {
@@ -4333,23 +5083,6 @@
                               "minLength": 1,
                               "type": "string"
                             },
-                            "eligibility": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "adultAttestedAt": {
-                                  "format": "date-time",
-                                  "nullable": true,
-                                  "type": "string"
-                                },
-                                "alphaPolicyVersion": {
-                                  "maxLength": 64,
-                                  "minLength": 1,
-                                  "nullable": true,
-                                  "type": "string"
-                                }
-                              },
-                              "type": "object"
-                            },
                             "email": {
                               "format": "email",
                               "maxLength": 254,
@@ -4368,9 +5101,6 @@
                               "maxItems": 50,
                               "type": "array"
                             },
-                            "onboardingComplete": {
-                              "type": "boolean"
-                            },
                             "preferences": {
                               "additionalProperties": false,
                               "properties": {
@@ -4379,6 +5109,9 @@
                                     "nullable": true
                                   },
                                   "type": "object"
+                                },
+                                "driveAutoUpload": {
+                                  "type": "boolean"
                                 },
                                 "language": {
                                   "maxLength": 35,
@@ -4422,6 +5155,9 @@
                                       "type": "object"
                                     },
                                     {
+                                      "additionalProperties": {
+                                        "nullable": true
+                                      },
                                       "properties": {
                                         "includeAiHistoryInExport": {
                                           "type": "boolean"
@@ -4485,8 +5221,6 @@
                             "status",
                             "interests",
                             "preferences",
-                            "eligibility",
-                            "onboardingComplete",
                             "createdAt",
                             "updatedAt"
                           ],
@@ -4857,23 +5591,6 @@
                               "minLength": 1,
                               "type": "string"
                             },
-                            "eligibility": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "adultAttestedAt": {
-                                  "format": "date-time",
-                                  "nullable": true,
-                                  "type": "string"
-                                },
-                                "alphaPolicyVersion": {
-                                  "maxLength": 64,
-                                  "minLength": 1,
-                                  "nullable": true,
-                                  "type": "string"
-                                }
-                              },
-                              "type": "object"
-                            },
                             "email": {
                               "format": "email",
                               "maxLength": 254,
@@ -4892,9 +5609,6 @@
                               "maxItems": 50,
                               "type": "array"
                             },
-                            "onboardingComplete": {
-                              "type": "boolean"
-                            },
                             "preferences": {
                               "additionalProperties": false,
                               "properties": {
@@ -4903,6 +5617,9 @@
                                     "nullable": true
                                   },
                                   "type": "object"
+                                },
+                                "driveAutoUpload": {
+                                  "type": "boolean"
                                 },
                                 "language": {
                                   "maxLength": 35,
@@ -4946,6 +5663,9 @@
                                       "type": "object"
                                     },
                                     {
+                                      "additionalProperties": {
+                                        "nullable": true
+                                      },
                                       "properties": {
                                         "includeAiHistoryInExport": {
                                           "type": "boolean"
@@ -5009,8 +5729,6 @@
                             "status",
                             "interests",
                             "preferences",
-                            "eligibility",
-                            "onboardingComplete",
                             "createdAt",
                             "updatedAt"
                           ],
@@ -5559,23 +6277,6 @@
                                   "minLength": 1,
                                   "type": "string"
                                 },
-                                "eligibility": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "adultAttestedAt": {
-                                      "format": "date-time",
-                                      "nullable": true,
-                                      "type": "string"
-                                    },
-                                    "alphaPolicyVersion": {
-                                      "maxLength": 64,
-                                      "minLength": 1,
-                                      "nullable": true,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "type": "object"
-                                },
                                 "email": {
                                   "format": "email",
                                   "maxLength": 254,
@@ -5594,9 +6295,6 @@
                                   "maxItems": 50,
                                   "type": "array"
                                 },
-                                "onboardingComplete": {
-                                  "type": "boolean"
-                                },
                                 "preferences": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -5605,6 +6303,9 @@
                                         "nullable": true
                                       },
                                       "type": "object"
+                                    },
+                                    "driveAutoUpload": {
+                                      "type": "boolean"
                                     },
                                     "language": {
                                       "maxLength": 35,
@@ -5648,6 +6349,9 @@
                                           "type": "object"
                                         },
                                         {
+                                          "additionalProperties": {
+                                            "nullable": true
+                                          },
                                           "properties": {
                                             "includeAiHistoryInExport": {
                                               "type": "boolean"
@@ -5711,8 +6415,6 @@
                                 "status",
                                 "interests",
                                 "preferences",
-                                "eligibility",
-                                "onboardingComplete",
                                 "createdAt",
                                 "updatedAt"
                               ],
@@ -5901,23 +6603,6 @@
                               "minLength": 1,
                               "type": "string"
                             },
-                            "eligibility": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "adultAttestedAt": {
-                                  "format": "date-time",
-                                  "nullable": true,
-                                  "type": "string"
-                                },
-                                "alphaPolicyVersion": {
-                                  "maxLength": 64,
-                                  "minLength": 1,
-                                  "nullable": true,
-                                  "type": "string"
-                                }
-                              },
-                              "type": "object"
-                            },
                             "email": {
                               "format": "email",
                               "maxLength": 254,
@@ -5936,9 +6621,6 @@
                               "maxItems": 50,
                               "type": "array"
                             },
-                            "onboardingComplete": {
-                              "type": "boolean"
-                            },
                             "preferences": {
                               "additionalProperties": false,
                               "properties": {
@@ -5947,6 +6629,9 @@
                                     "nullable": true
                                   },
                                   "type": "object"
+                                },
+                                "driveAutoUpload": {
+                                  "type": "boolean"
                                 },
                                 "language": {
                                   "maxLength": 35,
@@ -5990,6 +6675,9 @@
                                       "type": "object"
                                     },
                                     {
+                                      "additionalProperties": {
+                                        "nullable": true
+                                      },
                                       "properties": {
                                         "includeAiHistoryInExport": {
                                           "type": "boolean"
@@ -6053,8 +6741,6 @@
                             "status",
                             "interests",
                             "preferences",
-                            "eligibility",
-                            "onboardingComplete",
                             "createdAt",
                             "updatedAt"
                           ],
@@ -14540,6 +15226,9 @@
             },
             "description": "Federated search results (supports partial provider degradation)"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/json": {
@@ -15183,6 +15872,9 @@
               }
             },
             "description": "Open Catalog suggestions (never calls live upstream providers)"
+          },
+          "304": {
+            "description": "Not modified"
           },
           "400": {
             "content": {
@@ -17133,9 +17825,9 @@
             "required": false,
             "schema": {
               "enum": [
+                "0",
                 "1",
                 "true",
-                "0",
                 "false"
               ],
               "type": "string"
@@ -23621,7 +24313,8 @@
                             "enum": [
                               "keep_server",
                               "keep_device",
-                              "manual_merge"
+                              "manual_merge",
+                              null
                             ],
                             "nullable": true,
                             "type": "string"
@@ -23921,7 +24614,8 @@
                           "enum": [
                             "keep_server",
                             "keep_device",
-                            "manual_merge"
+                            "manual_merge",
+                            null
                           ],
                           "nullable": true,
                           "type": "string"
@@ -25437,23 +26131,6 @@
                           "minLength": 1,
                           "type": "string"
                         },
-                        "eligibility": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "adultAttestedAt": {
-                              "format": "date-time",
-                              "nullable": true,
-                              "type": "string"
-                            },
-                            "alphaPolicyVersion": {
-                              "maxLength": 64,
-                              "minLength": 1,
-                              "nullable": true,
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
                         "email": {
                           "format": "email",
                           "maxLength": 254,
@@ -25472,9 +26149,6 @@
                           "maxItems": 50,
                           "type": "array"
                         },
-                        "onboardingComplete": {
-                          "type": "boolean"
-                        },
                         "preferences": {
                           "additionalProperties": false,
                           "properties": {
@@ -25483,6 +26157,9 @@
                                 "nullable": true
                               },
                               "type": "object"
+                            },
+                            "driveAutoUpload": {
+                              "type": "boolean"
                             },
                             "language": {
                               "maxLength": 35,
@@ -25526,6 +26203,9 @@
                                   "type": "object"
                                 },
                                 {
+                                  "additionalProperties": {
+                                    "nullable": true
+                                  },
                                   "properties": {
                                     "includeAiHistoryInExport": {
                                       "type": "boolean"
@@ -25589,8 +26269,6 @@
                         "status",
                         "interests",
                         "preferences",
-                        "eligibility",
-                        "onboardingComplete",
                         "createdAt",
                         "updatedAt"
                       ],
@@ -25758,17 +26436,6 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "acceptAlphaPolicyVersion": {
-                    "maxLength": 64,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "attestAdult": {
-                    "enum": [
-                      true
-                    ],
-                    "type": "boolean"
-                  },
                   "displayName": {
                     "maxLength": 120,
                     "minLength": 1,
@@ -25791,6 +26458,9 @@
                           "nullable": true
                         },
                         "type": "object"
+                      },
+                      "driveAutoUpload": {
+                        "type": "boolean"
                       },
                       "language": {
                         "maxLength": 35,
@@ -25834,6 +26504,9 @@
                             "type": "object"
                           },
                           {
+                            "additionalProperties": {
+                              "nullable": true
+                            },
                             "properties": {
                               "includeAiHistoryInExport": {
                                 "type": "boolean"
@@ -25908,23 +26581,6 @@
                           "minLength": 1,
                           "type": "string"
                         },
-                        "eligibility": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "adultAttestedAt": {
-                              "format": "date-time",
-                              "nullable": true,
-                              "type": "string"
-                            },
-                            "alphaPolicyVersion": {
-                              "maxLength": 64,
-                              "minLength": 1,
-                              "nullable": true,
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
                         "email": {
                           "format": "email",
                           "maxLength": 254,
@@ -25943,9 +26599,6 @@
                           "maxItems": 50,
                           "type": "array"
                         },
-                        "onboardingComplete": {
-                          "type": "boolean"
-                        },
                         "preferences": {
                           "additionalProperties": false,
                           "properties": {
@@ -25954,6 +26607,9 @@
                                 "nullable": true
                               },
                               "type": "object"
+                            },
+                            "driveAutoUpload": {
+                              "type": "boolean"
                             },
                             "language": {
                               "maxLength": 35,
@@ -25997,6 +26653,9 @@
                                   "type": "object"
                                 },
                                 {
+                                  "additionalProperties": {
+                                    "nullable": true
+                                  },
                                   "properties": {
                                     "includeAiHistoryInExport": {
                                       "type": "boolean"
@@ -26060,8 +26719,6 @@
                         "status",
                         "interests",
                         "preferences",
-                        "eligibility",
-                        "onboardingComplete",
                         "createdAt",
                         "updatedAt"
                       ],

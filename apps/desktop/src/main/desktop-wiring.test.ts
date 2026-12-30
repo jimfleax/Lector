@@ -745,8 +745,6 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
       displayName: "Reader",
       interests: [],
       preferences: {},
-      eligibility: {},
-      onboardingComplete: true,
       createdAt: "2026-12-30T00:00:00.000Z",
       updatedAt: "2026-12-30T00:00:00.000Z",
     };

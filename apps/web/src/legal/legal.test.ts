@@ -5,19 +5,26 @@ import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { PrivacyPolicyView } from "./PrivacyPolicyView.js";
 import { TermsOfServiceView } from "./TermsOfServiceView.js";
 
-const FORBIDDEN_LABELS = [/\balpha\b/i, /\bnon-commercial\b/i, /\bindia-only\b/i, /\b18\+/i];
+const FORBIDDEN_LABELS = [
+  /\balpha\b/i,
+  /\bdraft\b/i,
+  /\bnon-commercial\b/i,
+  /\bindia-only\b/i,
+  /\b18\+/i,
+];
 
 function renderWithContext(element: ReactElement): string {
   return renderToStaticMarkup(createElement(ContextMenuProvider, null, element));
 }
 
 describe("legal views", () => {
-  it("renders PrivacyPolicyView with wordmark, draft notice, real privacy sections, and no forbidden labels", () => {
+  it("renders PrivacyPolicyView with wordmark, last-updated date, real privacy sections, and no forbidden labels", () => {
     const html = renderWithContext(createElement(PrivacyPolicyView));
 
     expect(html).toContain("Lector");
     expect(html).toContain("Privacy Policy");
-    expect(html).toMatch(/draft/i);
+    expect(html).toContain("Last updated December 2026");
+    expect(html).not.toContain('aria-label="Draft notice"');
     expect(html).toContain("Google OAuth");
     expect(html).toContain("drive.file");
     expect(html).toMatch(/local-first/i);
@@ -33,12 +40,13 @@ describe("legal views", () => {
     }
   });
 
-  it("renders TermsOfServiceView with wordmark, draft notice, core sections, and no forbidden labels", () => {
+  it("renders TermsOfServiceView with wordmark, last-updated date, core sections, and no forbidden labels", () => {
     const html = renderWithContext(createElement(TermsOfServiceView));
 
     expect(html).toContain("Lector");
     expect(html).toContain("Terms of Service");
-    expect(html).toMatch(/draft/i);
+    expect(html).toContain("Last updated December 2026");
+    expect(html).not.toContain('aria-label="Draft notice"');
     expect(html).toContain("Google OAuth");
     expect(html).toContain("drive.file");
     expect(html).toMatch(/export/i);

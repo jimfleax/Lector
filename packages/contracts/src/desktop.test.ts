@@ -546,11 +546,6 @@ describe("desktop contracts", () => {
         email: "reader@example.com",
         interests: [],
         preferences: { theme: "dark" as const, privacy: { analytics: false } },
-        eligibility: {
-          adultAttestedAt: "2026-12-27T09:00:00.000Z",
-          alphaPolicyVersion: "2026-12-01",
-        },
-        onboardingComplete: true,
         createdAt: "2026-12-27T09:00:00.000Z",
         updatedAt: "2026-12-27T09:00:00.000Z",
       },

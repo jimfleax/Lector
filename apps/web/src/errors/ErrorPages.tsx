@@ -129,7 +129,7 @@ function buildNotFoundLinks(
     {
       id: "terms",
       label: "Terms of Service",
-      description: "Draft terms for using Lector",
+      description: "Terms for using Lector",
       to: { kind: "legal", route: "terms" },
       icon: FileText,
     },
