@@ -889,6 +889,69 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     });
   });
 
+  it("matches EPUB fragment references in linear time without ReDoS backtracking", () => {
+    const validRefs = [
+      ["#fn1", "footnote"],
+      ["#fn-12", "footnote"],
+      ["#fn_12a", "footnote"],
+      ["#fn.3-b_4", "footnote"],
+      ["#fn:99xyz", "footnote"],
+      ["#footnote1", "footnote"],
+      ["#endnote-12a", "endnote"],
+      ["#en0", "endnote"],
+      ["#en0a9", "endnote"],
+      ["#note42", "footnote"],
+      ["#ref-7", "footnote"],
+      ["#bib12", "citation"],
+      ["#cite3a", "citation"],
+      ["#ftn1", "footnote"],
+      ["#edn2", "endnote"],
+      ["#nt5_1", "footnote"],
+    ] as const;
+    for (const [href, kind] of validRefs) {
+      expect(detectEpubReferenceLink({ href })).toEqual({ isReference: true, kind });
+    }
+
+    const invalidRefs = ["#fn", "#fn-abc", "#section-1", "#note1!", "#fn0a!", "#chapter1"] as const;
+    for (const href of invalidRefs) {
+      expect(detectEpubReferenceLink({ href })).toEqual({
+        isReference: false,
+        kind: "reference",
+      });
+    }
+
+    const longEnDigits = `en0${"0".repeat(50_000)}`;
+    const startValid = performance.now();
+    expect(detectEpubReferenceLink({ href: `#${longEnDigits}` })).toEqual({
+      isReference: true,
+      kind: "endnote",
+    });
+    expect(performance.now() - startValid).toBeLessThan(200);
+
+    // Note: `#en0...!` matches the unanchored endnote prefix check (`en[-_.]?\d`),
+    // while `#note0...!` and `#fn0...!` exercise the failing path of EPUB_FRAG_REF_RE.
+    const startEnBang = performance.now();
+    expect(detectEpubReferenceLink({ href: `#${longEnDigits}!` })).toEqual({
+      isReference: true,
+      kind: "endnote",
+    });
+    expect(performance.now() - startEnBang).toBeLessThan(200);
+
+    const startNoteInvalid = performance.now();
+    expect(detectEpubReferenceLink({ href: `#note${"0".repeat(50_000)}!` })).toEqual({
+      isReference: false,
+      kind: "reference",
+    });
+    expect(performance.now() - startNoteInvalid).toBeLessThan(200);
+
+    const startFnInvalid = performance.now();
+    expect(detectEpubReferenceLink({ href: `#fn${"0".repeat(50_000)}!` })).toEqual({
+      isReference: false,
+      kind: "reference",
+    });
+    expect(performance.now() - startFnInvalid).toBeLessThan(200);
+  });
+
   it("extracts normalized plain-text footnote snippets from sanitized EPUB HTML", () => {
     const html = `<section><aside id="fn1"><p>See <em>Smith &amp; Jones</em> (2024), pp. 12&ndash;18.</p></aside></section>`;
     const snippet = extractFootnoteSnippetFromHtml(html, "fn1");
@@ -897,5 +960,25 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     const truncated = extractFootnoteSnippetFromHtml(longHtml, "fn2", 60);
     expect(truncated.length).toBeLessThanOrEqual(60);
     expect(truncated.endsWith("…")).toBe(true);
+  });
+
+  it("decodes EPUB snippet entities in a single pass without double-unescaping (CS#24)", () => {
+    const doubleEscapedHtml = `<aside id="fn-dbl"><p>&amp;lt; &amp;gt; &amp;quot; &amp;#39; &amp;apos; &amp;amp; &amp;nbsp;</p></aside>`;
+    expect(extractFootnoteSnippetFromHtml(doubleEscapedHtml, "fn-dbl")).toBe(
+      "&lt; &gt; &quot; &#39; &apos; &amp; &nbsp;",
+    );
+
+    const upperDoubleEscaped = `<aside id="fn-up"><p>&AMP;lt;script&AMP;gt;</p></aside>`;
+    expect(extractFootnoteSnippetFromHtml(upperDoubleEscaped, "fn-up")).toBe("&lt;script&gt;");
+
+    const normalHtml = `<aside id="fn-norm"><p>Tom&nbsp;&amp;&nbsp;Jerry &lt;1&gt; &quot;hi&quot; &#39;a&#39; &apos;b&apos; &NBSP; end</p></aside>`;
+    expect(extractFootnoteSnippetFromHtml(normalHtml, "fn-norm")).toBe(
+      `Tom & Jerry <1> "hi" 'a' 'b' end`,
+    );
+
+    const mixedHtml = `<aside id="fn-mix"><p>Compare <code>&amp;lt;em&amp;gt;</code> with &lt;em&gt; &amp; &quot;notes&quot;.</p></aside>`;
+    expect(extractFootnoteSnippetFromHtml(mixedHtml, "fn-mix")).toBe(
+      `Compare &lt;em&gt; with <em> & "notes".`,
+    );
   });
 });

@@ -256,20 +256,30 @@ const EPUB_NOTE_CLASS_RE =
 const EPUB_BACKLINK_RE = /\b(?:backlink|footnote-back|reversefootnote|doc-backlink)\b/i;
 const EPUB_ENDNOTE_RE = /\bendnote|edn|rearnotes?\b/i;
 const EPUB_CITATION_RE = /\bbib(?:lio(?:ref|entry)?)?|cit(?:e|ation|eref)\b/i;
+// Keep \d+ and [a-z_-] disjoint to avoid polynomial backtracking on long digit runs.
 const EPUB_FRAG_REF_RE =
-  /^(?:fn|footnote|endnote|note|en|ref|bib|cite|ftn|edn|nt)[-_.:]?\d+[a-z0-9_-]*$/i;
+  /^(?:footnote|fn|endnote|en|note|ref|bib|cite|ftn|edn|nt)[-_.:]?\d+(?:[a-z_-][a-z0-9_-]*)?$/i;
 const EPUB_FRAG_PREFIX_RE = /^(?:_?ftn|_?edn|fnref|footnote-|endnote-|note-|bib-|cite-)/i;
 const EPUB_SHORT_SUP_RE = /^\[?(?:\d{1,4}|[a-z]{1,2}|[ivxlcdm]{1,5}|[*†‡§¶#]+)\]?$/i;
+
+const EPUB_SNIPPET_ENTITY_MAP: Readonly<Record<string, string>> = {
+  "&nbsp;": " ",
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&apos;": "'",
+};
+const EPUB_SNIPPET_ENTITY_RE = /&(?:nbsp|amp|lt|gt|quot|#39|apos);/gi;
 
 function normalizeEpubSnippet(raw: string, maxLength = EPUB_MAX_SNIPPET_LENGTH): string {
   const cleaned = raw
     .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
+    .replace(
+      EPUB_SNIPPET_ENTITY_RE,
+      (entity) => EPUB_SNIPPET_ENTITY_MAP[entity.toLowerCase()] ?? entity,
+    )
     .replace(/\s+/g, " ")
     .trim();
   if (cleaned.length <= maxLength) {
