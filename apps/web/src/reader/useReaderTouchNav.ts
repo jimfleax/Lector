@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useRef } from "react";
 
 export const DEFAULT_EDGE_TAP_RATIO = 0.18;
+export const DEFAULT_VERTICAL_ZONE_RATIO = 0.25;
 export const DEFAULT_SWIPE_MIN_DISTANCE_PX = 60;
 export const DEFAULT_SWIPE_DIRECTION_RATIO = 1.5;
 export const DEFAULT_TAP_MAX_MOVE_PX = 12;
@@ -8,7 +9,8 @@ export const DEFAULT_TAP_MAX_MOVE_PX = 12;
 const INTERACTIVE_SELECTOR =
   "button, a, input, select, textarea, [role=button], [role=slider], [contenteditable], [data-no-touch-nav]";
 
-export type ReaderTouchNavAction = "prev-page" | "next-page" | "center-tap";
+export type ReaderTouchNavAction =
+  "prev-page" | "next-page" | "center-tap" | "top-tap" | "bottom-tap";
 
 export interface TouchNavTargetLike {
   readonly closest?: ((selector: string) => unknown) | undefined;
@@ -23,6 +25,8 @@ export interface TouchNavGestureInput {
   readonly start: TouchNavPoint;
   readonly end: TouchNavPoint;
   readonly containerWidth: number;
+  readonly containerHeight?: number | undefined;
+  readonly verticalZoneRatio?: number | undefined;
   readonly edgeRatio?: number | undefined;
   readonly swipeMinDistancePx?: number | undefined;
   readonly swipeDirectionRatio?: number | undefined;
@@ -60,6 +64,8 @@ export function classifyTouchNavGesture(input: TouchNavGestureInput): ReaderTouc
     start,
     end,
     containerWidth,
+    containerHeight,
+    verticalZoneRatio = DEFAULT_VERTICAL_ZONE_RATIO,
     edgeRatio = DEFAULT_EDGE_TAP_RATIO,
     swipeMinDistancePx = DEFAULT_SWIPE_MIN_DISTANCE_PX,
     swipeDirectionRatio = DEFAULT_SWIPE_DIRECTION_RATIO,
@@ -88,6 +94,20 @@ export function classifyTouchNavGesture(input: TouchNavGestureInput): ReaderTouc
   }
 
   if (absDx <= tapMaxMovePx && absDy <= tapMaxMovePx) {
+    if (
+      containerHeight !== undefined &&
+      Number.isFinite(containerHeight) &&
+      containerHeight > 0 &&
+      verticalZoneRatio > 0
+    ) {
+      const zonePx = containerHeight * verticalZoneRatio;
+      if (start.y <= zonePx) {
+        return "top-tap";
+      }
+      if (start.y >= containerHeight - zonePx) {
+        return "bottom-tap";
+      }
+    }
     const edgePx = containerWidth * edgeRatio;
     if (start.x <= edgePx) {
       return "prev-page";
@@ -103,9 +123,13 @@ export function classifyTouchNavGesture(input: TouchNavGestureInput): ReaderTouc
 
 export interface UseReaderTouchNavOptions {
   readonly enabled?: boolean | undefined;
+  readonly enableVerticalZones?: boolean | undefined;
+  readonly verticalZoneRatio?: number | undefined;
   readonly onPrevPage?: (() => void) | undefined;
   readonly onNextPage?: (() => void) | undefined;
   readonly onCenterTap?: (() => void) | undefined;
+  readonly onTopTap?: (() => void) | undefined;
+  readonly onBottomTap?: (() => void) | undefined;
   readonly edgeRatio?: number | undefined;
   readonly swipeMinDistancePx?: number | undefined;
   readonly swipeDirectionRatio?: number | undefined;
@@ -130,25 +154,33 @@ export function useReaderTouchNav<T extends HTMLElement>(
 ): void {
   const {
     enabled = true,
+    enableVerticalZones = false,
+    verticalZoneRatio = DEFAULT_VERTICAL_ZONE_RATIO,
     onPrevPage,
     onNextPage,
     onCenterTap,
+    onTopTap,
+    onBottomTap,
     edgeRatio = DEFAULT_EDGE_TAP_RATIO,
     swipeMinDistancePx = DEFAULT_SWIPE_MIN_DISTANCE_PX,
     swipeDirectionRatio = DEFAULT_SWIPE_DIRECTION_RATIO,
     tapMaxMovePx = DEFAULT_TAP_MAX_MOVE_PX,
   } = options;
 
-  const handlersRef = useRef({ onPrevPage, onNextPage, onCenterTap });
-  handlersRef.current = { onPrevPage, onNextPage, onCenterTap };
+  const handlersRef = useRef({ onPrevPage, onNextPage, onCenterTap, onTopTap, onBottomTap });
+  handlersRef.current = { onPrevPage, onNextPage, onCenterTap, onTopTap, onBottomTap };
 
   const configRef = useRef({
+    enableVerticalZones,
+    verticalZoneRatio,
     edgeRatio,
     swipeMinDistancePx,
     swipeDirectionRatio,
     tapMaxMovePx,
   });
   configRef.current = {
+    enableVerticalZones,
+    verticalZoneRatio,
     edgeRatio,
     swipeMinDistancePx,
     swipeDirectionRatio,
@@ -229,7 +261,12 @@ export function useReaderTouchNav<T extends HTMLElement>(
           y: touch.clientY - rect.top,
         },
         containerWidth: rect.width,
-        ...configRef.current,
+        containerHeight: configRef.current.enableVerticalZones ? rect.height : undefined,
+        verticalZoneRatio: configRef.current.verticalZoneRatio,
+        edgeRatio: configRef.current.edgeRatio,
+        swipeMinDistancePx: configRef.current.swipeMinDistancePx,
+        swipeDirectionRatio: configRef.current.swipeDirectionRatio,
+        tapMaxMovePx: configRef.current.tapMaxMovePx,
       });
       reset();
 
@@ -239,6 +276,10 @@ export function useReaderTouchNav<T extends HTMLElement>(
         handlersRef.current.onNextPage?.();
       } else if (action === "center-tap") {
         handlersRef.current.onCenterTap?.();
+      } else if (action === "top-tap") {
+        handlersRef.current.onTopTap?.();
+      } else if (action === "bottom-tap") {
+        handlersRef.current.onBottomTap?.();
       }
     };
 

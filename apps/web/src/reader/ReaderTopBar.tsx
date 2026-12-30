@@ -47,6 +47,8 @@ export interface ReaderTopBarProps {
   readonly onBookmark?: (() => void) | undefined;
   readonly readerMode?: boolean | undefined;
   readonly onToggleReaderMode?: (() => void) | undefined;
+  readonly compactMode?: boolean | undefined;
+  readonly onExitReaderMode?: (() => void) | undefined;
   readonly isFullscreen?: boolean | undefined;
   readonly fullscreenSupported?: boolean | undefined;
   readonly onToggleFullscreen?: (() => void) | undefined;
@@ -83,6 +85,8 @@ export function ReaderTopBar({
   onBookmark,
   readerMode = false,
   onToggleReaderMode,
+  compactMode = false,
+  onExitReaderMode,
   isFullscreen = false,
   fullscreenSupported = false,
   onToggleFullscreen,
@@ -91,20 +95,25 @@ export function ReaderTopBar({
   themeVars,
   className,
 }: ReaderTopBarProps) {
-  const hasSecondaryControls = Boolean(
-    onToggleLookup ||
-      onToggleAnnotations ||
-      onToggleReadAloud ||
-      onBookmark ||
-      onToggleReaderMode ||
-      (fullscreenSupported && onToggleFullscreen) ||
-      mobileMenuExtras,
-  );
+  const hasSecondaryControls =
+    !compactMode &&
+    Boolean(
+      onToggleLookup ||
+        onToggleAnnotations ||
+        onToggleReadAloud ||
+        onBookmark ||
+        onToggleReaderMode ||
+        (fullscreenSupported && onToggleFullscreen) ||
+        mobileMenuExtras,
+    );
+
+  const handleExitReaderMode = onExitReaderMode ?? onToggleReaderMode;
 
   return (
     <TooltipProvider delayDuration={300}>
       <header
         data-slot="reader-top-bar"
+        data-compact={compactMode ? "true" : undefined}
         className={cn(
           "flex h-[2.625rem] w-full items-center justify-between gap-1.5 border-b border-[var(--reader-border)] bg-[var(--reader-canvas)]/88 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] font-sans text-[var(--reader-ink)] backdrop-blur-md sm:gap-3 sm:px-4 md:h-12",
           className,
@@ -165,9 +174,35 @@ export function ReaderTopBar({
 
           {displayPopover}
 
-          {fontPopover ? <span className="hidden sm:inline-flex">{fontPopover}</span> : null}
+          {fontPopover ? (
+            <span className={compactMode ? "inline-flex" : "hidden sm:inline-flex"}>
+              {fontPopover}
+            </span>
+          ) : null}
 
-          {onToggleLookup ? (
+          {compactMode && handleExitReaderMode ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Exit Reader Mode"
+                  onClick={handleExitReaderMode}
+                  className={cn(
+                    "h-8 shrink-0 gap-1.5 rounded-[10px] px-2 text-[0.75rem] font-medium text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:outline-[var(--reader-accent)]",
+                    TOUCH_HIT_AREA_CLASS,
+                  )}
+                >
+                  <Minimize2 className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="hidden sm:inline">Exit Reader Mode</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Exit Reader Mode (R)</TooltipContent>
+            </Tooltip>
+          ) : null}
+
+          {!compactMode && onToggleLookup ? (
             <span className="hidden sm:inline-flex">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -189,7 +224,7 @@ export function ReaderTopBar({
             </span>
           ) : null}
 
-          {onToggleAnnotations ? (
+          {!compactMode && onToggleAnnotations ? (
             <span className="hidden sm:inline-flex">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -211,7 +246,7 @@ export function ReaderTopBar({
             </span>
           ) : null}
 
-          {onToggleReadAloud ? (
+          {!compactMode && onToggleReadAloud ? (
             <span className="hidden sm:inline-flex">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -234,7 +269,7 @@ export function ReaderTopBar({
             </span>
           ) : null}
 
-          {onBookmark ? (
+          {!compactMode && onBookmark ? (
             <span className="hidden sm:inline-flex">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -259,7 +294,7 @@ export function ReaderTopBar({
             </span>
           ) : null}
 
-          {onToggleReaderMode ? (
+          {!compactMode && onToggleReaderMode ? (
             <span className="hidden sm:inline-flex">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -280,7 +315,7 @@ export function ReaderTopBar({
             </span>
           ) : null}
 
-          {fullscreenSupported && onToggleFullscreen ? (
+          {!compactMode && fullscreenSupported && onToggleFullscreen ? (
             <span className="hidden sm:inline-flex">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -336,7 +371,7 @@ export function ReaderTopBar({
                       <span>{lookupOpen ? "Hide lookup" : "Lookup"}</span>
                     </DropdownMenuItem>
                   ) : null}
-                  {onToggleAnnotations ? (
+                  {!compactMode && onToggleAnnotations ? (
                     <DropdownMenuItem
                       onSelect={onToggleAnnotations}
                       className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
@@ -345,7 +380,7 @@ export function ReaderTopBar({
                       <span>{annotationsOpen ? "Hide annotations" : "Annotations"}</span>
                     </DropdownMenuItem>
                   ) : null}
-                  {onToggleReadAloud ? (
+                  {!compactMode && onToggleReadAloud ? (
                     <DropdownMenuItem
                       onSelect={onToggleReadAloud}
                       className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
@@ -354,7 +389,7 @@ export function ReaderTopBar({
                       <span>{ttsActive ? "Pause read aloud" : "Read aloud"}</span>
                     </DropdownMenuItem>
                   ) : null}
-                  {onBookmark ? (
+                  {!compactMode && onBookmark ? (
                     <DropdownMenuItem
                       onSelect={onBookmark}
                       className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
@@ -368,7 +403,7 @@ export function ReaderTopBar({
                       <span>{bookmarked ? "Bookmarked" : "Bookmark"}</span>
                     </DropdownMenuItem>
                   ) : null}
-                  {onToggleReaderMode ? (
+                  {!compactMode && onToggleReaderMode ? (
                     <DropdownMenuItem
                       onSelect={onToggleReaderMode}
                       className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
@@ -377,7 +412,7 @@ export function ReaderTopBar({
                       <span>{readerMode ? "Exit Reader Mode" : "Reader Mode"}</span>
                     </DropdownMenuItem>
                   ) : null}
-                  {fullscreenSupported && onToggleFullscreen ? (
+                  {!compactMode && fullscreenSupported && onToggleFullscreen ? (
                     <DropdownMenuItem
                       onSelect={onToggleFullscreen}
                       className="gap-2 text-[var(--reader-ink)] focus:bg-[var(--reader-surface)] focus:text-[var(--reader-ink)]"
@@ -401,7 +436,7 @@ export function ReaderTopBar({
             </span>
           ) : null}
 
-          {moreMenu ? (
+          {!compactMode && moreMenu ? (
             <span className={hasSecondaryControls ? "hidden sm:inline-flex" : "inline-flex"}>
               {moreMenu}
             </span>

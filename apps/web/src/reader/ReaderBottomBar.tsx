@@ -1,4 +1,12 @@
-import { BatteryLow, ChevronLeft, ChevronRight, CircleHelp, Moon, Pause } from "lucide-react";
+import {
+  BatteryLow,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  Minimize2,
+  Moon,
+  Pause,
+} from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { Slider } from "@/components/ui/slider.js";
@@ -38,6 +46,7 @@ export interface ReaderBottomBarProps {
   readonly onReturnToPrevious?: (() => void) | undefined;
   readonly onStayHere?: (() => void) | undefined;
   readonly onJumpToDot?: ((dot: JumpDot) => void) | undefined;
+  readonly onExitReaderMode?: (() => void) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -72,6 +81,7 @@ export function ReaderBottomBar({
   onReturnToPrevious,
   onStayHere,
   onJumpToDot,
+  onExitReaderMode,
   className,
 }: ReaderBottomBarProps) {
   const clamped = clampProgress(progress);
@@ -285,47 +295,60 @@ export function ReaderBottomBar({
                       : "Sleep allowed: your device paused keep screen on. Open display settings to retry."
                   }
                   onClick={onOpenScreenSettings}
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--reader-surface)] px-2 py-0.5 text-[0.6875rem] font-medium text-[var(--reader-muted)] transition-colors hover:text-[var(--reader-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
+                  className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--reader-surface)] text-[var(--reader-muted)] transition-colors hover:text-[var(--reader-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
                 >
                   {screenAwakeNotice === "low-battery" ? (
-                    <>
-                      <BatteryLow className="size-3" strokeWidth={2} aria-hidden="true" />
-                      <span>Battery saver</span>
-                    </>
+                    <BatteryLow className="size-3.5" strokeWidth={2} aria-hidden="true" />
                   ) : (
-                    <>
-                      <Moon className="size-2.5" strokeWidth={2} aria-hidden="true" />
-                      <span>Sleep allowed</span>
-                    </>
+                    <Moon className="size-3" strokeWidth={2} aria-hidden="true" />
                   )}
                 </button>
               ) : (
                 <span
+                  role="img"
                   data-slot="reader-screen-awake-indicator"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--reader-surface)] px-2 py-0.5 text-[0.6875rem] font-medium text-[var(--reader-muted)]"
+                  aria-label={
+                    screenAwakeNotice === "low-battery"
+                      ? "Battery saver: keep screen on paused to save battery."
+                      : "Sleep allowed: your device paused keep screen on."
+                  }
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--reader-surface)] text-[var(--reader-muted)]"
                 >
                   {screenAwakeNotice === "low-battery" ? (
-                    <>
-                      <BatteryLow className="size-3" strokeWidth={2} aria-hidden="true" />
-                      <span>Battery saver</span>
-                    </>
+                    <BatteryLow className="size-3.5" strokeWidth={2} aria-hidden="true" />
                   ) : (
-                    <>
-                      <Moon className="size-2.5" strokeWidth={2} aria-hidden="true" />
-                      <span>Sleep allowed</span>
-                    </>
+                    <Moon className="size-3" strokeWidth={2} aria-hidden="true" />
                   )}
                 </span>
               )}
             </TooltipTrigger>
             <TooltipContent side="top">
               {screenAwakeNotice === "low-battery"
-                ? "Keep screen on paused to save battery"
-                : "Your device paused keep screen on — open display settings to retry"}
+                ? "Battery saver — keep screen on paused to save battery"
+                : "Sleep allowed — your device paused keep screen on"}
             </TooltipContent>
           </Tooltip>
         ) : null}
       </div>
+
+      {onExitReaderMode ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Exit Reader Mode"
+              onClick={onExitReaderMode}
+              className="relative h-7 shrink-0 gap-1 rounded-[8px] px-2 text-[0.75rem] font-medium text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:outline-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:h-11 [@media(pointer:coarse)]:before:w-full"
+            >
+              <Minimize2 className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span className="hidden sm:inline">Exit Reader Mode</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">Exit Reader Mode (R)</TooltipContent>
+        </Tooltip>
+      ) : null}
 
       {onOpenShortcuts ? (
         <Tooltip>
