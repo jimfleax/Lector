@@ -898,4 +898,10 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     expect(truncated.length).toBeLessThanOrEqual(60);
     expect(truncated.endsWith("…")).toBe(true);
   });
+
+  it("toggles pageTurnAnimated cleanly in headless mode without throwing", async () => {
+    const engine = new FoliateEpubEngine();
+    expect(() => engine.setPageTurnAnimated(true)).not.toThrow();
+    expect(() => engine.setPageTurnAnimated(false)).not.toThrow();
+  });
 });
