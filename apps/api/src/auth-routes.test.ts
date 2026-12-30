@@ -15,12 +15,7 @@ import {
   HealthEnvelopeSchema,
   UserProfileEnvelopeSchema,
 } from "@lector/contracts";
-import {
-  ALPHA_POLICY_VERSION,
-  type ExternalIdentityRecord,
-  type SessionRecord,
-  type UserRecord,
-} from "@lector/domain";
+import type { ExternalIdentityRecord, SessionRecord, UserRecord } from "@lector/domain";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "./app.js";
 import {
@@ -60,7 +55,6 @@ function createInMemoryStores() {
         avatarUrl: patch.avatarUrl ?? existing.avatarUrl,
         interests: patch.interests ?? existing.interests,
         preferences: patch.preferences ?? existing.preferences,
-        eligibility: patch.eligibility ?? existing.eligibility,
         updatedAt: patch.updatedAt,
       };
       usersById.set(ownerId, next);
@@ -255,7 +249,6 @@ describe("auth and user routes (T1.8)", () => {
     const loginBody = AuthenticatedSessionEnvelopeSchema.parse(await loginRes.json());
     expect(loginBody.data.authenticated).toBe(true);
     expect(loginBody.data.user.email).toBe("alice@example.com");
-    expect(loginBody.data.user.onboardingComplete).toBe(false);
     expect(loginBody.data.csrfToken).toBeTruthy();
 
     const setCookieHeaders = loginRes.headers.getSetCookie();
@@ -297,7 +290,7 @@ describe("auth and user routes (T1.8)", () => {
     const meBody = UserProfileEnvelopeSchema.parse(await meRes.json());
     expect(meBody.data.id).toBe(loginBody.data.user.id);
 
-    // 5. PATCH /api/v1/users/me with preferences + adult attestation
+    // 5. PATCH /api/v1/users/me with preferences
     const patchRes = await testApp.request("/api/v1/users/me", {
       method: "PATCH",
       headers: {
@@ -309,16 +302,12 @@ describe("auth and user routes (T1.8)", () => {
       body: JSON.stringify({
         displayName: "Alice Reader",
         preferences: { theme: "dark", language: "en-IN" },
-        attestAdult: true,
-        acceptAlphaPolicyVersion: ALPHA_POLICY_VERSION,
       }),
     });
     expect(patchRes.status).toBe(200);
     const patchBody = UserProfileEnvelopeSchema.parse(await patchRes.json());
     expect(patchBody.data.displayName).toBe("Alice Reader");
     expect(patchBody.data.preferences.theme).toBe("dark");
-    expect(patchBody.data.onboardingComplete).toBe(true);
-    expect(patchBody.data.eligibility.alphaPolicyVersion).toBe(ALPHA_POLICY_VERSION);
 
     // 6. POST /api/v1/auth/session/refresh rotates session token
     const refreshRes = await testApp.request("/api/v1/auth/session/refresh", {

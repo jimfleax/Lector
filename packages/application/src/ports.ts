@@ -3,7 +3,6 @@ import type {
   ExternalIdentityRecord,
   PublicId,
   SessionRecord,
-  UserEligibility,
   UserPreferences,
   UserRecord,
 } from "@lector/domain";
@@ -26,7 +25,6 @@ export interface UserUpdatePatch {
   readonly avatarUrl?: string | undefined;
   readonly interests?: readonly string[] | undefined;
   readonly preferences?: UserPreferences | undefined;
-  readonly eligibility?: UserEligibility | undefined;
   readonly updatedAt: Date;
 }
 

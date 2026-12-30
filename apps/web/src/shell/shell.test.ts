@@ -23,8 +23,6 @@ function makeUser(overrides: Partial<UserProfile> = {}): UserProfile {
     email: "asha@example.com",
     interests: [],
     preferences: { theme: "system" },
-    eligibility: {},
-    onboardingComplete: true,
     createdAt: ISO_NOW,
     updatedAt: ISO_NOW,
     ...overrides,

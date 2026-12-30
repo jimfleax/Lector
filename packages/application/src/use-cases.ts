@@ -1,5 +1,4 @@
 import {
-  ALPHA_POLICY_VERSION,
   type DevicePlatform,
   type ExternalIdentityRecord,
   isProgressDisplayMetric,
@@ -113,7 +112,6 @@ export async function signInWithGoogle(
       avatarUrl: verified.avatarUrl,
       interests: [],
       preferences: {},
-      eligibility: {},
       createdAt: now,
       updatedAt: now,
       schemaVersion: USER_SCHEMA_VERSION,
@@ -342,8 +340,6 @@ export interface UpdateMyProfileInput {
   readonly avatarUrl?: string | undefined;
   readonly interests?: readonly string[] | undefined;
   readonly preferences?: UserPreferences | undefined;
-  readonly attestAdult?: true | undefined;
-  readonly acceptAlphaPolicyVersion?: string | undefined;
 }
 
 export async function updateMyProfile(
@@ -358,21 +354,6 @@ export async function updateMyProfile(
   }
 
   const now = deps.clock.now();
-  let eligibility = existing.eligibility;
-  let attestedAdult = false;
-
-  if (input.attestAdult === true) {
-    if (input.acceptAlphaPolicyVersion !== ALPHA_POLICY_VERSION) {
-      throw new ValidationError("Please accept the current terms to continue.");
-    }
-    eligibility = {
-      adultAttestedAt: now,
-      alphaPolicyVersion: ALPHA_POLICY_VERSION,
-    };
-    attestedAdult = true;
-  } else if (input.acceptAlphaPolicyVersion !== undefined) {
-    throw new ValidationError("Please confirm you meet the age requirement to continue.");
-  }
 
   if (
     input.preferences?.offlineRetentionDays !== undefined &&
@@ -440,7 +421,6 @@ export async function updateMyProfile(
     avatarUrl: input.avatarUrl,
     interests: input.interests,
     preferences: mergedPreferences,
-    eligibility: attestedAdult ? eligibility : undefined,
     updatedAt: now,
   };
 
@@ -449,6 +429,6 @@ export async function updateMyProfile(
     throw new NotFoundError("We couldn't find your account.");
   }
 
-  deps.logger.info("user.profile_updated", { attestedAdult });
+  deps.logger.info("user.profile_updated");
   return updated;
 }

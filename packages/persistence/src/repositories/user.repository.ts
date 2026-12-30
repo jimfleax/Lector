@@ -16,7 +16,6 @@ export class MongoUserRepository implements UserRepository {
       status: user.status,
       interests: [...user.interests],
       preferences: { ...user.preferences },
-      eligibility: { ...user.eligibility },
       schemaVersion: user.schemaVersion,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
@@ -77,14 +76,6 @@ export class MongoUserRepository implements UserRepository {
       }
       if (patch.preferences.driveAutoUpload !== undefined) {
         setFields["preferences.driveAutoUpload"] = patch.preferences.driveAutoUpload;
-      }
-    }
-    if (patch.eligibility !== undefined) {
-      if (patch.eligibility.adultAttestedAt !== undefined) {
-        setFields["eligibility.adultAttestedAt"] = patch.eligibility.adultAttestedAt;
-      }
-      if (patch.eligibility.alphaPolicyVersion !== undefined) {
-        setFields["eligibility.alphaPolicyVersion"] = patch.eligibility.alphaPolicyVersion;
       }
     }
 

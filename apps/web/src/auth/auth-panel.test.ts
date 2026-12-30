@@ -1,5 +1,4 @@
 import type { UserProfile } from "@lector/contracts";
-import { ALPHA_POLICY_VERSION } from "@lector/domain";
 import { type ReactElement, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -27,8 +26,6 @@ function makeUser(overrides: Partial<UserProfile> = {}): UserProfile {
     displayName: "Meera",
     interests: [],
     preferences: { theme: "system" },
-    eligibility: {},
-    onboardingComplete: false,
     createdAt: ISO_NOW,
     updatedAt: ISO_NOW,
     ...overrides,
@@ -44,21 +41,11 @@ describe("deriveAuthView", () => {
     expect(deriveAuthView({ status: "signed_out", user: null })).toBe("signed_out");
   });
 
-  it("returns ready when authenticated regardless of adultAttestedAt", () => {
+  it("returns ready when authenticated", () => {
     expect(
       deriveAuthView({
         status: "authenticated",
-        user: makeUser({ eligibility: {} }),
-      }),
-    ).toBe("ready");
-
-    expect(
-      deriveAuthView({
-        status: "authenticated",
-        user: makeUser({
-          eligibility: { adultAttestedAt: ISO_NOW, alphaPolicyVersion: ALPHA_POLICY_VERSION },
-          onboardingComplete: true,
-        }),
+        user: makeUser(),
       }),
     ).toBe("ready");
   });
@@ -137,7 +124,7 @@ describe("AuthPanel SSR rendering", () => {
     const html = renderWithContext(
       createElement(AuthPanel, {
         autoLoadSession: false,
-        initialUser: makeUser({ displayName: "Meera", eligibility: {} }),
+        initialUser: makeUser({ displayName: "Meera" }),
       }),
     );
     expect(html).toContain("Welcome, Meera");
@@ -152,8 +139,6 @@ describe("AuthPanel SSR rendering", () => {
         autoLoadSession: false,
         initialUser: makeUser({
           displayName: "Meera Reader",
-          eligibility: { adultAttestedAt: ISO_NOW, alphaPolicyVersion: ALPHA_POLICY_VERSION },
-          onboardingComplete: true,
         }),
       }),
     );

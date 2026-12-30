@@ -86,10 +86,6 @@ function createTestHarness(overrides?: {
     displayName: "Reader One",
     interests: [],
     preferences: {},
-    eligibility: {
-      adultAttestedAt: new Date("2026-12-01T00:00:00.000Z"),
-      alphaPolicyVersion: "v1",
-    },
     createdAt: FIXED_NOW,
     updatedAt: FIXED_NOW,
     schemaVersion: 1,

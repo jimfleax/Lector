@@ -45,7 +45,7 @@ export const migration0001IdentityIndexes: MigrationDefinition = {
     indexes: REQUIRED_INDEXES,
     backfill: {
       collection: "users",
-      fields: ["schemaVersion", "interests", "preferences", "eligibility"],
+      fields: ["schemaVersion", "interests", "preferences"],
     },
   }),
 
@@ -62,7 +62,6 @@ export const migration0001IdentityIndexes: MigrationDefinition = {
     await users.updateMany({ schemaVersion: { $exists: false } }, { $set: { schemaVersion: 1 } });
     await users.updateMany({ interests: { $exists: false } }, { $set: { interests: [] } });
     await users.updateMany({ preferences: { $exists: false } }, { $set: { preferences: {} } });
-    await users.updateMany({ eligibility: { $exists: false } }, { $set: { eligibility: {} } });
   },
 
   async verify(db: MongoDb): Promise<void> {

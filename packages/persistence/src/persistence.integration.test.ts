@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ConflictError } from "@lector/application";
-import { ALPHA_POLICY_VERSION, type UserRecord } from "@lector/domain";
+import type { UserRecord } from "@lector/domain";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectDatabase, disconnectDatabase } from "./connection.js";
@@ -34,7 +34,6 @@ describe.skipIf(!mongoUri)("persistence integration (real MongoDB)", () => {
       email: "user@example.com",
       interests: ["fiction"],
       preferences: { theme: "light" },
-      eligibility: { adultAttestedAt: now, alphaPolicyVersion: ALPHA_POLICY_VERSION },
       schemaVersion: 1,
       createdAt: now,
       updatedAt: now,
@@ -249,7 +248,6 @@ describe.skipIf(!mongoUri)("persistence integration (real MongoDB)", () => {
     expect(upgraded?.schemaVersion).toBe(1);
     expect(upgraded?.interests).toEqual([]);
     expect(upgraded?.preferences).toEqual({});
-    expect(upgraded?.eligibility).toEqual({});
     expect(upgraded?.displayName).toBe("Legacy Reader");
 
     const second = await runMigrations({

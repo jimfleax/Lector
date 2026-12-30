@@ -19,15 +19,14 @@ import type {
   UserProfile,
 } from "@lector/contracts";
 import { ReaderAnchorSchema } from "@lector/contracts";
-import {
-  type BookPreferencesRecord,
-  type BookRecord,
-  type CollectionMembershipRecord,
-  type CollectionRecord,
-  type ReadingProgressRecord,
-  type SessionRecord,
-  type UserRecord,
-  isAdultAttested,
+import type {
+  BookPreferencesRecord,
+  BookRecord,
+  CollectionMembershipRecord,
+  CollectionRecord,
+  ReadingProgressRecord,
+  SessionRecord,
+  UserRecord,
 } from "@lector/domain";
 import { GoogleDriveClientError } from "./drive/google-drive-client.js";
 import { CsrfError, DriveTokenCryptoError, InvalidIdTokenError } from "./security/index.js";
@@ -65,21 +64,11 @@ export function toUserProfile(user: UserRecord): UserProfile {
     preferences.driveAutoUpload = driveAutoUpload;
   }
 
-  const eligibility: UserProfile["eligibility"] = {};
-  if (user.eligibility.adultAttestedAt !== undefined) {
-    eligibility.adultAttestedAt = user.eligibility.adultAttestedAt.toISOString();
-  }
-  if (user.eligibility.alphaPolicyVersion !== undefined) {
-    eligibility.alphaPolicyVersion = user.eligibility.alphaPolicyVersion;
-  }
-
   const profile: UserProfile = {
     id: user.publicId,
     status: user.status,
     interests: [...user.interests],
     preferences,
-    eligibility,
-    onboardingComplete: isAdultAttested(user),
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   };
