@@ -76,7 +76,9 @@ export function RecentSittingsCard({
               initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-              transition={reducedMotion ? { duration: 0 } : { duration: 0.22, ease: NEO_SWISS_EASE }}
+              transition={
+                reducedMotion ? { duration: 0 } : { duration: 0.22, ease: NEO_SWISS_EASE }
+              }
               className="flex flex-col gap-2"
             >
               <h4 className="m-0 px-2 font-sans text-[0.75rem] font-medium text-[var(--muted-foreground)]">
@@ -120,16 +122,20 @@ export function RecentSittingsCard({
                             {hasMultipleSources && (
                               <span
                                 title={sitting.source === "desktop" ? "Desktop app" : "Web reader"}
-                                aria-label={
-                                  sitting.source === "desktop" ? "Desktop app" : "Web reader"
-                                }
                                 className="inline-flex items-center"
                               >
                                 {sitting.source === "desktop" ? (
-                                  <Monitor className="size-3" strokeWidth={1.75} />
+                                  <Monitor
+                                    className="size-3"
+                                    strokeWidth={1.75}
+                                    aria-hidden="true"
+                                  />
                                 ) : (
-                                  <Globe className="size-3" strokeWidth={1.75} />
+                                  <Globe className="size-3" strokeWidth={1.75} aria-hidden="true" />
                                 )}
+                                <span className="sr-only">
+                                  {sitting.source === "desktop" ? "Desktop app" : "Web reader"}
+                                </span>
                               </span>
                             )}
                           </div>
@@ -149,9 +155,7 @@ export function RecentSittingsCard({
                                   transformOrigin: "left",
                                 }}
                                 initial={
-                                  reducedMotion
-                                    ? { scaleX: sitting.durationRatio }
-                                    : { scaleX: 0 }
+                                  reducedMotion ? { scaleX: sitting.durationRatio } : { scaleX: 0 }
                                 }
                                 animate={{ scaleX: sitting.durationRatio }}
                                 transition={

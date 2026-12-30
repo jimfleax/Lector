@@ -108,7 +108,9 @@ export function FormatBreakdownCard({ items, totalDurationMs }: FormatBreakdownC
               style={{ backgroundColor: "var(--chart-1)", transformOrigin: "left" }}
               initial={reducedMotion ? { scaleX: 1 } : { scaleX: 0 }}
               animate={{ scaleX: 1 }}
-              transition={reducedMotion ? { duration: 0 } : { duration: 0.45, ease: NEO_SWISS_EASE }}
+              transition={
+                reducedMotion ? { duration: 0 } : { duration: 0.45, ease: NEO_SWISS_EASE }
+              }
             />
           </div>
           <p className="m-0 font-sans text-[0.8125rem] text-[var(--muted-foreground)] tabular-nums">
@@ -145,9 +147,7 @@ export function FormatBreakdownCard({ items, totalDurationMs }: FormatBreakdownC
                       <Cell
                         key={item.format}
                         fill={item.color}
-                        opacity={
-                          activeFormat === null || activeFormat === item.format ? 1 : 0.35
-                        }
+                        opacity={activeFormat === null || activeFormat === item.format ? 1 : 0.35}
                       />
                     ))}
                   </Pie>

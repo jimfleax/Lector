@@ -231,8 +231,8 @@ export function ActivityView(props: ActivityViewProps) {
               Reading Progress
             </h2>
             <p className="m-0 mt-2 max-w-[66ch] font-sans text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
-              Only counts time while you’re actively reading. Breaks, hidden tabs, and idle
-              screens aren’t counted.
+              Only counts time while you’re actively reading. Breaks, hidden tabs, and idle screens
+              aren’t counted.
             </p>
           </div>
 

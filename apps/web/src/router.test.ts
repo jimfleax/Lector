@@ -448,12 +448,20 @@ describe("router", () => {
   });
 
   it("redirects legacy /activity pathname and #/activity hash to /progress", () => {
-    const web = createMockWindow({ protocol: "https:", pathname: "/activity", search: "?from=old" });
+    const web = createMockWindow({
+      protocol: "https:",
+      pathname: "/activity",
+      search: "?from=old",
+    });
     expect(migrateLegacyHashIfNeeded(web.win)).toBe(true);
     expect(web.win.location.pathname).toBe("/progress");
     expect(web.win.location.search).toBe("?from=old");
 
-    const electron = createMockWindow({ protocol: "file:", pathname: "/index.html", hash: "#/activity" });
+    const electron = createMockWindow({
+      protocol: "file:",
+      pathname: "/index.html",
+      hash: "#/activity",
+    });
     expect(migrateLegacyHashIfNeeded(electron.win)).toBe(true);
     expect(electron.win.location.hash).toBe("#/progress");
   });

@@ -68,11 +68,10 @@ export function BookBreakdownCard({
           </p>
         </div>
 
-        <div
-          role="radiogroup"
+        <fieldset
           aria-label="Book ranking metric"
           data-slot="toggle-group"
-          className="inline-flex w-fit items-center gap-0.5 rounded-[12px] bg-[var(--background)] p-1"
+          className="m-0 inline-flex w-fit items-center gap-0.5 rounded-[12px] border-0 bg-[var(--background)] p-1"
         >
           {BOOK_METRIC_OPTIONS.map((option) => {
             const active = metric === option.id;
@@ -80,8 +79,7 @@ export function BookBreakdownCard({
               <button
                 key={option.id}
                 type="button"
-                role="radio"
-                aria-checked={active}
+                aria-pressed={active}
                 data-state={active ? "on" : "off"}
                 onClick={() => setMetric(option.id)}
                 className={cn(
@@ -96,9 +94,7 @@ export function BookBreakdownCard({
                   <motion.span
                     layoutId="book-breakdown-metric-pill"
                     transition={
-                      reducedMotion
-                        ? { duration: 0 }
-                        : { duration: 0.24, ease: NEO_SWISS_EASE }
+                      reducedMotion ? { duration: 0 } : { duration: 0.24, ease: NEO_SWISS_EASE }
                     }
                     className="absolute inset-0 rounded-[8px] bg-[var(--sidebar-active)]"
                   />
@@ -107,7 +103,7 @@ export function BookBreakdownCard({
               </button>
             );
           })}
-        </div>
+        </fieldset>
       </div>
 
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -170,9 +166,7 @@ export function BookBreakdownCard({
                       initial={reducedMotion ? { scaleX: item.barRatio } : { scaleX: 0 }}
                       animate={{ scaleX: item.barRatio }}
                       transition={
-                        reducedMotion
-                          ? { duration: 0 }
-                          : { duration: 0.42, ease: NEO_SWISS_EASE }
+                        reducedMotion ? { duration: 0 } : { duration: 0.42, ease: NEO_SWISS_EASE }
                       }
                     />
                   </div>
@@ -180,9 +174,7 @@ export function BookBreakdownCard({
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 font-sans text-[0.72rem] text-[var(--muted-foreground)] tabular-nums">
                     <div className="flex items-center gap-2">
                       <span className="uppercase tracking-wide">{item.format}</span>
-                      {item.calibratedWpm !== null && (
-                        <span>{item.calibratedWpm} WPM</span>
-                      )}
+                      {item.calibratedWpm !== null && <span>{item.calibratedWpm} WPM</span>}
                     </div>
                     <span>{secondaryParts.join(", ")}</span>
                   </div>
@@ -197,7 +189,9 @@ export function BookBreakdownCard({
                 initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                transition={reducedMotion ? { duration: 0 } : { duration: 0.22, ease: NEO_SWISS_EASE }}
+                transition={
+                  reducedMotion ? { duration: 0 } : { duration: 0.22, ease: NEO_SWISS_EASE }
+                }
                 onContextMenu={(event) => {
                   if (shouldAllowNativeContextMenu(event.target)) {
                     return;

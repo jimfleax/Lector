@@ -196,11 +196,7 @@ export function DailyRhythmCard({
         ? `${targetLineValue}p goal`
         : undefined;
 
-  const maxVal = Math.max(
-    targetLineValue ?? 0,
-    1,
-    ...data.map((datum) => datum[metric]),
-  );
+  const maxVal = Math.max(targetLineValue ?? 0, 1, ...data.map((datum) => datum[metric]));
 
   const subtitle =
     metric === "minutes"
@@ -209,7 +205,12 @@ export function DailyRhythmCard({
         ? "Pages read per day"
         : "Book progress gained per day";
 
-  const fillColor = metric === "minutes" ? "var(--chart-1)" : metric === "pages" ? "var(--chart-2)" : "var(--ns-accent)";
+  const fillColor =
+    metric === "minutes"
+      ? "var(--chart-1)"
+      : metric === "pages"
+        ? "var(--chart-2)"
+        : "var(--ns-accent)";
 
   const activeDaysInWindow = consistencyCells.filter((cell) => cell.durationMs > 0).length;
 
@@ -229,11 +230,10 @@ export function DailyRhythmCard({
           </p>
         </div>
 
-        <div
-          role="radiogroup"
+        <fieldset
           aria-label="Daily rhythm metric"
           data-slot="toggle-group"
-          className="inline-flex w-fit items-center gap-0.5 rounded-[12px] bg-[var(--background)] p-1"
+          className="m-0 inline-flex w-fit items-center gap-0.5 rounded-[12px] border-0 bg-[var(--background)] p-1"
         >
           {METRIC_OPTIONS.map((option) => {
             const active = metric === option.id;
@@ -241,8 +241,7 @@ export function DailyRhythmCard({
               <button
                 key={option.id}
                 type="button"
-                role="radio"
-                aria-checked={active}
+                aria-pressed={active}
                 data-state={active ? "on" : "off"}
                 onClick={() => onMetricChange(option.id)}
                 className={cn(
@@ -257,9 +256,7 @@ export function DailyRhythmCard({
                   <motion.span
                     layoutId="daily-rhythm-metric-pill"
                     transition={
-                      reducedMotion
-                        ? { duration: 0 }
-                        : { duration: 0.24, ease: NEO_SWISS_EASE }
+                      reducedMotion ? { duration: 0 } : { duration: 0.24, ease: NEO_SWISS_EASE }
                     }
                     className="absolute inset-0 rounded-[8px] bg-[var(--sidebar-active)]"
                   />
@@ -268,7 +265,7 @@ export function DailyRhythmCard({
               </button>
             );
           })}
-        </div>
+        </fieldset>
       </div>
 
       {isClient ? (
@@ -363,10 +360,9 @@ export function DailyRhythmCard({
           </span>
         </div>
 
-        <div
-          role="group"
+        <fieldset
           aria-label="28-day reading consistency"
-          className="flex flex-wrap items-center gap-1.5"
+          className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0"
         >
           {consistencyCells.map((cell) => {
             const isSelected = selectedDate === cell.date;
@@ -387,7 +383,8 @@ export function DailyRhythmCard({
                 }
                 className={cn(
                   "flex size-5 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
-                  isSelected && "ring-2 ring-[var(--ns-accent)] ring-offset-1 ring-offset-[var(--surface-soft)]",
+                  isSelected &&
+                    "ring-2 ring-[var(--ns-accent)] ring-offset-1 ring-offset-[var(--surface-soft)]",
                 )}
               >
                 <span
@@ -401,7 +398,7 @@ export function DailyRhythmCard({
               </button>
             );
           })}
-        </div>
+        </fieldset>
       </div>
 
       {/* Selected day detail panel */}

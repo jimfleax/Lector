@@ -197,10 +197,7 @@ export function buildConsistencyStrip(
   const anchorKey =
     latestBucketDate !== null && latestBucketDate > todayKey ? latestBucketDate : todayKey;
 
-  const maxDurationMs = Math.max(
-    1,
-    ...buckets.map((bucket) => bucket.durationMs),
-  );
+  const maxDurationMs = Math.max(1, ...buckets.map((bucket) => bucket.durationMs));
 
   const cells: ConsistencyCell[] = [];
   for (let offset = days - 1; offset >= 0; offset -= 1) {
@@ -273,13 +270,13 @@ export function computeBookShares(
   metric: BookBreakdownMetric,
   calibratedWpmByBookId?: ReadonlyMap<string, number>,
 ): readonly BookShareItem[] {
-  const valueOf = (item: ActivityBookBreakdownItem) =>
+  const metricValue = (item: ActivityBookBreakdownItem) =>
     metric === "time" ? Math.max(0, item.durationMs) : Math.max(0, item.pagesRead);
-  const sorted = [...items].sort((a, b) => valueOf(b) - valueOf(a));
-  const maxValue = Math.max(1, ...sorted.map(valueOf));
+  const sorted = [...items].sort((a, b) => metricValue(b) - metricValue(a));
+  const maxValue = Math.max(1, ...sorted.map(metricValue));
   return sorted.map((item) => ({
     ...item,
-    barRatio: Math.max(0, Math.min(1, valueOf(item) / maxValue)),
+    barRatio: Math.max(0, Math.min(1, metricValue(item) / maxValue)),
     calibratedWpm: calibratedWpmByBookId?.get(item.bookId) ?? null,
   }));
 }
