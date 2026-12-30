@@ -1,5 +1,6 @@
 import type {
   ActivityStatsSummary,
+  AnnotationRecord,
   BookRecord,
   CatalogBookDto,
   DiscoverySuggestion,
@@ -47,6 +48,22 @@ function makeVocab(id: string, createdAt: string): VocabularyEntry {
     revision: 1,
     createdAt,
     updatedAt: createdAt,
+  };
+}
+
+function makeHighlight(id: string, selectedText: string, bookId = BOOK_ID_1): AnnotationRecord {
+  return {
+    publicId: id,
+    bookId,
+    type: "highlight",
+    selectedText,
+    location: { kind: "txt", offset: 0, startOffset: 0, endOffset: selectedText.length },
+    color: "yellow",
+    anchorState: "resolved",
+    createdAt: ISO_NOW,
+    updatedAt: ISO_NOW,
+    revision: 1,
+    schemaVersion: 1,
   };
 }
 
@@ -383,5 +400,79 @@ describe("HomeView", () => {
 
     expect(html).not.toContain('aria-label="Curated suggestions"');
     expect(html).not.toContain("Curated for you");
+  });
+
+  it("keeps single-column layout when combined highlights + vocab < 3", () => {
+    const suggestions: readonly DiscoverySuggestion[] = [
+      {
+        id: "pg-gitanjali",
+        title: "Gitanjali (Public Domain)",
+        authors: ["Rabindranath Tagore"],
+        summary: "Collection of devotional poems.",
+        language: "en",
+        format: "epub",
+        interestIds: ["poetry"],
+        publicDomain: true,
+        sourceUrl: "https://www.gutenberg.org/ebooks/7164",
+      },
+    ];
+    const html = render(
+      createElement(HomeView, {
+        books: [makeBook()],
+        suggestions,
+        highlights: [makeHighlight("11111111-1111-4111-8111-000000000001", "A short line.")],
+        vocabEntries: [makeVocab("22222222-2222-4222-8222-000000000001", ISO_NOW)],
+        now: new Date(2026, 11, 28, 12, 0),
+        onOpenBook: () => {},
+        onNavigate: () => {},
+      }),
+    );
+
+    expect(html).toContain('aria-label="Curated suggestions"');
+    expect(html).not.toContain('aria-label="Daily digest"');
+    expect(html).not.toContain("lg:grid-cols-2 lg:items-start");
+  });
+
+  it("renders split layout with DailyDigestCard on the right when combined highlights + vocab >= 3", () => {
+    const suggestions: readonly DiscoverySuggestion[] = [
+      {
+        id: "pg-gitanjali",
+        title: "Gitanjali (Public Domain)",
+        authors: ["Rabindranath Tagore"],
+        summary: "Collection of devotional poems.",
+        language: "en",
+        format: "epub",
+        interestIds: ["poetry"],
+        publicDomain: true,
+        sourceUrl: "https://www.gutenberg.org/ebooks/7164",
+      },
+    ];
+    const html = render(
+      createElement(HomeView, {
+        books: [makeBook()],
+        suggestions,
+        highlights: [
+          makeHighlight("11111111-1111-4111-8111-000000000001", "Where the mind is without fear."),
+          makeHighlight("11111111-1111-4111-8111-000000000002", "And the head is held high."),
+        ],
+        vocabEntries: [makeVocab("22222222-2222-4222-8222-000000000001", ISO_NOW)],
+        now: new Date(2026, 11, 28, 12, 0),
+        onOpenBook: () => {},
+        onNavigate: () => {},
+        onOpenHighlight: () => {},
+        onShareQuote: () => {},
+      }),
+    );
+
+    expect(html).toContain("lg:grid-cols-2 lg:items-start");
+    expect(html).toContain('aria-label="Curated suggestions"');
+    expect(html).toContain('aria-label="Daily digest"');
+    expect(html).toContain("Daily digest");
+    expect(html).toContain("Shuffle");
+    expect(html).toContain("Share quote");
+    expect(html).toContain("Jump to passage");
+    expect(html.indexOf('aria-label="Curated suggestions"')).toBeLessThan(
+      html.indexOf('aria-label="Daily digest"'),
+    );
   });
 });
