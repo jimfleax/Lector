@@ -163,7 +163,7 @@ const putReadingGoalsRoute = createRoute({
 function unauthResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
   const requestId = resolveRequestId(c);
   return c.json(
-    { error: { code: "UNAUTHENTICATED" as const, message: "Authentication required.", requestId } },
+    { error: { code: "UNAUTHENTICATED" as const, message: "Please sign in to continue.", requestId } },
     401,
   );
 }
@@ -174,7 +174,7 @@ function unconfiguredResponse(c: AppContext, resolveRequestId: (c: AppContext) =
     {
       error: {
         code: "CONFIG_UNAVAILABLE" as const,
-        message: "Activity service is not configured.",
+        message: "Reading activity isn't available right now. Please try again later.",
         requestId,
       },
     },

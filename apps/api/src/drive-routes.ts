@@ -279,7 +279,7 @@ const deleteManagedFileRoute = createRoute({
 function unauthResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
   const requestId = resolveRequestId(c);
   return c.json(
-    { error: { code: "UNAUTHENTICATED" as const, message: "Authentication required.", requestId } },
+    { error: { code: "UNAUTHENTICATED" as const, message: "Please sign in to continue.", requestId } },
     401,
   );
 }
@@ -290,7 +290,7 @@ function unconfiguredResponse(c: AppContext, resolveRequestId: (c: AppContext) =
     {
       error: {
         code: "CONFIG_UNAVAILABLE" as const,
-        message: "Google Drive integration is not configured.",
+        message: "Google Drive isn't available right now. Please try again later.",
         requestId,
       },
     },
@@ -304,7 +304,7 @@ function payloadTooLargeResponse(c: AppContext, resolveRequestId: (c: AppContext
     {
       error: {
         code: "PAYLOAD_TOO_LARGE" as const,
-        message: "Google Drive upload exceeds 50 MiB limit.",
+        message: "This file is too large for Google Drive (maximum 50 MB).",
         requestId,
       },
     },
@@ -422,17 +422,17 @@ async function parseUploadBody(
     try {
       formData = await c.req.formData();
     } catch {
-      return { ok: false, status: 400, message: "Invalid multipart/form-data payload." };
+      return { ok: false, status: 400, message: "We couldn't read that uploaded file. Please try again." };
     }
     const fileField = formData.get("file");
     if (!(fileField instanceof File)) {
-      return { ok: false, status: 400, message: "Multipart field 'file' is required." };
+      return { ok: false, status: 400, message: "Please choose a file to upload." };
     }
     if (fileField.size === 0) {
-      return { ok: false, status: 400, message: "Uploaded file is empty." };
+      return { ok: false, status: 400, message: "That file appears to be empty." };
     }
     if (fileField.size > DRIVE_MAX_BINARY_BYTES) {
-      return { ok: false, status: 413, message: "Google Drive upload exceeds 50 MiB limit." };
+      return { ok: false, status: 413, message: "This file is too large for Google Drive (maximum 50 MB)." };
     }
     const rawName = formData.get("fileName");
     const fileName =
@@ -447,10 +447,10 @@ async function parseUploadBody(
 
   const rawBytes = new Uint8Array(await c.req.arrayBuffer());
   if (rawBytes.byteLength === 0) {
-    return { ok: false, status: 400, message: "Upload body is empty." };
+    return { ok: false, status: 400, message: "That file appears to be empty." };
   }
   if (rawBytes.byteLength > DRIVE_MAX_BINARY_BYTES) {
-    return { ok: false, status: 413, message: "Google Drive upload exceeds 50 MiB limit." };
+    return { ok: false, status: 413, message: "This file is too large for Google Drive (maximum 50 MB)." };
   }
   const mimeType =
     (contentTypeHeader.split(";")[0] ?? "").trim().toLowerCase() || "application/octet-stream";

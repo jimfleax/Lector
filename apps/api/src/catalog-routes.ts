@@ -243,7 +243,7 @@ function parseFormatsCsv(raw: string | undefined): BookFormat[] | undefined {
       throw new CatalogServiceError(
         "CATALOG_FORMAT_UNSUPPORTED",
         415,
-        `Format '${item}' is not supported`,
+        `The '${item}' format isn't supported.`,
       );
     }
     formats.push(lower as BookFormat);
@@ -261,7 +261,7 @@ function parseSourcesCsv(raw: string | undefined): CatalogSource[] | undefined {
       throw new CatalogServiceError(
         "CATALOG_INVALID_FILTER",
         400,
-        `Unknown catalog source '${item}'`,
+        `We don't recognize the book source '${item}'.`,
       );
     }
     sources.push(lower as CatalogSource);
@@ -283,7 +283,7 @@ function sanitizeAsciiFilename(raw: string, format: BookFormat): string {
 function unauthResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
   const requestId = resolveRequestId(c);
   return c.json(
-    { error: { code: "UNAUTHENTICATED" as const, message: "Authentication required.", requestId } },
+    { error: { code: "UNAUTHENTICATED" as const, message: "Please sign in to continue.", requestId } },
     401,
   );
 }
@@ -294,7 +294,7 @@ function unconfiguredResponse(c: AppContext, resolveRequestId: (c: AppContext) =
     {
       error: {
         code: "CONFIG_UNAVAILABLE" as const,
-        message: "Open Catalog service is not configured.",
+        message: "The book catalog isn't available right now. Please try again later.",
         requestId,
       },
     },
@@ -531,14 +531,22 @@ export function registerCatalogRoutes(
     } catch (err) {
       if (err instanceof CatalogOutboundError) {
         if (err.code === "CATALOG_TIMEOUT") {
-          throw new CatalogServiceError("CATALOG_UPSTREAM_TIMEOUT", 504, err.message);
+          throw new CatalogServiceError(
+            "CATALOG_UPSTREAM_TIMEOUT",
+            504,
+            "Downloading this book took too long. Please try again.",
+          );
         }
-        throw new CatalogServiceError("CATALOG_HOST_BLOCKED", err.status, err.message);
+        throw new CatalogServiceError(
+          "CATALOG_HOST_BLOCKED",
+          err.status,
+          "This download link isn't allowed for safety reasons.",
+        );
       }
       throw new CatalogServiceError(
         "CATALOG_UPSTREAM_UNAVAILABLE",
         502,
-        "Upstream catalog host could not be reached",
+        "Couldn't reach the book source right now. Please try again.",
       );
     }
 
@@ -550,19 +558,19 @@ export function registerCatalogRoutes(
         throw new CatalogServiceError(
           "CATALOG_RATE_LIMITED",
           429,
-          "Upstream catalog host rate limited the request",
+          "Too many requests to this book source — please wait a moment and try again.",
           Number.isFinite(parsedRetryAfter) && parsedRetryAfter > 0
             ? { retryAfterSec: parsedRetryAfter }
             : undefined,
         );
       }
       if (upstreamRes.status === 404) {
-        throw new CatalogServiceError("CATALOG_ITEM_NOT_FOUND", 404, "Catalog asset not found");
+        throw new CatalogServiceError("CATALOG_ITEM_NOT_FOUND", 404, "This book file couldn't be found.");
       }
       throw new CatalogServiceError(
         "CATALOG_UPSTREAM_UNAVAILABLE",
         502,
-        `Upstream catalog host responded with status ${upstreamRes.status}`,
+        "Couldn't download this book right now. Please try again.",
       );
     }
 
@@ -580,7 +588,7 @@ export function registerCatalogRoutes(
       throw new CatalogServiceError(
         "CATALOG_FILE_TOO_LARGE",
         413,
-        "Asset exceeds stream proxy limit; retry with mode=manifest",
+        "This book is too large to download directly here. Please try opening it from the source.",
         { hint: "manifest" },
       );
     }
@@ -589,7 +597,7 @@ export function registerCatalogRoutes(
       throw new CatalogServiceError(
         "CATALOG_UPSTREAM_UNAVAILABLE",
         502,
-        "Upstream catalog response contained no body",
+        "The book source sent an empty file. Please try again.",
       );
     }
 
@@ -615,7 +623,7 @@ export function registerCatalogRoutes(
       throw new CatalogServiceError(
         "CATALOG_FORMAT_UNSUPPORTED",
         415,
-        `Upstream payload does not match declared format '${resolution.asset.format}'`,
+        `This download didn't match the expected ${resolution.asset.format.toUpperCase()} book format.`,
       );
     }
 
@@ -624,7 +632,7 @@ export function registerCatalogRoutes(
       throw new CatalogServiceError(
         "CATALOG_FILE_TOO_LARGE",
         413,
-        "Asset exceeds stream proxy limit; retry with mode=manifest",
+        "This book is too large to download directly here. Please try opening it from the source.",
         { hint: "manifest" },
       );
     }
@@ -756,7 +764,7 @@ export function registerCatalogRoutes(
     const entry = await ctx.deps.entryRepo.findByCatalogId(catalogId, runtime.clock.now());
     if (!entry?.coverUrl?.startsWith("https://")) {
       return c.json(
-        { error: { code: "NOT_FOUND" as const, message: "Cover art not found.", requestId } },
+        { error: { code: "NOT_FOUND" as const, message: "No cover image found for this book.", requestId } },
         404,
       );
     }
@@ -765,14 +773,14 @@ export function registerCatalogRoutes(
       const image = await fetchValidatedCoverImage(ctx.deps.outboundFetcher, entry.coverUrl);
       if (!image) {
         return c.json(
-          { error: { code: "NOT_FOUND" as const, message: "Cover art unavailable.", requestId } },
+          { error: { code: "NOT_FOUND" as const, message: "Cover image isn't available right now.", requestId } },
           404,
         );
       }
       return buildCoverResponse(image);
     } catch {
       return c.json(
-        { error: { code: "NOT_FOUND" as const, message: "Cover art unavailable.", requestId } },
+        { error: { code: "NOT_FOUND" as const, message: "Cover image isn't available right now.", requestId } },
         404,
       );
     }

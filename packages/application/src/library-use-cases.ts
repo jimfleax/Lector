@@ -56,18 +56,18 @@ function hasControlChars(value: string): boolean {
 function validatePageLimit(limit: number | undefined): number {
   if (limit === undefined) return DEFAULT_PAGE_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_LIMIT) {
-    throw new ValidationError(`Limit must be an integer between 1 and ${MAX_PAGE_LIMIT}`);
+    throw new ValidationError(`Please choose between 1 and ${MAX_PAGE_LIMIT} items.`);
   }
   return limit;
 }
 
 function validateCollectionName(name: string): string {
   if (hasControlChars(name)) {
-    throw new ValidationError("Collection name must not contain control characters");
+    throw new ValidationError("Collection name contains unsupported characters.");
   }
   const trimmed = name.trim();
   if (trimmed.length === 0) {
-    throw new ValidationError("Collection name must not be empty");
+    throw new ValidationError("Please enter a collection name.");
   }
   if (trimmed.length > MAX_COLLECTION_NAME_LENGTH) {
     throw new ValidationError(
@@ -117,7 +117,7 @@ export async function listBooks(
   const limit = validatePageLimit(input.limit);
 
   if (input.format !== undefined && !isAlphaFormat(input.format)) {
-    throw new ValidationError(`Unsupported book format: ${input.format}`);
+    throw new ValidationError(`The ${String(input.format).toUpperCase()} format isn't supported.`);
   }
 
   return deps.books.listByOwner(input.actor.userId, {
@@ -160,14 +160,14 @@ export async function createBook(
 
   const title = requireValidTitle(input.title);
   if (!isAlphaFormat(input.format)) {
-    throw new ValidationError(`Unsupported book format: ${input.format}`);
+    throw new ValidationError(`The ${String(input.format).toUpperCase()} format isn't supported.`);
   }
 
   let sanitizedFileName: string | undefined;
   if (input.originalFileName !== undefined) {
     const cleaned = sanitizeOriginalFilename(input.originalFileName);
     if (cleaned === null) {
-      throw new ValidationError("Invalid original file name");
+      throw new ValidationError("That file name isn't valid.");
     }
     sanitizedFileName = cleaned;
   }
@@ -176,14 +176,14 @@ export async function createBook(
     input.fileSizeBytes !== undefined &&
     (!Number.isInteger(input.fileSizeBytes) || input.fileSizeBytes < 0)
   ) {
-    throw new ValidationError("fileSizeBytes must be a non-negative integer");
+    throw new ValidationError("That file size looks invalid.");
   }
 
   let contentFingerprint: string | undefined;
   if (input.contentFingerprint !== undefined) {
     const normalized = normalizeContentFingerprint(input.contentFingerprint);
     if (normalized === null) {
-      throw new ValidationError("contentFingerprint must be a 64-character SHA-256 hex digest");
+      throw new ValidationError("We couldn't verify this file's details. Please try again.");
     }
     contentFingerprint = normalized;
 
@@ -383,13 +383,13 @@ function validateReadingSpeed(readingSpeed: BookReadingSpeed | null | undefined)
     return;
   }
   if (readingSpeed.emaWpm !== null && !isValidReadingSpeedWpm(readingSpeed.emaWpm)) {
-    throw new ValidationError("readingSpeed.emaWpm must be between 60 and 900");
+    throw new ValidationError("Reading speed must be between 60 and 900 words per minute.");
   }
   if (
     readingSpeed.globalBaselineWpm !== null &&
     !isValidReadingSpeedWpm(readingSpeed.globalBaselineWpm)
   ) {
-    throw new ValidationError("readingSpeed.globalBaselineWpm must be between 60 and 900");
+    throw new ValidationError("Reading speed must be between 60 and 900 words per minute.");
   }
   if (
     !Array.isArray(readingSpeed.recentWpms) ||
@@ -397,17 +397,17 @@ function validateReadingSpeed(readingSpeed: BookReadingSpeed | null | undefined)
     !readingSpeed.recentWpms.every(isValidReadingSpeedWpm)
   ) {
     throw new ValidationError(
-      `readingSpeed.recentWpms must contain at most ${MAX_READING_SPEED_SAMPLES} values between 60 and 900`,
+      `Reading speed history can hold at most ${MAX_READING_SPEED_SAMPLES} values between 60 and 900 words per minute.`,
     );
   }
   if (!Number.isInteger(readingSpeed.sampleCount) || readingSpeed.sampleCount < 0) {
-    throw new ValidationError("readingSpeed.sampleCount must be a non-negative integer");
+    throw new ValidationError("Reading speed sample count looks invalid.");
   }
   if (
     !(readingSpeed.updatedAt instanceof Date) ||
     !Number.isFinite(readingSpeed.updatedAt.getTime())
   ) {
-    throw new ValidationError("readingSpeed.updatedAt must be a valid date");
+    throw new ValidationError("Reading speed update date isn't valid.");
   }
 }
 
@@ -716,13 +716,13 @@ export async function upsertReadingProgress(
   }
 
   if (!Number.isFinite(input.progress) || input.progress < 0 || input.progress > 1) {
-    throw new ValidationError("progress must be a finite number between 0 and 1");
+    throw new ValidationError("Reading progress must be between 0% and 100%.");
   }
   if (!Number.isInteger(input.revision) || input.revision < 0) {
-    throw new ValidationError("revision must be a non-negative integer");
+    throw new ValidationError("This book's version info looks invalid. Please refresh and try again.");
   }
   if (!Number.isFinite(input.lastReadAt.getTime())) {
-    throw new ValidationError("lastReadAt must be a valid Date");
+    throw new ValidationError("Last read date isn't valid.");
   }
 
   const existing = await deps.progress.findByBook(input.actor.userId, input.bookId);

@@ -189,16 +189,23 @@ async function requireConnectedCredential(
     DRIVE_PROVIDER_GOOGLE,
   );
   if (credential === null) {
-    throw new ForbiddenError("Google Drive is not connected");
+    throw new ForbiddenError("Google Drive isn't connected.");
   }
   if (!isDriveActionAllowed(credential.status)) {
-    throw new ForbiddenError(`Google Drive actions unavailable (status: ${credential.status})`);
+    if (credential.status === "revocation_pending") {
+      throw new ForbiddenError(
+        "Google Drive is being disconnected. Please wait a moment and try again.",
+      );
+    }
+    throw new ForbiddenError(
+      "Google Drive isn't available right now. Please check your connection in Settings.",
+    );
   }
   if (!hasRequiredDriveScope(credential.grantedScopes)) {
-    throw new ForbiddenError("Google Drive connection is missing required drive.file scope");
+    throw new ForbiddenError("Google Drive needs updated permissions to access Lector's files. Please reconnect.");
   }
   if (credential.encryptedRefreshToken === null) {
-    throw new ForbiddenError("Google Drive refresh credential is missing");
+    throw new ForbiddenError("Your Google Drive connection expired. Please reconnect.");
   }
   return credential;
 }
@@ -209,7 +216,7 @@ async function acquireAccessToken(
   credential: DriveCredentialRecord,
 ): Promise<string> {
   if (credential.encryptedRefreshToken === null) {
-    throw new ForbiddenError("Google Drive refresh credential is missing");
+    throw new ForbiddenError("Your Google Drive connection expired. Please reconnect.");
   }
   const aad = buildTokenAad(userId, credential.encryptedRefreshToken.keyVersion);
   const refreshToken = deps.tokenCipher.decrypt(credential.encryptedRefreshToken, aad);
@@ -225,7 +232,7 @@ async function* boundByteStream(
   for await (const chunk of upstream) {
     totalBytes += chunk.byteLength;
     if (totalBytes > maxBytes) {
-      throw new ValidationError(`Drive download exceeds maximum size of ${maxBytes} bytes`);
+      throw new ValidationError("This file is too large to download from Google Drive (maximum 50 MB).");
     }
     yield chunk;
   }
@@ -239,7 +246,7 @@ export async function beginDriveConnect(
   const userId = assertActiveActor(actor);
 
   if (input.returnPath !== undefined && !isSafeReturnPath(input.returnPath)) {
-    throw new ValidationError("returnPath must be a safe relative path starting with /");
+    throw new ValidationError("We couldn't return you to that page. Please try again.");
   }
 
   const nowSeconds = Math.floor(deps.clock.now().getTime() / 1000);
@@ -275,7 +282,7 @@ export async function completeDriveConnect(
   const code = input.code.trim();
   const state = input.state.trim();
   if (code.length === 0 || state.length === 0) {
-    throw new ValidationError("OAuth authorization code and state are required");
+    throw new ValidationError("Google Drive connection was incomplete. Please try connecting again.");
   }
 
   const now = deps.clock.now();
@@ -296,7 +303,7 @@ export async function completeDriveConnect(
   }
 
   if (exchange.refreshToken === null || exchange.refreshToken.trim().length === 0) {
-    throw new ValidationError("Google Drive did not return a refresh token");
+    throw new ValidationError("Google Drive didn't finish granting access. Please try connecting again.");
   }
 
   const aad = buildTokenAad(userId, deps.tokenCipher.activeKeyVersion);
@@ -367,34 +374,34 @@ export async function importDriveFile(
   const driveFileId = input.driveFileId.trim();
   const fileName = input.fileName.trim();
   if (driveFileId.length === 0 || fileName.length === 0) {
-    throw new ValidationError("driveFileId and fileName are required");
+    throw new ValidationError("Please choose a valid Google Drive file.");
   }
 
   if (input.sizeBytes !== undefined) {
     if (!Number.isFinite(input.sizeBytes) || input.sizeBytes < 0) {
-      throw new ValidationError("sizeBytes must be a non-negative number");
+      throw new ValidationError("The file size looks invalid. Please try another file.");
     }
     if (input.sizeBytes > DRIVE_MAX_BINARY_BYTES) {
       throw new ValidationError(
-        `Drive file exceeds maximum size of ${DRIVE_MAX_BINARY_BYTES} bytes`,
+        "This file is too large for Google Drive (maximum 50 MB).",
       );
     }
   }
 
   const initialFormat = mapDriveMimeOrExtToAlphaFormat(input.mimeType, fileName);
   if (initialFormat === null) {
-    throw new ValidationError("Unsupported file format; Alpha supports epub, pdf, txt, and html");
+    throw new ValidationError("Unsupported file format. Please choose an EPUB, PDF, TXT, or HTML file.");
   }
 
   const accessToken = await acquireAccessToken(deps, userId, credential);
   const metadata = await deps.driveProvider.getFileMetadata(accessToken, driveFileId);
   if (metadata === null || metadata.trashed === true) {
-    throw new NotFoundError("Selected Google Drive file is not accessible");
+    throw new NotFoundError("We couldn't access that Google Drive file. It may have been moved or deleted.");
   }
 
   const resolvedSizeBytes = metadata.sizeBytes ?? input.sizeBytes;
   if (resolvedSizeBytes !== undefined && resolvedSizeBytes > DRIVE_MAX_BINARY_BYTES) {
-    throw new ValidationError(`Drive file exceeds maximum size of ${DRIVE_MAX_BINARY_BYTES} bytes`);
+    throw new ValidationError("This file is too large for Google Drive (maximum 50 MB).");
   }
 
   const resolvedFormat =
@@ -412,7 +419,7 @@ export async function importDriveFile(
         format: resolvedFormat,
       });
       throw new DuplicateBookError(
-        "A book with identical file content already exists in your library",
+        "This book is already in your library.",
         existing.publicId,
       );
     }
@@ -478,7 +485,7 @@ export async function createDriveDownloadTicket(
 
   const driveSource = findDriveSource(book);
   if (driveSource === null || !driveSource.driveFileId) {
-    throw new ValidationError("Book is not linked to a Google Drive file");
+    throw new ValidationError("This book isn't saved in Google Drive.");
   }
 
   const now = deps.clock.now();
@@ -524,7 +531,7 @@ export async function streamDriveDownload(
 
   const matchingSource = findDriveSource(book, verified.driveFileId);
   if (matchingSource === null) {
-    throw new ForbiddenError("Download ticket does not match book Drive source");
+    throw new ForbiddenError("This download link doesn't match the selected book. Please try again.");
   }
 
   const credential = await requireConnectedCredential(deps, userId);
@@ -536,7 +543,7 @@ export async function streamDriveDownload(
 
   if (download.contentLength !== undefined && download.contentLength > DRIVE_MAX_BINARY_BYTES) {
     throw new ValidationError(
-      `Drive download exceeds maximum size of ${DRIVE_MAX_BINARY_BYTES} bytes`,
+      "This file is too large to download from Google Drive (maximum 50 MB).",
     );
   }
 
@@ -563,15 +570,15 @@ export async function uploadBookToDrive(
   authorize(actor, "book:update", { ownerId: book.ownerId });
 
   if (input.bytes.byteLength === 0) {
-    throw new ValidationError("Upload file is empty");
+    throw new ValidationError("That file appears to be empty.");
   }
   if (input.bytes.byteLength > DRIVE_MAX_BINARY_BYTES) {
-    throw new ValidationError(`Upload exceeds maximum size of ${DRIVE_MAX_BINARY_BYTES} bytes`);
+    throw new ValidationError("This file is too large for Google Drive (maximum 50 MB).");
   }
 
   const format = mapDriveMimeOrExtToAlphaFormat(input.mimeType, input.fileName);
   if (format === null) {
-    throw new ValidationError("Unsupported file format; Alpha supports epub, pdf, txt, and html");
+    throw new ValidationError("Unsupported file format. Please choose an EPUB, PDF, TXT, or HTML file.");
   }
 
   const credential = await requireConnectedCredential(deps, userId);
@@ -787,23 +794,23 @@ export async function deleteManagedDriveFile(
   const userId = assertActiveActor(actor);
   const normalizedFileId = driveFileId.trim();
   if (normalizedFileId.length === 0) {
-    throw new ValidationError("driveFileId is required");
+    throw new ValidationError("Please choose a Google Drive file.");
   }
   if (!confirmed) {
-    throw new ForbiddenError("Explicit confirmation is required to delete a Google Drive file");
+    throw new ForbiddenError("Please confirm before deleting this Google Drive file.");
   }
 
   const page = await deps.bookRepo.listByOwner(userId, { limit: 1000 });
   const owningBooks = page.items.filter((book) => isLectorManagedDriveFile(book, normalizedFileId));
 
   if (owningBooks.length === 0) {
-    throw new ForbiddenError("Only Lector-managed Google Drive files may be deleted");
+    throw new ForbiddenError("Only files managed by Lector can be deleted from Google Drive.");
   }
 
   for (const book of owningBooks) {
     const source = findDriveSource(book, normalizedFileId);
     if (!canDeleteDriveFile(source, confirmed)) {
-      throw new ForbiddenError("Only Lector-managed Google Drive files may be deleted");
+      throw new ForbiddenError("Only files managed by Lector can be deleted from Google Drive.");
     }
   }
 

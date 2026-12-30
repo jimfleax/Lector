@@ -149,10 +149,10 @@ export interface AiUsageResult extends AiUsageSummary {
 
 function assertActiveActor(actor: Actor | null | undefined): PublicId {
   if (actor === null || actor === undefined) {
-    throw new UnauthorizedError("Authentication required");
+    throw new UnauthorizedError("Please sign in to continue.");
   }
   if (actor.status !== "active") {
-    throw new ForbiddenError("Account is not active");
+    throw new ForbiddenError("This account is currently unavailable.");
   }
   return actor.userId;
 }
@@ -276,7 +276,7 @@ function validateLanguageTag(value: string | undefined, label: string): string |
   const trimmed = value.trim();
   if (trimmed.length === 0) return undefined;
   if (trimmed.length > AI_LIMITS.maxLanguageLength) {
-    throw new ValidationError(`${label} must not exceed ${AI_LIMITS.maxLanguageLength} characters`);
+    throw new ValidationError("Language name is too long.");
   }
   return trimmed;
 }
@@ -291,15 +291,15 @@ function validateAndNormalizeInput(input: ExecuteAiRequestInput): {
   readonly combinedLength: number;
 } {
   if (input.consentVersion !== AI_CONSENT_VERSION) {
-    throw new AiConsentRequiredError(`AI consent version must match ${AI_CONSENT_VERSION}`);
+    throw new AiConsentRequiredError("Please review and accept the updated AI notice to continue.");
   }
   if (!isAiTask(input.task)) {
-    throw new ValidationError("Invalid AI task");
+    throw new ValidationError("That AI action isn't supported.");
   }
 
   const selectedText = input.selectedText.trim();
   if (selectedText.length === 0) {
-    throw new ValidationError("selectedText must not be empty");
+    throw new ValidationError("Please select some text first.");
   }
 
   const maxSelectedChars =
@@ -313,7 +313,7 @@ function validateAndNormalizeInput(input: ExecuteAiRequestInput): {
 
   if (selectedText.length > maxSelectedChars) {
     throw new AiPayloadTooLargeError(
-      `${input.task} selectedText must not exceed ${maxSelectedChars} characters`,
+      `That selection is too long (maximum ${maxSelectedChars} characters). Please select a shorter passage.`,
     );
   }
 
@@ -322,12 +322,12 @@ function validateAndNormalizeInput(input: ExecuteAiRequestInput): {
 
   if (contextBefore !== undefined && contextBefore.length > AI_LIMITS.maxContextBeforeChars) {
     throw new AiPayloadTooLargeError(
-      `contextBefore must not exceed ${AI_LIMITS.maxContextBeforeChars} characters`,
+      "The surrounding text is too long. Please try a shorter selection.",
     );
   }
   if (contextAfter !== undefined && contextAfter.length > AI_LIMITS.maxContextAfterChars) {
     throw new AiPayloadTooLargeError(
-      `contextAfter must not exceed ${AI_LIMITS.maxContextAfterChars} characters`,
+      "The surrounding text is too long. Please try a shorter selection.",
     );
   }
 
@@ -335,7 +335,7 @@ function validateAndNormalizeInput(input: ExecuteAiRequestInput): {
     selectedText.length + (contextBefore?.length ?? 0) + (contextAfter?.length ?? 0);
   if (combinedLength > AI_LIMITS.maxCombinedInputChars) {
     throw new AiPayloadTooLargeError(
-      `Combined AI input must not exceed ${AI_LIMITS.maxCombinedInputChars} characters`,
+      `That selection is too long (maximum ${AI_LIMITS.maxCombinedInputChars} characters total). Please select a shorter passage.`,
     );
   }
 
@@ -343,7 +343,7 @@ function validateAndNormalizeInput(input: ExecuteAiRequestInput): {
   const targetLanguage = validateLanguageTag(input.targetLanguage, "targetLanguage");
 
   if (input.task === "translate" && targetLanguage === undefined) {
-    throw new ValidationError("targetLanguage is required for translate requests");
+    throw new ValidationError("Please choose a language to translate into.");
   }
 
   return {
@@ -394,7 +394,7 @@ export async function executeAiRequest(
       task: validated.task,
       reason: "empty_allowlist",
     });
-    throw new AiUnavailableError("No verified free AI model is currently available for this task");
+    throw new AiUnavailableError("AI isn't available for this right now. Please try again later.");
   }
 
   const sizedEntries = eligibleEntries.filter(
@@ -402,7 +402,7 @@ export async function executeAiRequest(
   );
   if (sizedEntries.length === 0) {
     throw new AiPayloadTooLargeError(
-      "AI request exceeds maxInputChars for all eligible verified models",
+      "That selection is too long for AI right now. Please select a shorter passage.",
     );
   }
 
@@ -494,13 +494,13 @@ export async function executeAiRequest(
       requestId: input.requestId,
       task: validated.task,
     });
-    throw new AiUnavailableError("AI service is temporarily paused after upstream failures");
+    throw new AiUnavailableError("AI is temporarily paused. Please try again in a moment.");
   }
 
   const primaryEntry = sizedEntries[0];
   if (primaryEntry === undefined) {
     throw new AiPayloadTooLargeError(
-      "AI request exceeds maxInputChars for all eligible verified models",
+      "That selection is too long for AI right now. Please select a shorter passage.",
     );
   }
   const maxOutputTokensForPrimary = Math.min(
@@ -522,7 +522,7 @@ export async function executeAiRequest(
       task: validated.task,
       reason: reservation.reason,
     });
-    throw new AiQuotaExceededError("AI quota limit exceeded", reservation.retryAfterSeconds);
+    throw new AiQuotaExceededError("You've reached your AI limit for now. Please try again later.", reservation.retryAfterSeconds);
   }
 
   const systemInstruction = buildSystemInstruction(validated.task, validated.targetLanguage);
@@ -591,7 +591,7 @@ export async function executeAiRequest(
           errorCode: "AI_PROVIDER_REJECTED",
         });
         throw new AiProviderRejectedError(
-          "AI provider response did not match approved verified route",
+          "AI returned an unexpected response. Please try again.",
         );
       }
 

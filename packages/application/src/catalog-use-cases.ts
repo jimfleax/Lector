@@ -158,7 +158,7 @@ function resolveAllowedFormats(requested?: readonly BookFormat[]): readonly Book
     throw new CatalogServiceError(
       "CATALOG_FORMAT_UNSUPPORTED",
       415,
-      "Requested format is not enabled in the current format matrix",
+      "That book format isn't supported right now.",
     );
   }
   return enabled;
@@ -410,7 +410,7 @@ export async function getSuggestedCatalogBooks(
     throw new CatalogServiceError(
       "CATALOG_INVALID_FILTER",
       400,
-      "authorYearStart must be less than or equal to authorYearEnd",
+      "Start year must be before or equal to end year.",
     );
   }
 
@@ -419,7 +419,7 @@ export async function getSuggestedCatalogBooks(
     throw new CatalogServiceError(
       "CATALOG_INVALID_FILTER",
       400,
-      `limit must be an integer between 1 and ${CATALOG_LIMITS.suggestionsMaxLimit}`,
+      `Please choose between 1 and ${CATALOG_LIMITS.suggestionsMaxLimit} results.`,
     );
   }
 
@@ -551,7 +551,7 @@ export async function searchCatalogBooks(
     throw new CatalogServiceError(
       "CATALOG_INVALID_FILTER",
       400,
-      "At least one search criterion (q, title, author, isbn, or topic) is required",
+      "Please enter a search term, title, author, ISBN, or topic.",
     );
   }
 
@@ -560,7 +560,7 @@ export async function searchCatalogBooks(
     throw new CatalogServiceError(
       "CATALOG_INVALID_FILTER",
       400,
-      "Search query q must be between 2 and 200 characters",
+      "Please enter between 2 and 200 characters to search.",
     );
   }
 
@@ -569,7 +569,7 @@ export async function searchCatalogBooks(
     throw new CatalogServiceError(
       "CATALOG_INVALID_FILTER",
       400,
-      `limit must be an integer between 1 and ${CATALOG_LIMITS.searchMaxLimit}`,
+      `Please choose between 1 and ${CATALOG_LIMITS.searchMaxLimit} results.`,
     );
   }
 
@@ -616,7 +616,7 @@ export async function searchCatalogBooks(
     throw new CatalogServiceError(
       "CATALOG_UPSTREAM_UNAVAILABLE",
       503,
-      "No catalog providers are enabled for this query",
+      "No book sources are available for that search right now.",
     );
   }
 
@@ -741,7 +741,7 @@ export async function searchCatalogBooks(
     throw new CatalogServiceError(
       "CATALOG_UPSTREAM_UNAVAILABLE",
       503,
-      "All queried Open Catalog providers are unavailable",
+      "Couldn't reach any book sources right now. Please try again later.",
     );
   }
 
@@ -802,14 +802,14 @@ export async function resolveCatalogDownload(
   const now = deps.clock.now();
   const entry = await deps.entries.findByCatalogId(catalogId, now);
   if (entry === null) {
-    throw new CatalogServiceError("CATALOG_ITEM_NOT_FOUND", 404, "Catalog item not found");
+    throw new CatalogServiceError("CATALOG_ITEM_NOT_FOUND", 404, "We couldn't find that book.");
   }
 
   if (!isPublicCatalogLicense(entry.licenseStatus)) {
     throw new CatalogServiceError(
       "CATALOG_RIGHTS_RESTRICTED",
       403,
-      "Catalog item license does not permit public download",
+      "This book isn't available for download.",
     );
   }
 
@@ -817,7 +817,7 @@ export async function resolveCatalogDownload(
     throw new CatalogServiceError(
       "CATALOG_FORMAT_UNSUPPORTED",
       415,
-      `Format '${opts.format}' is not enabled for Open Catalog`,
+      `The ${String(opts.format).toUpperCase()} format isn't supported right now.`,
     );
   }
 
@@ -825,13 +825,13 @@ export async function resolveCatalogDownload(
   if (opts.assetId !== undefined) {
     asset = entry.assets.find((a) => a.assetId === opts.assetId);
     if (!asset) {
-      throw new CatalogServiceError("CATALOG_ITEM_NOT_FOUND", 404, "Catalog asset not found");
+      throw new CatalogServiceError("CATALOG_ITEM_NOT_FOUND", 404, "This book file couldn't be found.");
     }
     if (asset.format !== opts.format) {
       throw new CatalogServiceError(
         "CATALOG_FORMAT_UNSUPPORTED",
         415,
-        "Requested asset does not match requested format",
+        "This file doesn't match the format you selected.",
       );
     }
   } else {
@@ -840,7 +840,7 @@ export async function resolveCatalogDownload(
       throw new CatalogServiceError(
         "CATALOG_FORMAT_UNSUPPORTED",
         415,
-        `No downloadable asset available in format '${opts.format}'`,
+        `No ${opts.format.toUpperCase()} download is available for this book.`,
       );
     }
   }
@@ -849,7 +849,7 @@ export async function resolveCatalogDownload(
     throw new CatalogServiceError(
       "CATALOG_HOST_BLOCKED",
       403,
-      "Catalog asset has no verified downloadable URL",
+      "This book doesn't have a valid download link.",
     );
   }
 
@@ -857,14 +857,14 @@ export async function resolveCatalogDownload(
   try {
     parsedUrl = new URL(asset.downloadUrl);
   } catch {
-    throw new CatalogServiceError("CATALOG_HOST_BLOCKED", 403, "Catalog asset URL is invalid");
+    throw new CatalogServiceError("CATALOG_HOST_BLOCKED", 403, "This book's download link looks invalid.");
   }
 
   if (parsedUrl.protocol !== "https:") {
     throw new CatalogServiceError(
       "CATALOG_HOST_BLOCKED",
       403,
-      "Only HTTPS catalog download URLs are permitted",
+      "This download link isn't secure and can't be used.",
     );
   }
 
@@ -873,7 +873,7 @@ export async function resolveCatalogDownload(
     throw new CatalogServiceError(
       "CATALOG_HOST_BLOCKED",
       403,
-      `Host '${hostname}' is not in the Open Catalog allowlist`,
+      "This download link isn't from an approved book source.",
     );
   }
 
@@ -885,21 +885,21 @@ export async function resolveCatalogDownload(
         throw new CatalogServiceError(
           "CATALOG_FILE_TOO_LARGE",
           413,
-          "Asset exceeds stream proxy limit; retry with mode=manifest",
+          "This book is too large to download directly here. Please try opening it from the source.",
           { hint: "manifest" },
         );
       }
       throw new CatalogServiceError(
         "CATALOG_FILE_TOO_LARGE",
         413,
-        "Asset exceeds maximum allowed download size",
+        "This book file is too large to download.",
       );
     }
     if (mode === "manifest" && asset.estimatedSizeBytes > CATALOG_LIMITS.manifestMaxBytes) {
       throw new CatalogServiceError(
         "CATALOG_FILE_TOO_LARGE",
         413,
-        "Asset exceeds maximum allowed download size",
+        "This book file is too large to download.",
       );
     }
   }
@@ -945,7 +945,7 @@ export async function importCatalogBook(
       throw new CatalogServiceError(
         "CATALOG_IMPORT_CONFLICT",
         409,
-        "operationId was already used with an incompatible import payload",
+        "This import request conflicted with an earlier one. Please try again.",
       );
     }
 
@@ -984,7 +984,7 @@ export async function importCatalogBook(
     throw new CatalogServiceError(
       "CATALOG_FORMAT_UNSUPPORTED",
       415,
-      `Format '${input.format}' is not enabled for import`,
+      `The ${String(input.format).toUpperCase()} format isn't supported for import.`,
     );
   }
 
@@ -992,20 +992,20 @@ export async function importCatalogBook(
     throw new CatalogServiceError(
       "CATALOG_FILE_TOO_LARGE",
       413,
-      "Imported file exceeds maximum allowed size",
+      "This file is too large to import.",
     );
   }
 
   const entry = await deps.entries.findByCatalogId(input.catalogId, now);
   if (entry === null) {
-    throw new CatalogServiceError("CATALOG_ITEM_NOT_FOUND", 404, "Catalog item not found");
+    throw new CatalogServiceError("CATALOG_ITEM_NOT_FOUND", 404, "We couldn't find that book.");
   }
 
   if (!isPublicCatalogLicense(entry.licenseStatus)) {
     throw new CatalogServiceError(
       "CATALOG_RIGHTS_RESTRICTED",
       403,
-      "Catalog item license does not permit import",
+      "This book can't be imported into your library.",
     );
   }
 
@@ -1014,7 +1014,7 @@ export async function importCatalogBook(
     throw new CatalogServiceError(
       "CATALOG_ITEM_NOT_FOUND",
       404,
-      "Catalog asset not found for requested format",
+      "We couldn't find this book in the format you selected.",
     );
   }
 
