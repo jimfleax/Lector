@@ -17,7 +17,7 @@ function makeMockBridge(overrides: Partial<LectorDesktopBridge> = {}): LectorDes
         arch: "x64" as const,
         electronVersion: "45.8.2",
         isPackaged: false,
-        signingStatus: "unsigned_alpha" as const,
+        signingStatus: "unsigned" as const,
       },
     })),
     listBooks: vi.fn(async () => ({ ok: true as const, data: [] })),

@@ -121,6 +121,10 @@ function isStrictRuntimeOrigin(value: string): boolean {
   return value === url.origin;
 }
 
+export const DesktopSigningStatusSchema = z.enum(["unsigned", "self_signed", "signed"]);
+
+export type DesktopSigningStatus = z.infer<typeof DesktopSigningStatusSchema>;
+
 export const DesktopAppInfoSchema = z
   .object({
     appName: z.string().min(1).max(128),
@@ -129,7 +133,7 @@ export const DesktopAppInfoSchema = z
     arch: z.enum(["x64", "arm64", "ia32"]),
     electronVersion: z.string().min(1).max(64),
     isPackaged: z.boolean(),
-    signingStatus: z.literal("unsigned_alpha"),
+    signingStatus: DesktopSigningStatusSchema,
   })
   .strict();
 

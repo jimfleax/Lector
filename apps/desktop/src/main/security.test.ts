@@ -138,7 +138,7 @@ describe("desktop ipc handlers", () => {
         arch: "x64" as const,
         electronVersion: "45.8.2",
         isPackaged: false,
-        signingStatus: "unsigned_alpha" as const,
+        signingStatus: "unsigned" as const,
       })),
       listBooks: vi.fn(async () => []),
       importBook: vi.fn(async () => null),
@@ -286,7 +286,7 @@ describe("desktop ipc handlers", () => {
     });
     expect(okResult).toMatchObject({
       ok: true,
-      data: { appName: "Lector", signingStatus: "unsigned_alpha" },
+      data: { appName: "Lector", signingStatus: "unsigned" },
     });
 
     vi.mocked(handlers.listBooks).mockRejectedValueOnce(

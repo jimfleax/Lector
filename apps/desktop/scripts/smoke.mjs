@@ -112,10 +112,9 @@ async function runSmoke() {
 
     const appInfoResult = await win.evaluate(() => window.lectorDesktop.getAppInfo());
     assert.equal(appInfoResult?.ok, true, "getAppInfo() must return ok: true");
-    assert.equal(
-      appInfoResult?.data?.signingStatus,
-      "unsigned_alpha",
-      "signingStatus must be unsigned_alpha",
+    assert.ok(
+      ["unsigned", "self_signed", "signed"].includes(appInfoResult?.data?.signingStatus),
+      `signingStatus must be unsigned, self_signed, or signed; got ${appInfoResult?.data?.signingStatus}`,
     );
 
     const storageResult = await win.evaluate(() => window.lectorDesktop.getAuthStorageStatus());

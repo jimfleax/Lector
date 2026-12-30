@@ -1,6 +1,8 @@
 appId: dev.lector.desktop
 productName: Lector
 artifactName: "Lector-${version}-${os}-${arch}.${ext}"
+# Allow unsigned fallback when signing secrets (CSC_LINK / WIN_CSC_LINK) are absent.
+# Signed releases read certificates strictly from environment variables / CI secrets.
 forceCodeSigning: false
 files:
   - "dist/**"
@@ -21,7 +23,8 @@ win:
     - dir
     - zip
 mac:
-  identity: null
+  hardenedRuntime: true
+  gatekeeperAssess: false
   icon: ../../assets/brand/source/lector-master-1024.png
   target:
     - dir

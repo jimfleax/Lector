@@ -13,10 +13,10 @@ on:
         required: false
         default: false
       prerelease:
-        description: "Mark GitHub Release as pre-release (unsigned alpha)"
+        description: "Mark GitHub Release as pre-release"
         type: boolean
         required: false
-        default: true
+        default: false
       draft:
         description: "Create GitHub Release as draft"
         type: boolean
@@ -137,6 +137,9 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          HAS_CSC_LINK: ${{ secrets.CSC_LINK != '' }}
+          HAS_WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK != '' }}
+          HAS_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK != '' }}
         run: |
           node -e '
             const fs = require("node:fs");
@@ -199,8 +202,52 @@ jobs:
           VITE_GOOGLE_PICKER_API_KEY: ${{ vars.VITE_GOOGLE_PICKER_API_KEY }}
         run: pnpm --filter @lector/desktop... build
 
-      - name: Package desktop artifact (unsigned alpha)
-        run: pnpm --filter @lector/desktop exec electron-builder ${{ matrix.builder_args }} --publish never
+      - name: Package desktop artifact
+        shell: bash
+        env:
+          TARGET_PLATFORM: ${{ matrix.platform }}
+          RAW_CSC_LINK: ${{ secrets.CSC_LINK }}
+          RAW_CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          RAW_WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          RAW_WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          RAW_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          RAW_MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+        run: |
+          if [[ "$TARGET_PLATFORM" == "windows" ]]; then
+            if [[ -n "$RAW_WIN_CSC_LINK" ]]; then
+              export WIN_CSC_LINK="$RAW_WIN_CSC_LINK"
+              export WIN_CSC_KEY_PASSWORD="$RAW_WIN_CSC_KEY_PASSWORD"
+              export CSC_IDENTITY_AUTO_DISCOVERY="true"
+              export LECTOR_SIGNING_STATUS="self_signed"
+            elif [[ -n "$RAW_CSC_LINK" ]]; then
+              export CSC_LINK="$RAW_CSC_LINK"
+              export CSC_KEY_PASSWORD="$RAW_CSC_KEY_PASSWORD"
+              export CSC_IDENTITY_AUTO_DISCOVERY="true"
+              export LECTOR_SIGNING_STATUS="self_signed"
+            else
+              export CSC_IDENTITY_AUTO_DISCOVERY="false"
+              export LECTOR_SIGNING_STATUS="unsigned"
+            fi
+          elif [[ "$TARGET_PLATFORM" == "macos" ]]; then
+            if [[ -n "$RAW_MAC_CSC_LINK" ]]; then
+              export CSC_LINK="$RAW_MAC_CSC_LINK"
+              export CSC_KEY_PASSWORD="$RAW_MAC_CSC_KEY_PASSWORD"
+              export CSC_IDENTITY_AUTO_DISCOVERY="true"
+              export LECTOR_SIGNING_STATUS="self_signed"
+            elif [[ -n "$RAW_CSC_LINK" ]]; then
+              export CSC_LINK="$RAW_CSC_LINK"
+              export CSC_KEY_PASSWORD="$RAW_CSC_KEY_PASSWORD"
+              export CSC_IDENTITY_AUTO_DISCOVERY="true"
+              export LECTOR_SIGNING_STATUS="self_signed"
+            else
+              export CSC_IDENTITY_AUTO_DISCOVERY="false"
+              export LECTOR_SIGNING_STATUS="unsigned"
+            fi
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY="false"
+            export LECTOR_SIGNING_STATUS="unsigned"
+          fi
+          pnpm --filter @lector/desktop exec electron-builder ${{ matrix.builder_args }} --publish never
 
       - name: Upload packaged artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -251,6 +298,9 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          HAS_CSC_LINK: ${{ secrets.CSC_LINK != '' }}
+          HAS_WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK != '' }}
+          HAS_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK != '' }}
         run: |
           node - <<'EOF'
           const crypto = require("node:crypto");
@@ -345,11 +395,23 @@ jobs:
             if (logOut) changelog = logOut;
           }
 
+          const hasSharedSigning = process.env.HAS_CSC_LINK === "true";
+          const hasWinSigning = hasSharedSigning || process.env.HAS_WIN_CSC_LINK === "true";
+          const hasMacSigning = hasSharedSigning || process.env.HAS_MAC_CSC_LINK === "true";
+          const signingNotice =
+            hasWinSigning || hasMacSigning
+              ? [
+                  `> **Code Signing Notice:** Platform signing certificates were configured for: ${[hasWinSigning ? "Windows" : null, hasMacSigning ? "macOS" : null].filter(Boolean).join(", ")} (\`self_signed\` when using a self-signed certificate). Note that self-signed builds still trigger OS unknown-publisher prompts unless signed by a trusted CA / Apple Developer ID and notarized:`,
+                ]
+              : [
+                  "> **Code Signing Notice:** These binaries were built without code-signing secrets (`signingStatus: \"unsigned\"`). Expect OS warnings on first launch:",
+                ];
+
           const notes = [
-            `# Lector Desktop ${tag} (Unsigned Alpha)`,
+            `# Lector Desktop ${tag}`,
             "",
-            "> **Unsigned Alpha Notice (ADR 0017):** These binaries are built without paid code signing, Apple notarization, or auto-update infrastructure (`signingStatus: \"unsigned_alpha\"`). Expect OS warnings on first launch:",
-            "> - **macOS (Gatekeeper):** Unzip `Lector.app`, move to `/Applications`, then run `xattr -cr /Applications/Lector.app` if macOS reports the app is damaged or cannot be verified.",
+            ...signingNotice,
+            "> - **macOS (Gatekeeper):** Unzip `Lector.app`, move to `/Applications`, then run `xattr -cr /Applications/Lector.app` if macOS reports the app cannot be verified.",
             "> - **Windows (SmartScreen):** Extract the archive, run `Lector.exe`, and choose **More info → Run anyway**.",
             "> - **Linux (`safeStorage`):** Uses the OS keyring when available. Environments reporting `basic_text` fall back safely to in-memory `session_only` auth (no plaintext tokens written to disk).",
             "",
@@ -403,7 +465,7 @@ jobs:
             create_args=(
               release create "$tag"
               --repo "$REPO"
-              --title "Lector Desktop ${tag} (Unsigned Alpha)"
+              --title "Lector Desktop ${tag}"
               --notes-file "release-notes.md"
               --draft
             )
