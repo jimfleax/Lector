@@ -143,7 +143,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
     <div
       role="toolbar"
       aria-label="Selection actions"
-      className="lector-popover-surface inline-flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--popover)] px-2 py-1 font-sans text-[var(--popover-foreground)] shadow-lg backdrop-blur-md"
+      className="lector-popover-surface inline-flex max-w-[calc(100vw-1rem)] flex-wrap items-center gap-0.5 rounded-[18px] border border-[var(--border)] bg-[var(--popover)] px-1.5 py-1 font-sans text-[var(--popover-foreground)] shadow-lg backdrop-blur-md sm:rounded-full sm:px-2"
     >
       {showAnnotations && (
         <>

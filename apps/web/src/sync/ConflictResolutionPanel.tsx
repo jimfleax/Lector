@@ -117,7 +117,7 @@ function ConflictItem({
         }
         openContextMenu(event, { items: menuItems, label: `${entityLabel} conflict` });
       }}
-      className="rounded-[20px] bg-[var(--surface-soft)] p-5 font-sans text-[var(--foreground)] sm:p-6"
+      className="rounded-[16px] bg-[var(--surface-soft)] p-4 font-sans text-[var(--foreground)] sm:rounded-[20px] sm:p-6"
     >
       <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <strong
@@ -132,7 +132,7 @@ function ConflictItem({
       </header>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <section aria-label="Server version" className="rounded-[14px] bg-[var(--background)] p-4">
+        <section aria-label="Server version" className="rounded-[12px] bg-[var(--background)] p-3 sm:rounded-[14px] sm:p-4">
           <h3 className="m-0 mb-2 text-[0.75rem] font-medium tracking-[0.04em] text-[var(--muted-foreground)] uppercase">
             Server version
           </h3>
@@ -144,7 +144,7 @@ function ConflictItem({
           </pre>
         </section>
 
-        <section aria-label="This device" className="rounded-[14px] bg-[var(--background)] p-4">
+        <section aria-label="This device" className="rounded-[12px] bg-[var(--background)] p-3 sm:rounded-[14px] sm:p-4">
           <h3 className="m-0 mb-2 text-[0.75rem] font-medium tracking-[0.04em] text-[var(--muted-foreground)] uppercase">
             This device
           </h3>
@@ -219,7 +219,7 @@ export function ConflictResolutionPanel(props: ConflictResolutionPanelProps) {
 
   return (
     <section aria-label="Sync conflicts" className="my-6 flex flex-col gap-4">
-      <h2 className="m-0 font-display text-[1.5rem] leading-tight font-medium text-[var(--foreground)]">
+      <h2 className="m-0 font-display text-[1.25rem] leading-tight font-medium text-[var(--foreground)] sm:text-[1.5rem]">
         Sync conflicts
       </h2>
       <div className="flex flex-col gap-3">

@@ -205,7 +205,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
           {[0, 1, 2].map((index) => (
             <div
               key={index}
-              className="flex flex-col gap-2.5 rounded-[16px] bg-[var(--surface-soft)] p-4"
+              className="flex flex-col gap-2 rounded-[14px] bg-[var(--surface-soft)] p-3 sm:gap-2.5 sm:rounded-[16px] sm:p-4"
             >
               <div className="flex items-center gap-2">
                 <Skeleton className="h-5 w-20 rounded-full" />
@@ -217,7 +217,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
           ))}
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-[16px] bg-[var(--surface-soft)] px-4 py-6 text-center">
+        <div className="rounded-[14px] bg-[var(--surface-soft)] px-3.5 py-5 text-center sm:rounded-[16px] sm:px-4 sm:py-6">
           <p className="m-0 text-[0.875rem] text-[var(--muted-foreground)]">No annotations yet.</p>
         </div>
       ) : (
@@ -237,7 +237,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
                 onContextMenu={(event) =>
                   handleAnnotationContextMenu(event, annotation, isUnresolved, isDeleted)
                 }
-                className="flex flex-col gap-2.5 rounded-[16px] bg-[var(--surface-soft)] p-4 transition-colors duration-150 hover:bg-[var(--surface-hover)]"
+                className="flex flex-col gap-2 rounded-[14px] bg-[var(--surface-soft)] p-3 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-2.5 sm:rounded-[16px] sm:p-4"
               >
                 <div className="flex flex-wrap items-center gap-2 font-sans text-[0.75rem] tabular-nums">
                   <Badge variant="neutral" className="bg-[var(--background)]/70 capitalize">

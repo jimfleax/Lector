@@ -127,7 +127,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
           ],
         });
       }}
-      className="flex flex-col gap-6 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+      className="flex flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-6 sm:rounded-[20px] sm:p-8"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
@@ -152,7 +152,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
         <div className="flex items-baseline gap-2">
           <span
             data-selectable="true"
-            className="select-text text-[2.25rem] font-normal leading-none tracking-[-0.02em] text-[var(--foreground)] tabular-nums sm:text-[2.75rem]"
+            className="select-text text-[2rem] font-normal leading-none tracking-[-0.02em] text-[var(--foreground)] tabular-nums sm:text-[2.75rem]"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {overallStatus.label === "Baseline" ? (
@@ -198,7 +198,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
           />
         </div>
 
-        <div className="grid grid-cols-4 gap-2 pt-0.5 font-sans text-[0.7rem] text-[var(--muted-foreground)]">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-0.5 font-sans text-[0.7rem] text-[var(--muted-foreground)] sm:grid-cols-4 sm:gap-2">
           {PACE_BANDS.map((band) => {
             const isActive = paceBand.id === band.id;
             return (
@@ -221,7 +221,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
       </div>
 
       {/* Supporting pace stats */}
-      <dl className="m-0 grid grid-cols-3 gap-4 rounded-[14px] bg-[var(--background)]/60 px-4 py-3.5 sm:px-5">
+      <dl className="m-0 grid grid-cols-1 gap-3 rounded-[14px] bg-[var(--background)]/60 px-3.5 py-3 sm:grid-cols-3 sm:gap-4 sm:px-5 sm:py-3.5">
         <div className="flex flex-col gap-0.5">
           <dt className="font-sans text-[0.7rem] font-medium text-[var(--muted-foreground)]">
             Pace tier

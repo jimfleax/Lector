@@ -172,14 +172,14 @@ export function GoalsEditor(props: GoalsEditorProps) {
             ],
           });
         }}
-        className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+        className="mx-auto flex w-full max-w-[1200px] flex-col gap-5 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-6 sm:rounded-[20px] sm:p-8"
       >
         <div>
           <h3
             className="m-0 font-normal leading-[1.15] tracking-[-0.015em] text-[var(--foreground)]"
             style={{
               fontFamily: "var(--font-display)",
-              fontSize: "clamp(1.35rem, 2vw, 1.65rem)",
+              fontSize: "clamp(1.2rem, 2vw, 1.65rem)",
             }}
           >
             Reading Goals
@@ -199,8 +199,8 @@ export function GoalsEditor(props: GoalsEditorProps) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-          <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4 sm:gap-6">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 sm:gap-y-5 lg:grid-cols-3 xl:grid-cols-5">
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="goal-dailyTargetMinutes"

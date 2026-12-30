@@ -272,14 +272,14 @@ export function DesktopAuthHandoffPage({
 
   return (
     <div className="lector-split-shell grid min-h-[var(--app-viewport-h,100dvh)] w-full grid-cols-1 lg:grid-cols-2">
-      <main className="relative box-border flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col px-6 py-6 sm:px-10 sm:py-8">
+      <main className="relative box-border flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col px-4 py-5 sm:px-10 sm:py-8">
         <header className="lector-split-wordmark">
           <a href="/" className="no-underline">
             <h1>Lector</h1>
           </a>
         </header>
 
-        <div className="flex flex-1 flex-col items-center justify-center py-10 lg:py-8">
+        <div className="flex flex-1 flex-col items-center justify-center py-6 sm:py-10 lg:py-8">
           {!parsed.ok ? (
             <section
               aria-label="Invalid desktop sign-in link"
@@ -291,7 +291,7 @@ export function DesktopAuthHandoffPage({
               <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--destructive-soft)] px-3 py-1 font-sans text-[0.75rem] font-medium text-[var(--destructive)]">
                 Invalid link
               </span>
-              <h2 className="m-0 font-display text-[2rem] font-normal leading-[1.15] tracking-[-0.02em] text-[var(--foreground)]">
+              <h2 className="m-0 font-display text-[1.625rem] font-normal leading-[1.15] tracking-[-0.02em] text-[var(--foreground)] sm:text-[2rem]">
                 Invalid desktop sign-in link
               </h2>
               <p className="mt-3 mb-7 max-w-[34ch] font-sans text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">
@@ -315,7 +315,7 @@ export function DesktopAuthHandoffPage({
               <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--sidebar-active)] px-3 py-1 font-sans text-[0.75rem] font-medium text-[var(--sidebar-active-fg)]">
                 Lector Desktop
               </span>
-              <h2 className="m-0 font-display text-[2rem] font-normal leading-[1.15] tracking-[-0.02em] text-[var(--foreground)]">
+              <h2 className="m-0 font-display text-[1.625rem] font-normal leading-[1.15] tracking-[-0.02em] text-[var(--foreground)] sm:text-[2rem]">
                 Connect Lector Desktop?
               </h2>
               <p className="mt-3 mb-6 max-w-[34ch] font-sans text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">
@@ -380,7 +380,7 @@ export function DesktopAuthHandoffPage({
                 <MonitorSmartphone className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                 Lector Desktop sign-in
               </span>
-              <h2 className="m-0 font-display text-[2rem] font-normal leading-[1.15] tracking-[-0.02em] text-[var(--foreground)]">
+              <h2 className="m-0 font-display text-[1.625rem] font-normal leading-[1.15] tracking-[-0.02em] text-[var(--foreground)] sm:text-[2rem]">
                 Sign in to connect Lector Desktop
               </h2>
               <p className="mt-3 mb-7 max-w-[34ch] font-sans text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">

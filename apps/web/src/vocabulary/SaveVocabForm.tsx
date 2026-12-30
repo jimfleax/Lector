@@ -111,9 +111,9 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
     <form aria-label="Save vocabulary entry" onSubmit={handleSubmit} className="w-full font-sans">
       <fieldset
         disabled={busy}
-        className="m-0 flex flex-col gap-5 rounded-[20px] border-0 bg-[var(--surface-soft)] p-5 sm:p-6"
+        className="m-0 flex flex-col gap-4 rounded-[16px] border-0 bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-6"
       >
-        <legend className="m-0 mb-1 font-serif text-[1.5rem] font-medium leading-[1.2] tracking-[-0.01em] text-[var(--foreground)]">
+        <legend className="m-0 mb-1 font-serif text-[1.25rem] font-medium leading-[1.2] tracking-[-0.01em] text-[var(--foreground)] sm:text-[1.5rem]">
           Save vocabulary
         </legend>
 

@@ -179,11 +179,11 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
     <Reveal className="w-full">
       <section
         aria-label="Annotations review"
-        className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 font-sans sm:gap-8"
+        className="mx-auto flex w-full max-w-[1200px] flex-col gap-5 font-sans sm:gap-8"
       >
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <h2 className="m-0 font-[family-name:var(--font-display)] text-[clamp(1.85rem,2.8vw,2.35rem)] font-medium leading-[1.12] tracking-[-0.015em] text-[var(--foreground)]">
+            <h2 className="m-0 font-[family-name:var(--font-display)] text-[clamp(1.5rem,2.8vw,2.35rem)] font-medium leading-[1.12] tracking-[-0.015em] text-[var(--foreground)]">
               Annotations review
             </h2>
             {!annotations.loading && annotations.items.length > 0 && (
@@ -210,7 +210,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
 
         <form
           onSubmit={handleSearchSubmit}
-          className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-5 sm:p-6"
+          className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-4 sm:rounded-[20px] sm:p-6"
         >
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1.5fr]">
             <div className="flex flex-col gap-1.5">
@@ -350,7 +350,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
             {[0, 1, 2, 3].map((index) => (
               <div
                 key={index}
-                className="flex flex-col gap-3 rounded-[20px] bg-[var(--surface-soft)] p-5 sm:p-6"
+                className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:rounded-[20px] sm:p-6"
               >
                 <div className="flex items-center gap-2.5">
                   <Skeleton className="h-6 w-40 max-w-[60%]" />
@@ -363,7 +363,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
             ))}
           </div>
         ) : annotations.items.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2.5 rounded-[20px] bg-[var(--surface-soft)] px-6 py-14 text-center">
+          <div className="flex flex-col items-center justify-center gap-2.5 rounded-[16px] bg-[var(--surface-soft)] px-4 py-10 text-center sm:rounded-[20px] sm:px-6 sm:py-14">
             <Highlighter aria-hidden="true" className="size-6 text-[var(--muted-foreground)]" />
             <p className="m-0 font-[family-name:var(--font-serif)] text-[1.25rem] text-[var(--foreground)]">
               No matching annotations.
@@ -391,7 +391,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                       handleAnnotationContextMenu(event, annotation, isUnresolved, isDeleted)
                     }
                   >
-                    <StaggerItem className="flex h-full flex-col gap-3 rounded-[20px] bg-[var(--surface-soft)] p-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:p-6">
+                    <StaggerItem className="flex h-full flex-col gap-2.5 rounded-[16px] bg-[var(--surface-soft)] p-4 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-3 sm:rounded-[20px] sm:p-6">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         <strong className="font-[family-name:var(--font-serif)] text-[1.1875rem] font-medium leading-snug text-[var(--foreground)]">
                           {bookLabel}

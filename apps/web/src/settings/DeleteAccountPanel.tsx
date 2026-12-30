@@ -100,12 +100,12 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
         }
         openContextMenu(event, { items: menuItems, label: "Delete account" });
       }}
-      className="flex h-full flex-col gap-6 rounded-[20px] bg-[var(--destructive-soft)] p-6 sm:p-8"
+      className="flex h-full flex-col gap-4 rounded-[16px] bg-[var(--destructive-soft)] p-4 sm:gap-6 sm:rounded-[20px] sm:p-8"
     >
       <div className="flex flex-col gap-1">
         <h3
           id="delete-account-heading"
-          className="m-0 font-display text-[1.5rem] font-normal leading-snug text-[var(--destructive)]"
+          className="m-0 font-display text-[1.25rem] font-normal leading-snug text-[var(--destructive)] sm:text-[1.5rem]"
         >
           Delete account
         </h3>

@@ -16,10 +16,10 @@ export function DriveConnectStep(props: DriveConnectStepProps) {
     <Reveal className="mx-auto w-full max-w-[1200px] font-sans text-[var(--foreground)]">
       <section
         aria-label="Connect Google Drive"
-        className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+        className="flex flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
       >
         <div className="flex flex-col gap-2">
-          <h2 className="m-0 font-serif text-[1.5rem] leading-tight font-normal tracking-[-0.015em] text-[var(--foreground)] sm:text-[1.75rem]">
+          <h2 className="m-0 font-serif text-[1.25rem] leading-tight font-normal tracking-[-0.015em] text-[var(--foreground)] sm:text-[1.75rem]">
             Connect Google Drive (optional)
           </h2>
           <p className="m-0 max-w-[62ch] text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]">

@@ -172,12 +172,12 @@ export function VocabularyView(props: VocabularyViewProps) {
   return (
     <section
       aria-label="Vocabulary"
-      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-1 sm:gap-10 sm:py-4"
     >
       <Reveal duration={0.32} yOffset={6}>
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1.5">
-            <h2 className="m-0 font-serif text-[clamp(2rem,3.3vw,2.75rem)] font-normal leading-[1.08] tracking-[-0.015em] text-[var(--foreground)]">
+            <h2 className="m-0 font-serif text-[clamp(1.5rem,3.3vw,2.75rem)] font-normal leading-[1.08] tracking-[-0.015em] text-[var(--foreground)]">
               Vocabulary
             </h2>
             {entryCount > 0 && (
@@ -238,7 +238,7 @@ export function VocabularyView(props: VocabularyViewProps) {
                 <SelectTrigger
                   id="vocab-filter-status"
                   aria-label="Status"
-                  className="w-[8.5rem] font-medium capitalize"
+                  className="min-w-0 flex-1 font-medium capitalize sm:w-[8.5rem] sm:flex-none"
                 >
                   <SelectValue placeholder="All" />
                 </SelectTrigger>
@@ -279,7 +279,7 @@ export function VocabularyView(props: VocabularyViewProps) {
           {[0, 1, 2, 3].map((index) => (
             <div
               key={index}
-              className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] px-5 py-5 sm:px-6 sm:py-6"
+              className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] px-4 py-4 sm:gap-4 sm:rounded-[20px] sm:px-6 sm:py-6"
             >
               <div className="flex items-center gap-2.5">
                 <Skeleton className="h-7 w-32" />
@@ -296,7 +296,7 @@ export function VocabularyView(props: VocabularyViewProps) {
         </div>
       ) : vocabulary.entries.length === 0 ? (
         <Reveal delay={0.06} duration={0.34} yOffset={6}>
-          <div className="flex flex-col items-center gap-3 rounded-[20px] bg-[var(--surface-soft)] px-6 py-14 text-center">
+          <div className="flex flex-col items-center gap-3 rounded-[16px] bg-[var(--surface-soft)] px-4 py-10 text-center sm:rounded-[20px] sm:px-6 sm:py-14">
             <BookMarked
               aria-hidden="true"
               className="size-6 text-[var(--muted-foreground)] opacity-70"
@@ -326,7 +326,7 @@ export function VocabularyView(props: VocabularyViewProps) {
                 >
                   <article
                     onContextMenu={(event) => handleVocabContextMenu(event, entry)}
-                    className="flex h-full flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] px-5 py-5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:px-6 sm:py-6"
+                    className="flex h-full flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] px-4 py-4 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-4 sm:rounded-[20px] sm:px-6 sm:py-6"
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div className="flex flex-wrap items-baseline gap-2.5">
@@ -448,7 +448,7 @@ export function VocabularyView(props: VocabularyViewProps) {
                             handleToggleStatus(entry, value as VocabReviewStatus);
                           }
                         }}
-                        className="bg-[var(--background)]/70 dark:bg-[var(--background)]/40"
+                        className="max-w-full flex-wrap bg-[var(--background)]/70 dark:bg-[var(--background)]/40"
                       >
                         {VOCAB_REVIEW_STATUSES.map((status) => (
                           <ToggleGroupItem key={status} value={status} className="capitalize">

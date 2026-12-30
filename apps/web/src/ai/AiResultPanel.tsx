@@ -90,7 +90,7 @@ export function AiResultPanel(props: AiResultPanelProps) {
     <section
       aria-label="AI result"
       onContextMenu={handleContextMenu}
-      className="flex flex-col gap-3 rounded-[18px] bg-[var(--surface-soft)] p-4 sm:p-5"
+      className="flex flex-col gap-2.5 rounded-[16px] bg-[var(--surface-soft)] p-3.5 sm:gap-3 sm:rounded-[18px] sm:p-5"
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="m-0 font-[var(--font-display)] text-[1.2rem] font-medium capitalize text-[var(--foreground)]">
@@ -101,7 +101,7 @@ export function AiResultPanel(props: AiResultPanelProps) {
 
       <pre
         data-selectable="true"
-        className="m-0 select-text whitespace-pre-wrap break-words rounded-[12px] bg-[var(--background)]/80 p-3.5 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]"
+        className="m-0 select-text whitespace-pre-wrap break-words rounded-[12px] bg-[var(--background)]/80 p-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)] sm:p-3.5"
       >
         {result.outputText}
       </pre>

@@ -31,7 +31,7 @@ export function AiConsentDialogBody({
       <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
         Only this selected snippet is sent, never the full book.
       </p>
-      <div className="flex flex-col gap-2 rounded-[14px] bg-[var(--surface-soft)] p-3.5">
+      <div className="flex flex-col gap-2 rounded-[12px] bg-[var(--surface-soft)] p-3 sm:rounded-[14px] sm:p-3.5">
         <h3 className="m-0 font-sans text-[0.75rem] font-medium uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
           Text to send
         </h3>
@@ -45,7 +45,7 @@ export function AiConsentDialogBody({
         )}
       </div>
 
-      <div className="flex flex-col gap-2 rounded-[14px] bg-[var(--warning-soft)] p-3.5">
+      <div className="flex flex-col gap-2 rounded-[12px] bg-[var(--warning-soft)] p-3 sm:rounded-[14px] sm:p-3.5">
         <h3 className="m-0 font-sans text-[0.75rem] font-medium uppercase tracking-[0.06em] text-[var(--warning)]">
           Data retention disclosure
         </h3>

@@ -160,7 +160,7 @@ function DailyBucketsChart({ buckets, metric, onMetricChange }: DailyBucketsChar
   return (
     <div
       data-testid="daily-activity-chart"
-      className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+      className="flex flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -437,7 +437,7 @@ export function ActivityView(props: ActivityViewProps) {
         }
         openContextMenu(event, { items: viewMenuItems, label: "Reading Activity" });
       }}
-      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-1 sm:gap-10 sm:py-4"
     >
       <Reveal duration={0.32} yOffset={6}>
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -446,7 +446,7 @@ export function ActivityView(props: ActivityViewProps) {
               className="m-0 font-normal leading-[1.1] tracking-[-0.02em] text-[var(--foreground)]"
               style={{
                 fontFamily: "var(--font-display)",
-                fontSize: "clamp(1.85rem, 2.8vw, 2.4rem)",
+                fontSize: "clamp(1.5rem, 2.8vw, 2.4rem)",
               }}
             >
               Reading Activity
@@ -495,7 +495,7 @@ export function ActivityView(props: ActivityViewProps) {
           <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
             Loading activity…
           </p>
-          <div className="grid grid-cols-2 gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:grid-cols-4 sm:p-8">
+          <div className="grid grid-cols-1 gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:grid-cols-4 sm:gap-4 sm:rounded-[20px] sm:p-8">
             <Skeleton className="h-14 rounded-[12px]" />
             <Skeleton className="h-14 rounded-[12px]" />
             <Skeleton className="h-14 rounded-[12px]" />
@@ -506,7 +506,7 @@ export function ActivityView(props: ActivityViewProps) {
       ) : !hasSessions ? (
         <div className="flex flex-col gap-6 sm:gap-8">
           <Reveal duration={0.34} yOffset={6}>
-            <div className="flex flex-col items-start gap-2 rounded-[20px] bg-[var(--surface-soft)] p-8 sm:p-10">
+            <div className="flex flex-col items-start gap-2 rounded-[16px] bg-[var(--surface-soft)] p-5 sm:rounded-[20px] sm:p-10">
               <Clock className="size-5 text-[var(--muted-foreground)]" aria-hidden="true" />
               <p className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
                 No active reading sessions recorded yet.
@@ -520,15 +520,15 @@ export function ActivityView(props: ActivityViewProps) {
           <ReadingSpeedCard globalWpm={resolvedGlobalWpm} books={bookSpeedEntries} />
         </div>
       ) : (
-        <StaggerList className="flex flex-col gap-8 sm:gap-10" staggerDelay={0.04}>
+        <StaggerList className="flex flex-col gap-6 sm:gap-10" staggerDelay={0.04}>
           <StaggerItem>
-            <dl className="m-0 grid grid-cols-2 gap-x-8 gap-y-7 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:grid-cols-3 sm:p-8 lg:grid-cols-4 xl:grid-cols-6">
+            <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:grid-cols-3 sm:gap-x-8 sm:gap-y-7 sm:rounded-[20px] sm:p-8 lg:grid-cols-4 xl:grid-cols-6">
               <div className="flex flex-col gap-1">
                 <dt className="font-sans text-[0.75rem] font-medium text-[var(--muted-foreground)]">
                   Total active reading time
                 </dt>
                 <dd
-                  className="m-0 text-[1.75rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
+                  className="m-0 text-[1.5rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   {formatDurationMs(summary.totalDurationMs)}
@@ -540,7 +540,7 @@ export function ActivityView(props: ActivityViewProps) {
                   Active days
                 </dt>
                 <dd
-                  className="m-0 text-[1.75rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
+                  className="m-0 text-[1.5rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   <CountUp value={summary.activeDays} />
@@ -552,7 +552,7 @@ export function ActivityView(props: ActivityViewProps) {
                   Current streak
                 </dt>
                 <dd
-                  className="m-0 text-[1.75rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
+                  className="m-0 text-[1.5rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   <CountUp value={summary.currentStreakDays} suffix=" days" />
@@ -565,7 +565,7 @@ export function ActivityView(props: ActivityViewProps) {
                     Longest streak
                   </dt>
                   <dd
-                    className="m-0 text-[1.75rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
+                    className="m-0 text-[1.5rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
                     style={{ fontFamily: "var(--font-display)" }}
                   >
                     <CountUp value={summary.longestStreakDays} suffix=" days" />
@@ -579,7 +579,7 @@ export function ActivityView(props: ActivityViewProps) {
                     Average daily reading
                   </dt>
                   <dd
-                    className="m-0 text-[1.75rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
+                    className="m-0 text-[1.5rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
                     style={{ fontFamily: "var(--font-display)" }}
                   >
                     <CountUp
@@ -596,7 +596,7 @@ export function ActivityView(props: ActivityViewProps) {
                   Sessions
                 </dt>
                 <dd
-                  className="m-0 text-[1.75rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
+                  className="m-0 text-[1.5rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   <CountUp value={summary.totalSessions} />
@@ -608,7 +608,7 @@ export function ActivityView(props: ActivityViewProps) {
                   Pages read
                 </dt>
                 <dd
-                  className="m-0 text-[1.75rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
+                  className="m-0 text-[1.5rem] font-normal leading-tight text-[var(--foreground)] tabular-nums sm:text-[2rem]"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   <CountUp value={summary.totalPagesRead} />
@@ -623,7 +623,7 @@ export function ActivityView(props: ActivityViewProps) {
 
           {goalEntries.length > 0 && (
             <StaggerItem>
-              <div className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8">
+              <div className="flex flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8">
                 <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
                   Goal progress
                 </h3>
@@ -663,7 +663,7 @@ export function ActivityView(props: ActivityViewProps) {
                 <StaggerItem className="h-full">
                   <section
                     aria-label="Reading by format"
-                    className="flex h-full flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+                    className="flex h-full flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-4 sm:rounded-[20px] sm:p-8"
                   >
                     <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
                       By Format
@@ -714,7 +714,7 @@ export function ActivityView(props: ActivityViewProps) {
                 <StaggerItem className="h-full">
                   <section
                     aria-label="Reading by book"
-                    className="flex h-full flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+                    className="flex h-full flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-4 sm:rounded-[20px] sm:p-8"
                   >
                     <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
                       By Book
@@ -798,7 +798,7 @@ export function ActivityView(props: ActivityViewProps) {
             <StaggerItem>
               <section
                 aria-label="Daily activity"
-                className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+                className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-4 sm:rounded-[20px] sm:p-8"
               >
                 <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
                   Daily Activity
@@ -877,7 +877,7 @@ export function ActivityView(props: ActivityViewProps) {
             <StaggerItem>
               <section
                 aria-label="Recent sessions"
-                className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+                className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-4 sm:rounded-[20px] sm:p-8"
               >
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
@@ -929,7 +929,7 @@ export function ActivityView(props: ActivityViewProps) {
                           ],
                         });
                       }}
-                      className="flex flex-col gap-2 rounded-[14px] px-3.5 py-3 transition-colors hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between"
+                      className="flex flex-col gap-2 rounded-[14px] px-2.5 py-2.5 transition-colors hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between sm:px-3.5 sm:py-3"
                     >
                       <div className="min-w-0 flex flex-col gap-0.5">
                         <strong

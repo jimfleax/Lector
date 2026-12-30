@@ -80,12 +80,12 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
           ],
         });
       }}
-      className="flex h-full flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+      className="flex h-full flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
     >
       <div className="flex flex-col gap-1">
         <h3
           id="privacy-panel-heading"
-          className="m-0 font-display text-[1.5rem] font-normal leading-snug text-[var(--foreground)]"
+          className="m-0 font-display text-[1.25rem] font-normal leading-snug text-[var(--foreground)] sm:text-[1.5rem]"
         >
           Privacy
         </h3>
@@ -102,7 +102,7 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
               const id = `privacy-${field.key}`;
               return (
                 <li key={field.key} className="py-4 first:pt-1 last:pb-1">
-                  <div className="flex items-start justify-between gap-6">
+                  <div className="flex items-start justify-between gap-4 sm:gap-6">
                     <label htmlFor={id} className="flex flex-1 cursor-pointer flex-col gap-1">
                       <strong className="font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
                         {field.label}

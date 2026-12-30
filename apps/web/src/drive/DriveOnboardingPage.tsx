@@ -62,7 +62,7 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
   const initials = getUserInitials(user);
 
   return (
-    <div className="flex min-h-svh w-full flex-col bg-[var(--background)] px-5 py-6 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]">
+    <div className="flex min-h-svh w-full flex-col bg-[var(--background)] px-4 py-4 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]">
       <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
         <span className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[var(--ns-accent)]">
           Lector
@@ -111,10 +111,10 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center py-10 sm:py-14">
-        <Reveal className="flex flex-col gap-8">
-          <div className="flex flex-col gap-3">
-            <h1 className="m-0 font-serif text-[clamp(2rem,3.6vw,2.6rem)] leading-[1.12] font-normal tracking-[-0.02em] text-[var(--foreground)]">
+      <main className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center py-6 sm:py-14">
+        <Reveal className="flex flex-col gap-5 sm:gap-8">
+          <div className="flex flex-col gap-2.5 sm:gap-3">
+            <h1 className="m-0 font-serif text-[clamp(1.6rem,3.6vw,2.6rem)] leading-[1.12] font-normal tracking-[-0.02em] text-[var(--foreground)]">
               Connect your Google Drive
             </h1>
             <p className="m-0 max-w-[56ch] text-[0.95rem] leading-relaxed text-[var(--muted-foreground)]">
@@ -125,7 +125,7 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
 
           <section
             aria-label="Why Google Drive is needed"
-            className="rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+            className="rounded-[16px] bg-[var(--surface-soft)] p-4 sm:rounded-[20px] sm:p-8"
           >
             <StaggerList className="m-0 flex list-none flex-col gap-5 p-0">
               {REASONS.map((reason) => {
