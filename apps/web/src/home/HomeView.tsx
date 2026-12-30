@@ -112,20 +112,19 @@ export function HomeView(props: HomeViewProps) {
   return (
     <section
       aria-label="Home"
-      className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-10 py-2 sm:gap-12 sm:py-4"
+      className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-6 py-1 sm:gap-12 sm:py-4"
     >
       <motion.header
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-        className="flex flex-col gap-8 md:flex-row md:items-start md:justify-between md:gap-12"
+        className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between md:gap-12"
       >
         <div className="min-w-0 flex-1">
           <p
-            className="m-0 font-normal leading-snug tracking-[-0.01em] text-[var(--muted-foreground)]"
+            className="m-0 text-[clamp(1.0625rem,3.2vw,1.25rem)] font-normal leading-snug tracking-[-0.01em] text-[var(--muted-foreground)] sm:text-[clamp(1.25rem,1.8vw,1.5rem)]"
             style={{
               fontFamily: "var(--font-display)",
-              fontSize: "clamp(1.25rem, 1.8vw, 1.5rem)",
             }}
           >
             {firstName ? (
@@ -143,22 +142,21 @@ export function HomeView(props: HomeViewProps) {
 
           {lastReadBook ? (
             <h2
-              className="m-0 mt-5 font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)] sm:mt-6"
+              className="m-0 mt-2.5 max-w-full text-[clamp(1.375rem,5.2vw,2rem)] font-normal leading-[1.18] tracking-[-0.02em] text-[var(--foreground)] sm:mt-6 sm:text-[clamp(2rem,3.3vw,2.75rem)] sm:leading-[1.08]"
               style={{
                 fontFamily: "var(--font-display)",
-                fontSize: "clamp(2rem, 3.3vw, 2.75rem)",
               }}
             >
               <button
                 type="button"
                 onClick={() => onOpenBook(lastReadBook)}
-                className="group inline-flex max-w-full cursor-pointer appearance-none items-baseline gap-2.5 border-0 bg-transparent p-0 text-left font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ring)]"
+                className="group inline-flex max-w-full cursor-pointer appearance-none items-baseline gap-2 border-0 bg-transparent p-0 text-left font-normal leading-[1.18] tracking-[-0.02em] text-[var(--foreground)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ring)] sm:gap-2.5 sm:leading-[1.08]"
                 style={{
                   fontFamily: "inherit",
                   fontSize: "inherit",
                 }}
               >
-                <span className="min-w-0">
+                <span className="min-w-0 break-words">
                   Continue reading{" "}
                   <em
                     className="lector-squiggle-title select-text font-normal italic"
@@ -169,7 +167,7 @@ export function HomeView(props: HomeViewProps) {
                   ?
                 </span>
                 <ArrowRight
-                  className="size-5 shrink-0 self-center text-[var(--ns-accent)] transition-transform duration-150 group-hover:translate-x-0.5"
+                  className="size-4 shrink-0 self-center text-[var(--ns-accent)] transition-transform duration-150 group-hover:translate-x-0.5 sm:size-5"
                   strokeWidth={1.75}
                   aria-hidden="true"
                 />
@@ -177,10 +175,9 @@ export function HomeView(props: HomeViewProps) {
             </h2>
           ) : (
             <h2
-              className="m-0 mt-5 font-normal leading-[1.08] tracking-[-0.02em] text-[var(--foreground)] sm:mt-6"
+              className="m-0 mt-2.5 max-w-full break-words text-[clamp(1.375rem,5.2vw,2rem)] font-normal leading-[1.18] tracking-[-0.02em] text-[var(--foreground)] sm:mt-6 sm:text-[clamp(2rem,3.3vw,2.75rem)] sm:leading-[1.08]"
               style={{
                 fontFamily: "var(--font-display)",
-                fontSize: "clamp(2rem, 3.3vw, 2.75rem)",
               }}
             >
               {emptyPrompt}
@@ -191,7 +188,7 @@ export function HomeView(props: HomeViewProps) {
         {metrics.length > 0 && (
           <aside
             aria-label="Reading metrics"
-            className="flex shrink-0 flex-row flex-wrap gap-x-6 gap-y-2 font-sans text-[0.84rem] md:flex-col md:items-end md:gap-2 md:pt-2 md:text-right"
+            className="flex shrink-0 flex-row flex-wrap gap-x-4 gap-y-1.5 font-sans text-[0.78rem] sm:gap-x-6 sm:gap-y-2 sm:text-[0.84rem] md:flex-col md:items-end md:gap-2 md:pt-2 md:text-right"
           >
             {metrics.map((metric) => (
               <div key={metric.id} className="whitespace-nowrap">
@@ -210,7 +207,7 @@ export function HomeView(props: HomeViewProps) {
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.36, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-        className="lector-library-card flex flex-col gap-5 rounded-[20px] p-6 sm:p-8"
+        className="lector-library-card flex flex-col gap-3.5 rounded-[16px] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
       >
         <div className="flex items-center justify-between gap-3">
           <button
@@ -233,9 +230,9 @@ export function HomeView(props: HomeViewProps) {
             {[0, 1, 2].map((index) => (
               <div
                 key={index}
-                className="flex items-center justify-between gap-4 rounded-[14px] px-3.5 py-3.5"
+                className="flex flex-col gap-2.5 rounded-[12px] px-2.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:rounded-[14px] sm:px-3.5 sm:py-3.5"
               >
-                <div className="flex min-w-0 flex-1 items-center gap-4">
+                <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
                   <Skeleton className="h-[56px] w-[40px] shrink-0 rounded-[6px]" />
                   <div className="flex flex-1 flex-col gap-2">
                     <Skeleton className="h-4 w-44 max-w-[70%]" />
@@ -293,9 +290,9 @@ export function HomeView(props: HomeViewProps) {
                   <button
                     type="button"
                     onClick={() => onOpenBook(book)}
-                    className="flex w-full cursor-pointer appearance-none flex-col gap-4 rounded-[14px] border-0 bg-transparent px-3.5 py-3.5 text-left transition-colors duration-150 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+                    className="flex w-full cursor-pointer appearance-none flex-col gap-2.5 rounded-[12px] border-0 bg-transparent px-2.5 py-2.5 text-left transition-colors duration-150 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:rounded-[14px] sm:px-3.5 sm:py-3.5"
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-4">
+                    <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
                       <BookPoster
                         title={book.title}
                         coverUrl={coversById?.[book.publicId] ?? null}
@@ -303,7 +300,7 @@ export function HomeView(props: HomeViewProps) {
                       <div className="min-w-0 flex-1">
                         <span
                           data-selectable="true"
-                          className="block select-text truncate text-[1.1rem] leading-snug text-[var(--foreground)]"
+                          className="block select-text truncate text-[1rem] leading-snug text-[var(--foreground)] sm:text-[1.1rem]"
                           style={{ fontFamily: "var(--font-serif)" }}
                         >
                           {book.title}
@@ -319,7 +316,7 @@ export function HomeView(props: HomeViewProps) {
                       </div>
                     </div>
 
-                    <div className="pl-[54px] sm:pl-0">
+                    <div className="min-w-0 self-end sm:self-auto">
                       <DottedProgressBar
                         title={book.title}
                         progress={progress}
@@ -350,8 +347,8 @@ export function HomeView(props: HomeViewProps) {
       </motion.section>
 
       {personalizedHome !== false && catalogSuggestions.length > 0 ? (
-        <section aria-label="Curated suggestions" className="flex flex-col gap-4 px-2">
-          <div className="flex items-center justify-between gap-3 px-1">
+        <section aria-label="Curated suggestions" className="flex flex-col gap-3 px-0 sm:gap-4 sm:px-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 sm:gap-3">
             <h3 className="m-0 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
               Curated for you
             </h3>
@@ -365,7 +362,7 @@ export function HomeView(props: HomeViewProps) {
               </button>
             )}
           </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2">
             {catalogSuggestions.slice(0, MAX_HOME_SUGGESTIONS).map((book) => (
               <CatalogBookCard
                 key={book.catalogId}
@@ -377,8 +374,8 @@ export function HomeView(props: HomeViewProps) {
           </div>
         </section>
       ) : personalizedHome !== false && suggestions.length > 0 ? (
-        <section aria-label="Curated suggestions" className="flex flex-col gap-4 px-2">
-          <div className="flex items-center justify-between gap-3 px-1">
+        <section aria-label="Curated suggestions" className="flex flex-col gap-3 px-0 sm:gap-4 sm:px-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 sm:gap-3">
             <h3 className="m-0 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
               Curated for you
             </h3>
@@ -398,9 +395,9 @@ export function HomeView(props: HomeViewProps) {
               return (
                 <li
                   key={item.id}
-                  className="flex items-center justify-between gap-4 rounded-[12px] px-2.5 py-2 font-sans text-[0.86rem] transition-colors duration-150 hover:bg-[var(--surface-hover)]"
+                  className="flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] px-2 py-2 font-sans text-[0.86rem] transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:flex-nowrap sm:gap-4 sm:px-2.5"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
                     <BookPoster
                       title={item.title}
                       coverUrl={resolveSuggestionCoverUrl(item)}
@@ -444,18 +441,18 @@ export function HomeView(props: HomeViewProps) {
         <section
           aria-label="Curated suggestions"
           aria-busy="true"
-          className="flex flex-col gap-4 px-2"
+          className="flex flex-col gap-3 px-0 sm:gap-4 sm:px-2"
         >
-          <div className="flex items-center justify-between gap-3 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 sm:gap-3">
             <h3 className="m-0 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
               Curated for you
             </h3>
           </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2">
             {Array.from({ length: MAX_HOME_SUGGESTIONS }, (_, index) => (
               <div
                 key={index}
-                className="flex h-full flex-col gap-4 rounded-[14px] bg-[var(--surface-soft)] px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-5"
+                className="flex h-full flex-col gap-3 rounded-[14px] bg-[var(--surface-soft)] px-3 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5 sm:px-4 sm:py-4"
               >
                 <div className="flex min-w-0 flex-1 items-start gap-4">
                   <Skeleton className="h-[72px] w-[50px] shrink-0 rounded-[8px]" />

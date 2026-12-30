@@ -180,9 +180,9 @@ export function ReadingQuote({
     <aside
       aria-label="Daily reading quote"
       onContextMenu={handleContextMenu}
-      className="group mx-auto mt-auto flex w-full max-w-[60ch] flex-col items-center px-2 pt-8 pb-2 text-center"
+      className="group mx-auto mt-auto flex w-full max-w-[60ch] flex-col items-center px-1 pt-5 pb-2 text-center sm:px-2 sm:pt-8"
     >
-      <span aria-hidden="true" className="mb-6 block h-px w-10 bg-[var(--border)]" />
+      <span aria-hidden="true" className="mb-4 block h-px w-10 bg-[var(--border)] sm:mb-6" />
 
       <AnimatePresence mode="wait" initial={false}>
         <motion.figure
@@ -195,10 +195,9 @@ export function ReadingQuote({
         >
           <blockquote
             data-selectable="true"
-            className="m-0 select-text font-normal italic leading-[1.65] tracking-[-0.005em] text-[var(--foreground)]/85"
+            className="m-0 select-text text-[clamp(0.9375rem,4vw,1.0625rem)] font-normal italic leading-[1.65] tracking-[-0.005em] text-[var(--foreground)]/85 sm:text-[clamp(1.0625rem,1.5vw,1.1875rem)]"
             style={{
               fontFamily: "var(--font-serif)",
-              fontSize: "clamp(1.0625rem, 1.5vw, 1.1875rem)",
             }}
           >
             “{quote.quote}”
