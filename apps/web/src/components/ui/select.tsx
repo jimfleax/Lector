@@ -24,8 +24,8 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       className={cn(
-        "flex h-9.5 w-full items-center justify-between gap-2 whitespace-nowrap rounded-[12px]",
-        "bg-[var(--surface-soft)] px-3.5 py-2 font-sans text-[0.875rem] text-[var(--foreground)]",
+        "flex h-9 sm:h-9.5 w-full items-center justify-between gap-1.5 sm:gap-2 whitespace-nowrap rounded-[12px]",
+        "bg-[var(--surface-soft)] px-3 sm:px-3.5 py-1.5 sm:py-2 font-sans text-[0.8125rem] sm:text-[0.875rem] text-[var(--foreground)]",
         "border border-transparent outline-none transition-[background-color,border-color,box-shadow] duration-150",
         "hover:bg-[var(--surface-hover)]",
         "focus-visible:border-[var(--ns-accent)]/40 focus-visible:ring-2 focus-visible:ring-[var(--ns-accent)]/25",
@@ -60,7 +60,7 @@ function SelectContent({
         position={position}
         sideOffset={sideOffset}
         className={cn(
-          "lector-popover-surface z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-[14px] p-1.5 font-sans text-[var(--popover-foreground)]",
+          "lector-popover-surface z-50 max-h-72 min-w-[8rem] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-[14px] p-1 sm:p-1.5 font-sans text-[var(--popover-foreground)]",
           "data-[state=open]:animate-in data-[state=closed]:animate-out",
           "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
           "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
@@ -94,8 +94,8 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2.5 py-1.5",
-        "text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
+        "relative flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2 sm:px-2.5 py-1.5 pointer-coarse:py-2",
+        "text-[0.8125rem] sm:text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
         "data-[highlighted]:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
