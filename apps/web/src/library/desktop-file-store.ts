@@ -45,7 +45,7 @@ export async function persistBookToDesktop(
   meta?: PersistBookMeta,
 ): Promise<DesktopLibraryBook> {
   if (typeof bridge.importBookBytes !== "function") {
-    throw new Error("Desktop bridge does not support importBookBytes");
+    throw new Error("Saving books isn’t supported in this version of the desktop app.");
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const contentBase64 = bytesToBase64(bytes);

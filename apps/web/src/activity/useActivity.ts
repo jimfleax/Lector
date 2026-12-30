@@ -18,18 +18,18 @@ export function toSafeActivityErrorMessage(error: unknown): string {
   if (error instanceof ActivityApiError) {
     switch (error.code) {
       case "CSRF_REJECTED":
-        return "Security check failed. Please refresh the page and try again.";
+        return "Your session couldn’t be verified. Please refresh the page and try again.";
       case "UNAUTHENTICATED":
         return "Your session expired. Please sign in again.";
       case "NOT_FOUND":
-        return "Reading activity data was not found.";
+        return "We couldn’t find your reading activity. Try refreshing the page.";
       case "VALIDATION_ERROR":
-        return "Invalid reading activity or goal values. Please check your input.";
+        return "Some goal values aren’t valid. Check your numbers and try again.";
       default:
-        return "Unable to load or save reading activity. Please try again.";
+        return "Couldn’t load or save your reading activity. Please try again.";
     }
   }
-  return "Something went wrong while accessing reading activity. Please try again.";
+  return "Couldn’t load your reading activity. Check your connection and try again.";
 }
 
 export async function saveGoalsWithActivityRefresh(

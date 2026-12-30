@@ -190,7 +190,11 @@ function toCatalogApiError(response: Response, body: unknown): CatalogApiError {
   return new CatalogApiError(
     response.status,
     "REQUEST_FAILED",
-    `Catalog request failed with status ${response.status}.`,
+    response.status === 429
+      ? "Too many requests. Please wait a moment and try again."
+      : response.status === 404
+        ? "That book couldn’t be found in the catalog."
+        : "Couldn’t load books from the catalog. Please try again.",
     retryAfterSec !== undefined ? { retryAfterSec } : {},
   );
 }
@@ -203,7 +207,7 @@ async function readBytesWithLimit(response: Response, maxBytes: number): Promise
       throw new CatalogApiError(
         413,
         "CATALOG_FILE_TOO_LARGE",
-        `Catalog file exceeds maximum allowed size of ${maxBytes} bytes.`,
+        `This book file is too large to download (max ${Math.round(maxBytes / (1024 * 1024))} MB).`,
       );
     }
   }

@@ -56,7 +56,6 @@ export function DiscoverView(props: DiscoverViewProps) {
     taxonomy,
     selectedInterestIds,
     suggestions = [],
-    catalogVersion,
     loading = false,
     saving = false,
     error = null,
@@ -103,14 +102,9 @@ export function DiscoverView(props: DiscoverViewProps) {
           >
             Discover
           </h2>
-          {catalogVersion && (
-            <Badge variant="neutral" className="tabular-nums">
-              Catalog version: {catalogVersion}
-            </Badge>
-          )}
         </div>
         <p className="m-0 max-w-[60ch] font-sans text-[0.9375rem] leading-[1.55] text-[var(--muted-foreground)]">
-          Curated public-domain and open-access reading matched to your interests.
+          Free public-domain and open-access books matched to your interests.
         </p>
       </Reveal>
 
@@ -200,7 +194,7 @@ export function DiscoverView(props: DiscoverViewProps) {
             </div>
           ) : suggestions.length === 0 ? (
             <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-              No suggestions found for the selected interests.
+              No suggestions match your selected interests yet. Try picking a few more topics.
             </p>
           ) : (
             <StaggerList className="m-0 grid list-none grid-cols-1 gap-2 p-0 2xl:grid-cols-2">
@@ -301,7 +295,7 @@ export function DiscoverView(props: DiscoverViewProps) {
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[var(--ns-accent)] underline-offset-4 hover:underline pointer-coarse:py-2"
                             >
-                              View public-domain source
+                              View original source
                               <ArrowUpRight className="size-3.5" aria-hidden="true" />
                             </a>
                           </p>

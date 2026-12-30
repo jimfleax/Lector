@@ -95,7 +95,7 @@ export function CatalogSearchPanel({
               type="text"
               value={languages}
               onChange={(event) => setLanguages(event.target.value)}
-              placeholder="en"
+              placeholder="e.g. en, fr"
             />
           </label>
 
@@ -155,7 +155,7 @@ export function CatalogSearchPanel({
 
       {loading ? (
         <div className="flex flex-col gap-3">
-          <p className="sr-only">Searching catalog...</p>
+          <p className="sr-only">Searching books…</p>
           <Skeleton className="h-[104px] w-full rounded-[14px]" />
           <Skeleton className="h-[104px] w-full rounded-[14px]" />
         </div>
@@ -163,7 +163,7 @@ export function CatalogSearchPanel({
 
       {!loading && !error && items.length === 0 ? (
         <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-          No search results.
+          No books matched your search. Try a different title, author, or filter.
         </p>
       ) : null}
 

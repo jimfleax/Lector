@@ -117,20 +117,36 @@ export function selectBestCatalogAsset(
 export function toSafeCatalogErrorMessage(error: unknown): string {
   if (error instanceof CatalogApiError) {
     if (error.status === 429 && error.retryAfterSec !== undefined) {
-      return `Too many requests. Please retry in ${error.retryAfterSec}s.`;
+      return `Too many requests. Please try again in ${error.retryAfterSec} seconds.`;
     }
     return error.message;
   }
   if (error instanceof ImportValidationError) {
-    return `Downloaded file rejected: ${error.message}`;
+    return `This book file couldn’t be added: ${error.message}`;
   }
   if (error instanceof TypeError) {
-    return "Offline or network unavailable. Check your connection and try again.";
+    return "Offline — check your internet connection and try again.";
   }
   if (error instanceof Error && error.message.trim() !== "") {
     return error.message;
   }
-  return "An unexpected catalog error occurred.";
+  return "Couldn’t load the catalog right now. Please try again.";
+}
+
+const CATALOG_SOURCE_LABELS: Readonly<Record<string, string>> = {
+  gutenberg: "Project Gutenberg",
+  openlibrary_ia: "Open Library",
+  openlibrary: "Open Library",
+  standard_ebooks: "Standard Ebooks",
+};
+
+function formatCatalogSourceLabel(source: string): string {
+  return (
+    CATALOG_SOURCE_LABELS[source] ??
+    source
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (ch) => ch.toUpperCase())
+  );
 }
 
 export function formatCatalogSourcesStatus(
@@ -143,17 +159,18 @@ export function formatCatalogSourcesStatus(
     return null;
   }
   const labels = degraded.map((item) => {
+    const sourceLabel = formatCatalogSourceLabel(item.source);
     if (item.status === "timeout") {
-      return `${item.source} timed out`;
+      return `${sourceLabel} took too long to respond`;
     }
     if (item.status === "rate_limited") {
       return item.retryAfterSec !== undefined
-        ? `${item.source} rate limited (retry in ${item.retryAfterSec}s)`
-        : `${item.source} rate limited`;
+        ? `${sourceLabel} is temporarily busy (try again in ${item.retryAfterSec}s)`
+        : `${sourceLabel} is temporarily busy`;
     }
-    return `${item.source} unavailable`;
+    return `${sourceLabel} is unavailable right now`;
   });
-  return `${labels.join(", ")} — showing other sources`;
+  return `${labels.join(", ")} — showing books from other sources`;
 }
 
 export async function runCatalogImportPipeline(
@@ -161,7 +178,7 @@ export async function runCatalogImportPipeline(
 ): Promise<CatalogImportResponseData & { readonly savedFile?: File }> {
   const asset = selectBestCatalogAsset(options.book.assets, options.preferredFormat);
   if (!asset) {
-    throw new Error("No supported download asset is available for this book.");
+    throw new Error("This book isn’t available to download right now. Try another title or format.");
   }
 
   const validate = options.validateFn ?? validateImportFile;

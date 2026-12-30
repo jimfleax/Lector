@@ -39,7 +39,7 @@ export function createReviewsApiClient(
       const info = extractErrorEnvelope(
         response.status,
         body,
-        `Review request failed with status ${response.status}.`,
+        "Couldn’t load or save your review. Please try again.",
       );
       return new ReviewsApiError(info.status, info.code, info.message, info.requestId);
     },
@@ -61,7 +61,11 @@ export function createReviewsApiClient(
       });
       const parsed = BookReviewEnvelopeSchema.parse(body).data;
       if (parsed === null) {
-        throw new ReviewsApiError(500, "INVALID_RESPONSE", "Expected saved review in response.");
+        throw new ReviewsApiError(
+          500,
+          "INVALID_RESPONSE",
+          "Couldn’t confirm your review was saved. Please try again.",
+        );
       }
       return parsed;
     },

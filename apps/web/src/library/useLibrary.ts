@@ -50,30 +50,30 @@ export function toSafeImportErrorMessage(error: unknown): string {
   if (error instanceof ImportValidationError) {
     switch (error.code) {
       case "EMPTY_FILE":
-        return "This file is empty. Please choose a valid ebook file.";
+        return "This file is empty. Please choose another book file.";
       case "UNSUPPORTED_FORMAT":
-        return "Unsupported file format. Choose an EPUB, PDF, TXT, or HTML file.";
+        return "This file type isn’t supported. Choose an EPUB, PDF, TXT, or HTML file.";
       case "FILE_TOO_LARGE":
-        return "This file exceeds the allowed size limit.";
+        return "This file is too large to import. Try a smaller file.";
       case "INVALID_MAGIC_BYTES":
-        return "File content does not match its format extension.";
+        return "This file doesn’t look like a valid ebook. Check the file and try again.";
       case "CORRUPT_ARCHIVE":
-        return "This EPUB archive appears corrupted or unreadable.";
+        return "This EPUB file appears damaged or unreadable. Try downloading it again.";
       case "CORRUPT_PDF":
-        return "This PDF appears corrupted or incomplete.";
+        return "This PDF appears damaged or incomplete. Try downloading it again.";
       case "INVALID_TEXT_ENCODING":
-        return "This text file contains invalid encoding or binary data.";
+        return "This text file couldn’t be read. Try saving it as plain text (UTF-8) and importing again.";
       case "UNSAFE_ARCHIVE_PATH":
       case "DUPLICATE_ARCHIVE_PATH":
       case "ZIP_PATH_TOO_DEEP":
-        return "This EPUB archive contains unsafe internal paths and was rejected.";
+        return "This EPUB file couldn’t be imported for safety reasons.";
       case "ZIP_TOO_MANY_ENTRIES":
       case "ZIP_ENTRY_TOO_LARGE":
       case "ZIP_TOTAL_TOO_LARGE":
       case "ZIP_BOMB_RATIO":
-        return "This EPUB archive exceeds safety limits and was rejected.";
+        return "This EPUB file is too large or complex to import safely.";
       case "UNSAFE_XML_ENTITY":
-        return "This EPUB contains disallowed XML declarations and was rejected.";
+        return "This EPUB file contains unsafe content and couldn’t be imported.";
       case "DRM_PROTECTED":
         return "DRM-protected or encrypted books cannot be imported in Lector.";
     }
@@ -81,17 +81,17 @@ export function toSafeImportErrorMessage(error: unknown): string {
   if (error instanceof LibraryApiError) {
     switch (error.code) {
       case "CSRF_REJECTED":
-        return "Security check failed. Please refresh the page and try again.";
+        return "Your session couldn’t be verified. Please refresh the page and try again.";
       case "UNAUTHENTICATED":
         return "Your session expired. Please sign in again.";
       case "NOT_FOUND":
-        return "The requested item was not found.";
+        return "We couldn’t find that item. Try refreshing your library.";
       case "VALIDATION_ERROR":
-        return "Invalid book or collection data. Please check your input.";
+        return "Some book or collection details aren’t valid. Please check and try again.";
       case "CONFLICT":
-        return "This file is already in your library.";
+        return "This book is already in your library.";
       default:
-        return "Unable to complete the library request. Please try again.";
+        return "Couldn’t update your library right now. Please try again.";
     }
   }
   return "Something went wrong. Please try again.";
@@ -514,7 +514,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
     async (name: string): Promise<Collection | null> => {
       const trimmed = name.trim();
       if (!trimmed) {
-        setErrorMessage("Collection name is required.");
+        setErrorMessage("Enter a name for your collection.");
         return null;
       }
       setBusy(true);
@@ -549,7 +549,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         const target = books.find((b) => b.publicId === bookId);
         if (target && target.format !== validated.format) {
           setErrorMessage(
-            `Selected file format (${validated.format.toUpperCase()}) does not match book format (${target.format.toUpperCase()}).`,
+            `Please choose a ${target.format.toUpperCase()} file — this file is ${validated.format.toUpperCase()}.`,
           );
           return false;
         }
@@ -558,7 +558,9 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           target?.contentFingerprint !== undefined &&
           target.contentFingerprint.toLowerCase() !== normalizedFingerprint
         ) {
-          setErrorMessage("Selected file does not match this book's original content.");
+          setErrorMessage(
+            "This file doesn’t match the original book. Please choose the exact file you imported.",
+          );
           return false;
         }
         const duplicate = fingerprintIndex.get(normalizedFingerprint);

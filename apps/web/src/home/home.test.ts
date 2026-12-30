@@ -131,7 +131,7 @@ describe("HomeView", () => {
     expect(html).toContain("10");
     expect(html).toContain("pages read today");
     expect(html).toContain("11");
-    expect(html).toContain("vocab collected today");
+    expect(html).toContain("words saved today");
     expect(html).toContain("books on the shelf");
     expect(html).toContain("day streak");
     expect(html).toContain("lector-library-arrow");

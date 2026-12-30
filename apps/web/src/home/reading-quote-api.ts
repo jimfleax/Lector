@@ -110,7 +110,7 @@ export async function fetchReadingQuote(options?: {
   });
 
   if (!response.ok) {
-    throw new Error(`Quote fetch failed (${response.status})`);
+    throw new Error("Couldn’t load a new quote right now.");
   }
 
   const body = (await response.json()) as { readonly data?: unknown };
@@ -122,7 +122,7 @@ export async function fetchReadingQuote(options?: {
     typeof data.author !== "string" ||
     data.author.trim().length === 0
   ) {
-    throw new Error("Invalid quote response payload");
+    throw new Error("Couldn’t load a new quote right now.");
   }
 
   const quote: ReadingQuote = {
