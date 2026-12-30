@@ -533,7 +533,7 @@ describe("App wiring", () => {
       );
 
       expect(html).toContain('aria-label="Primary"');
-      expect(html).toContain('aria-label="Sync status"');
+      expect(html).not.toContain('aria-label="Sync status"');
       expect(html).toContain("Home");
       expect(html).toContain("Library");
       expect(html).toContain("Annotations");
@@ -565,6 +565,31 @@ describe("App wiring", () => {
     expect(settingsApi.getPrivacySettings).not.toHaveBeenCalled();
     expect(settingsApi.listExportJobs).not.toHaveBeenCalled();
     expect(settingsApi.getDeletionStatus).not.toHaveBeenCalled();
+
+    const syncingHtml = renderToStaticMarkup(
+      createElement(AppWorkspace, {
+        activeTab: "home",
+        onSelectTab: () => {},
+        activeBook: null,
+        onOpenBook: () => {},
+        onCloseBook: () => {},
+        libraryApi,
+        annotationsApi,
+        vocabularyApi,
+        activityApi,
+        syncApi: makeStubSyncApi(),
+        sync: makeStubSync({ status: "syncing" }),
+        drive,
+        discoverApi,
+        reviewsApi,
+        settingsApi,
+        fileStore,
+      }),
+    );
+
+    expect(syncingHtml).toContain('data-slot="avatar-sync-spinner"');
+    expect(syncingHtml).toContain('data-syncing="true"');
+    expect(syncingHtml).not.toContain('aria-label="Sync status"');
   });
 
   it("passes loaded books and computed lastReadBook into HomeView Continue Reading", () => {

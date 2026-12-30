@@ -893,15 +893,6 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     [library, libraryApi, refreshStorageState],
   );
 
-  const syncChipProps = {
-    status: sync.status,
-    pendingCount: sync.pendingCount,
-    conflictCount: sync.conflicts.length,
-    lastSyncAt: sync.lastSyncAt,
-    errorMessage: sync.errorMessage,
-    onSyncNow: () => void sync.syncNow(),
-  };
-
   const isReading = activeBook !== null;
   const hasThemeHandler = props.onThemeChange !== undefined;
 
@@ -1101,6 +1092,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               user={user}
               theme={theme}
               accountBusy={accountBusy}
+              syncing={sync.status === "syncing"}
               libraryApi={libraryApi}
               vocabularyApi={vocabularyApi}
               annotationsApi={annotationsApi}
@@ -1124,7 +1116,6 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                     hasActiveBook={activeBook !== null}
                     onSelectTab={onSelectTab}
                     onNavigateComplete={() => setMobileNavOpen(false)}
-                    sync={syncChipProps}
                   />
                 </div>
               </SheetContent>
@@ -1141,7 +1132,6 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 activeTab={activeTab}
                 hasActiveBook={activeBook !== null}
                 onSelectTab={onSelectTab}
-                sync={syncChipProps}
               />
             )}
             <main

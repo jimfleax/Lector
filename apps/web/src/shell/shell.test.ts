@@ -58,12 +58,45 @@ describe("Workspace shell components", () => {
     expect(html).toContain('aria-label="Search"');
     expect(html).toContain('aria-label="Account menu"');
     expect(html).toContain("AR");
+    expect(html).not.toContain('data-slot="avatar-sync-spinner"');
     expect(libraryApi.listBooks).not.toHaveBeenCalled();
     expect(vocabularyApi.listVocabulary).not.toHaveBeenCalled();
     expect(annotationsApi.listAnnotations).not.toHaveBeenCalled();
   });
 
-  it("renders WorkspaceSidebar with Primary nav, all 8 destinations, and Sync status chip", () => {
+  it("renders a rounded sync spinner ring around the avatar when syncing is true", () => {
+    const libraryApi = { listBooks: vi.fn() } as unknown as LibraryApiClient;
+    const vocabularyApi = { listVocabulary: vi.fn() } as unknown as VocabularyApiClient;
+    const annotationsApi = { listAnnotations: vi.fn() } as unknown as AnnotationsApiClient;
+
+    const html = renderToStaticMarkup(
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(WorkspaceTopNav, {
+          user: makeUser(),
+          theme: "system",
+          syncing: true,
+          libraryApi,
+          vocabularyApi,
+          annotationsApi,
+          onOpenMobileNav: () => {},
+          onSelectTab: () => {},
+          onOpenBook: () => {},
+          onThemeChange: () => {},
+          onSignOut: () => {},
+        }),
+      ),
+    );
+
+    expect(html).toContain('data-slot="avatar-sync-spinner"');
+    expect(html).toContain('data-syncing="true"');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('stroke-linecap="round"');
+    expect(html).toContain("Syncing…");
+  });
+
+  it("renders WorkspaceSidebar with Primary nav and all 8 destinations without sync banner", () => {
     const html = renderToStaticMarkup(
       createElement(
         ContextMenuProvider,
@@ -72,20 +105,13 @@ describe("Workspace shell components", () => {
           activeTab: "home",
           hasActiveBook: false,
           onSelectTab: () => {},
-          sync: {
-            status: "idle",
-            pendingCount: 0,
-            conflictCount: 0,
-            lastSyncAt: null,
-            errorMessage: null,
-            onSyncNow: () => {},
-          },
         }),
       ),
     );
 
     expect(html).toContain('aria-label="Primary"');
-    expect(html).toContain('aria-label="Sync status"');
+    expect(html).not.toContain('aria-label="Sync status"');
+    expect(html).not.toContain("Up to date");
     expect(html).toContain('aria-current="page"');
     for (const label of [
       "Home",

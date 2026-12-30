@@ -11,6 +11,7 @@ export interface WorkspaceTopNavProps {
   readonly user: UserProfile | null;
   readonly theme: ThemePreference;
   readonly accountBusy?: boolean;
+  readonly syncing?: boolean;
   readonly libraryApi: LibraryApiClient;
   readonly vocabularyApi: VocabularyApiClient;
   readonly annotationsApi: AnnotationsApiClient;
@@ -25,6 +26,7 @@ export function WorkspaceTopNav({
   user,
   theme,
   accountBusy = false,
+  syncing = false,
   libraryApi,
   vocabularyApi,
   annotationsApi,
@@ -73,6 +75,7 @@ export function WorkspaceTopNav({
           user={user}
           theme={theme}
           busy={accountBusy}
+          syncing={syncing}
           onThemeChange={onThemeChange}
           onSelectTab={onSelectTab}
           onSignOut={onSignOut}

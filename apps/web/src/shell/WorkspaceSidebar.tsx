@@ -12,7 +12,6 @@ import {
 import { useContextMenu } from "@/components/ui/context-menu.js";
 import { cn } from "@/lib/utils.js";
 import type { AppTab } from "@/router.js";
-import { SyncStatusChip, type SyncStatusChipProps } from "./SyncStatusChip.js";
 
 interface SidebarItemDef {
   readonly id: AppTab;
@@ -42,7 +41,6 @@ export interface SidebarNavContentProps {
   readonly hasActiveBook: boolean;
   readonly onSelectTab: (tab: AppTab) => void;
   readonly onNavigateComplete?: () => void;
-  readonly sync: SyncStatusChipProps;
 }
 
 function SidebarButton({
@@ -94,7 +92,6 @@ export function SidebarNavContent({
   hasActiveBook,
   onSelectTab,
   onNavigateComplete,
-  sync,
 }: SidebarNavContentProps) {
   const handleSelect = (tab: AppTab) => {
     onSelectTab(tab);
@@ -134,7 +131,6 @@ export function SidebarNavContent({
             onClick={() => handleSelect(item.id)}
           />
         ))}
-        <SyncStatusChip {...sync} />
       </div>
     </nav>
   );
