@@ -23,7 +23,7 @@ export async function getPrivacySettings(
 ): Promise<PrivacySettings> {
   const user = await deps.users.findByPublicId(ownerId);
   if (user === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
   return resolvePrivacySettings(user.preferences.privacy);
 }
@@ -35,13 +35,13 @@ export async function updatePrivacySettings(
 ): Promise<PrivacySettings> {
   const user = await deps.users.findByPublicId(ownerId);
   if (user === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
 
   for (const key of PRIVACY_SETTING_KEYS) {
     const value = patch[key];
     if (value !== undefined && typeof value !== "boolean") {
-      throw new ValidationError(`Privacy setting "${key}" must be a boolean`);
+      throw new ValidationError("Please turn this privacy setting on or off.");
     }
   }
 
@@ -67,7 +67,7 @@ export async function updatePrivacySettings(
     updatedAt: deps.clock.now(),
   });
   if (updated === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
 
   return resolvePrivacySettings(updated.preferences.privacy);

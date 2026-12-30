@@ -503,12 +503,12 @@ export function createDesktopMainHandlers(
     getLibraryInfo: async () => getLibraryInfo(libraryDir, userDataDir),
     openFolder: async (request) => {
       if (!openFolderPath) {
-        throw new Error("openFolderPath not configured");
+        throw new Error("Opening folders isn't available right now.");
       }
       const targetPath = request.target === "userData" ? userDataDir : libraryDir;
       const errMsg = await openFolderPath(targetPath);
       if (errMsg !== "") {
-        throw new Error("Failed to open folder");
+        throw new Error("Couldn't open that folder.");
       }
       return { opened: true };
     },
@@ -629,28 +629,28 @@ export function registerDesktopIpcHandlers(
     "library:importBook": async (payload) => {
       const parsed = DesktopImportBookRequestSchema.safeParse(payload ?? {});
       if (!parsed.success) {
-        return errorResult("INVALID_PAYLOAD", "Invalid import book request");
+        return errorResult("INVALID_PAYLOAD", "Couldn't import that book. Please try again.");
       }
       return okResult(await handlers.importBook(parsed.data));
     },
     "library:importBytes": async (payload) => {
       const parsed = DesktopImportBookBytesRequestSchema.safeParse(payload);
       if (!parsed.success) {
-        return errorResult("INVALID_PAYLOAD", "Invalid import book bytes request");
+        return errorResult("INVALID_PAYLOAD", "Couldn't import that book file. Please try again.");
       }
       return okResult(await handlers.importBookBytes(parsed.data));
     },
     "library:readBook": async (payload) => {
       const parsed = DesktopReadBookRequestSchema.safeParse(payload);
       if (!parsed.success) {
-        return errorResult("INVALID_PAYLOAD", "Invalid read book request");
+        return errorResult("INVALID_PAYLOAD", "Couldn't open that book. Please try again.");
       }
       return okResult(await handlers.readBook(parsed.data));
     },
     "library:deleteBook": async (payload) => {
       const parsed = DesktopDeleteBookRequestSchema.safeParse(payload);
       if (!parsed.success) {
-        return errorResult("INVALID_PAYLOAD", "Invalid delete book request");
+        return errorResult("INVALID_PAYLOAD", "Couldn't remove that book. Please try again.");
       }
       return okResult(await handlers.deleteBook(parsed.data));
     },
@@ -658,7 +658,7 @@ export function registerDesktopIpcHandlers(
     "library:openFolder": async (payload) => {
       const parsed = DesktopOpenFolderRequestSchema.safeParse(payload ?? {});
       if (!parsed.success) {
-        return errorResult("INVALID_PAYLOAD", "Invalid open folder request");
+        return errorResult("INVALID_PAYLOAD", "Couldn't open that folder. Please try again.");
       }
       return okResult(await handlers.openFolder(parsed.data));
     },
@@ -680,13 +680,13 @@ export function registerDesktopIpcHandlers(
     }
     ipcMain.handle(channel, async (event, payload) => {
       if (!isAuthorizedFrame(event, allowedOrigin)) {
-        return errorResult("UNAUTHORIZED_FRAME", "IPC request rejected from unauthorized frame");
+        return errorResult("UNAUTHORIZED_FRAME", "This action was blocked for your safety.");
       }
 
       try {
         return await dispatch[channel](payload);
       } catch {
-        return errorResult("INTERNAL_ERROR", "Desktop operation failed");
+        return errorResult("INTERNAL_ERROR", "Something went wrong. Please try again.");
       }
     });
   }

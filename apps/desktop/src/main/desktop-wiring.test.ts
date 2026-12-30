@@ -243,13 +243,13 @@ describe("desktop main wiring (@lector/platform-desktop)", () => {
     const symlinkImport = await invoke("library:importBook", { sourcePath: symlinkFile });
     expect(symlinkImport).toEqual({
       ok: false,
-      error: { code: "INTERNAL_ERROR", message: "Desktop operation failed" },
+      error: { code: "INTERNAL_ERROR", message: "Something went wrong. Please try again." },
     });
 
     const badExtImport = await invoke("library:importBook", { sourcePath: badExtFile });
     expect(badExtImport).toEqual({
       ok: false,
-      error: { code: "INTERNAL_ERROR", message: "Desktop operation failed" },
+      error: { code: "INTERNAL_ERROR", message: "Something went wrong. Please try again." },
     });
 
     const listRes = (await invoke("library:listBooks")) as { ok: true; data: unknown[] };

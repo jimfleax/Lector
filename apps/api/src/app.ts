@@ -335,7 +335,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
           {
             error: {
               code: "VALIDATION_ERROR",
-              message: "Invalid request payload.",
+              message: "Some of the details sent weren't valid. Please try again.",
               requestId,
             },
           },
@@ -388,7 +388,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
           {
             error: {
               code: "RATE_LIMITED",
-              message: "Too many requests. Please try again later.",
+              message: "Too many requests — please wait a moment and try again.",
               requestId,
             },
           },
@@ -405,7 +405,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       {
         error: {
           code: "NOT_FOUND",
-          message: "The requested resource was not found.",
+          message: "We couldn't find what you were looking for.",
           requestId,
         },
       },
@@ -512,7 +512,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       {
         error: {
           code: "INTERNAL_ERROR",
-          message: "An unexpected error occurred.",
+          message: "Something went wrong on our end. Please try again.",
           requestId,
         },
       },
@@ -616,7 +616,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
           c,
           503,
           "CONFIG_UNAVAILABLE",
-          "Authentication service is not configured.",
+          "Sign-in isn't available right now. Please try again later.",
         ),
       };
     }
@@ -629,7 +629,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
     if (rawToken.length === 0) {
       return {
         ok: false as const,
-        response: errorResponse(c, 401, "UNAUTHENTICATED", "Authentication required."),
+        response: errorResponse(c, 401, "UNAUTHENTICATED", "Please sign in to continue."),
       };
     }
 
@@ -645,7 +645,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
     if (active === null) {
       return {
         ok: false as const,
-        response: errorResponse(c, 401, "UNAUTHENTICATED", "Authentication required."),
+        response: errorResponse(c, 401, "UNAUTHENTICATED", "Please sign in to continue."),
       };
     }
 
@@ -687,7 +687,12 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       secFetchSite: c.req.header("sec-fetch-site"),
     });
     if (!csrfResult.ok) {
-      return errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification.");
+      return errorResponse(
+        c,
+        403,
+        "CSRF_REJECTED",
+        "Security check failed. Please refresh the page and try again.",
+      );
     }
 
     const authDeps = await runtime.resolveGoogleAuthDeps();
@@ -823,7 +828,12 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       sessionCheck.cookies,
     );
     if (!csrfResult.ok) {
-      return errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification.");
+      return errorResponse(
+        c,
+        403,
+        "CSRF_REJECTED",
+        "Security check failed. Please refresh the page and try again.",
+      );
     }
 
     const rotated = await refreshSession(
@@ -878,7 +888,12 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       sessionCheck.cookies,
     );
     if (!csrfResult.ok) {
-      return errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification.");
+      return errorResponse(
+        c,
+        403,
+        "CSRF_REJECTED",
+        "Security check failed. Please refresh the page and try again.",
+      );
     }
 
     await logout(
@@ -940,7 +955,12 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
       sessionCheck.cookies,
     );
     if (!csrfResult.ok) {
-      return errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification.");
+      return errorResponse(
+        c,
+        403,
+        "CSRF_REJECTED",
+        "Security check failed. Please refresh the page and try again.",
+      );
     }
 
     const body = c.req.valid("json");
@@ -976,7 +996,12 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
     requireActiveSession,
     checkDoubleSubmitCsrf,
     csrfRejectedResponse: (c: AppContext) =>
-      errorResponse(c, 403, "CSRF_REJECTED", "Request failed CSRF verification."),
+      errorResponse(
+        c,
+        403,
+        "CSRF_REJECTED",
+        "Security check failed. Please refresh the page and try again.",
+      ),
     configUnavailableResponse: (c: AppContext, message: string) =>
       errorResponse(c, 503, "CONFIG_UNAVAILABLE", message),
   };

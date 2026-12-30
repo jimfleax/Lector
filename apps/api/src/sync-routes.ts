@@ -160,7 +160,7 @@ const resolveSyncConflictRoute = createRoute({
 function unauthResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
   const requestId = resolveRequestId(c);
   return c.json(
-    { error: { code: "UNAUTHENTICATED" as const, message: "Authentication required.", requestId } },
+    { error: { code: "UNAUTHENTICATED" as const, message: "Please sign in to continue.", requestId } },
     401,
   );
 }
@@ -171,7 +171,7 @@ function unconfiguredResponse(c: AppContext, resolveRequestId: (c: AppContext) =
     {
       error: {
         code: "CONFIG_UNAVAILABLE" as const,
-        message: "Sync service is not configured.",
+        message: "Sync isn't available right now. Please try again later.",
         requestId,
       },
     },
@@ -185,7 +185,7 @@ function payloadTooLargeResponse(c: AppContext, resolveRequestId: (c: AppContext
     {
       error: {
         code: "PAYLOAD_TOO_LARGE" as const,
-        message: "Sync push payload exceeds 1 MiB limit.",
+        message: "Too many changes to sync at once (maximum 1 MB). Please try syncing fewer changes.",
         requestId,
       },
     },

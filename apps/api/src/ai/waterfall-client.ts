@@ -508,7 +508,7 @@ export class WaterfallAiClient implements AiProvider {
     }
 
     if (candidates.length === 0) {
-      throw new AiUnavailableError("No configured AI providers available for task");
+      throw new AiUnavailableError("AI isn't available for this right now. Please try again later.");
     }
 
     const nowMs = now.getTime();
@@ -545,7 +545,7 @@ export class WaterfallAiClient implements AiProvider {
         });
       } catch (error) {
         if (request.signal?.aborted) {
-          throw new AiTimeoutError("AI request cancelled by client");
+          throw new AiTimeoutError("AI request was cancelled.");
         }
         if (isAbortError(error, controller.signal)) {
           timeoutCount += 1;
@@ -556,7 +556,7 @@ export class WaterfallAiClient implements AiProvider {
           this.cooldownTracker.recordFailure(entry, "network", this.now().getTime());
           continue;
         }
-        throw new AiProviderError("AI provider request failed");
+        throw new AiProviderError("AI couldn't finish that request. Please try again.");
       } finally {
         clearTimeout(timer);
         unlinkSignal();
@@ -573,18 +573,18 @@ export class WaterfallAiClient implements AiProvider {
       }
 
       if (REJECTED_HTTP_STATUSES.has(response.status)) {
-        throw new AiProviderRejectedError(`AI provider rejected request (${response.status})`);
+        throw new AiProviderRejectedError("AI couldn't process that request. Please try a shorter selection.");
       }
 
       if (!response.ok) {
-        throw new AiProviderError(`AI provider returned error (${response.status})`);
+        throw new AiProviderError("AI had trouble responding. Please try again.");
       }
 
       let rawBody: unknown;
       try {
         rawBody = await response.json();
       } catch {
-        throw new AiProviderRejectedError("AI provider returned malformed JSON");
+        throw new AiProviderRejectedError("AI returned an unexpected response. Please try again.");
       }
 
       const parsedResult = parseCompletionPayload(rawBody, entry.modelId);
@@ -593,7 +593,7 @@ export class WaterfallAiClient implements AiProvider {
         continue;
       }
       if (parsedResult.kind === "invalid") {
-        throw new AiProviderRejectedError("AI provider returned empty or invalid completion");
+        throw new AiProviderRejectedError("AI didn't return a usable answer. Please try again.");
       }
       const parsed = parsedResult.value;
       this.cooldownTracker.recordSuccess(entry);
@@ -612,9 +612,9 @@ export class WaterfallAiClient implements AiProvider {
     }
 
     if (timeoutCount === runnableCandidates.length && runnableCandidates.length > 0) {
-      throw new AiTimeoutError("All configured AI provider attempts timed out");
+      throw new AiTimeoutError("AI took too long to respond. Please try again.");
     }
-    throw new AiUnavailableError("All configured AI providers are currently unavailable");
+    throw new AiUnavailableError("AI is temporarily unavailable. Please try again later.");
   }
 
   async generateStream(
@@ -638,7 +638,7 @@ export class WaterfallAiClient implements AiProvider {
     }
 
     if (candidates.length === 0) {
-      throw new AiUnavailableError("No configured AI providers available for task");
+      throw new AiUnavailableError("AI isn't available for this right now. Please try again later.");
     }
 
     const nowMs = now.getTime();
@@ -653,7 +653,7 @@ export class WaterfallAiClient implements AiProvider {
 
     for (const { entry, config } of runnableCandidates) {
       if (request.signal?.aborted) {
-        throw new AiTimeoutError("AI request cancelled by client");
+        throw new AiTimeoutError("AI request was cancelled.");
       }
 
       const attemptTimeoutMs = resolveAttemptTimeoutMs(entry, timeoutMs);
@@ -696,10 +696,10 @@ export class WaterfallAiClient implements AiProvider {
           continue;
         }
         if (REJECTED_HTTP_STATUSES.has(response.status)) {
-          throw new AiProviderRejectedError(`AI provider rejected request (${response.status})`);
+          throw new AiProviderRejectedError("AI couldn't process that request. Please try a shorter selection.");
         }
         if (!response.ok) {
-          throw new AiProviderError(`AI provider returned error (${response.status})`);
+          throw new AiProviderError("AI had trouble responding. Please try again.");
         }
 
         // Headers arrived — widen timeout to stream idle limit so long explanations never clip mid-sentence.
@@ -711,7 +711,7 @@ export class WaterfallAiClient implements AiProvider {
           try {
             rawBody = await response.json();
           } catch {
-            throw new AiProviderRejectedError("AI provider returned malformed JSON");
+            throw new AiProviderRejectedError("AI returned an unexpected response. Please try again.");
           }
           const parsedResult = parseCompletionPayload(rawBody, entry.modelId);
           if (parsedResult.kind === "empty_after_thought") {
@@ -719,7 +719,7 @@ export class WaterfallAiClient implements AiProvider {
             continue;
           }
           if (parsedResult.kind === "invalid") {
-            throw new AiProviderRejectedError("AI provider returned empty or invalid completion");
+            throw new AiProviderRejectedError("AI didn't return a usable answer. Please try again.");
           }
           this.cooldownTracker.recordSuccess(entry);
           emittedAnyVisible = true;
@@ -841,7 +841,7 @@ export class WaterfallAiClient implements AiProvider {
             this.cooldownTracker.recordFailure(entry, "empty_after_thought", this.now().getTime());
             continue;
           }
-          throw new AiProviderRejectedError("AI provider returned empty or invalid completion");
+          throw new AiProviderRejectedError("AI didn't return a usable answer. Please try again.");
         }
 
         this.cooldownTracker.recordSuccess(entry);
@@ -863,7 +863,7 @@ export class WaterfallAiClient implements AiProvider {
           throw error;
         }
         if (request.signal?.aborted) {
-          throw new AiTimeoutError("AI request cancelled by client");
+          throw new AiTimeoutError("AI request was cancelled.");
         }
         if (isAbortError(error, controller.signal)) {
           timeoutCount += 1;
@@ -874,7 +874,7 @@ export class WaterfallAiClient implements AiProvider {
           this.cooldownTracker.recordFailure(entry, "network", this.now().getTime());
           continue;
         }
-        throw new AiProviderError("AI provider request failed");
+        throw new AiProviderError("AI couldn't finish that request. Please try again.");
       } finally {
         if (timer !== null) {
           clearTimeout(timer);
@@ -885,8 +885,8 @@ export class WaterfallAiClient implements AiProvider {
     }
 
     if (timeoutCount === runnableCandidates.length && runnableCandidates.length > 0) {
-      throw new AiTimeoutError("All configured AI provider attempts timed out");
+      throw new AiTimeoutError("AI took too long to respond. Please try again.");
     }
-    throw new AiUnavailableError("All configured AI providers are currently unavailable");
+    throw new AiUnavailableError("AI is temporarily unavailable. Please try again later.");
   }
 }

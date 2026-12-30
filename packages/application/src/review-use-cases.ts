@@ -51,10 +51,10 @@ export async function upsertBookReview(
   }
 
   if (!isValidReviewRating(input.rating)) {
-    throw new ValidationError("Rating must be an integer between 1 and 5");
+    throw new ValidationError("Please choose a rating from 1 to 5.");
   }
   if (!isValidReviewNote(input.note)) {
-    throw new ValidationError("Review note must not exceed 4000 characters");
+    throw new ValidationError("Your review note is too long (maximum 4,000 characters).");
   }
 
   const normalizedNote = normalizeReviewNote(input.note);

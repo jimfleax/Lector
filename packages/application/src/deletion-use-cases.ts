@@ -178,30 +178,30 @@ async function resolveAuthorizedJob(
       : undefined;
 
   if (ownerId === undefined && resumeToken === undefined) {
-    throw new UnauthorizedError("Authentication or deletion resume token is required");
+    throw new UnauthorizedError("Please sign in or use your deletion recovery link to continue.");
   }
 
   if (resumeToken !== undefined) {
     const tokenHash = deps.tokens.hashToken(resumeToken);
     const tokenJob = await deps.jobs.findByResumeTokenHash(tokenHash);
     if (tokenJob === null) {
-      throw new UnauthorizedError("Invalid deletion resume token");
+      throw new UnauthorizedError("This deletion recovery link isn't valid.");
     }
     if (
       tokenJob.resumeTokenExpiresAt !== undefined &&
       tokenJob.resumeTokenExpiresAt.getTime() <= deps.clock.now().getTime()
     ) {
-      throw new UnauthorizedError("Deletion resume token has expired");
+      throw new UnauthorizedError("This deletion recovery link has expired. Please sign in to check status.");
     }
     if (ownerId !== undefined && tokenJob.accountId !== ownerId) {
-      throw new ForbiddenError("Deletion resume token does not belong to this account");
+      throw new ForbiddenError("This deletion recovery link doesn't match your account.");
     }
     return tokenJob;
   }
 
   const ownerJob = await deps.jobs.findLatestByAccount(ownerId as PublicId);
   if (ownerJob === null) {
-    throw new NotFoundError("Deletion job not found");
+    throw new NotFoundError("We couldn't find an account deletion request.");
   }
   return ownerJob;
 }
@@ -212,7 +212,7 @@ export async function startAccountDeletion(
   input: StartAccountDeletionInput,
 ): Promise<StartAccountDeletionResult> {
   if (input.confirmAccountDeletion !== true) {
-    throw new ValidationError("Explicit account deletion confirmation is required");
+    throw new ValidationError("Please confirm that you want to delete your account.");
   }
 
   await deps.executor.setUserDeleting(ownerId);
@@ -279,7 +279,7 @@ export async function getAccountDeletionStatus(
       : undefined;
 
   if (ownerId === undefined && resumeToken === undefined) {
-    throw new UnauthorizedError("Authentication or deletion resume token is required");
+    throw new UnauthorizedError("Please sign in or use your deletion recovery link to continue.");
   }
 
   if (resumeToken === undefined) {

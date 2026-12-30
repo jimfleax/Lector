@@ -45,7 +45,7 @@ export class DuplicateBookError extends ConflictError {
   readonly existingBookId?: string | undefined;
 
   constructor(
-    message = "A book with identical file content already exists in your library",
+    message = "This book is already in your library.",
     existingBookId?: string | undefined,
   ) {
     super(message);

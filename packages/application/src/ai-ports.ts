@@ -45,43 +45,43 @@ export class AiServiceError extends Error {
 }
 
 export class AiConsentRequiredError extends AiServiceError {
-  constructor(message = "Valid AI consent is required") {
+  constructor(message = "Please agree to the AI notice before using AI tools.") {
     super("AI_CONSENT_REQUIRED", 400, message);
   }
 }
 
 export class AiPayloadTooLargeError extends AiServiceError {
-  constructor(message = "AI request payload exceeds allowed limits") {
+  constructor(message = "That selection is too long for AI. Please select a shorter passage.") {
     super("AI_PAYLOAD_TOO_LARGE", 413, message);
   }
 }
 
 export class AiQuotaExceededError extends AiServiceError {
-  constructor(message = "AI quota exceeded", retryAfterSeconds?: number | undefined) {
+  constructor(message = "You've reached your AI limit for now. Please try again later.", retryAfterSeconds?: number | undefined) {
     super("AI_QUOTA_EXCEEDED", 429, message, retryAfterSeconds);
   }
 }
 
 export class AiProviderError extends AiServiceError {
-  constructor(message = "AI provider error") {
+  constructor(message = "AI had trouble responding. Please try again.") {
     super("AI_PROVIDER_ERROR", 502, message);
   }
 }
 
 export class AiProviderRejectedError extends AiServiceError {
-  constructor(message = "AI provider response rejected by policy") {
+  constructor(message = "AI couldn't process that response. Please try again.") {
     super("AI_PROVIDER_REJECTED", 502, message);
   }
 }
 
 export class AiUnavailableError extends AiServiceError {
-  constructor(message = "AI service is currently unavailable") {
+  constructor(message = "AI is temporarily unavailable. Please try again later.") {
     super("AI_UNAVAILABLE", 503, message);
   }
 }
 
 export class AiTimeoutError extends AiServiceError {
-  constructor(message = "AI provider request timed out") {
+  constructor(message = "AI took too long to respond. Please try again.") {
     super("AI_TIMEOUT", 504, message);
   }
 }

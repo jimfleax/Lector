@@ -28,14 +28,14 @@ import type { Clock, IdGenerator, LoggerPort } from "./ports.js";
 function validatePageLimit(limit: number | undefined): number {
   if (limit === undefined) return DEFAULT_PAGE_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_LIMIT) {
-    throw new ValidationError(`Limit must be an integer between 1 and ${MAX_PAGE_LIMIT}`);
+    throw new ValidationError(`Please choose between 1 and ${MAX_PAGE_LIMIT} items.`);
   }
   return limit;
 }
 
 function validateLocation(location: Readonly<Record<string, unknown>>): void {
   if (location === null || typeof location !== "object" || Array.isArray(location)) {
-    throw new ValidationError("Annotation location must be an object");
+    throw new ValidationError("We couldn't save the highlight location. Please try again.");
   }
 }
 
@@ -44,7 +44,7 @@ function validateAnchorConfidence(confidence: number | undefined): void {
     confidence !== undefined &&
     (!Number.isFinite(confidence) || confidence < 0 || confidence > 1)
   ) {
-    throw new ValidationError("anchorConfidence must be a finite number between 0 and 1");
+    throw new ValidationError("Highlight position details look invalid.");
   }
 }
 
@@ -130,7 +130,7 @@ export async function createAnnotation(
       includeDeleted: true,
     });
     if (existing !== null) {
-      throw new ConflictError("Annotation with this publicId already exists");
+      throw new ConflictError("This highlight was already saved.");
     }
   }
 
@@ -257,7 +257,7 @@ export async function updateAnnotation(
   }
 
   if (!canApplyRevision(existing.revision, input.baseRevision)) {
-    throw new ConflictError("Annotation revision conflict");
+    throw new ConflictError("This highlight was updated on another device. Please refresh and try again.");
   }
 
   if (input.location !== undefined) {
@@ -328,7 +328,7 @@ export async function deleteAnnotation(
   }
 
   if (!canApplyRevision(existing.revision, input.baseRevision)) {
-    throw new ConflictError("Annotation revision conflict");
+    throw new ConflictError("This highlight was updated on another device. Please refresh and try again.");
   }
 
   const now = deps.clock.now();

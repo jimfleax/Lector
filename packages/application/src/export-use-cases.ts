@@ -46,29 +46,29 @@ export interface BuildUserExportResult {
 
 function assertExportLimits(data: ExportUserData): void {
   if (data.books.length > EXPORT_LIMITS.maxBooks) {
-    throw new ValidationError(`Export exceeds maximum books limit (${EXPORT_LIMITS.maxBooks})`);
+    throw new ValidationError(`Your export has too many books to include at once (maximum ${EXPORT_LIMITS.maxBooks}).`);
   }
   if (data.collections.length > EXPORT_LIMITS.maxCollections) {
     throw new ValidationError(
-      `Export exceeds maximum collections limit (${EXPORT_LIMITS.maxCollections})`,
+      `Your export has too many collections to include at once (maximum ${EXPORT_LIMITS.maxCollections}).`,
     );
   }
   if (data.annotations.length > EXPORT_LIMITS.maxAnnotations) {
     throw new ValidationError(
-      `Export exceeds maximum annotations limit (${EXPORT_LIMITS.maxAnnotations})`,
+      `Your export has too many highlights and notes to include at once (maximum ${EXPORT_LIMITS.maxAnnotations}).`,
     );
   }
   if (data.vocabulary.length > EXPORT_LIMITS.maxVocabulary) {
     throw new ValidationError(
-      `Export exceeds maximum vocabulary limit (${EXPORT_LIMITS.maxVocabulary})`,
+      `Your export has too many saved words to include at once (maximum ${EXPORT_LIMITS.maxVocabulary}).`,
     );
   }
   if (data.reviews.length > EXPORT_LIMITS.maxReviews) {
-    throw new ValidationError(`Export exceeds maximum reviews limit (${EXPORT_LIMITS.maxReviews})`);
+    throw new ValidationError(`Your export has too many reviews to include at once (maximum ${EXPORT_LIMITS.maxReviews}).`);
   }
   if (data.sessions.length > EXPORT_LIMITS.maxSessions) {
     throw new ValidationError(
-      `Export exceeds maximum sessions limit (${EXPORT_LIMITS.maxSessions})`,
+      `Your export has too many reading sessions to include at once (maximum ${EXPORT_LIMITS.maxSessions}).`,
     );
   }
 }
@@ -241,7 +241,7 @@ export async function buildAndRecordUserExport(
 ): Promise<BuildUserExportResult> {
   const user = await deps.users.findByPublicId(ownerId);
   if (user === null) {
-    throw new NotFoundError("User not found");
+    throw new NotFoundError("We couldn't find your account.");
   }
 
   const privacy = resolvePrivacySettings(user.preferences.privacy);

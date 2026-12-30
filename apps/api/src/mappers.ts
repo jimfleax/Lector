@@ -330,38 +330,42 @@ export interface MappedHttpError {
 
 function mapDriveForbidden(message: string): MappedHttpError {
   const lower = message.toLowerCase();
-  if (lower.includes("drive.file") || lower.includes("scope")) {
+  if (
+    lower.includes("drive.file") ||
+    lower.includes("scope") ||
+    lower.includes("updated permissions")
+  ) {
     return {
       status: 403,
       code: "DRIVE_SCOPE_DENIED",
-      message: "Google Drive scope must be restricted to drive.file.",
+      message: "Google Drive permissions must be limited to Lector's own files.",
     };
   }
   if (lower.includes("lector-managed") || lower.includes("managed")) {
     return {
       status: 403,
       code: "FORBIDDEN_MANAGED_ONLY",
-      message: "Only Lector-managed Google Drive files may be deleted.",
+      message: "Only files managed by Lector can be deleted from Google Drive.",
     };
   }
-  if (lower.includes("not connected")) {
+  if (lower.includes("not connected") || lower.includes("isn't connected")) {
     return {
       status: 403,
       code: "DRIVE_NOT_CONNECTED",
-      message: "Google Drive is not connected.",
+      message: "Google Drive isn't connected.",
     };
   }
-  if (lower.includes("revocation_pending")) {
+  if (lower.includes("revocation_pending") || lower.includes("being disconnected")) {
     return {
       status: 403,
       code: "DRIVE_REVOCATION_PENDING",
-      message: "Google Drive connection is pending revocation.",
+      message: "Google Drive is being disconnected. Please wait a moment and try again.",
     };
   }
   return {
     status: 403,
     code: "FORBIDDEN",
-    message: "Access denied.",
+    message: "You don't have permission to do that.",
   };
 }
 
@@ -377,7 +381,7 @@ export function mapErrorToHttp(
     return {
       status: 401,
       code: "INVALID_ID_TOKEN",
-      message: "Invalid or expired Google ID token.",
+      message: "Your Google sign-in expired or couldn't be verified. Please try signing in again.",
     };
   }
 
@@ -385,7 +389,7 @@ export function mapErrorToHttp(
     return {
       status: 403,
       code: "CSRF_REJECTED",
-      message: "Request failed CSRF verification.",
+      message: "Security check failed. Please refresh the page and try again.",
     };
   }
 
@@ -394,14 +398,14 @@ export function mapErrorToHttp(
       return {
         status: 403,
         code: "DRIVE_SCOPE_DENIED",
-        message: "Google Drive scope must be restricted to drive.file.",
+        message: "Google Drive permissions must be limited to Lector's own files.",
       };
     }
     if (error.code === "PAYLOAD_TOO_LARGE") {
       return {
         status: 413,
         code: "PAYLOAD_TOO_LARGE",
-        message: "Google Drive file exceeds maximum allowed size (50 MiB).",
+        message: "This file is too large for Google Drive (maximum 50 MB).",
       };
     }
     if (error.code === "INVALID_INPUT") {
@@ -414,7 +418,7 @@ export function mapErrorToHttp(
     return {
       status: 502,
       code: "DRIVE_UPSTREAM_ERROR",
-      message: "Google Drive request failed.",
+      message: "Couldn't complete that Google Drive request. Please try again.",
     };
   }
 
@@ -423,20 +427,20 @@ export function mapErrorToHttp(
       return {
         status: 400,
         code: "VALIDATION_ERROR",
-        message: "Invalid or expired OAuth state.",
+        message: "Your Google Drive connection expired. Please try connecting again.",
       };
     }
     if (error.code === "INVALID_TICKET" || error.code === "TICKET_EXPIRED") {
       return {
         status: 403,
         code: "FORBIDDEN",
-        message: "Invalid or expired download ticket.",
+        message: "This download link expired. Please try again.",
       };
     }
     return {
       status: 502,
       code: "DRIVE_UPSTREAM_ERROR",
-      message: "Google Drive credential error.",
+      message: "We couldn't access your Google Drive connection. Please try reconnecting.",
     };
   }
 
@@ -445,7 +449,7 @@ export function mapErrorToHttp(
       return {
         status: 401,
         code: "UNAUTHENTICATED",
-        message: "Authentication required.",
+        message: "Please sign in to continue.",
       };
     }
     if (error instanceof ForbiddenError) {
@@ -455,24 +459,28 @@ export function mapErrorToHttp(
       return {
         status: 403,
         code: scope === "library" ? "FORBIDDEN" : "ACCOUNT_UNAVAILABLE",
-        message: scope === "library" ? "Access denied." : "Account is unavailable.",
+        message: scope === "library" ? "You don't have permission to do that." : "This account is currently unavailable.",
       };
     }
     if (error instanceof ValidationError) {
       if (scope === "drive") {
         const lower = error.message.toLowerCase();
-        if (lower.includes("scope") || lower.includes("drive.file")) {
+        if (
+          lower.includes("scope") ||
+          lower.includes("drive.file") ||
+          lower.includes("updated permissions")
+        ) {
           return {
             status: 403,
             code: "DRIVE_SCOPE_DENIED",
-            message: "Google Drive scope must be restricted to drive.file.",
+            message: "Google Drive permissions must be limited to Lector's own files.",
           };
         }
-        if (lower.includes("exceeds maximum size")) {
+        if (lower.includes("exceeds maximum size") || lower.includes("too large")) {
           return {
             status: 413,
             code: "PAYLOAD_TOO_LARGE",
-            message: "Google Drive file exceeds maximum allowed size (50 MiB).",
+            message: "This file is too large for Google Drive (maximum 50 MB).",
           };
         }
       }
@@ -486,7 +494,7 @@ export function mapErrorToHttp(
       return {
         status: 404,
         code: "NOT_FOUND",
-        message: "The requested resource was not found.",
+        message: "We couldn't find what you were looking for.",
       };
     }
     if (error instanceof ConflictError) {
@@ -496,14 +504,14 @@ export function mapErrorToHttp(
           code: "CONFLICT",
           message:
             error instanceof DuplicateBookError
-              ? "A book with identical file content already exists in your library."
-              : "Resource state conflict.",
+              ? "This book is already in your library."
+              : "This item changed elsewhere. Please refresh and try again.",
         };
       }
       return {
         status: 409,
         code: "ACCOUNT_UNAVAILABLE",
-        message: "Account state conflict.",
+        message: "We couldn't update your account right now. Please refresh and try again.",
       };
     }
   }

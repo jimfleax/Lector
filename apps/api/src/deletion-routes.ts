@@ -98,7 +98,7 @@ const resumeDeletionRoute = createRoute({
 function unauthResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
   const requestId = resolveRequestId(c);
   return c.json(
-    { error: { code: "UNAUTHENTICATED" as const, message: "Authentication required.", requestId } },
+    { error: { code: "UNAUTHENTICATED" as const, message: "Please sign in to continue.", requestId } },
     401,
   );
 }
@@ -109,7 +109,7 @@ function unconfiguredResponse(c: AppContext, resolveRequestId: (c: AppContext) =
     {
       error: {
         code: "CONFIG_UNAVAILABLE" as const,
-        message: "Deletion service is not configured.",
+        message: "Account deletion isn't available right now. Please try again later.",
         requestId,
       },
     },
@@ -285,7 +285,7 @@ export function registerDeletionRoutes(
           {
             error: {
               code: "CSRF_REJECTED" as const,
-              message: "Request failed CSRF verification.",
+              message: "Security check failed. Please refresh the page and try again.",
               requestId,
             },
           },

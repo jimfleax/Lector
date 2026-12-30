@@ -208,7 +208,7 @@ describe("desktop ipc handlers", () => {
       ok: false,
       error: {
         code: "UNAUTHORIZED_FRAME",
-        message: "IPC request rejected from unauthorized frame",
+        message: "This action was blocked for your safety.",
       },
     });
     expect(handlers.getAppInfo).not.toHaveBeenCalled();
@@ -248,7 +248,7 @@ describe("desktop ipc handlers", () => {
         ok: false,
         error: {
           code: "UNAUTHORIZED_FRAME",
-          message: "IPC request rejected from unauthorized frame",
+          message: "This action was blocked for your safety.",
         },
       });
     }
@@ -300,7 +300,7 @@ describe("desktop ipc handlers", () => {
       ok: false,
       error: {
         code: "INTERNAL_ERROR",
-        message: "Desktop operation failed",
+        message: "Something went wrong. Please try again.",
       },
     });
   });

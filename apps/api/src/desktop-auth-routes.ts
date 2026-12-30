@@ -151,7 +151,7 @@ function invalidHandoffResponse(c: AppContext, resolveRequestId: (c: AppContext)
     {
       error: {
         code: "UNAUTHENTICATED" as const,
-        message: "Invalid or expired desktop handoff code.",
+        message: "This desktop sign-in link expired or is no longer valid. Please try signing in again.",
         requestId: resolveRequestId(c),
       },
     },
@@ -177,7 +177,7 @@ export function registerDesktopAuthRoutes(
         {
           error: {
             code: "CONFIG_UNAVAILABLE" as const,
-            message: "Desktop authentication service is not configured.",
+            message: "Desktop sign-in isn't available right now. Please try again later.",
             requestId,
           },
         },
@@ -204,7 +204,7 @@ export function registerDesktopAuthRoutes(
             {
               error: {
                 code: "VALIDATION_ERROR" as const,
-                message: "redirectUri must be a strict loopback HTTP URI.",
+                message: "That desktop sign-in link looks invalid. Please restart sign-in from the desktop app.",
                 requestId,
               },
             },
@@ -216,7 +216,7 @@ export function registerDesktopAuthRoutes(
             {
               error: {
                 code: "INTERNAL_ERROR" as const,
-                message: "Google OAuth token exchange is temporarily unavailable.",
+                message: "Google sign-in is temporarily unavailable. Please try again in a moment.",
                 requestId,
               },
             },
@@ -227,7 +227,7 @@ export function registerDesktopAuthRoutes(
           {
             error: {
               code: "INVALID_ID_TOKEN" as const,
-              message: "Invalid authorization code or Google ID token.",
+              message: "Your Google sign-in expired or couldn't be verified. Please try again.",
               requestId,
             },
           },
@@ -300,7 +300,7 @@ export function registerDesktopAuthRoutes(
         {
           error: {
             code: "CONFIG_UNAVAILABLE" as const,
-            message: "Desktop handoff authentication service is not configured.",
+            message: "Desktop sign-in isn't available right now. Please try again later.",
             requestId,
           },
         },
@@ -354,7 +354,7 @@ export function registerDesktopAuthRoutes(
         {
           error: {
             code: "CONFIG_UNAVAILABLE" as const,
-            message: "Desktop handoff authentication service is not configured.",
+            message: "Desktop sign-in isn't available right now. Please try again later.",
             requestId,
           },
         },
@@ -393,7 +393,7 @@ export function registerDesktopAuthRoutes(
         {
           error: {
             code: "ACCOUNT_UNAVAILABLE" as const,
-            message: "Account is not active.",
+            message: "This account is currently unavailable.",
             requestId,
           },
         },
