@@ -13,7 +13,7 @@ function makeAppInfo(overrides: Partial<DesktopAppInfo> = {}): DesktopAppInfo {
     arch: "x64",
     electronVersion: "45.8.2",
     isPackaged: false,
-    signingStatus: "unsigned_alpha",
+    signingStatus: "unsigned",
     ...overrides,
   };
 }

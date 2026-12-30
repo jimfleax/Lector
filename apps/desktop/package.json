@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "main": "dist/main/index.js",
-  "description": "Lector Electron desktop shell (unsigned alpha)",
+  "description": "Lector Electron desktop shell",
   "author": "Lector <dev@lector.app>",
   "desktopName": "dev.lector.desktop",
   "scripts": {
@@ -16,6 +16,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
+    "cert:self-sign": "bash scripts/generate-self-signed-cert.sh",
     "pack:dir": "electron-builder --dir --publish never",
     "dist:linux": "electron-builder --linux AppImage tar.gz --publish never",
     "dist:appimage": "electron-builder --linux AppImage --publish never",

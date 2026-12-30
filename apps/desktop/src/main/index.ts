@@ -35,6 +35,19 @@ function normalizeArch(value: string): DesktopAppInfo["arch"] {
   return "x64";
 }
 
+function resolveSigningStatus(
+  env: NodeJS.ProcessEnv = process.env,
+): DesktopAppInfo["signingStatus"] {
+  const explicit = env.LECTOR_SIGNING_STATUS?.trim();
+  if (explicit === "signed" || explicit === "self_signed" || explicit === "unsigned") {
+    return explicit;
+  }
+  if (env.CSC_LINK?.trim() || env.WIN_CSC_LINK?.trim() || env.MAC_CSC_LINK?.trim()) {
+    return "self_signed";
+  }
+  return "unsigned";
+}
+
 function createElectronSafeStorageAdapter(): SafeStorageAdapter {
   return {
     isEncryptionAvailable: () => safeStorage.isEncryptionAvailable(),
@@ -111,7 +124,7 @@ async function bootstrap(): Promise<void> {
       arch: normalizeArch(process.arch),
       electronVersion: process.versions.electron,
       isPackaged: app.isPackaged,
-      signingStatus: "unsigned_alpha",
+      signingStatus: resolveSigningStatus(),
     }),
     pickBookPath: async () => {
       const selection = await dialog.showOpenDialog({

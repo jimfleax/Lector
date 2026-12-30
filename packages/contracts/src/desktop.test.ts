@@ -64,7 +64,7 @@ describe("desktop contracts", () => {
     expect(DESKTOP_IPC_EVENTS).toEqual(["window:maximizedChanged", "auth:sessionChanged"]);
   });
 
-  it("validates DesktopAppInfoSchema with signingStatus unsigned_alpha and rejects unknown fields", () => {
+  it("validates DesktopAppInfoSchema with signingStatus enum and rejects unknown fields", () => {
     const valid = {
       appName: "Lector",
       version: "0.1.0",
@@ -72,13 +72,19 @@ describe("desktop contracts", () => {
       arch: "x64",
       electronVersion: "35.0.0",
       isPackaged: false,
-      signingStatus: "unsigned_alpha",
+      signingStatus: "unsigned",
     };
 
     expect(DesktopAppInfoSchema.safeParse(valid).success).toBe(true);
-    expect(DesktopAppInfoSchema.safeParse({ ...valid, signingStatus: "signed" }).success).toBe(
-      false,
+    expect(DesktopAppInfoSchema.safeParse({ ...valid, signingStatus: "self_signed" }).success).toBe(
+      true,
     );
+    expect(DesktopAppInfoSchema.safeParse({ ...valid, signingStatus: "signed" }).success).toBe(
+      true,
+    );
+    expect(
+      DesktopAppInfoSchema.safeParse({ ...valid, signingStatus: "unsigned_alpha" }).success,
+    ).toBe(false);
     expect(DesktopAppInfoSchema.safeParse({ ...valid, extra: true }).success).toBe(false);
   });
 

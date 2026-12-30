@@ -90,7 +90,7 @@ function setupWiredIpc(options: {
       arch: "x64",
       electronVersion: "45.8.2",
       isPackaged: false,
-      signingStatus: "unsigned_alpha",
+      signingStatus: "unsigned",
     }),
     googleDesktopClientId: options.googleDesktopClientId,
     webOrigin: options.webOrigin,
