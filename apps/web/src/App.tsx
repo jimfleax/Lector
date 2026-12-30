@@ -1116,8 +1116,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 isReaderModeFullBleed
                   ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden box-border p-0"
                   : isReading
-                    ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden box-border px-3 py-3 sm:px-5 sm:py-4"
-                    : "flex min-w-0 flex-1 flex-col box-border px-5 py-6 sm:px-8 sm:py-8 lg:px-[52px] lg:py-10"
+                    ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden box-border p-0 md:px-5 md:py-4"
+                    : "flex min-w-0 flex-1 flex-col box-border px-3 py-3 sm:px-6 sm:py-6 lg:px-[52px] lg:py-10"
               }
             >
               <ConflictResolutionPanel
@@ -2124,7 +2124,7 @@ function AppInner({
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                  className="relative box-border flex h-[var(--app-viewport-h,100dvh)] w-full flex-col overflow-y-auto px-6 py-6 sm:px-10 sm:py-8"
+                  className="relative box-border flex h-[var(--app-viewport-h,100dvh)] w-full flex-col overflow-y-auto px-4 py-4 sm:px-10 sm:py-8"
                 >
                   <header className="lector-split-wordmark">
                     <h1>Lector</h1>
@@ -2169,7 +2169,7 @@ function AppInner({
                 role="status"
                 aria-label="Checking Google Drive connection"
                 aria-busy="true"
-                className="flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col bg-[var(--background)] px-5 py-6 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]"
+                className="flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col bg-[var(--background)] px-3 py-4 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]"
               >
                 <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
                   <span className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[var(--ns-accent)]">

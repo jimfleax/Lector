@@ -136,7 +136,7 @@ export function UserAvatarMenu({
         </button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent align="end" className="w-60 max-w-[calc(100vw-1.5rem)]">
         <DropdownMenuLabel className="flex flex-col gap-0.5 py-2">
           <span className="truncate text-[0.86rem] font-medium text-[var(--foreground)]">
             {displayName}

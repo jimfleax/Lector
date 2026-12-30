@@ -232,7 +232,7 @@ export function DesktopTitleBar({
         className="sticky top-0 z-50 flex h-9 w-full shrink-0 select-none items-center border-b border-[var(--border)] bg-[var(--sidebar)] text-[var(--foreground)]"
       >
         {/* Left: app identity */}
-        <div className="flex h-full items-center gap-2 pl-3 pr-2">
+        <div className="flex h-full min-w-0 items-center gap-1.5 pl-2.5 pr-1.5 sm:gap-2 sm:pl-3 sm:pr-2">
           <img
             src={resolvePublicAssetUrl("icons/favicon-32x32.png")}
             alt="Lector"
@@ -241,7 +241,7 @@ export function DesktopTitleBar({
             draggable={false}
             className="size-[18px] shrink-0 rounded-sm"
           />
-          <span className="font-sans text-xs font-medium tracking-tight text-[var(--foreground)]">
+          <span className="truncate font-sans text-xs font-medium tracking-tight text-[var(--foreground)]">
             Lector
           </span>
         </div>
@@ -255,7 +255,7 @@ export function DesktopTitleBar({
         />
 
         {/* Right: actions and window controls */}
-        <div className="flex h-full items-center" style={NO_DRAG_STYLE}>
+        <div className="flex h-full shrink-0 items-center" style={NO_DRAG_STYLE}>
           <button
             type="button"
             aria-label="Reload"
@@ -265,7 +265,7 @@ export function DesktopTitleBar({
             onPointerLeave={handleReloadPointerUp}
             onPointerCancel={handleReloadPointerUp}
             onClick={handleReloadClick}
-            className="inline-flex h-full w-9 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
+            className="inline-flex h-full w-8 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)] sm:w-9"
           >
             <RotateCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -275,7 +275,7 @@ export function DesktopTitleBar({
             aria-label="Open Books Folder"
             title="Open Books Folder"
             onClick={handleOpenBooksFolder}
-            className="inline-flex h-full w-9 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
+            className="inline-flex h-full w-8 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)] sm:w-9"
           >
             <FolderOpen className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -291,7 +291,7 @@ export function DesktopTitleBar({
                 setContextMenu(null);
                 setAboutOpen((open) => !open);
               }}
-              className="inline-flex h-full w-9 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
+              className="inline-flex h-full w-8 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)] sm:w-9"
             >
               <Info className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -300,7 +300,7 @@ export function DesktopTitleBar({
               <div
                 role="dialog"
                 aria-label="About Lector"
-                className="lector-popover-surface absolute right-0 top-full z-50 mt-1 w-64 rounded-lg p-3 text-xs text-[var(--popover-foreground)]"
+                className="lector-popover-surface absolute right-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg p-3 text-xs text-[var(--popover-foreground)]"
               >
                 <div className="mb-2 flex items-center justify-between border-b border-[var(--border)] pb-2">
                   <span className="font-medium text-[var(--foreground)]">
@@ -341,7 +341,7 @@ export function DesktopTitleBar({
             aria-label="Minimize"
             title="Minimize"
             onClick={handleMinimize}
-            className="inline-flex h-full w-11 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
+            className="inline-flex h-full w-9 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)] sm:w-11"
           >
             <Minus className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -351,7 +351,7 @@ export function DesktopTitleBar({
             aria-label={isMaximized ? "Restore" : "Maximize"}
             title={isMaximized ? "Restore" : "Maximize"}
             onClick={handleMaximizeToggle}
-            className="inline-flex h-full w-11 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
+            className="inline-flex h-full w-9 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-accent)] sm:w-11"
           >
             {isMaximized ? (
               <Copy className="size-3" strokeWidth={1.75} aria-hidden="true" />
@@ -365,7 +365,7 @@ export function DesktopTitleBar({
             aria-label="Close"
             title="Close"
             onClick={handleClose}
-            className="inline-flex h-full w-11 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[#dc2626] hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#dc2626]"
+            className="inline-flex h-full w-9 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[#dc2626] hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#dc2626] sm:w-11"
           >
             <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -378,7 +378,7 @@ export function DesktopTitleBar({
           role="menu"
           aria-label="Window actions"
           style={{ left: contextMenu.x, top: contextMenu.y }}
-          className="lector-popover-surface fixed z-50 min-w-44 rounded-lg p-1 text-xs text-[var(--popover-foreground)]"
+          className="lector-popover-surface fixed z-50 min-w-44 max-w-[calc(100vw-1.5rem)] rounded-lg p-1 text-xs text-[var(--popover-foreground)]"
         >
           <button
             type="button"

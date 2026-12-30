@@ -113,7 +113,7 @@ export function SyncStatusChip({
             )}
           </button>
         </PopoverTrigger>
-        <PopoverContent side="top" align="start" className="w-64 max-w-[calc(100vw-2rem)]">
+        <PopoverContent side="top" align="start" className="w-64 max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-2rem)]">
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-[0.84rem] font-medium text-[var(--foreground)]">

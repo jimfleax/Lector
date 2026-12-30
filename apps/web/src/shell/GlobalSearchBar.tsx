@@ -186,10 +186,10 @@ export function GlobalSearchBar({
               <motion.div
                 key="search-expanded"
                 initial={{ width: 40, opacity: 0.6 }}
-                animate={{ width: "min(320px, calc(100vw - 6.75rem))", opacity: 1 }}
+                animate={{ width: "min(320px, calc(100vw - 7.5rem))", opacity: 1 }}
                 exit={{ width: 40, opacity: 0 }}
                 transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="flex h-9 items-center gap-2 rounded-full bg-[var(--surface-soft)] px-3 focus-within:ring-2 focus-within:ring-[var(--ring)]"
+                className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--surface-soft)] px-2.5 focus-within:ring-2 focus-within:ring-[var(--ring)] sm:gap-2 sm:px-3"
               >
                 <Search
                   className="size-[15px] shrink-0 text-[var(--muted-foreground)]"
@@ -231,7 +231,7 @@ export function GlobalSearchBar({
             event.preventDefault();
           }
         }}
-        className="w-[min(360px,calc(100vw-2rem))] overflow-hidden p-2 font-sans"
+        className="w-[min(360px,calc(100vw-1.5rem))] overflow-hidden p-2 font-sans sm:w-[min(360px,calc(100vw-2rem))]"
       >
         {loading && (
           <p className="m-0 px-2.5 py-3 text-[0.82rem] text-[var(--muted-foreground)]">
