@@ -889,6 +889,69 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     });
   });
 
+  it("matches EPUB fragment references in linear time without ReDoS backtracking", () => {
+    const validRefs = [
+      ["#fn1", "footnote"],
+      ["#fn-12", "footnote"],
+      ["#fn_12a", "footnote"],
+      ["#fn.3-b_4", "footnote"],
+      ["#fn:99xyz", "footnote"],
+      ["#footnote1", "footnote"],
+      ["#endnote-12a", "endnote"],
+      ["#en0", "endnote"],
+      ["#en0a9", "endnote"],
+      ["#note42", "footnote"],
+      ["#ref-7", "footnote"],
+      ["#bib12", "citation"],
+      ["#cite3a", "citation"],
+      ["#ftn1", "footnote"],
+      ["#edn2", "endnote"],
+      ["#nt5_1", "footnote"],
+    ] as const;
+    for (const [href, kind] of validRefs) {
+      expect(detectEpubReferenceLink({ href })).toEqual({ isReference: true, kind });
+    }
+
+    const invalidRefs = ["#fn", "#fn-abc", "#section-1", "#note1!", "#fn0a!", "#chapter1"] as const;
+    for (const href of invalidRefs) {
+      expect(detectEpubReferenceLink({ href })).toEqual({
+        isReference: false,
+        kind: "reference",
+      });
+    }
+
+    const longEnDigits = `en0${"0".repeat(50_000)}`;
+    const startValid = performance.now();
+    expect(detectEpubReferenceLink({ href: `#${longEnDigits}` })).toEqual({
+      isReference: true,
+      kind: "endnote",
+    });
+    expect(performance.now() - startValid).toBeLessThan(200);
+
+    // Note: `#en0...!` matches the unanchored endnote prefix check (`en[-_.]?\d`),
+    // while `#note0...!` and `#fn0...!` exercise the failing path of EPUB_FRAG_REF_RE.
+    const startEnBang = performance.now();
+    expect(detectEpubReferenceLink({ href: `#${longEnDigits}!` })).toEqual({
+      isReference: true,
+      kind: "endnote",
+    });
+    expect(performance.now() - startEnBang).toBeLessThan(200);
+
+    const startNoteInvalid = performance.now();
+    expect(detectEpubReferenceLink({ href: `#note${"0".repeat(50_000)}!` })).toEqual({
+      isReference: false,
+      kind: "reference",
+    });
+    expect(performance.now() - startNoteInvalid).toBeLessThan(200);
+
+    const startFnInvalid = performance.now();
+    expect(detectEpubReferenceLink({ href: `#fn${"0".repeat(50_000)}!` })).toEqual({
+      isReference: false,
+      kind: "reference",
+    });
+    expect(performance.now() - startFnInvalid).toBeLessThan(200);
+  });
+
   it("extracts normalized plain-text footnote snippets from sanitized EPUB HTML", () => {
     const html = `<section><aside id="fn1"><p>See <em>Smith &amp; Jones</em> (2024), pp. 12&ndash;18.</p></aside></section>`;
     const snippet = extractFootnoteSnippetFromHtml(html, "fn1");

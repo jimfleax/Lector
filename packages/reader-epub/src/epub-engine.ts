@@ -256,8 +256,9 @@ const EPUB_NOTE_CLASS_RE =
 const EPUB_BACKLINK_RE = /\b(?:backlink|footnote-back|reversefootnote|doc-backlink)\b/i;
 const EPUB_ENDNOTE_RE = /\bendnote|edn|rearnotes?\b/i;
 const EPUB_CITATION_RE = /\bbib(?:lio(?:ref|entry)?)?|cit(?:e|ation|eref)\b/i;
+// Keep \d+ and [a-z_-] disjoint to avoid polynomial backtracking on long digit runs.
 const EPUB_FRAG_REF_RE =
-  /^(?:fn|footnote|endnote|note|en|ref|bib|cite|ftn|edn|nt)[-_.:]?\d+[a-z0-9_-]*$/i;
+  /^(?:footnote|fn|endnote|en|note|ref|bib|cite|ftn|edn|nt)[-_.:]?\d+(?:[a-z_-][a-z0-9_-]*)?$/i;
 const EPUB_FRAG_PREFIX_RE = /^(?:_?ftn|_?edn|fnref|footnote-|endnote-|note-|bib-|cite-)/i;
 const EPUB_SHORT_SUP_RE = /^\[?(?:\d{1,4}|[a-z]{1,2}|[ivxlcdm]{1,5}|[*†‡§¶#]+)\]?$/i;
 
