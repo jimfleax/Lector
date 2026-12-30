@@ -105,7 +105,7 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
     expect(html).toContain('id="screen-awake-enabled"');
     expect(html).toContain("Keep screen on");
     expect(html).not.toContain('id="screen-awake-auto-release"');
-    expect(html).not.toContain('aria-label="Idle timeout"');
+    expect(html).not.toContain('aria-label="Pause after"');
   });
 
   it("shows active status, idle toggle, and idle timeout selector when enabled", () => {
@@ -122,9 +122,9 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
     expect(html).toContain('id="screen-awake-auto-release"');
     expect(html).toContain("Pause when idle");
     expect(html).toContain("Lets your screen sleep if you step away.");
-    expect(html).toContain('aria-label="Idle timeout"');
+    expect(html).toContain('aria-label="Pause after"');
     expect(html).toContain("5 min");
-    expect(html).not.toContain('aria-label="Custom idle timeout in minutes"');
+    expect(html).not.toContain('aria-label="Custom pause time in minutes"');
     expect(html).not.toMatch(/wakeLock|wake lock|NotAllowedError|sentinel|\bAPI\b/i);
   });
 
@@ -139,8 +139,8 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
     );
 
     expect(html).toContain("Pause when idle");
-    expect(html).not.toContain('aria-label="Idle timeout"');
-    expect(html).not.toContain('aria-label="Custom idle timeout in minutes"');
+    expect(html).not.toContain('aria-label="Pause after"');
+    expect(html).not.toContain('aria-label="Custom pause time in minutes"');
   });
 
   it("shows the custom numeric input when idleTimeoutMinutes is not a preset", () => {
@@ -153,7 +153,7 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
       }),
     );
 
-    expect(html).toContain('aria-label="Custom idle timeout in minutes"');
+    expect(html).toContain('aria-label="Custom pause time in minutes"');
     expect(html).toContain('value="7"');
     expect(html).toContain('min="1"');
     expect(html).toContain('max="60"');

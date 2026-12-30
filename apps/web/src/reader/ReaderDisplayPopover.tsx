@@ -262,7 +262,7 @@ function ReaderScreenAwakeSection({
               {screenAwake.autoReleaseOnIdle ? (
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-[0.8125rem] text-[var(--reader-ink)]">Idle timeout</span>
+                    <span className="text-[0.8125rem] text-[var(--reader-ink)]">Pause after</span>
                     <Select
                       value={selectValue}
                       onValueChange={(value) => {
@@ -280,7 +280,7 @@ function ReaderScreenAwakeSection({
                       }}
                     >
                       <SelectTrigger
-                        aria-label="Idle timeout"
+                        aria-label="Pause after"
                         className="h-8 w-28 rounded-[10px] border-0 bg-[var(--reader-surface)] px-2.5 text-[0.75rem] tabular-nums text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-accent)]"
                       >
                         <SelectValue>
@@ -306,7 +306,7 @@ function ReaderScreenAwakeSection({
                     <div className="flex items-center justify-end gap-2">
                       <Input
                         id="screen-awake-custom-timeout"
-                        aria-label="Custom idle timeout in minutes"
+                        aria-label="Custom pause time in minutes"
                         type="number"
                         min={MIN_IDLE_TIMEOUT_MINUTES}
                         max={MAX_IDLE_TIMEOUT_MINUTES}
@@ -580,7 +580,7 @@ export function ReaderDisplayPanelBody({
                     </ToggleGroupItem>
                   </ToggleGroup>
                   <p className="m-0 text-[0.6875rem] leading-snug text-[var(--reader-muted)]">
-                    Margins, measure, and line height adapt to{" "}
+                    Margins, line width, and spacing adapt to{" "}
                     {columnCount === 1 ? "single" : "two"}-column view.
                   </p>
                 </section>
@@ -727,12 +727,12 @@ export function ReaderDisplayPanelBody({
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-1">
                   <span className="truncate text-[0.75rem] text-[var(--reader-muted)]">
-                    Measure
+                    Line width
                   </span>
                   <span className={VALUE_CLASS}>{measureCh}ch</span>
                 </div>
                 <Slider
-                  aria-label="Measure"
+                  aria-label="Line width"
                   min={layoutScale.measureCh.min}
                   max={layoutScale.measureCh.max}
                   step={layoutScale.measureCh.step}

@@ -227,7 +227,7 @@ describe("FontPickerPopover SSR", () => {
     expect(html).toContain('data-slot="toggle-group"');
     expect(html).toContain('role="listbox"');
     expect(html).toContain('role="status"');
-    expect(html).toContain("Offline mode");
+    expect(html).toContain("showing fonts saved on this device");
     expect(html).toContain("It was a bright cold day in April");
     expect(html).toContain("0123456789");
     expect(html).toContain("Italic");

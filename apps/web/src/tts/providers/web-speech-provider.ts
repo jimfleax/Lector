@@ -204,7 +204,7 @@ export function createWebSpeechTtsProvider(
     if (!synth) {
       const error: TtsError = {
         code: "UNSUPPORTED",
-        message: "Text-to-speech is not supported in this browser.",
+        message: "Read aloud isn't supported in this browser. Try a different browser to listen.",
         recoverable: false,
       };
       speakOptions.onError?.(error);
@@ -356,14 +356,14 @@ export function createWebSpeechTtsProvider(
               ? {
                   code: "NO_VOICES",
                   message:
-                    "No system speech voices are available in this browser. Install a speech voice or try Chrome/Edge.",
+                    "No reading voices are available in this browser. Install a voice on your device or try a different browser like Chrome or Edge.",
                   recoverable: true,
                 }
               : {
                   code: "SYNTHESIS_FAILED",
                   message: event.error
-                    ? `Speech playback error (${event.error}).`
-                    : "Speech playback failed.",
+                    ? "Read aloud ran into a problem. Please try again."
+                    : "Read aloud couldn't play this passage. Please try again.",
                   recoverable: true,
                 };
           speakOptions.onError?.(error);
@@ -377,8 +377,8 @@ export function createWebSpeechTtsProvider(
               speakOptions.onError?.({
                 code: noVoices ? "NO_VOICES" : "SYNTHESIS_FAILED",
                 message: noVoices
-                  ? "No system speech voices are available in this browser. Install a speech voice or try Chrome/Edge."
-                  : "Speech playback did not start. Check your browser audio or voice settings.",
+                  ? "No reading voices are available in this browser. Install a voice on your device or try a different browser like Chrome or Edge."
+                  : "Read aloud didn't start. Check your sound or voice settings and try again.",
                 recoverable: true,
               });
               try {
@@ -397,7 +397,7 @@ export function createWebSpeechTtsProvider(
           if (generation === activeGeneration) {
             speakOptions.onError?.({
               code: "SYNTHESIS_FAILED",
-              message: "Unable to start speech playback.",
+              message: "Couldn't start read aloud right now. Please try again.",
               recoverable: true,
             });
           }
@@ -427,7 +427,7 @@ export function createWebSpeechTtsProvider(
 
   return {
     id: WEB_SPEECH_PROVIDER_ID,
-    label: "Browser (Offline)",
+    label: "Built-in voice (works offline)",
     capabilities: WEB_SPEECH_CAPABILITIES,
     isSupported,
     listVoices,

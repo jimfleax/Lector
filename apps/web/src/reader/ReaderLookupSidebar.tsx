@@ -102,21 +102,21 @@ export function getCacheBadge(result: AiResponseData): {
   readonly variant: "accent" | "neutral" | "success";
 } {
   if (result.cacheTier === "client_idb") {
-    return { label: "local cache", variant: "accent" };
+    return { label: "Saved on this device", variant: "accent" };
   }
   if (result.cacheTier === "server_shared") {
-    return { label: "shared cache", variant: "neutral" };
+    return { label: "Quick answer", variant: "neutral" };
   }
   if (result.cacheTier === "server_private") {
-    return { label: "private cache", variant: "neutral" };
+    return { label: "Saved for you", variant: "neutral" };
   }
   if (result.cacheHit) {
     return {
-      label: result.cacheScope === "shared_public" ? "shared cache" : "private cache",
+      label: result.cacheScope === "shared_public" ? "Quick answer" : "Saved for you",
       variant: "neutral",
     };
   }
-  return { label: "live", variant: "success" };
+  return { label: "Fresh answer", variant: "success" };
 }
 
 /**
@@ -131,12 +131,12 @@ export function AiSourceIndicator({
 }) {
   const { label, variant } = getCacheBadge(result);
   const Icon =
-    result.cacheTier === "client_idb" ? HardDrive : label === "live" ? Sparkles : Database;
+    result.cacheTier === "client_idb" ? HardDrive : label === "Fresh answer" ? Sparkles : Database;
 
   return (
     <span
       data-slot="ai-source-indicator"
-      title={`Source: ${label}`}
+      title={label}
       className={cn(
         "inline-flex shrink-0 items-center gap-1 font-sans text-[0.6875rem] font-normal leading-none text-[var(--reader-muted,var(--muted-foreground))]",
         className,
@@ -160,14 +160,14 @@ export function AiSourceIndicator({
 export function getFriendlyErrorMessage(error: AiStructuredError): string {
   if (error.status === 429) {
     return error.retryAfterSeconds !== undefined
-      ? `Daily lookup limit reached. Try again in ${error.retryAfterSeconds}s.`
-      : "Daily lookup limit reached. You can keep reading and highlighting normally.";
+      ? `You've reached today's lookup limit. Try again in ${error.retryAfterSeconds} seconds.`
+      : "You've reached today's lookup limit. You can keep reading and highlighting normally.";
   }
   if (error.status === 503) {
-    return "Lookup service is temporarily unavailable. Highlighting and notes still work.";
+    return "AI lookup isn't available right now. Highlights and notes still work — try again in a moment.";
   }
   if (error.status === 0) {
-    return "You appear to be offline. Cached definitions still open instantly.";
+    return "You appear to be offline. Saved definitions still open instantly.";
   }
   return error.message;
 }
@@ -274,7 +274,7 @@ export function AiConsentCard({
           aria-hidden="true"
         />
         <span className="text-[0.8125rem] font-semibold text-[var(--reader-ink,var(--popover-foreground))]">
-          Enable contextual lookup
+          Allow AI lookups
         </span>
       </div>
       <p
@@ -302,8 +302,8 @@ export function AiConsentCard({
       </div>
       <span className="text-[0.6875rem] text-[var(--reader-muted,var(--muted-foreground))]">
         {compact
-          ? "Remembered for this version · Revoke anytime in more options."
-          : "Remembered for this policy version — you can revoke anytime below."}
+          ? "Saved for now · Turn off anytime in more options."
+          : "Saved for now — you can turn this off anytime below."}
       </span>
     </section>
   );
@@ -458,7 +458,7 @@ export function ReaderLookupPanelBody({
       items.push({
         kind: "action",
         id: "lookup-copy-output",
-        label: "Copy output",
+        label: "Copy answer",
         icon: <Copy className="size-4" strokeWidth={1.9} />,
         onSelect: () => {
           if (lookup.onCopyOutput) {
@@ -626,8 +626,7 @@ export function ReaderLookupPanelBody({
             aria-hidden="true"
           />
           <p className="m-0 text-[0.875rem] leading-relaxed text-[var(--reader-muted)]">
-            Select a word or sentence in the book to see its contextual definition or explanation
-            here.
+            Select a word or sentence in the book to see its definition or explanation here.
           </p>
         </div>
       )}
@@ -679,7 +678,7 @@ export function ReaderLookupPanelBody({
             <span className="text-[0.6875rem] tabular-nums text-[var(--reader-muted)]">
               {lookup.result.remainingDailyForTask !== undefined
                 ? `${lookup.result.remainingDailyForTask} left today`
-                : "Context-aware"}
+                : "Based on this passage"}
             </span>
             <div className="flex items-center gap-1.5">
               <Button
@@ -721,13 +720,13 @@ export function ReaderLookupPanelBody({
       {/* Remembered consent status footer */}
       {lookup.acceptedConsentVersion !== null && lookup.onRevokeConsent && (
         <div className="mt-auto flex items-center justify-between border-t border-[var(--reader-border)] pt-3 text-[0.6875rem] text-[var(--reader-muted)]">
-          <span>Contextual lookup enabled</span>
+          <span>AI lookups are on</span>
           <button
             type="button"
             onClick={lookup.onRevokeConsent}
             className="cursor-pointer border-0 bg-transparent p-0 text-[0.6875rem] text-[var(--reader-muted)] underline-offset-2 hover:text-[var(--reader-ink)] hover:underline"
           >
-            Revoke
+            Turn off
           </button>
         </div>
       )}

@@ -350,7 +350,7 @@ export function TtsMiniPlayer({
                     htmlFor="tts-provider-select"
                     className="text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-[var(--reader-muted)]"
                   >
-                    Provider
+                    Voice source
                   </label>
                   <Select
                     value={activeProvider?.id ?? prefs.providerId}
@@ -401,7 +401,7 @@ export function TtsMiniPlayer({
                     >
                       {localVoices.length > 0 && (
                         <SelectGroup>
-                          <SelectLabel>Local (Offline)</SelectLabel>
+                          <SelectLabel>On this device (works offline)</SelectLabel>
                           {localVoices.map((voice) => (
                             <SelectItem key={voice.id} value={voice.id}>
                               {voice.name} ({voice.lang})
@@ -411,7 +411,7 @@ export function TtsMiniPlayer({
                       )}
                       {remoteVoices.length > 0 && (
                         <SelectGroup>
-                          <SelectLabel>Network</SelectLabel>
+                          <SelectLabel>Online</SelectLabel>
                           {remoteVoices.map((voice) => (
                             <SelectItem key={voice.id} value={voice.id}>
                               {voice.name} ({voice.lang})
@@ -423,7 +423,7 @@ export function TtsMiniPlayer({
                   </Select>
                 ) : (
                   <span className="text-[0.75rem] text-[var(--reader-muted)]">
-                    No voices reported by this browser yet.
+                    No voices are available in this browser yet.
                   </span>
                 )}
               </div>

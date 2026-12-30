@@ -649,7 +649,7 @@ export function useReaderController(
         setErrorMessage(
           err instanceof Error && err.message
             ? err.message
-            : "Unable to download this book from Google Drive.",
+            : "Couldn't download this book from Google Drive. Check your connection and try again.",
         );
         return;
       } finally {

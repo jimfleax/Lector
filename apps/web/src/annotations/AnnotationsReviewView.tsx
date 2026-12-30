@@ -66,7 +66,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
       items.push({
         kind: "action",
         id: `review-ann-jump-${annotation.publicId}`,
-        label: "Jump to anchor",
+        label: "Jump to passage",
         icon: <CornerDownRight className="size-4" strokeWidth={1.9} />,
         disabled: annotations.busy,
         onSelect: () => onJumpToAnchor(annotation),
@@ -110,7 +110,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
       items.push({
         kind: "action",
         id: `review-ann-repair-${annotation.publicId}`,
-        label: "Repair anchor",
+        label: "Re-link highlight",
         icon: <AlertTriangle className="size-4" strokeWidth={1.9} />,
         disabled: annotations.busy,
         onSelect: () => onRepairAnchor(annotation),
@@ -325,7 +325,7 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                 }
               />
               <label htmlFor="review-unresolved-only" className="cursor-pointer">
-                Unresolved only
+                Needs re-linking only
               </label>
             </div>
 
@@ -421,12 +421,12 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                                 className="inline-flex items-center gap-1 rounded-full border-0 bg-[var(--warning-soft)] px-2.5 py-0.5 font-sans text-[0.75rem] font-medium text-[var(--warning)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] disabled:pointer-events-none disabled:opacity-50"
                               >
                                 <AlertTriangle aria-hidden="true" className="size-3" />
-                                Unresolved — Repair
+                                Needs re-linking — Fix
                               </button>
                             ) : (
                               <Badge variant="warning">
                                 <AlertTriangle aria-hidden="true" className="size-3" />
-                                Unresolved — Repair
+                                Needs re-linking — Fix
                               </Badge>
                             ))}
                         </div>

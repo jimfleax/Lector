@@ -605,7 +605,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
                       className="text-[var(--reader-muted,var(--muted-foreground))] data-[highlighted]:bg-[var(--reader-surface,var(--surface-hover))] data-[highlighted]:text-[var(--reader-ink,var(--popover-foreground))]"
                     >
                       <ShieldOff aria-hidden="true" className="size-3.5 opacity-80" />
-                      <span>Revoke AI consent</span>
+                      <span>Turn off AI lookups</span>
                     </DropdownMenuItem>
                   )}
                 </>
@@ -816,7 +816,7 @@ export function SelectionPopover(props: SelectionPopoverProps) {
                 <span className="text-[0.6875rem] tabular-nums text-[var(--reader-muted,var(--muted-foreground))]">
                   {lookup.result.remainingDailyForTask !== undefined
                     ? `${lookup.result.remainingDailyForTask} left today`
-                    : "Context-aware"}
+                    : "Based on this passage"}
                 </span>
                 <div className="flex items-center gap-1">
                   <Button

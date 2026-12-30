@@ -34,7 +34,7 @@ function normalizeSwrScope(accountId?: string | null): string | null {
 export const DEFAULT_PROMPT_VERSION = "v1";
 export const DEFAULT_POLICY_VERSION = "v1";
 export const DEFAULT_RETENTION_DISCLOSURE =
-  "Only the selected snippet is sent to an external AI provider. Providers may retain snippets per their policy.";
+  "Only this selected text is sent to our AI service — never your full book. The service may briefly keep it to answer your request and help prevent abuse.";
 export const SNIPPET_PREVIEW_MAX_CHARS = 300;
 
 export interface AiDraftRequest {

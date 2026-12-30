@@ -64,19 +64,19 @@ export function isVocabularyConflictError(error: unknown): boolean {
 export function toSafeVocabularyErrorMessage(error: unknown): string {
   if (error instanceof VocabularyApiError) {
     if (isVocabularyConflictError(error)) {
-      return "This entry was updated elsewhere. Refresh and try again.";
+      return "This word changed on another device. Refresh to see the latest version, then try again.";
     }
     switch (error.code) {
       case "CSRF_REJECTED":
-        return "Security check failed. Please refresh the page and try again.";
+        return "That request expired for your safety. Refresh the page and try again.";
       case "UNAUTHENTICATED":
-        return "Your session expired. Please sign in again.";
+        return "You've been signed out. Please sign in again to continue.";
       case "NOT_FOUND":
-        return "Vocabulary entry was not found.";
+        return "We couldn't find that saved word. It may have been deleted.";
       case "VALIDATION_ERROR":
-        return "Invalid vocabulary data. Please check your input.";
+        return "Please check your word and note, then try again.";
       default:
-        return "Unable to complete the vocabulary request. Please try again.";
+        return "Couldn't update your vocabulary right now. Please try again in a moment.";
     }
   }
   return "Something went wrong. Please try again.";
