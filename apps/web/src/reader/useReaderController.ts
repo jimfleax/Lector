@@ -51,6 +51,12 @@ import {
   writeGlobalReadingSpeedWpm,
 } from "./reading-speed-store.js";
 import {
+  type CloudProgressConflict,
+  type ReturnAnchor,
+  detectCloudProgressConflict,
+  resolveProgressToPersist,
+} from "./return-anchor-store.js";
+import {
   type CreateEngineForFormatOptions,
   createEngineForFormat,
   createReadableBinarySourceFromFile,
@@ -133,6 +139,7 @@ export interface BindReaderEngineEventsOptions {
     | ((metrics: PositionMetrics, timestampMs: number) => void)
     | undefined;
   readonly shouldSyncProgress?: () => boolean;
+  readonly getReturnAnchor?: (() => ReturnAnchor | null | undefined) | undefined;
 }
 
 const LIVE_PROGRESS_TIMEOUT_MS = 3000;
@@ -171,6 +178,7 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
     onMetricsChange,
     onReadingSpeedPosition,
     shouldSyncProgress,
+    getReturnAnchor,
   } = options;
 
   return engine.subscribe((event) => {
@@ -193,23 +201,30 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
           if (metrics?.hasWordCounts) {
             onReadingSpeedPosition?.(metrics, nowMs);
           }
-          const payload: UpsertReadingProgressRequest = {
-            progress: event.locator.progression,
-            anchor: toContractAnchor(event.locator.native),
-            clientTimestamp: timestamp,
-          };
-          writeLocalProgress(
-            bookId,
-            {
-              progress: payload.progress,
-              anchor: payload.anchor,
-              clientTimestamp: timestamp,
-              lastReadAt: timestamp,
-              pendingSync: true,
-            },
-            accountId,
+          const activeReturn = getReturnAnchor?.();
+          const guardedProgress = resolveProgressToPersist(
+            event.locator.progression,
+            activeReturn,
           );
-          scheduler.schedule(bookId, payload);
+          if (!activeReturn) {
+            const payload: UpsertReadingProgressRequest = {
+              progress: guardedProgress,
+              anchor: toContractAnchor(event.locator.native),
+              clientTimestamp: timestamp,
+            };
+            writeLocalProgress(
+              bookId,
+              {
+                progress: payload.progress,
+                anchor: payload.anchor,
+                clientTimestamp: timestamp,
+                lastReadAt: timestamp,
+                pendingSync: true,
+              },
+              accountId,
+            );
+            scheduler.schedule(bookId, payload);
+          }
         }
         onActivityEvent?.({
           type: "locationchange",
@@ -382,6 +397,7 @@ export interface UseReaderControllerOptions {
     | ((snapshot: ReadingSpeedSnapshot, calibratedGlobalWpm?: number) => void)
     | undefined;
   readonly onReadingSpeedReset?: (() => void) | undefined;
+  readonly getReturnAnchor?: (() => ReturnAnchor | null | undefined) | undefined;
 }
 
 export interface UseReaderControllerResult {
@@ -409,6 +425,7 @@ export interface UseReaderControllerResult {
   readonly selection: ReaderSelection | null;
   readonly activeDecorationClick?: ReaderDecorationClick | null | undefined;
   readonly activeReference?: ReaderReferencePreview | null | undefined;
+  readonly cloudSyncConflict?: CloudProgressConflict | null | undefined;
   readonly presentation: ReaderPresentationSettings;
   readonly zoom: PdfZoomMode;
   readonly errorMessage: string | null;
@@ -424,12 +441,14 @@ export interface UseReaderControllerResult {
   clearSelection(): void;
   clearActiveDecorationClick?(): void;
   clearActiveReference?(): void;
+  clearCloudSyncConflict?(): void;
   applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void>;
   registerFontFace?(
     family: string,
     data: Blob | ArrayBuffer,
     descriptors?: FontFaceDescriptors,
   ): Promise<void>;
+  setPageTurnAnimated?(animated: boolean): void;
   getReadableContent?(): Promise<ReadableReaderContent | null>;
   revealReadableRange?(range: unknown): Promise<void>;
 }
@@ -465,6 +484,7 @@ export function useReaderController(
   remoteGlobalWpmRef.current = remoteGlobalReadingSpeedWpm;
 
   const engineRef = useRef<ReaderEngine | null>(null);
+  const pageTurnAnimatedRef = useRef(false);
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const mountElRef = useRef<HTMLElement | null>(null);
   const schedulerRef = useRef<ProgressSyncScheduler | null>(null);
@@ -478,6 +498,8 @@ export function useReaderController(
   onDownloadFromDriveRef.current = onDownloadFromDrive;
   const onBookOpenedRef = useRef(onBookOpened);
   onBookOpenedRef.current = onBookOpened;
+  const getReturnAnchorRef = useRef(options.getReturnAnchor);
+  getReturnAnchorRef.current = options.getReturnAnchor;
   const onFileAttachedRef = useRef(onFileAttached);
   onFileAttachedRef.current = onFileAttached;
   const driveConnectedRef = useRef(driveConnected);
@@ -546,6 +568,7 @@ export function useReaderController(
     null,
   );
   const [activeReference, setActiveReference] = useState<ReaderReferencePreview | null>(null);
+  const [cloudSyncConflict, setCloudSyncConflict] = useState<CloudProgressConflict | null>(null);
   const [presentation, setPresentation] = useState<ReaderPresentationSettings>(() => {
     const stored = readStoredPresentation();
     const storedCols = stored.columnCount ?? readStoredColumnCount();
@@ -708,6 +731,13 @@ export function useReaderController(
 
     const engine = engineFactory(book.format, engineOptions);
     engineRef.current = engine;
+    if ("setPageTurnAnimated" in engine) {
+      const setAnimated = (engine as { setPageTurnAnimated?: (animated: boolean) => void })
+        .setPageTurnAnimated;
+      if (typeof setAnimated === "function") {
+        setAnimated.call(engine, pageTurnAnimatedRef.current);
+      }
+    }
 
     isRestoringProgressRef.current = true;
     unsubscribeRef.current = bindReaderEngineEvents({
@@ -748,6 +778,7 @@ export function useReaderController(
         onReadingSpeedUpdatedRef.current?.(snapshot, calibratedGlobalWpm);
       },
       shouldSyncProgress: () => !isRestoringProgressRef.current,
+      getReturnAnchor: () => getReturnAnchorRef.current?.(),
       onActivityEvent: (event) => {
         onActivityEventRef.current?.(event);
       },
@@ -823,12 +854,39 @@ export function useReaderController(
 
       let anchorToRestore = localSaved?.anchor;
       let progressToRestore = localSaved?.progress;
+      setCloudSyncConflict(null);
       if (liveOutcome.ok) {
         const reconciled = reconcileServerProgress(book.publicId, liveOutcome.record, accountId);
-        anchorToRestore = reconciled.snapshot?.anchor;
-        progressToRestore = reconciled.snapshot?.progress;
-        if (reconciled.winner === "local" && reconciled.shouldPush) {
-          scheduler.schedule(book.publicId, toUpsertProgressPayload(reconciled.snapshot));
+        if (
+          reconciled.winner === "server" &&
+          reconciled.snapshot &&
+          localSaved &&
+          localSaved.progress > 0
+        ) {
+          const conflict = detectCloudProgressConflict(
+            {
+              progress: localSaved.progress,
+              locator: localSaved.anchor ? JSON.stringify(localSaved.anchor) : undefined,
+            },
+            {
+              progress: reconciled.snapshot.progress,
+              locator: reconciled.snapshot.anchor
+                ? JSON.stringify(reconciled.snapshot.anchor)
+                : undefined,
+            },
+          );
+          if (conflict) {
+            setCloudSyncConflict(conflict);
+          } else {
+            anchorToRestore = reconciled.snapshot?.anchor;
+            progressToRestore = reconciled.snapshot?.progress;
+          }
+        } else {
+          anchorToRestore = reconciled.snapshot?.anchor;
+          progressToRestore = reconciled.snapshot?.progress;
+          if (reconciled.winner === "local" && reconciled.shouldPush) {
+            scheduler.schedule(book.publicId, toUpsertProgressPayload(reconciled.snapshot));
+          }
         }
       }
 
@@ -1088,6 +1146,18 @@ export function useReaderController(
     }
   }, []);
 
+  const setPageTurnAnimated = useCallback((animated: boolean) => {
+    pageTurnAnimatedRef.current = animated;
+    const engine = engineRef.current;
+    if (!engine || !("setPageTurnAnimated" in engine)) {
+      return;
+    }
+    const fn = (engine as { setPageTurnAnimated?: (value: boolean) => void }).setPageTurnAnimated;
+    if (typeof fn === "function") {
+      fn.call(engine, animated);
+    }
+  }, []);
+
   const registerFontFace = useCallback(
     async (family: string, data: Blob | ArrayBuffer, descriptors?: FontFaceDescriptors) => {
       const engine = engineRef.current;
@@ -1191,6 +1261,7 @@ export function useReaderController(
     selection,
     activeDecorationClick,
     activeReference,
+    cloudSyncConflict,
     presentation,
     zoom,
     errorMessage,
@@ -1206,8 +1277,10 @@ export function useReaderController(
     clearSelection,
     clearActiveDecorationClick,
     clearActiveReference,
+    clearCloudSyncConflict: () => setCloudSyncConflict(null),
     applyDecorations,
     registerFontFace,
+    setPageTurnAnimated,
     getReadableContent,
     revealReadableRange,
   };
