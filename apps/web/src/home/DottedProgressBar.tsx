@@ -38,7 +38,7 @@ export function DottedProgressBar({
   return (
     <div
       title={progressTitle}
-      className="flex max-w-full shrink-0 items-center justify-end gap-2.5 sm:gap-3"
+      className="flex max-w-full min-w-0 shrink-0 flex-wrap items-center justify-end gap-2 sm:flex-nowrap sm:gap-3"
     >
       <div
         role="progressbar"
@@ -46,7 +46,7 @@ export function DottedProgressBar({
         aria-valuenow={percent}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="flex items-center justify-end gap-[3px] sm:gap-[4px]"
+        className="flex min-w-0 flex-wrap items-center justify-end gap-[2px] sm:flex-nowrap sm:gap-[4px]"
       >
         {Array.from({ length: dotCount }, (_, index) => {
           const filled = index < filledDots;
