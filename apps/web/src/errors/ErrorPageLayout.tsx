@@ -166,7 +166,7 @@ export function ErrorPageLayout({
       items.push({
         kind: "action",
         id: "error-copy-detail",
-        label: "Copy detail",
+        label: "Copy details",
         icon: <Copy className="size-4" strokeWidth={1.75} />,
         onSelect: () => {
           void copyTextToClipboard(detailValue);

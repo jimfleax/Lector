@@ -626,7 +626,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       await catalog.loadSuggestions(topics ? { topics } : undefined);
       setDiscoverLoaded(true);
     } catch (err) {
-      setDiscoverError(err instanceof Error ? err.message : "Failed to load discovery data.");
+      setDiscoverError(
+        err instanceof Error ? err.message : "Couldn't load book suggestions. Please try again.",
+      );
     } finally {
       setDiscoverLoading(false);
     }
@@ -648,7 +650,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           await catalog.loadSuggestions(topics ? { topics } : undefined);
         })
         .catch((err) => {
-          setDiscoverError(err instanceof Error ? err.message : "Failed to save interests.");
+          setDiscoverError(
+            err instanceof Error ? err.message : "Couldn't save your interests. Please try again.",
+          );
         })
         .finally(() => {
           setDiscoverSaving(false);
@@ -671,7 +675,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       setLoadedDeletionStatus(deletion);
       setSettingsLoaded(true);
     } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "Failed to load settings.");
+      setSettingsError(
+        err instanceof Error ? err.message : "Couldn't load your settings. Please try again.",
+      );
       setSettingsLoaded(true);
     }
   }, [fallbackSettingsApi]);
@@ -710,7 +716,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         })
         .catch((err) => {
           setActiveReview(null);
-          setReviewError(err instanceof Error ? err.message : "Failed to load review.");
+          setReviewError(
+            err instanceof Error ? err.message : "Couldn't load your review. Please try again.",
+          );
         });
     },
     [fallbackReviewsApi],
@@ -757,7 +765,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           setActiveReview(saved);
         })
         .catch((err) => {
-          setReviewError(err instanceof Error ? err.message : "Failed to save review.");
+          setReviewError(
+            err instanceof Error ? err.message : "Couldn't save your review. Please try again.",
+          );
         })
         .finally(() => {
           setReviewSaving(false);
@@ -1776,7 +1786,7 @@ function AppInner({
       (authView !== "ready" || showDriveOnboarding || (!driveCheckPending && workspaceReady)));
   const splashLoadingMessage =
     authView === "loading"
-      ? "Verifying session…"
+      ? "Checking your account…"
       : driveCheckPending
         ? "Checking Google Drive…"
         : authView === "ready" && !workspaceReady && !showDriveOnboarding
@@ -1838,7 +1848,9 @@ function AppInner({
         })
         .catch((err) => {
           setOfflineRetentionError(
-            err instanceof Error ? err.message : "Failed to save retention policy.",
+            err instanceof Error
+              ? err.message
+              : "Couldn't save how long offline books are kept. Please try again.",
           );
         })
         .finally(() => {
@@ -1871,7 +1883,9 @@ function AppInner({
         })
         .catch((err) => {
           setDriveAutoUploadError(
-            err instanceof Error ? err.message : "Failed to save Drive auto-upload preference.",
+            err instanceof Error
+              ? err.message
+              : "Couldn't save your Google Drive backup setting. Please try again.",
           );
         })
         .finally(() => {
@@ -2075,7 +2089,7 @@ function AppInner({
         <ErrorBoundary
           variant="standalone"
           title="Lector hit an unexpected error"
-          description="Please try again to restore your workspace."
+          description="Please try again to get back to your library."
           onGoHome={handleErrorGoHome}
         >
           <AppShell>
@@ -2148,7 +2162,7 @@ function AppInner({
                               warning:
                                 desktop.storageStatus && !desktop.storageStatus.persistentAllowed
                                   ? (desktop.storageStatus.warning ??
-                                    "OS keyring unavailable; credentials are stored for this session only.")
+                                    "Your device can't save your sign-in permanently, so you'll need to sign in again next time you open Lector.")
                                   : null,
                               onSignIn: desktop.startDesktopSignIn,
                             },

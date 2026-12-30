@@ -259,7 +259,7 @@ export function DesktopTitleBar({
           <button
             type="button"
             aria-label="Reload"
-            title="Reload (hold for hard reload)"
+            title="Reload (press and hold to force reload)"
             onPointerDown={handleReloadPointerDown}
             onPointerUp={handleReloadPointerUp}
             onPointerLeave={handleReloadPointerUp}
@@ -400,7 +400,7 @@ export function DesktopTitleBar({
             }}
             className="flex w-full items-center rounded-md px-2.5 py-1.5 text-left hover:bg-[var(--surface-hover)]"
           >
-            Hard Reload
+            Force Reload
           </button>
           <button
             type="button"

@@ -99,7 +99,7 @@ export function promptGoogleSignIn(
   idApi.prompt((notification) => {
     if (shouldResetPromptBusy(notification)) {
       onUnavailable(
-        "Google Sign-In could not be displayed. Please try again or check browser popup/third-party sign-in settings.",
+        "Google Sign-In could not be displayed. Please try again or allow pop-ups and sign-in prompts in your browser.",
       );
     }
   });
@@ -133,19 +133,19 @@ export function toSafeErrorMessage(error: unknown): string {
   if (error instanceof AuthApiError) {
     switch (error.code) {
       case "CSRF_REJECTED":
-        return "Security check failed. Please refresh the page and try again.";
+        return "Our security check failed. Please refresh the page and try again.";
       case "UNAUTHENTICATED":
-        return "Your session expired. Please sign in again.";
+        return "You were signed out. Please sign in again.";
       case "INVALID_ID_TOKEN":
-        return "Google sign-in could not be verified. Please try again.";
+        return "We couldn't verify your Google sign-in. Please try again.";
       case "ACCOUNT_UNAVAILABLE":
-        return "This account is currently unavailable.";
+        return "This account isn't available right now. Please try again later.";
       case "CONFIG_UNAVAILABLE":
-        return "Sign-in is not yet configured on the server.";
+        return "Sign-in isn't set up yet. Please try again later.";
       case "VALIDATION_ERROR":
-        return "Please check your input and try again.";
+        return "Please check what you entered and try again.";
       default:
-        return "Unable to complete the request. Please try again.";
+        return "Couldn't finish that right now. Please try again.";
     }
   }
   return "Something went wrong. Please try again.";
@@ -356,7 +356,7 @@ export function AuthPanel({
   const handleCredential = useCallback(
     (credential?: string) => {
       if (!credential) {
-        setErrorMessage("Google sign-in was cancelled.");
+        setErrorMessage("Google sign-in was canceled. You can try again whenever you're ready.");
         setBusy(false);
         return;
       }
@@ -417,7 +417,9 @@ export function AuthPanel({
         if (!idApi) {
           setGisButtonRendered(false);
           setGisFallbackVisible(true);
-          setErrorMessage("Google Sign-In could not be loaded. Please try again.");
+          setErrorMessage(
+          "Couldn't load Google Sign-In. Check your internet connection and try again.",
+        );
           setBusy(false);
           return;
         }
@@ -441,7 +443,9 @@ export function AuthPanel({
         }
         setGisButtonRendered(false);
         setGisFallbackVisible(true);
-        setErrorMessage("Google Sign-In could not be loaded. Please try again.");
+        setErrorMessage(
+          "Couldn't load Google Sign-In. Check your internet connection and try again.",
+        );
         setBusy(false);
       }
     })();
@@ -454,7 +458,7 @@ export function AuthPanel({
   const handleGoogleSignIn = useCallback(async () => {
     setErrorMessage(null);
     if (!trimmedClientId) {
-      setErrorMessage("Google Sign-In is not configured in this preview build.");
+      setErrorMessage("Google Sign-In isn't available in this preview yet.");
       return;
     }
 
@@ -483,7 +487,7 @@ export function AuthPanel({
         setBusy(false);
       });
     } catch {
-      setErrorMessage("Google Sign-In could not be started. Please try again.");
+      setErrorMessage("Couldn't start Google Sign-In. Please try again.");
       setBusy(false);
     }
   }, [ensureGoogleInitialized, trimmedClientId]);
@@ -590,7 +594,7 @@ export function AuthPanel({
         className={`flex w-full max-w-[392px] flex-col items-center gap-3.5 text-center ${embedded ? "py-2" : "py-8"}`}
       >
         <p className="m-0 font-display text-[1.125rem] italic tracking-[0.005em] text-[var(--muted-foreground)]">
-          Checking your session…
+          Checking your account…
         </p>
         <div
           aria-hidden="true"
@@ -656,7 +660,7 @@ export function AuthPanel({
 
         {!configured && (
           <p className="mt-3 mb-0 text-center text-[0.75rem] leading-relaxed" style={noteStyle}>
-            Google Sign-In is not configured in this preview environment yet.
+            Google Sign-In isn't available in this preview yet.
           </p>
         )}
 
@@ -768,7 +772,7 @@ export function AuthPanel({
           htmlFor="lector-theme-preference"
           className="mb-1.5 block text-[0.85rem] font-medium"
         >
-          Theme preference
+          Appearance
         </label>
         <Select
           value={currentTheme}

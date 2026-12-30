@@ -53,7 +53,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     const title = this.props.title ?? "Something went awry";
     const description =
       this.props.description ??
-      "This view ran into an unexpected error. Nothing in your library was lost — try again or return home.";
+      "This page ran into a problem. Nothing in your library was lost — try again or go home.";
 
     return (
       <ErrorPageLayout

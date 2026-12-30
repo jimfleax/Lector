@@ -101,7 +101,7 @@ export function UserAvatarMenu({
                 {
                   kind: "action",
                   id: "avatar-drive",
-                  label: "Go to Drive",
+                  label: "Go to Google Drive",
                   icon: <Cloud className="size-4" strokeWidth={1.75} />,
                   onSelect: () => onSelectTab("drive"),
                 },

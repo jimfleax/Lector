@@ -127,7 +127,7 @@ export function GlobalSearchBar({
           annotationsRes.status === "rejected";
         if (anyFailed) {
           setResults(EMPTY_RESULTS);
-          setErrorMessage("Search is unavailable right now.");
+          setErrorMessage("Search isn't available right now. Please try again in a moment.");
         } else {
           setResults({
             books: booksRes.status === "fulfilled" ? booksRes.value.items : [],
@@ -201,7 +201,7 @@ export function GlobalSearchBar({
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search books, notes, vocab…"
+                  placeholder="Search books, notes, and words…"
                   aria-label="Search Lector"
                   className="h-auto w-full min-w-0 rounded-none border-0 bg-transparent p-0 text-[0.84rem] shadow-none hover:bg-transparent focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0"
                 />
@@ -377,7 +377,7 @@ export function GlobalSearchBar({
                   Annotations
                 </span>
                 {results.annotations.map((item) => {
-                  const annotationLabel = item.note ?? item.selectedText ?? "Saved annotation";
+                  const annotationLabel = item.note ?? item.selectedText ?? "Saved note or highlight";
                   return (
                     <button
                       key={item.publicId}
