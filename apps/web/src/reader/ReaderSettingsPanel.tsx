@@ -25,10 +25,10 @@ export interface ReaderSettingsPanelProps {
 }
 
 const COMPACT_TRIGGER_CLASS =
-  "h-8 w-auto min-w-[6.5rem] rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums";
+  "h-8 w-auto min-w-[5.25rem] rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2 text-[0.8125rem] tabular-nums sm:min-w-[6.5rem] sm:px-2.5";
 
 const COMPACT_INPUT_CLASS =
-  "h-8 w-16 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums";
+  "h-8 w-14 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2 text-[0.8125rem] tabular-nums sm:w-16 sm:px-2.5";
 
 export function ReaderSettingsPanel({
   capabilities,
@@ -51,7 +51,7 @@ export function ReaderSettingsPanel({
   return (
     <fieldset
       aria-label="Reader settings"
-      className="m-0 flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-[14px] border-0 bg-[var(--surface-soft)] px-3.5 py-2.5"
+      className="m-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border-0 bg-[var(--surface-soft)] px-2.5 py-2 sm:gap-x-5 sm:gap-y-2.5 sm:px-3.5 sm:py-2.5"
     >
       <legend className="float-left mr-1 font-sans text-[0.75rem] font-medium uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
         Settings

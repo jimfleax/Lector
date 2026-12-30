@@ -2439,7 +2439,7 @@ export function ReaderShell(props: ReaderShellProps) {
       className={
         prefs.readerMode
           ? "relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200"
-          : "lector-reader-shell relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[18px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200"
+          : "lector-reader-shell relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200 md:rounded-[18px] md:border md:border-[var(--reader-border)]"
       }
     >
       <a
@@ -2503,7 +2503,7 @@ export function ReaderShell(props: ReaderShellProps) {
       {controller.errorMessage !== null && (
         <div
           role="alert"
-          className="mx-4 mt-3 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-4 py-2.5 font-sans text-[0.8125rem] text-[var(--destructive)]"
+          className="mx-2.5 mt-2 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-3 py-2 font-sans text-[0.8125rem] text-[var(--destructive)] sm:mx-4 sm:mt-3 sm:px-4 sm:py-2.5"
         >
           {controller.errorMessage}
         </div>
@@ -2512,7 +2512,7 @@ export function ReaderShell(props: ReaderShellProps) {
       {annotationsEnabled && !showAnnotations && annotations.errorMessage !== null && (
         <div
           role="alert"
-          className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-4 py-2.5 font-sans text-[0.8125rem] text-[var(--destructive)]"
+          className="mx-2.5 mt-2 flex items-center justify-between gap-2 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-3 py-2 font-sans text-[0.8125rem] text-[var(--destructive)] sm:mx-4 sm:mt-3 sm:gap-3 sm:px-4 sm:py-2.5"
         >
           <span>{annotations.errorMessage}</span>
           <Button
@@ -2530,20 +2530,19 @@ export function ReaderShell(props: ReaderShellProps) {
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div
           data-testid="reader-viewport"
-          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-          style={{ paddingBlock: "clamp(20px, 3vh, 32px)", boxSizing: "border-box" }}
+          className="relative box-border flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-[clamp(8px,1.5vh,14px)] pl-[max(clamp(8px,2.5vw,16px),env(safe-area-inset-left))] pr-[max(clamp(8px,2.5vw,16px),env(safe-area-inset-right))] md:px-0 md:py-[clamp(20px,3vh,32px)]"
         >
           {controller.status === "waiting_for_drive" ? (
             <section
               aria-label="Connecting to Google Drive"
-              className="mx-auto my-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-center text-[var(--reader-ink)] sm:p-8"
+              className="mx-auto my-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-4 text-center text-[var(--reader-ink)] sm:rounded-[20px] sm:p-8"
             >
               <SplashLoadingBar label="Connecting to Google Drive to load this book…" />
             </section>
           ) : controller.status === "downloading" ? (
             <section
               aria-label="Downloading book from Google Drive"
-              className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-[var(--reader-ink)] sm:p-8"
+              className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-4 text-[var(--reader-ink)] sm:rounded-[20px] sm:p-8"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="m-0 font-sans text-[0.9375rem] font-medium text-[var(--reader-ink)]">
@@ -2577,7 +2576,7 @@ export function ReaderShell(props: ReaderShellProps) {
           ) : controller.missingFile ? (
             <section
               aria-label="Re-select local book file"
-              className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[20px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-6 text-[var(--reader-ink)] sm:p-8"
+              className="mx-auto my-auto flex w-full max-w-lg flex-col gap-4 rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-4 text-[var(--reader-ink)] sm:rounded-[20px] sm:p-8"
             >
               <p className="m-0 font-sans text-[0.9375rem] leading-relaxed text-[var(--reader-ink)]">
                 {controller.status === "download_error"
@@ -2704,7 +2703,7 @@ export function ReaderShell(props: ReaderShellProps) {
               className={
                 floatingStripStyle
                   ? "pointer-events-auto"
-                  : "pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-4"
+                  : "pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-2.5 sm:px-4"
               }
             >
               <motion.div
@@ -2750,12 +2749,12 @@ export function ReaderShell(props: ReaderShellProps) {
           )}
 
           {noteDraft !== null && (
-            <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-4">
+            <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-2.5 sm:px-4">
               <form
                 ref={noteDraftRef}
                 aria-label="Add note"
                 onSubmit={handleSaveNote}
-                className="flex w-full max-w-xl flex-col gap-3 rounded-[16px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-4 text-[var(--reader-ink)] shadow-lg sm:p-5"
+                className="flex w-full max-w-xl flex-col gap-3 rounded-[12px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-3 text-[var(--reader-ink)] shadow-lg sm:rounded-[16px] sm:p-5"
               >
                 {noteDraft.selectedText !== undefined && (
                   <blockquote className="m-0 border-l-2 border-[var(--reader-accent)]/50 pl-3 font-[var(--font-serif)] text-[0.95rem] italic leading-relaxed text-[var(--reader-muted)]">
@@ -2803,7 +2802,7 @@ export function ReaderShell(props: ReaderShellProps) {
           )}
 
           {vocabNotice !== null && (
-            <div className="pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-4">
+            <div className="pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-2.5 sm:px-4">
               <div
                 role="status"
                 aria-live="polite"
@@ -2915,7 +2914,7 @@ export function ReaderShell(props: ReaderShellProps) {
                       void controller.goTo(item.anchor);
                       setTocOpen(false);
                     }}
-                    className="w-full cursor-pointer rounded-[10px] border-0 bg-transparent px-3 py-2 text-left font-sans text-[0.875rem] text-[var(--reader-ink)] transition-colors hover:bg-[var(--reader-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-accent)]"
+                    className="w-full cursor-pointer rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left font-sans text-[0.875rem] text-[var(--reader-ink)] transition-colors hover:bg-[var(--reader-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-accent)] sm:px-3"
                   >
                     {item.label}
                   </button>

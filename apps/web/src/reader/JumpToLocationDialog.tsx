@@ -185,7 +185,7 @@ export function JumpToLocationDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         style={themeVars}
-        className="max-w-sm border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+        className="max-w-[calc(100vw-1.5rem)] border-[var(--reader-border)] bg-[var(--reader-canvas)] p-4 text-[var(--reader-ink)] sm:max-w-sm sm:p-6"
       >
         <DialogHeader>
           <DialogTitle className="font-display text-[var(--reader-ink)]">

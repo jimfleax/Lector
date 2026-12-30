@@ -34,7 +34,7 @@ export function ReaderShortcutsList() {
               {items.map((item) => (
                 <li
                   key={item.action}
-                  className="flex items-center justify-between gap-4 rounded-[10px] px-2 py-1.5 hover:bg-[var(--reader-surface)]"
+                  className="flex items-center justify-between gap-2 rounded-[10px] px-1.5 py-1.5 hover:bg-[var(--reader-surface)] sm:gap-4 sm:px-2"
                 >
                   <span className="text-[0.8125rem] text-[var(--reader-ink)]">{item.label}</span>
                   <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
@@ -66,7 +66,7 @@ export function ReaderShortcutsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         style={themeVars}
-        className="max-w-md border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+        className="max-w-[calc(100vw-1.5rem)] border-[var(--reader-border)] bg-[var(--reader-canvas)] p-4 text-[var(--reader-ink)] sm:max-w-md sm:p-6"
       >
         <DialogHeader>
           <DialogTitle className="font-display text-[var(--reader-ink)]">

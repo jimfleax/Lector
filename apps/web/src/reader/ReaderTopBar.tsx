@@ -100,11 +100,11 @@ export function ReaderTopBar({
       <header
         data-slot="reader-top-bar"
         className={cn(
-          "flex h-12 w-full items-center justify-between gap-2 border-b border-[var(--reader-border)] bg-[var(--reader-canvas)]/88 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] font-sans text-[var(--reader-ink)] backdrop-blur-md sm:gap-3 sm:px-4",
+          "flex h-[2.625rem] w-full items-center justify-between gap-1.5 border-b border-[var(--reader-border)] bg-[var(--reader-canvas)]/88 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] font-sans text-[var(--reader-ink)] backdrop-blur-md sm:gap-3 sm:px-4 md:h-12",
           className,
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           <Button
             type="button"
             variant="ghost"
@@ -112,7 +112,7 @@ export function ReaderTopBar({
             onClick={onBack}
             aria-label="Back to library"
             className={cn(
-              "h-8 shrink-0 gap-1.5 rounded-[10px] px-2 text-[0.8125rem] font-medium text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)]",
+              "h-8 shrink-0 gap-1.5 rounded-[10px] px-1.5 text-[0.8125rem] font-medium text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] sm:px-2",
               TOUCH_HIT_AREA_CLASS,
             )}
           >
@@ -128,7 +128,7 @@ export function ReaderTopBar({
 
           <h1
             title={title}
-            className="m-0 min-w-0 truncate font-display text-[1.0625rem] font-medium leading-none tracking-[-0.01em] text-[var(--reader-ink)] sm:text-[1.125rem]"
+            className="m-0 min-w-0 truncate font-display text-[0.9375rem] font-medium leading-none tracking-[-0.01em] text-[var(--reader-ink)] sm:text-[1.125rem]"
           >
             {title}
           </h1>
@@ -136,7 +136,7 @@ export function ReaderTopBar({
 
         <nav
           aria-label="Reader controls"
-          className="flex shrink-0 items-center gap-0.5 [@media(pointer:coarse)]:gap-1 sm:gap-1"
+          className="flex shrink-0 items-center gap-0.5 [@media(pointer:coarse)]:gap-0.5 sm:gap-1"
         >
           {showToc && onToggleToc ? (
             <Tooltip>
