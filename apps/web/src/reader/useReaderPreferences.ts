@@ -18,15 +18,7 @@ export const READER_COLUMN_COUNT_STORAGE_KEY = "lector:reader-column-count:v1";
 export const READER_PRESENTATION_STORAGE_KEY = "lector:reader-presentation:v1";
 export const READER_ZOOM_STORAGE_KEY = "lector:reader-zoom:v1";
 export const PROGRESS_METRIC_STORAGE_KEY = "lector:progress-metric:v1";
-export const READER_PAGE_TURN_STORAGE_KEY = "lector:reader-page-turn:v1";
 export const DEFAULT_READER_COLUMN_COUNT: ReaderColumnCount = 2;
-
-export type PageTurnAnimation = "flip" | "slide" | "off";
-export const DEFAULT_PAGE_TURN_ANIMATION: PageTurnAnimation = "flip";
-
-export function isPageTurnAnimation(value: unknown): value is PageTurnAnimation {
-  return value === "flip" || value === "slide" || value === "off";
-}
 
 export interface ReaderPinPrefs {
   readonly pinTopBar: boolean;
@@ -339,34 +331,6 @@ export function writeStoredProgressMetric(
   }
 }
 
-export function readStoredPageTurnAnimation(
-  storage: Storage | null = getSafeStorage(),
-): PageTurnAnimation {
-  if (!storage) {
-    return DEFAULT_PAGE_TURN_ANIMATION;
-  }
-  try {
-    const raw = storage.getItem(READER_PAGE_TURN_STORAGE_KEY);
-    return isPageTurnAnimation(raw) ? raw : DEFAULT_PAGE_TURN_ANIMATION;
-  } catch {
-    return DEFAULT_PAGE_TURN_ANIMATION;
-  }
-}
-
-export function writeStoredPageTurnAnimation(
-  mode: PageTurnAnimation,
-  storage: Storage | null = getSafeStorage(),
-): void {
-  if (!storage || !isPageTurnAnimation(mode)) {
-    return;
-  }
-  try {
-    storage.setItem(READER_PAGE_TURN_STORAGE_KEY, mode);
-  } catch {
-    // Ignore quota/private-mode storage failures cleanly.
-  }
-}
-
 export interface UseReaderPreferencesResult {
   readonly readerMode: boolean;
   readonly toggleReaderMode: () => void;
@@ -379,8 +343,6 @@ export interface UseReaderPreferencesResult {
   readonly setColumnCount: (columnCount: ReaderColumnCount) => void;
   readonly progressMetric: ProgressDisplayMetric;
   readonly setProgressMetric: (metric: ProgressDisplayMetric) => void;
-  readonly pageTurnAnimation: PageTurnAnimation;
-  readonly setPageTurnAnimation: (mode: PageTurnAnimation) => void;
   readonly autoLookup: boolean;
   readonly setAutoLookup: (enabled: boolean) => void;
   readonly prefersDark: boolean;
@@ -396,9 +358,6 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
   );
   const [progressMetric, setProgressMetricState] = useState<ProgressDisplayMetric>(() =>
     readStoredProgressMetric(),
-  );
-  const [pageTurnAnimation, setPageTurnAnimationState] = useState<PageTurnAnimation>(() =>
-    readStoredPageTurnAnimation(),
   );
   const [autoLookup, setAutoLookupState] = useState<boolean>(() => readStoredAutoLookup());
 
@@ -459,14 +418,6 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     writeStoredProgressMetric(nextMetric);
   }, []);
 
-  const setPageTurnAnimation = useCallback((nextMode: PageTurnAnimation) => {
-    if (!isPageTurnAnimation(nextMode)) {
-      return;
-    }
-    setPageTurnAnimationState(nextMode);
-    writeStoredPageTurnAnimation(nextMode);
-  }, []);
-
   const setAutoLookup = useCallback((enabled: boolean) => {
     setAutoLookupState(enabled);
     writeStoredAutoLookup(enabled);
@@ -484,8 +435,6 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
     setColumnCount,
     progressMetric,
     setProgressMetric,
-    pageTurnAnimation,
-    setPageTurnAnimation,
     autoLookup,
     setAutoLookup,
     prefersDark,
