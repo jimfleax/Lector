@@ -40,14 +40,14 @@ export function AiConsentDialogBody({
         </pre>
         {pendingConsent.isTruncated && (
           <p className="m-0 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-            Preview truncated for display.
+            Only the start of your selection is shown here.
           </p>
         )}
       </div>
 
       <div className="flex flex-col gap-2 rounded-[12px] bg-[var(--warning-soft)] p-3 sm:rounded-[14px] sm:p-3.5">
         <h3 className="m-0 font-sans text-[0.75rem] font-medium uppercase tracking-[0.06em] text-[var(--warning)]">
-          Data retention disclosure
+          How this text is used
         </h3>
         <p className="m-0 font-sans text-[0.8125rem] leading-relaxed text-[var(--foreground)]">
           {pendingConsent.retentionDisclosure}
@@ -80,7 +80,7 @@ export function AiConsentDialog(props: AiConsentDialogProps) {
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-[32rem] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Confirm AI request ({pendingConsent.draft.task})</DialogTitle>
+          <DialogTitle>Send selection to AI? ({pendingConsent.draft.task})</DialogTitle>
           <DialogDescription className="sr-only">
             Only this selected snippet is sent, never the full book.
           </DialogDescription>

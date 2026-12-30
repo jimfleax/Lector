@@ -235,7 +235,7 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
         setStatus("error");
         setError({
           code: "UNSUPPORTED",
-          message: "Text-to-speech is not supported in this browser.",
+          message: "Read aloud isn't supported in this browser. Try a different browser to listen.",
           recoverable: false,
         });
         return;
@@ -478,7 +478,7 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
       if (!provider) {
         setError({
           code: "UNSUPPORTED",
-          message: "Text-to-speech is not supported in this browser.",
+          message: "Read aloud isn't supported in this browser. Try a different browser to listen.",
           recoverable: false,
         });
         setStatus("error");

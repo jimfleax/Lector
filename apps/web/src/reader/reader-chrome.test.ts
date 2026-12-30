@@ -399,7 +399,7 @@ describe("reader chrome SSR rendering", () => {
     expect(epubBodyHtml).toContain(">Theme<");
     expect(epubBodyHtml).toContain(">Text<");
     expect(epubBodyHtml).toContain(">Controls<");
-    expect(epubBodyHtml).toContain("Margins, measure, and line height adapt to two-column view.");
+    expect(epubBodyHtml).toContain("Margins, line width, and spacing adapt to two-column view.");
 
     const epubOneColHtml = renderToStaticMarkup(
       createElement(ReaderDisplayPanelBody, {
@@ -422,7 +422,7 @@ describe("reader chrome SSR rendering", () => {
       }),
     );
     expect(epubOneColHtml).toContain(
-      "Margins, measure, and line height adapt to single-column view.",
+      "Margins, line width, and spacing adapt to single-column view.",
     );
     expect(epubOneColHtml).toContain('aria-valuemax="96"');
     expect(epubOneColHtml).toContain('aria-valuemax="90"');
@@ -435,7 +435,7 @@ describe("reader chrome SSR rendering", () => {
     expect(epubBodyHtml).toContain("Font size");
     expect(epubBodyHtml).toContain("Line height");
     expect(epubBodyHtml).toContain("Margins");
-    expect(epubBodyHtml).toContain("Measure");
+    expect(epubBodyHtml).toContain("Line width");
     expect(epubBodyHtml).toContain("Letter spacing");
     expect(epubBodyHtml).toContain("Text align");
     expect(epubBodyHtml).toContain("Paginated");

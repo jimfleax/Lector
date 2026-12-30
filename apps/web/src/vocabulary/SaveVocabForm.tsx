@@ -145,7 +145,7 @@ export function SaveVocabForm(props: SaveVocabFormProps) {
           />
           {normalizedPreview !== "" && (
             <p className="m-0 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-              Normalized:{" "}
+              Saved as:{" "}
               <output htmlFor="vocab-term" className="font-medium text-[var(--foreground)]">
                 {normalizedPreview}
               </output>

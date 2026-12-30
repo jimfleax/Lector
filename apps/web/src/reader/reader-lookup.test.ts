@@ -167,9 +167,9 @@ describe("ReaderLookupSidebar", () => {
     expect(html).toContain("Definition");
     expect(html).toContain("Lasting for a very short time.");
     expect(html).toContain("14 left today");
-    expect(html).toContain("shared cache");
+    expect(html).toContain("Quick answer");
     expect(html).toContain("Save word");
-    expect(html).toContain("Revoke");
+    expect(html).toContain("Turn off");
     expect(html).not.toContain("<pre");
   });
 });

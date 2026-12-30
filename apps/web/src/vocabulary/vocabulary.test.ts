@@ -168,7 +168,7 @@ describe("useVocabulary helpers", () => {
     expect(toSafeVocabularyErrorMessage(authErr)).toMatch(/sign in/i);
 
     const csrfErr = new VocabularyApiError(403, "CSRF_REJECTED", "bad csrf");
-    expect(toSafeVocabularyErrorMessage(csrfErr)).toMatch(/security check/i);
+    expect(toSafeVocabularyErrorMessage(csrfErr)).toMatch(/expired for your safety/i);
 
     expect(toSafeVocabularyErrorMessage(new Error("stack trace"))).toBe(
       "Something went wrong. Please try again.",

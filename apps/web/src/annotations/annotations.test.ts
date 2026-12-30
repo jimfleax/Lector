@@ -324,7 +324,7 @@ describe("SelectionPopover", () => {
     expect(html).toContain("Explain");
     expect(html).toContain("Translate");
     expect(html).toContain("Summarize");
-    expect(html).toContain("local cache");
+    expect(html).toContain("Saved on this device");
     expect(html).toContain("Lasting for a very short time.");
     expect(html).toContain("14 left today");
     expect(html).toContain("Copy");
@@ -369,7 +369,7 @@ describe("SelectionPopover", () => {
         },
       }),
     );
-    expect(consentHtml).toContain("Enable contextual lookup");
+    expect(consentHtml).toContain("Allow AI lookups");
     expect(consentHtml).toContain("Allow &amp; look up");
 
     const loadingHtml = renderToStaticMarkup(
@@ -460,7 +460,7 @@ describe("AnnotationPanel", () => {
     expect(html).toContain("Sync warning");
     expect(html).toContain("Resolved quote");
     expect(html).toContain("My note");
-    expect(html).toContain("Unresolved — Repair");
+    expect(html).toContain("Needs re-linking — Fix");
     expect(html).toContain("var(--warning-soft)");
     expect(html).toContain("var(--warning)");
     expect(html).toContain("var(--surface-soft)");
@@ -552,14 +552,14 @@ describe("AnnotationsReviewView", () => {
     expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
     expect(html).toContain('data-slot="checkbox"');
     expect(html).toContain('role="checkbox"');
-    expect(html).toContain("Unresolved only");
+    expect(html).toContain("Needs re-linking only");
     expect(html).toContain('role="alert"');
     expect(html).toContain("Load failed");
     expect(html).toContain("Gitanjali");
     expect(html).toContain("All books");
     expect(html).toContain("All types");
     expect(html).toContain("Sample highlight");
-    expect(html).toContain("Unresolved — Repair");
+    expect(html).toContain("Needs re-linking — Fix");
     expect(html).toContain("var(--warning-soft)");
     expect(html).toContain("var(--surface-soft)");
     expect(html).toContain("var(--font-display)");

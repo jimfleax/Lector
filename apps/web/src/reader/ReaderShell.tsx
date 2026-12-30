@@ -1684,11 +1684,11 @@ export function ReaderShell(props: ReaderShellProps) {
             const label = payload.term.length > 36 ? `${payload.term.slice(0, 35)}…` : payload.term;
             showVocabNotice("saved", `Saved “${label}”`);
           } else {
-            showVocabNotice("error", "Could not save word.");
+            showVocabNotice("error", "Couldn't save that word. Please try again.");
           }
         })
         .catch(() => {
-          showVocabNotice("error", "Could not save word.");
+          showVocabNotice("error", "Couldn't save that word. Please try again.");
         });
     },
     [book.publicId, defaultAiDefinition, showVocabNotice, vocabulary, vocabularyEnabled],
@@ -2305,7 +2305,7 @@ export function ReaderShell(props: ReaderShellProps) {
         items.push({
           kind: "action",
           id: "reader-jump-location",
-          label: book.format === "pdf" ? "Go to page…" : "Jump to location…",
+          label: book.format === "pdf" ? "Go to page…" : "Go to location…",
           icon: <Compass className="size-4" strokeWidth={1.9} />,
           onSelect: () => setJumpDialogOpen(true),
         });

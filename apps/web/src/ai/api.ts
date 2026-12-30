@@ -95,7 +95,7 @@ export function toAiStructuredError(error: unknown): AiStructuredError {
   }
   return {
     code: "NETWORK_ERROR",
-    message: "Unable to reach AI service. You can continue reading and retry later.",
+    message: "Couldn't reach AI lookup right now. Check your connection and try again, or keep reading.",
     status: 0,
   };
 }
@@ -115,8 +115,8 @@ function toSafeAiApiError(response: Response, body: unknown): AiApiError {
     response.status,
     response.status === 429 ? "RATE_LIMITED" : "REQUEST_FAILED",
     response.status === 429
-      ? "AI request limit reached. Please wait before retrying."
-      : `AI request failed with status ${response.status}.`,
+      ? "Too many AI lookups right now. Please wait a moment and try again."
+      : "Couldn't complete this AI lookup right now. Please try again in a moment.",
     retryAfterSeconds !== undefined ? { retryAfterSeconds } : undefined,
   );
 }
@@ -223,7 +223,9 @@ export function createAiApiClient(options: CreateAiApiClientOptions = {}): AiApi
           streamError = new AiApiError(
             typeof errObj.status === "number" ? errObj.status : 502,
             typeof errObj.code === "string" ? errObj.code : "AI_PROVIDER_ERROR",
-            typeof errObj.message === "string" ? errObj.message : "AI stream failed.",
+            typeof errObj.message === "string"
+              ? errObj.message
+              : "Couldn't finish this AI answer. Please try again.",
             {
               ...(typeof errObj.requestId === "string" ? { requestId: errObj.requestId } : {}),
               ...(typeof errObj.retryAfterSeconds === "number"
@@ -261,7 +263,11 @@ export function createAiApiClient(options: CreateAiApiClientOptions = {}): AiApi
         throw streamError;
       }
       if (doneData === null) {
-        throw new AiApiError(502, "AI_PROVIDER_ERROR", "AI stream ended without a final response.");
+        throw new AiApiError(
+          502,
+          "AI_PROVIDER_ERROR",
+          "This AI answer stopped before finishing. Please try again.",
+        );
       }
       return doneData;
     },

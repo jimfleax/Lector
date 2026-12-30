@@ -57,19 +57,19 @@ export interface UseAnnotationsResult {
 export function toSafeAnnotationErrorMessage(error: unknown): string {
   if (error instanceof AnnotationsApiError) {
     if (error.status === 409 || error.code === "CONFLICT") {
-      return "This annotation was modified elsewhere. Refresh to load the latest version and try again.";
+      return "This note changed on another device. Refresh to see the latest version, then try again.";
     }
     switch (error.code) {
       case "CSRF_REJECTED":
-        return "Security check failed. Please refresh the page and try again.";
+        return "That request expired for your safety. Refresh the page and try again.";
       case "UNAUTHENTICATED":
-        return "Your session expired. Please sign in again.";
+        return "You've been signed out. Please sign in again to continue.";
       case "NOT_FOUND":
-        return "The requested annotation was not found.";
+        return "We couldn't find that highlight or note. It may have been deleted.";
       case "VALIDATION_ERROR":
-        return "Invalid annotation data. Please check your input.";
+        return "Please check your highlight or note and try again.";
       default:
-        return "Unable to complete the annotation request. Please try again.";
+        return "Couldn't save your change right now. Please try again in a moment.";
     }
   }
   return "Something went wrong. Please try again.";

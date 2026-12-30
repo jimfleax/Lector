@@ -123,7 +123,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
           className="flex items-center gap-2 rounded-[10px] bg-[var(--warning-soft)] px-3 py-2 text-[0.75rem] font-medium text-[var(--warning)]"
         >
           <WifiOff className="size-3.5 shrink-0" strokeWidth={1.75} />
-          <span>Offline mode — showing saved fonts.</span>
+          <span>You're offline — showing fonts saved on this device.</span>
         </div>
       )}
 
@@ -201,7 +201,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
             {fonts.catalogLoading && fonts.filteredFonts.length <= 1 ? (
               <div className="flex items-center justify-center gap-2 py-8 text-[0.8125rem] text-[var(--muted-foreground)]">
                 <Loader2 className="size-3.5 animate-spin" />
-                <span>Loading catalog…</span>
+                <span>Loading fonts…</span>
               </div>
             ) : fonts.recommendedFonts.length === 0 && fonts.otherFonts.length === 0 ? (
               <p className="m-0 py-8 text-center text-[0.8125rem] text-[var(--muted-foreground)]">
@@ -262,7 +262,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
                 </p>
                 <p className="m-0 text-[0.6875rem] capitalize text-[var(--muted-foreground)]">
                   {fonts.previewFont.category}
-                  {fonts.previewFont.id === BUNDLED_DEFAULT_FONT.id ? " · bundled" : ""}
+                  {fonts.previewFont.id === BUNDLED_DEFAULT_FONT.id ? " · built in" : ""}
                 </p>
               </div>
               {fonts.previewLoading && (

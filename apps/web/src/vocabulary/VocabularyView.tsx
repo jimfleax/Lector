@@ -344,7 +344,7 @@ export function VocabularyView(props: VocabularyViewProps) {
                       </div>
                       {entry.normalizedTerm !== entry.term && (
                         <span className="font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-                          normalized: {entry.normalizedTerm}
+                          saved as: {entry.normalizedTerm}
                         </span>
                       )}
                     </div>

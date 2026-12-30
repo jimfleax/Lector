@@ -310,7 +310,7 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
       }
       const safeFamily = sanitizeFontFamily(entry.family);
       if (!safeFamily) {
-        setError("Font name is not permitted.");
+        setError("This font can't be used right now. Please choose another.");
         return null;
       }
       const weight = entry.weights.includes(400) ? 400 : (entry.weights[0] ?? 400);
@@ -328,7 +328,7 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
       }
 
       if (offline) {
-        setError("Offline: only saved fonts can be loaded right now.");
+        setError("You're offline. Only fonts saved on this device can be used right now.");
         return null;
       }
 
@@ -364,9 +364,9 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
         if (family) {
           setPreviewReadyFamily(family);
         }
-      } catch (err) {
+      } catch {
         if (previewRequestRef.current === requestId) {
-          setError(err instanceof Error ? err.message : "Could not load font preview.");
+          setError("Couldn't load the font preview. Check your connection and try again.");
         }
       } finally {
         if (previewRequestRef.current === requestId) {
@@ -410,8 +410,8 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
         setPreviewFont(entry);
         setPreviewReadyFamily(family);
         onApplyFontRef.current?.(family);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not save selected font.");
+      } catch {
+        setError("Couldn't save this font. Please try again.");
       } finally {
         setPreviewLoading(false);
       }

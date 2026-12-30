@@ -483,7 +483,7 @@ describe("AI UI components", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain('data-selectable="true"');
     expect(html).toContain("select-text");
-    expect(html).toContain("local cache");
+    expect(html).toContain("Saved on this device");
     expect(html).toContain("Save to vocabulary");
     expect(html).toContain("Close");
   });

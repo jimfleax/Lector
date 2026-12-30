@@ -188,7 +188,7 @@ export function createWebSpeechTtsProvider(
     if (!synth) {
       const error: TtsError = {
         code: "UNSUPPORTED",
-        message: "Text-to-speech is not supported in this browser.",
+        message: "Read aloud isn't supported in this browser. Try a different browser to listen.",
         recoverable: false,
       };
       speakOptions.onError?.(error);
@@ -274,7 +274,9 @@ export function createWebSpeechTtsProvider(
         }
         const error: TtsError = {
           code: "SYNTHESIS_FAILED",
-          message: event.error ? `Speech playback error (${event.error}).` : "Speech playback failed.",
+          message: event.error
+            ? "Read aloud ran into a problem. Please try again."
+            : "Read aloud couldn't play this passage. Please try again.",
           recoverable: true,
         };
         speakOptions.onError?.(error);
@@ -300,7 +302,7 @@ export function createWebSpeechTtsProvider(
         if (generation === activeGeneration) {
           speakOptions.onError?.({
             code: "SYNTHESIS_FAILED",
-            message: "Unable to start speech playback.",
+            message: "Couldn't start read aloud right now. Please try again.",
             recoverable: true,
           });
         }
@@ -323,7 +325,7 @@ export function createWebSpeechTtsProvider(
 
   return {
     id: WEB_SPEECH_PROVIDER_ID,
-    label: "Browser (Offline)",
+    label: "Built-in voice (works offline)",
     capabilities: WEB_SPEECH_CAPABILITIES,
     isSupported,
     listVoices,

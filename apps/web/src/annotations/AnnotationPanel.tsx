@@ -78,7 +78,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
       items.push({
         kind: "action",
         id: `ann-jump-${annotation.publicId}`,
-        label: "Jump to anchor",
+        label: "Jump to passage",
         icon: <CornerDownRight className="size-4" strokeWidth={1.9} />,
         disabled: busy,
         onSelect: () => onJumpToAnchor(annotation),
@@ -122,7 +122,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
       items.push({
         kind: "action",
         id: `ann-repair-${annotation.publicId}`,
-        label: "Repair anchor",
+        label: "Re-link highlight",
         icon: <AlertTriangle className="size-4" strokeWidth={1.9} />,
         disabled: busy,
         onSelect: () => onRepairAnchor(annotation),
@@ -280,7 +280,9 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-[14px] bg-[var(--surface-soft)] px-3.5 py-5 text-center sm:rounded-[16px] sm:px-4 sm:py-6">
-          <p className="m-0 text-[0.875rem] text-[var(--muted-foreground)]">No annotations yet.</p>
+          <p className="m-0 text-[0.875rem] text-[var(--muted-foreground)]">
+            No highlights or notes yet.
+          </p>
         </div>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
@@ -326,12 +328,12 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
                         className="inline-flex items-center gap-1 rounded-full border-0 bg-[var(--warning-soft)] px-2.5 py-0.5 font-sans text-[0.75rem] font-medium text-[var(--warning)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] disabled:pointer-events-none disabled:opacity-50"
                       >
                         <AlertTriangle aria-hidden="true" className="size-3" />
-                        Unresolved — Repair
+                        Needs re-linking — Fix
                       </button>
                     ) : (
                       <Badge variant="warning">
                         <AlertTriangle aria-hidden="true" className="size-3" />
-                        Unresolved — Repair
+                        Needs re-linking — Fix
                       </Badge>
                     ))}
                 </div>
