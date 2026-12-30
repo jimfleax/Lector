@@ -51,7 +51,7 @@ import {
   clampIdleTimeoutMinutes,
 } from "./screen-awake-prefs.js";
 import { deriveControlVisibility } from "./useReaderController.js";
-import type { ReaderPinPrefs } from "./useReaderPreferences.js";
+import type { PageTurnAnimation, ReaderPinPrefs } from "./useReaderPreferences.js";
 
 export type ReaderDisplayTab = "theme" | "text" | "controls";
 
@@ -76,6 +76,8 @@ export interface ReaderDisplayPopoverProps {
   readonly theme: ReaderTheme;
   readonly prefersDark?: boolean | undefined;
   readonly pinPrefs: ReaderPinPrefs;
+  readonly pageTurnAnimation?: PageTurnAnimation | undefined;
+  readonly onChangePageTurnAnimation?: ((mode: PageTurnAnimation) => void) | undefined;
   readonly autoLookup?: boolean | undefined;
   readonly onChangeAutoLookup?: ((enabled: boolean) => void) | undefined;
   readonly screenAwake?: ReaderScreenAwakeControls | undefined;
@@ -362,6 +364,8 @@ export function ReaderDisplayPanelBody({
   theme,
   prefersDark = false,
   pinPrefs,
+  pageTurnAnimation = "flip",
+  onChangePageTurnAnimation,
   autoLookup = true,
   onChangeAutoLookup,
   screenAwake,
@@ -408,6 +412,8 @@ export function ReaderDisplayPanelBody({
     onChangeProgressMetric !== undefined &&
     availableProgressMetrics !== undefined &&
     availableProgressMetrics.length > 0;
+  const showPageTurnControl =
+    controls.showPagination && layout === "paginated" && onChangePageTurnAnimation !== undefined;
 
   return (
     <Tabs
@@ -580,8 +586,8 @@ export function ReaderDisplayPanelBody({
                     </ToggleGroupItem>
                   </ToggleGroup>
                   <p className="m-0 text-[0.6875rem] leading-snug text-[var(--reader-muted)]">
-                    Margins, line width, and spacing adapt to{" "}
-                    {columnCount === 1 ? "single" : "two"}-column view.
+                    Margins, line width, and spacing adapt to {columnCount === 1 ? "single" : "two"}
+                    -column view.
                   </p>
                 </section>
               ) : null}
@@ -825,9 +831,53 @@ export function ReaderDisplayPanelBody({
           </section>
         ) : null}
 
-        {onChangeAutoLookup ? (
+        {showPageTurnControl && onChangePageTurnAnimation ? (
           <>
             {hasProgressControls ? <Separator className="bg-[var(--reader-border)]" /> : null}
+            <section aria-label="Page turn" className="flex flex-col gap-2">
+              <span className={SECTION_LABEL_CLASS}>Page turn</span>
+              <ToggleGroup
+                type="single"
+                aria-label="Page turn"
+                value={pageTurnAnimation}
+                onValueChange={(value) => {
+                  if (value === "flip" || value === "slide" || value === "off") {
+                    onChangePageTurnAnimation(value);
+                  }
+                }}
+                className="flex w-full gap-1 rounded-[11px] bg-[var(--reader-surface)] p-1"
+              >
+                <ToggleGroupItem
+                  value="flip"
+                  className={cn(SEGMENT_BUTTON_CLASS, ACTIVE_TOGGLE_CLASS, INACTIVE_SEGMENT_CLASS)}
+                >
+                  Flip
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="slide"
+                  className={cn(SEGMENT_BUTTON_CLASS, ACTIVE_TOGGLE_CLASS, INACTIVE_SEGMENT_CLASS)}
+                >
+                  Slide
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="off"
+                  className={cn(SEGMENT_BUTTON_CLASS, ACTIVE_TOGGLE_CLASS, INACTIVE_SEGMENT_CLASS)}
+                >
+                  Off
+                </ToggleGroupItem>
+              </ToggleGroup>
+              <p className="m-0 text-[0.6875rem] leading-snug text-[var(--reader-muted)]">
+                Subtle turn animation. Automatically off with reduced motion.
+              </p>
+            </section>
+          </>
+        ) : null}
+
+        {onChangeAutoLookup ? (
+          <>
+            {hasProgressControls || showPageTurnControl ? (
+              <Separator className="bg-[var(--reader-border)]" />
+            ) : null}
             <section aria-label="Reading tools" className="flex flex-col gap-2.5">
               <span className={SECTION_LABEL_CLASS}>Reading tools</span>
               <div className="flex items-center justify-between gap-3">
@@ -849,7 +899,7 @@ export function ReaderDisplayPanelBody({
 
         {screenAwake ? (
           <>
-            {hasProgressControls || onChangeAutoLookup ? (
+            {hasProgressControls || showPageTurnControl || onChangeAutoLookup ? (
               <Separator className="bg-[var(--reader-border)]" />
             ) : null}
             <ReaderScreenAwakeSection
@@ -860,7 +910,7 @@ export function ReaderDisplayPanelBody({
           </>
         ) : null}
 
-        {hasProgressControls || onChangeAutoLookup || screenAwake ? (
+        {hasProgressControls || showPageTurnControl || onChangeAutoLookup || screenAwake ? (
           <Separator className="bg-[var(--reader-border)]" />
         ) : null}
 

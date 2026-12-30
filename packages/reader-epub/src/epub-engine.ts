@@ -181,6 +181,7 @@ interface PaginatorRuntimeLike {
   style?: Record<string, string> | undefined;
   lastLocation?: PaginatorLocationLike | null | undefined;
   setAttribute?(name: string, value: string): void;
+  removeAttribute?(name: string): void;
   setStyles?(css: string): void;
   render?(): void;
   open(book: unknown): Promise<void>;
@@ -576,6 +577,7 @@ export class FoliateEpubEngine
   private foliateView: PaginatorRuntimeLike | null = null;
   private lastVisibleRange: unknown = null;
   private lastPaginatorAttrs: PaginatorLayoutAttrs | null = null;
+  private pageTurnAnimated = false;
   private relocateListener: ((event: Event) => void) | null = null;
   private loadListener: ((event: Event) => void) | null = null;
   private readonly iframeDocCleanups = new Map<IframeDocLike, () => void>();
@@ -807,6 +809,11 @@ export class FoliateEpubEngine
         paginator.setAttribute?.("margin", initialAttrs.margin);
         paginator.setAttribute?.("gap", initialAttrs.gap);
         paginator.setAttribute?.("max-inline-size", initialAttrs.maxInlineSize);
+        if (this.pageTurnAnimated) {
+          paginator.setAttribute?.("animated", "");
+        } else {
+          paginator.removeAttribute?.("animated");
+        }
         this.lastPaginatorAttrs = initialAttrs;
 
         const handleRelocate = (event: Event) => {
@@ -1467,6 +1474,19 @@ export class FoliateEpubEngine
 
   async getSelection(): Promise<ReaderSelection | null> {
     return this.currentSelection;
+  }
+
+  /** Toggle foliate-js built-in horizontal slide animation for Slide mode. */
+  setPageTurnAnimated(animated: boolean): void {
+    this.pageTurnAnimated = animated;
+    if (!this.foliateView) {
+      return;
+    }
+    if (animated) {
+      this.foliateView.setAttribute?.("animated", "");
+    } else {
+      this.foliateView.removeAttribute?.("animated");
+    }
   }
 
   private syncPaginatorAttrs(): void {

@@ -16,18 +16,22 @@ import {
   resolveReaderTheme,
 } from "./reader-themes.js";
 import {
+  DEFAULT_PAGE_TURN_ANIMATION,
   DEFAULT_PROGRESS_DISPLAY_METRIC,
   DEFAULT_READER_COLUMN_COUNT,
   DEFAULT_READER_PIN_PREFS,
   PROGRESS_METRIC_STORAGE_KEY,
   READER_COLUMN_COUNT_STORAGE_KEY,
   READER_MODE_PREFS_STORAGE_KEY,
+  READER_PAGE_TURN_STORAGE_KEY,
   READER_THEME_STORAGE_KEY,
   readStoredColumnCount,
+  readStoredPageTurnAnimation,
   readStoredPinPrefs,
   readStoredProgressMetric,
   readStoredTheme,
   writeStoredColumnCount,
+  writeStoredPageTurnAnimation,
   writeStoredPinPrefs,
   writeStoredProgressMetric,
   writeStoredTheme,
@@ -119,6 +123,15 @@ describe("useReaderPreferences storage helpers", () => {
     expect(readStoredProgressMetric(storage)).toBe("time-left-in-chapter");
     map.set(PROGRESS_METRIC_STORAGE_KEY, "unknown-metric");
     expect(readStoredProgressMetric(storage)).toBe(DEFAULT_PROGRESS_DISPLAY_METRIC);
+
+    expect(readStoredPageTurnAnimation(storage)).toBe(DEFAULT_PAGE_TURN_ANIMATION);
+    writeStoredPageTurnAnimation("slide", storage);
+    expect(map.get(READER_PAGE_TURN_STORAGE_KEY)).toBe("slide");
+    expect(readStoredPageTurnAnimation(storage)).toBe("slide");
+    writeStoredPageTurnAnimation("off", storage);
+    expect(readStoredPageTurnAnimation(storage)).toBe("off");
+    map.set(READER_PAGE_TURN_STORAGE_KEY, "invalid-mode");
+    expect(readStoredPageTurnAnimation(storage)).toBe(DEFAULT_PAGE_TURN_ANIMATION);
   });
 
   it("falls back cleanly when storage throws", () => {
@@ -142,9 +155,11 @@ describe("useReaderPreferences storage helpers", () => {
     expect(readStoredPinPrefs(brokenStorage)).toEqual(DEFAULT_READER_PIN_PREFS);
     expect(readStoredTheme(true, brokenStorage)).toBe("matte-charcoal");
     expect(readStoredColumnCount(brokenStorage)).toBe(DEFAULT_READER_COLUMN_COUNT);
+    expect(readStoredPageTurnAnimation(brokenStorage)).toBe(DEFAULT_PAGE_TURN_ANIMATION);
     expect(() => writeStoredPinPrefs(DEFAULT_READER_PIN_PREFS, brokenStorage)).not.toThrow();
     expect(() => writeStoredTheme("soft-sage", brokenStorage)).not.toThrow();
     expect(() => writeStoredColumnCount(1, brokenStorage)).not.toThrow();
+    expect(() => writeStoredPageTurnAnimation("slide", brokenStorage)).not.toThrow();
   });
 });
 
@@ -346,6 +361,45 @@ describe("reader chrome SSR rendering", () => {
     expect(html).toContain("264 WPM");
     expect(html).toContain("Calibrated");
     expect(html).toContain("Reset speed");
+  });
+
+  it("renders Page turn selector only when paginated and callback is supplied", () => {
+    const paginatedHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: { fontSize: 18, layout: "paginated" },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        pageTurnAnimation: "flip",
+        onChangePageTurnAnimation: vi.fn(),
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    expect(paginatedHtml).toContain("Page turn");
+    expect(paginatedHtml).toContain("Flip");
+    expect(paginatedHtml).toContain("Slide");
+    expect(paginatedHtml).toContain("Off");
+
+    const scrollHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: { fontSize: 18, layout: "scroll" },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        pageTurnAnimation: "flip",
+        onChangePageTurnAnimation: vi.fn(),
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    expect(scrollHtml).not.toContain('aria-label="Page turn"');
   });
 
   it("renders ReaderDisplayPopover trigger and capability-gated ReaderDisplayPanelBody", () => {

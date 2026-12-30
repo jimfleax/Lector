@@ -38,7 +38,7 @@ import {
   Star,
   Type,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ChangeEvent,
   type FormEvent,
@@ -102,6 +102,7 @@ import { type UseVocabularyResult, useVocabulary } from "../vocabulary/useVocabu
 import { CatchUpPanel } from "./CatchUpPanel.js";
 import { FontPickerPopover } from "./FontPickerPopover.js";
 import { FootnotePopover } from "./FootnotePopover.js";
+import { PageFlipOverlay } from "./PageFlipOverlay.js";
 import { ReaderBottomBar } from "./ReaderBottomBar.js";
 import { CloudSyncConflictBanner } from "./ReturnPositionPill.js";
 import {
@@ -148,6 +149,11 @@ import {
   useReaderController,
 } from "./useReaderController.js";
 import { useReaderFonts } from "./useReaderFonts.js";
+import {
+  resolveEffectivePageTurnMode,
+  resolvePageFlipColumns,
+  usePageFlipTransition,
+} from "./usePageFlipTransition.js";
 import { useReaderPreferences } from "./useReaderPreferences.js";
 import { useReaderShortcuts } from "./useReaderShortcuts.js";
 import { useReaderTouchNav } from "./useReaderTouchNav.js";
@@ -2024,6 +2030,37 @@ export function ReaderShell(props: ReaderShellProps) {
     [controller.mountRef],
   );
 
+  const reducedMotion = useReducedMotion() ?? false;
+  const effectivePageTurnMode = resolveEffectivePageTurnMode({
+    preferred: prefs.pageTurnAnimation,
+    layout: controller.presentation.layout,
+    showPagination: controller.controls.showPagination,
+    reducedMotion,
+  });
+
+  useEffect(() => {
+    controller.setPageTurnAnimated?.(effectivePageTurnMode === "slide");
+  }, [controller.setPageTurnAnimated, effectivePageTurnMode]);
+
+  const { flipState, settlingDirection, triggerStep } = usePageFlipTransition({
+    mode: effectivePageTurnMode,
+    progress: controller.progress,
+    onStep: controller.stepPage,
+  });
+
+  const configuredFlipColumns: 1 | 2 =
+    (controller.presentation.layout ?? "paginated") === "paginated" &&
+    (controller.presentation.columnCount ?? prefs.columnCount) === 2
+      ? 2
+      : 1;
+  const activeFlipColumns: 1 | 2 = flipState
+    ? resolvePageFlipColumns(
+        configuredFlipColumns,
+        surfaceRef.current?.clientWidth ?? 0,
+        surfaceRef.current?.clientHeight ?? 0,
+      )
+    : configuredFlipColumns;
+
   const tts = useTts({
     surfaceRef,
     isReady: controller.status === "ready" && !controller.missingFile,
@@ -2034,9 +2071,7 @@ export function ReaderShell(props: ReaderShellProps) {
     isDark: themePalette.isDark,
     getReadableContent: controller.getReadableContent,
     revealReadableRange: controller.revealReadableRange,
-    onAdvancePage: controller.controls.showPagination
-      ? () => controller.stepPage(1)
-      : undefined,
+    onAdvancePage: controller.controls.showPagination ? () => triggerStep(1) : undefined,
   });
 
   // Surface snippet TTS errors (e.g., zero voices in Chromium Linux) as a calm toast.
@@ -2065,8 +2100,8 @@ export function ReaderShell(props: ReaderShellProps) {
   }, [tts.channel, tts.prefs.keepScreenAwake, tts.status]);
 
   useReaderShortcuts({
-    onNextPage: controller.controls.showPagination ? () => void controller.stepPage(1) : undefined,
-    onPrevPage: controller.controls.showPagination ? () => void controller.stepPage(-1) : undefined,
+    onNextPage: controller.controls.showPagination ? () => void triggerStep(1) : undefined,
+    onPrevPage: controller.controls.showPagination ? () => void triggerStep(-1) : undefined,
     onGoStart: firstTocItem ? () => void controller.goTo(firstTocItem.anchor) : undefined,
     onGoEnd: lastTocItem ? () => void controller.goTo(lastTocItem.anchor) : undefined,
     onGoToLocation: controller.metricsIndex ? () => setJumpDialogOpen(true) : undefined,
@@ -2084,8 +2119,8 @@ export function ReaderShell(props: ReaderShellProps) {
 
   useReaderTouchNav(surfaceRef, {
     enabled: showEdgeNav && !hasOpenOverlay,
-    onPrevPage: () => void controller.stepPage(-1),
-    onNextPage: () => void controller.stepPage(1),
+    onPrevPage: () => void triggerStep(-1),
+    onNextPage: () => void triggerStep(1),
   });
 
   const showSelectionPopover =
@@ -2924,6 +2959,8 @@ export function ReaderShell(props: ReaderShellProps) {
       theme={prefs.theme}
       prefersDark={prefs.prefersDark}
       pinPrefs={prefs.pinPrefs}
+      pageTurnAnimation={prefs.pageTurnAnimation}
+      onChangePageTurnAnimation={prefs.setPageTurnAnimation}
       autoLookup={hasAiIntegration ? prefs.autoLookup : undefined}
       onChangeAutoLookup={hasAiIntegration ? prefs.setAutoLookup : undefined}
       screenAwake={{
@@ -3314,7 +3351,7 @@ export function ReaderShell(props: ReaderShellProps) {
               <button
                 type="button"
                 aria-label="Previous page"
-                onClick={() => void controller.stepPage(-1)}
+                onClick={() => void triggerStep(-1)}
                 className="group absolute inset-y-0 left-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
               >
                 <ChevronLeft className="size-5" strokeWidth={1.75} aria-hidden="true" />
@@ -3322,7 +3359,7 @@ export function ReaderShell(props: ReaderShellProps) {
               <button
                 type="button"
                 aria-label="Next page"
-                onClick={() => void controller.stepPage(1)}
+                onClick={() => void triggerStep(1)}
                 className="group absolute inset-y-0 right-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
               >
                 <ChevronRight className="size-5" strokeWidth={1.75} aria-hidden="true" />
@@ -3331,27 +3368,40 @@ export function ReaderShell(props: ReaderShellProps) {
           )}
 
           {/* Keep embedded EPUB/PDF surface isolated from Tailwind resets */}
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu handler for reader surface */}
-          <div
-            ref={handleSurfaceRef}
-            id="lector-book-content"
-            data-testid="reader-surface"
-            data-selectable="true"
-            hidden={controller.missingFile}
-            onContextMenu={handleSurfaceContextMenu}
-            className="select-text touch-pan-y"
-            style={{
-              flex: 1,
-              minHeight: 0,
-              height: "100%",
-              width: "100%",
-              boxSizing: "border-box",
-              overflow: controller.presentation.layout === "scroll" ? "auto" : "hidden",
-              overflowWrap: "break-word",
-              backgroundColor: "var(--reader-canvas)",
-              color: "var(--reader-ink)",
-            }}
-          />
+          <div className="relative flex min-h-0 flex-1">
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu handler for reader surface */}
+            <div
+              ref={handleSurfaceRef}
+              id="lector-book-content"
+              data-testid="reader-surface"
+              data-selectable="true"
+              hidden={controller.missingFile}
+              onContextMenu={handleSurfaceContextMenu}
+              className={`select-text touch-pan-y${
+                settlingDirection === "next"
+                  ? " lector-flip-content-next"
+                  : settlingDirection === "prev"
+                    ? " lector-flip-content-prev"
+                    : ""
+              }`}
+              style={{
+                flex: 1,
+                minHeight: 0,
+                height: "100%",
+                width: "100%",
+                boxSizing: "border-box",
+                overflow: controller.presentation.layout === "scroll" ? "auto" : "hidden",
+                overflowWrap: "break-word",
+                backgroundColor: "var(--reader-canvas)",
+                color: "var(--reader-ink)",
+              }}
+            />
+            <PageFlipOverlay
+              flipState={controller.missingFile ? null : flipState}
+              columns={activeFlipColumns}
+              isDark={themePalette.isDark}
+            />
+          </div>
 
           <AnimatePresence>
             {showSelectionPopover && (
@@ -3586,8 +3636,8 @@ export function ReaderShell(props: ReaderShellProps) {
               setDisplayPopoverOpen(true);
             }}
             showPagination={controller.controls.showPagination && !controller.missingFile}
-            onPrevPage={() => void controller.stepPage(-1)}
-            onNextPage={() => void controller.stepPage(1)}
+            onPrevPage={() => void triggerStep(-1)}
+            onNextPage={() => void triggerStep(1)}
             canPrev={controller.progress > 0}
             canNext={controller.progress < 1}
             onSeekProgress={handleSeekProgress}
