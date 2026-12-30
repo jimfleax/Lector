@@ -261,15 +261,24 @@ const EPUB_FRAG_REF_RE =
 const EPUB_FRAG_PREFIX_RE = /^(?:_?ftn|_?edn|fnref|footnote-|endnote-|note-|bib-|cite-)/i;
 const EPUB_SHORT_SUP_RE = /^\[?(?:\d{1,4}|[a-z]{1,2}|[ivxlcdm]{1,5}|[*†‡§¶#]+)\]?$/i;
 
+const EPUB_SNIPPET_ENTITY_MAP: Readonly<Record<string, string>> = {
+  "&nbsp;": " ",
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&apos;": "'",
+};
+const EPUB_SNIPPET_ENTITY_RE = /&(?:nbsp|amp|lt|gt|quot|#39|apos);/gi;
+
 function normalizeEpubSnippet(raw: string, maxLength = EPUB_MAX_SNIPPET_LENGTH): string {
   const cleaned = raw
     .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
+    .replace(
+      EPUB_SNIPPET_ENTITY_RE,
+      (entity) => EPUB_SNIPPET_ENTITY_MAP[entity.toLowerCase()] ?? entity,
+    )
     .replace(/\s+/g, " ")
     .trim();
   if (cleaned.length <= maxLength) {

@@ -898,4 +898,24 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     expect(truncated.length).toBeLessThanOrEqual(60);
     expect(truncated.endsWith("…")).toBe(true);
   });
+
+  it("decodes EPUB snippet entities in a single pass without double-unescaping (CS#24)", () => {
+    const doubleEscapedHtml = `<aside id="fn-dbl"><p>&amp;lt; &amp;gt; &amp;quot; &amp;#39; &amp;apos; &amp;amp; &amp;nbsp;</p></aside>`;
+    expect(extractFootnoteSnippetFromHtml(doubleEscapedHtml, "fn-dbl")).toBe(
+      "&lt; &gt; &quot; &#39; &apos; &amp; &nbsp;",
+    );
+
+    const upperDoubleEscaped = `<aside id="fn-up"><p>&AMP;lt;script&AMP;gt;</p></aside>`;
+    expect(extractFootnoteSnippetFromHtml(upperDoubleEscaped, "fn-up")).toBe("&lt;script&gt;");
+
+    const normalHtml = `<aside id="fn-norm"><p>Tom&nbsp;&amp;&nbsp;Jerry &lt;1&gt; &quot;hi&quot; &#39;a&#39; &apos;b&apos; &NBSP; end</p></aside>`;
+    expect(extractFootnoteSnippetFromHtml(normalHtml, "fn-norm")).toBe(
+      `Tom & Jerry <1> "hi" 'a' 'b' end`,
+    );
+
+    const mixedHtml = `<aside id="fn-mix"><p>Compare <code>&amp;lt;em&amp;gt;</code> with &lt;em&gt; &amp; &quot;notes&quot;.</p></aside>`;
+    expect(extractFootnoteSnippetFromHtml(mixedHtml, "fn-mix")).toBe(
+      `Compare &lt;em&gt; with <em> & "notes".`,
+    );
+  });
 });
