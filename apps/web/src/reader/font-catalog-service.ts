@@ -9,6 +9,7 @@
  * - Safe no-op fallbacks in SSR/Node environments without `indexedDB` or `localStorage`.
  */
 import { sanitizeFontFamily } from "@lector/reader-core";
+import { getSafeLocalStorage } from "./reader-ui-constants.js";
 
 export interface FontCatalogEntry {
   readonly id: string;
@@ -48,6 +49,8 @@ export interface DownloadFontOptions {
   readonly style?: "normal" | "italic";
   readonly subset?: string;
   readonly fetchImpl?: typeof fetch;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
 }
 
 export interface FetchFontCatalogOptions {
@@ -86,20 +89,38 @@ export const FONT_BINARIES_STORE = "binaries";
 export const FONT_CATALOG_CACHE_KEY = "fontsource-v1";
 export const FONT_CATALOG_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_FONT_BYTES = 4 * 1024 * 1024;
+export const DEFAULT_FONT_DOWNLOAD_TIMEOUT_MS = 15_000;
 export const SELECTED_FONT_STORAGE_KEY = "lector:reader-font:v1";
 
 const SAFE_ID_RE = /^[a-z0-9-]+$/;
 const ALLOWED_CONTENT_TYPES = new Set(["", "font/woff2", "application/octet-stream"]);
 
+let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
+
 function hasIndexedDb(): boolean {
   return typeof indexedDB !== "undefined" && indexedDB !== null;
+}
+
+function resetCachedDb(db?: IDBDatabase): void {
+  if (!db) {
+    cachedDbPromise = null;
+    return;
+  }
+  void cachedDbPromise?.then((current) => {
+    if (current === db) {
+      cachedDbPromise = null;
+    }
+  });
 }
 
 function openFontDb(): Promise<IDBDatabase | null> {
   if (!hasIndexedDb()) {
     return Promise.resolve(null);
   }
-  return new Promise((resolve) => {
+  if (cachedDbPromise) {
+    return cachedDbPromise;
+  }
+  const promise = new Promise<IDBDatabase | null>((resolve) => {
     try {
       const request = indexedDB.open(FONT_CATALOG_DB_NAME, FONT_CATALOG_DB_VERSION);
       request.onupgradeneeded = () => {
@@ -111,12 +132,34 @@ function openFontDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(FONT_BINARIES_STORE, { keyPath: "key" });
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {
+            // Ignore close errors.
+          }
+          resetCachedDb(db);
+        };
+        db.onclose = () => resetCachedDb(db);
+        resolve(db);
+      };
+      request.onerror = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
+      request.onblocked = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
     } catch {
+      cachedDbPromise = null;
       resolve(null);
     }
   });
+  cachedDbPromise = promise;
+  return promise;
 }
 
 function idbGet<T>(db: IDBDatabase, storeName: string, key: string): Promise<T | null> {
@@ -162,12 +205,35 @@ function idbGetAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
   });
 }
 
-function idbDelete(db: IDBDatabase, storeName: string, key: string): Promise<void> {
+function idbDeleteByFontId(db: IDBDatabase, storeName: string, fontId: string): Promise<void> {
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(storeName, "readwrite");
       const store = tx.objectStore(storeName);
-      store.delete(key);
+      if (typeof store.openCursor !== "function") {
+        const getReq = store.getAll();
+        getReq.onsuccess = () => {
+          const all = Array.isArray(getReq.result) ? (getReq.result as BinaryCacheRecord[]) : [];
+          for (const record of all) {
+            if (record.meta?.id === fontId || record.key.startsWith(`${fontId}:`)) {
+              store.delete(record.key);
+            }
+          }
+        };
+      } else {
+        const cursorReq = store.openCursor();
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (!cursor) {
+            return;
+          }
+          const record = cursor.value as BinaryCacheRecord | undefined;
+          if (record && (record.meta?.id === fontId || record.key.startsWith(`${fontId}:`))) {
+            cursor.delete();
+          }
+          cursor.continue();
+        };
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -234,26 +300,22 @@ export async function fetchFontCatalog(
       cached.entries.length > 0 &&
       Date.now() - cached.updatedAt < FONT_CATALOG_TTL_MS
     ) {
-      db.close();
       return cached.entries;
     }
   }
 
   const fetchFn = options.fetchImpl ?? (typeof fetch === "function" ? fetch : undefined);
   if (!fetchFn) {
-    db?.close();
     return cached?.entries ?? [];
   }
 
   try {
     const response = await fetchFn(FONT_CATALOG_URL, { credentials: "omit" });
     if (!response.ok) {
-      db?.close();
       return cached?.entries ?? [];
     }
     const payload = (await response.json()) as unknown;
     if (!Array.isArray(payload)) {
-      db?.close();
       return cached?.entries ?? [];
     }
     const entries: FontCatalogEntry[] = [];
@@ -270,10 +332,8 @@ export async function fetchFontCatalog(
         updatedAt: Date.now(),
       });
     }
-    db?.close();
     return entries;
   } catch {
-    db?.close();
     return cached?.entries ?? [];
   }
 }
@@ -355,31 +415,60 @@ export async function downloadAndCacheFont(
   }
 
   const fetchFn = options.fetchImpl ?? fetch;
-  const response = await fetchFn(parsed.toString(), { credentials: "omit" });
-  if (!response.ok) {
-    throw new Error(`Font download failed (${response.status}).`);
-  }
-
-  const contentType = normalizeContentType(response.headers.get("content-type"));
-  if (!ALLOWED_CONTENT_TYPES.has(contentType)) {
-    throw new Error(`Unsupported font content-type: ${contentType}`);
-  }
-
-  const contentLengthRaw = response.headers.get("content-length");
-  if (contentLengthRaw) {
-    const declaredLength = Number(contentLengthRaw);
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_FONT_BYTES) {
-      throw new Error(
-        `Font file exceeds maximum allowed size (${declaredLength} > ${MAX_FONT_BYTES} bytes).`,
-      );
+  const timeoutMs = options.timeoutMs ?? DEFAULT_FONT_DOWNLOAD_TIMEOUT_MS;
+  const abortController = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let onExternalAbort: (() => void) | undefined;
+  if (abortController) {
+    if (options.signal) {
+      if (options.signal.aborted) {
+        abortController.abort(options.signal.reason);
+      } else {
+        onExternalAbort = () => abortController.abort(options.signal?.reason);
+        options.signal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
+    if (timeoutMs > 0 && Number.isFinite(timeoutMs)) {
+      timeoutId = setTimeout(() => {
+        abortController.abort(new Error("Font download timed out."));
+      }, timeoutMs);
     }
   }
 
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength > MAX_FONT_BYTES) {
-    throw new Error(
-      `Font file exceeds maximum allowed size (${buffer.byteLength} > ${MAX_FONT_BYTES} bytes).`,
-    );
+  let buffer: ArrayBuffer;
+  let contentType: string;
+  try {
+    const response = await fetchFn(parsed.toString(), {
+      credentials: "omit",
+      ...(abortController ? { signal: abortController.signal } : {}),
+    });
+    if (!response.ok) {
+      throw new Error(`Font download failed (${response.status}).`);
+    }
+
+    contentType = normalizeContentType(response.headers.get("content-type"));
+    if (!ALLOWED_CONTENT_TYPES.has(contentType)) {
+      throw new Error(`Unsupported font content-type: ${contentType}`);
+    }
+
+    const contentLengthRaw = response.headers.get("content-length");
+    if (contentLengthRaw) {
+      const declaredLength = Number(contentLengthRaw);
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_FONT_BYTES) {
+        throw new Error(
+          `Font file exceeds maximum allowed size (${declaredLength} > ${MAX_FONT_BYTES} bytes).`,
+        );
+      }
+    }
+
+    buffer = await readResponseBufferWithLimit(response, MAX_FONT_BYTES);
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+    if (options.signal && onExternalAbort) {
+      options.signal.removeEventListener("abort", onExternalAbort);
+    }
   }
 
   const blob = new Blob([buffer], { type: contentType || "font/woff2" });
@@ -400,10 +489,50 @@ export async function downloadAndCacheFont(
   const db = await openFontDb();
   if (db) {
     await idbPut<BinaryCacheRecord>(db, FONT_BINARIES_STORE, { key, blob, meta });
-    db.close();
   }
 
   return { key, blob, meta };
+}
+
+async function readResponseBufferWithLimit(
+  response: Response,
+  maxBytes: number,
+): Promise<ArrayBuffer> {
+  if (response.body && typeof response.body.getReader === "function") {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Error(`Font file exceeds maximum allowed size (${total} > ${maxBytes} bytes).`);
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return merged.buffer;
+  }
+
+  const buffer = await response.arrayBuffer();
+  if (buffer.byteLength > maxBytes) {
+    throw new Error(
+      `Font file exceeds maximum allowed size (${buffer.byteLength} > ${maxBytes} bytes).`,
+    );
+  }
+  return buffer;
 }
 
 export async function getCachedFontBlob(key: string): Promise<Blob | null> {
@@ -412,7 +541,6 @@ export async function getCachedFontBlob(key: string): Promise<Blob | null> {
     return null;
   }
   const record = await idbGet<BinaryCacheRecord>(db, FONT_BINARIES_STORE, key);
-  db.close();
   return record?.blob ?? null;
 }
 
@@ -422,7 +550,6 @@ export async function listCachedFonts(): Promise<CachedFontBinaryMeta[]> {
     return [];
   }
   const records = await idbGetAll<BinaryCacheRecord>(db, FONT_BINARIES_STORE);
-  db.close();
   return records
     .map((record) => record.meta)
     .filter((meta): meta is CachedFontBinaryMeta => Boolean(meta?.id && meta?.key));
@@ -433,14 +560,7 @@ export async function removeCachedFont(fontId: string): Promise<void> {
   if (!db) {
     return;
   }
-  const records = await idbGetAll<BinaryCacheRecord>(db, FONT_BINARIES_STORE);
-  const matching = records.filter(
-    (record) => record.meta?.id === fontId || record.key.startsWith(`${fontId}:`),
-  );
-  for (const record of matching) {
-    await idbDelete(db, FONT_BINARIES_STORE, record.key);
-  }
-  db.close();
+  await idbDeleteByFontId(db, FONT_BINARIES_STORE, fontId);
 }
 
 /**
@@ -490,19 +610,8 @@ export async function registerFontFaceInDocument(
   }
 }
 
-function resolveStorage(storage?: Storage): Storage | null {
-  if (storage) {
-    return storage;
-  }
-  try {
-    return typeof localStorage !== "undefined" ? localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
 export function saveSelectedFont(meta: SelectedFontMeta | null, storage?: Storage): void {
-  const target = resolveStorage(storage);
+  const target = getSafeLocalStorage(storage);
   if (!target) {
     return;
   }
@@ -530,7 +639,7 @@ export function saveSelectedFont(meta: SelectedFontMeta | null, storage?: Storag
 }
 
 export function loadSelectedFont(storage?: Storage): SelectedFontMeta | null {
-  const target = resolveStorage(storage);
+  const target = getSafeLocalStorage(storage);
   if (!target) {
     return null;
   }

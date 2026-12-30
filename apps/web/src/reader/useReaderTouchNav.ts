@@ -159,18 +159,63 @@ export interface UseReaderTouchNavOptions {
   readonly onCenterTap?: (() => void) | undefined;
   readonly onTopTap?: (() => void) | undefined;
   readonly onBottomTap?: (() => void) | undefined;
+  readonly hasSelection?: (() => boolean) | undefined;
   readonly edgeRatio?: number | undefined;
   readonly swipeMinDistancePx?: number | undefined;
   readonly swipeDirectionRatio?: number | undefined;
   readonly tapMaxMovePx?: number | undefined;
 }
 
-function hasActiveTextSelection(): boolean {
-  if (typeof window === "undefined" || typeof window.getSelection !== "function") {
+function hasIframeSelection(node: ParentNode | null): boolean {
+  if (!node) {
     return false;
   }
-  const selection = window.getSelection();
-  return Boolean(selection && selection.toString().trim().length > 0);
+  const visited = new WeakSet<ParentNode>();
+  const check = (current: ParentNode): boolean => {
+    if (visited.has(current)) {
+      return false;
+    }
+    visited.add(current);
+    const iframes = current.querySelectorAll?.("iframe") ?? [];
+    for (let i = 0; i < iframes.length; i += 1) {
+      try {
+        const sel = (
+          iframes[i] as HTMLIFrameElement | undefined
+        )?.contentDocument?.getSelection?.();
+        if (sel && sel.toString().trim().length > 0) {
+          return true;
+        }
+      } catch {
+        // Ignore opaque-origin iframe errors.
+      }
+    }
+    const foliateViews = current.querySelectorAll?.("foliate-view") ?? [];
+    for (let i = 0; i < foliateViews.length; i += 1) {
+      const shadow = (foliateViews[i] as { shadowRoot?: ShadowRoot | null } | undefined)
+        ?.shadowRoot;
+      if (shadow && check(shadow)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return check(node);
+}
+
+function hasActiveTextSelection(
+  node: ParentNode | null,
+  externalHasSelection?: () => boolean,
+): boolean {
+  if (externalHasSelection?.()) {
+    return true;
+  }
+  if (typeof window !== "undefined" && typeof window.getSelection === "function") {
+    const selection = window.getSelection();
+    if (selection && selection.toString().trim().length > 0) {
+      return true;
+    }
+  }
+  return hasIframeSelection(node);
 }
 
 /**
@@ -190,14 +235,29 @@ export function useReaderTouchNav<T extends HTMLElement>(
     onCenterTap,
     onTopTap,
     onBottomTap,
+    hasSelection,
     edgeRatio = DEFAULT_EDGE_TAP_RATIO,
     swipeMinDistancePx = DEFAULT_SWIPE_MIN_DISTANCE_PX,
     swipeDirectionRatio = DEFAULT_SWIPE_DIRECTION_RATIO,
     tapMaxMovePx = DEFAULT_TAP_MAX_MOVE_PX,
   } = options;
 
-  const handlersRef = useRef({ onPrevPage, onNextPage, onCenterTap, onTopTap, onBottomTap });
-  handlersRef.current = { onPrevPage, onNextPage, onCenterTap, onTopTap, onBottomTap };
+  const handlersRef = useRef({
+    onPrevPage,
+    onNextPage,
+    onCenterTap,
+    onTopTap,
+    onBottomTap,
+    hasSelection,
+  });
+  handlersRef.current = {
+    onPrevPage,
+    onNextPage,
+    onCenterTap,
+    onTopTap,
+    onBottomTap,
+    hasSelection,
+  };
 
   const configRef = useRef({
     enableVerticalZones,
@@ -230,13 +290,30 @@ export function useReaderTouchNav<T extends HTMLElement>(
       cancelled = false;
     };
 
+    const dispatchTouchAction = (action: ReaderTouchNavAction | null) => {
+      if (action === "prev-page") {
+        handlersRef.current.onPrevPage?.();
+      } else if (action === "next-page") {
+        handlersRef.current.onNextPage?.();
+      } else if (action === "center-tap") {
+        handlersRef.current.onCenterTap?.();
+      } else if (action === "top-tap") {
+        handlersRef.current.onTopTap?.();
+      } else if (action === "bottom-tap") {
+        handlersRef.current.onBottomTap?.();
+      }
+    };
+
     const handleTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) {
         cancelled = true;
         startPoint = null;
         return;
       }
-      if (hasActiveTextSelection() || isTouchNavInteractiveTarget(event.target)) {
+      if (
+        hasActiveTextSelection(node, handlersRef.current.hasSelection) ||
+        isTouchNavInteractiveTarget(event.target)
+      ) {
         reset();
         return;
       }
@@ -273,7 +350,7 @@ export function useReaderTouchNav<T extends HTMLElement>(
         reset();
         return;
       }
-      if (hasActiveTextSelection()) {
+      if (hasActiveTextSelection(node, handlersRef.current.hasSelection)) {
         reset();
         return;
       }
@@ -298,22 +375,11 @@ export function useReaderTouchNav<T extends HTMLElement>(
         tapMaxMovePx: configRef.current.tapMaxMovePx,
       });
       reset();
-
-      if (action === "prev-page") {
-        handlersRef.current.onPrevPage?.();
-      } else if (action === "next-page") {
-        handlersRef.current.onNextPage?.();
-      } else if (action === "center-tap") {
-        handlersRef.current.onCenterTap?.();
-      } else if (action === "top-tap") {
-        handlersRef.current.onTopTap?.();
-      } else if (action === "bottom-tap") {
-        handlersRef.current.onBottomTap?.();
-      }
+      dispatchTouchAction(action);
     };
 
     const handleIframeTap = (event: Event) => {
-      if (hasActiveTextSelection()) {
+      if (hasActiveTextSelection(node, handlersRef.current.hasSelection)) {
         return;
       }
       const detail = (event as CustomEvent<IframeTouchTapDetail>).detail;
@@ -338,17 +404,7 @@ export function useReaderTouchNav<T extends HTMLElement>(
         swipeDirectionRatio: configRef.current.swipeDirectionRatio,
         tapMaxMovePx: configRef.current.tapMaxMovePx,
       });
-      if (action === "prev-page") {
-        handlersRef.current.onPrevPage?.();
-      } else if (action === "next-page") {
-        handlersRef.current.onNextPage?.();
-      } else if (action === "center-tap") {
-        handlersRef.current.onCenterTap?.();
-      } else if (action === "top-tap") {
-        handlersRef.current.onTopTap?.();
-      } else if (action === "bottom-tap") {
-        handlersRef.current.onBottomTap?.();
-      }
+      dispatchTouchAction(action);
     };
 
     node.addEventListener("touchstart", handleTouchStart, { passive: true });

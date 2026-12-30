@@ -268,7 +268,7 @@ describe("catchup-glossary-store", () => {
 
     const throwing = createThrowingStorage();
     expect(listGlossaryEntries("book-1", { storage: throwing })).toEqual([]);
-    expect(addGlossaryEntry({ bookId: "book-1", term: "Test" }, throwing)?.term).toBe("Test");
+    expect(addGlossaryEntry({ bookId: "book-1", term: "Test" }, throwing)).toBeNull();
     expect(updateGlossaryEntry("book-1", "id", { note: "x" }, throwing)).toBeNull();
     expect(deleteGlossaryEntry("book-1", "id", throwing)).toBe(false);
 

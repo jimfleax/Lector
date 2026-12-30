@@ -56,34 +56,17 @@ function getFullscreenSupported(): boolean {
   }
 }
 
-function getIsFullscreen(): boolean {
-  try {
-    if (typeof document === "undefined") {
-      return false;
-    }
-    return Boolean(document.fullscreenElement);
-  } catch {
-    return false;
-  }
-}
-
 export function useFullscreen(targetRef?: RefObject<HTMLElement | null>): UseFullscreenResult {
-  const [isSupported, setIsSupported] = useState<boolean>(() => getFullscreenSupported());
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => getIsFullscreen());
+  const [isSupported] = useState<boolean>(() => getFullscreenSupported());
   const [fullscreenElement, setFullscreenElement] = useState<HTMLElement | null>(() =>
     getFullscreenElement(),
   );
 
   useEffect(() => {
-    setIsSupported(getFullscreenSupported());
-    setIsFullscreen(getIsFullscreen());
-    setFullscreenElement(getFullscreenElement());
-
     if (typeof document === "undefined") {
       return undefined;
     }
     const handleFullscreenChange = () => {
-      setIsFullscreen(getIsFullscreen());
       setFullscreenElement(getFullscreenElement());
     };
     document.addEventListener("fullscreenchange", handleFullscreenChange);
@@ -122,7 +105,7 @@ export function useFullscreen(targetRef?: RefObject<HTMLElement | null>): UseFul
   }, [targetRef]);
 
   return {
-    isFullscreen,
+    isFullscreen: fullscreenElement !== null,
     isSupported,
     fullscreenElement,
     toggleFullscreen,

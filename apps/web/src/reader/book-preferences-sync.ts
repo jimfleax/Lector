@@ -4,18 +4,10 @@ import type {
   BookTheme,
   UpdateBookPreferencesRequest,
 } from "@lector/contracts";
-import {
-  MAX_VALID_WPM,
-  MIN_VALID_WPM,
-  type ReaderPresentationSettings,
-  type ReadingSpeedSnapshot,
-} from "@lector/reader-core";
+import type { ReaderPresentationSettings, ReadingSpeedSnapshot } from "@lector/reader-core";
 import type { LibraryApiClient } from "../library/api.js";
+import { READER_PRESENTATION_BOUNDS, clampNumber, isValidWpm } from "./reader-ui-constants.js";
 import type { ReaderThemeId } from "./reader-themes.js";
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 export function toBookTheme(theme: ReaderThemeId): BookTheme {
   switch (theme) {
@@ -71,13 +63,25 @@ export function toUpdateBookPreferencesPayload(
     payload.fontFamily = fontFamily.trim().slice(0, 120);
   }
   if (typeof presentation.fontSize === "number" && Number.isFinite(presentation.fontSize)) {
-    payload.fontSize = clamp(presentation.fontSize, 8, 72);
+    payload.fontSize = clampNumber(
+      presentation.fontSize,
+      READER_PRESENTATION_BOUNDS.fontSize.min,
+      READER_PRESENTATION_BOUNDS.fontSize.max,
+    );
   }
   if (typeof presentation.lineHeight === "number" && Number.isFinite(presentation.lineHeight)) {
-    payload.lineHeight = clamp(presentation.lineHeight, 1, 3);
+    payload.lineHeight = clampNumber(
+      presentation.lineHeight,
+      READER_PRESENTATION_BOUNDS.lineHeight.min,
+      READER_PRESENTATION_BOUNDS.lineHeight.max,
+    );
   }
   if (typeof presentation.margins === "number" && Number.isFinite(presentation.margins)) {
-    payload.margin = clamp(presentation.margins, 0, 120);
+    payload.margin = clampNumber(
+      presentation.margins,
+      READER_PRESENTATION_BOUNDS.margins.min,
+      READER_PRESENTATION_BOUNDS.margins.max,
+    );
   }
   if (theme !== undefined) {
     payload.theme = toBookTheme(theme);
@@ -114,15 +118,6 @@ export async function syncBookPreferencesToServer(
   } catch {
     return false;
   }
-}
-
-function isValidWpm(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isFinite(value) &&
-    value >= MIN_VALID_WPM &&
-    value <= MAX_VALID_WPM
-  );
 }
 
 export function toContractReadingSpeed(

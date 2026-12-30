@@ -61,7 +61,7 @@ function readDocumentHidden(doc: DocumentVisibilityLike | null): boolean {
   if (doc.hidden === true) {
     return true;
   }
-  return doc.visibilityState !== "visible";
+  return doc.visibilityState === "hidden";
 }
 
 function getGlobalDocument(): DocumentVisibilityLike | null {

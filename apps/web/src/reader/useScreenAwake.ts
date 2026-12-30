@@ -60,35 +60,36 @@ export function useScreenAwake({
   );
 
   const controllerRef = useRef<ScreenAwakeController | null>(null);
-  const latestOptionsRef = useRef({
+  const initialThreshold = lowBatteryThreshold ?? DEFAULT_LOW_BATTERY_THRESHOLD;
+  const lastAppliedOptionsRef = useRef({
     enabled: prefs.enabled,
     autoReleaseOnIdle: prefs.autoReleaseOnIdle,
     isIdle,
-    lowBatteryThreshold: lowBatteryThreshold ?? DEFAULT_LOW_BATTERY_THRESHOLD,
+    lowBatteryThreshold: initialThreshold,
   });
+  const latestOptionsRef = useRef(lastAppliedOptionsRef.current);
 
   latestOptionsRef.current = {
     enabled: prefs.enabled,
     autoReleaseOnIdle: prefs.autoReleaseOnIdle,
     isIdle,
-    lowBatteryThreshold: lowBatteryThreshold ?? DEFAULT_LOW_BATTERY_THRESHOLD,
+    lowBatteryThreshold: initialThreshold,
   };
 
   useEffect(() => {
     const syncPrefs = (next: ScreenAwakePrefs) => {
       setPrefs((prev) => (prefsEqual(prev, next) ? prev : next));
     };
-    const unsubscribe = subscribeScreenAwakePrefs(syncPrefs);
-    syncPrefs(readStoredScreenAwakePrefs());
-    return unsubscribe;
+    return subscribeScreenAwakePrefs(syncPrefs);
   }, []);
 
   useEffect(() => {
     const controller = createScreenAwakeController(latestOptionsRef.current);
     controllerRef.current = controller;
-    setSnapshot(controller.getSnapshot());
+    lastAppliedOptionsRef.current = { ...latestOptionsRef.current };
     const unsubscribe = controller.subscribe(setSnapshot);
     controller.start();
+    setSnapshot(controller.getSnapshot());
     return () => {
       unsubscribe();
       controller.dispose();
@@ -97,17 +98,33 @@ export function useScreenAwake({
   }, []);
 
   useEffect(() => {
-    controllerRef.current?.updateOptions({
+    const controller = controllerRef.current;
+    if (!controller) {
+      return;
+    }
+    const next = {
       enabled: prefs.enabled,
       autoReleaseOnIdle: prefs.autoReleaseOnIdle,
       isIdle,
-      lowBatteryThreshold: lowBatteryThreshold ?? DEFAULT_LOW_BATTERY_THRESHOLD,
-    });
-  }, [prefs.enabled, prefs.autoReleaseOnIdle, isIdle, lowBatteryThreshold]);
+      lowBatteryThreshold: initialThreshold,
+    };
+    const prev = lastAppliedOptionsRef.current;
+    if (
+      prev.enabled === next.enabled &&
+      prev.autoReleaseOnIdle === next.autoReleaseOnIdle &&
+      prev.isIdle === next.isIdle &&
+      prev.lowBatteryThreshold === next.lowBatteryThreshold
+    ) {
+      return;
+    }
+    lastAppliedOptionsRef.current = next;
+    controller.updateOptions(next);
+  }, [prefs.enabled, prefs.autoReleaseOnIdle, isIdle, initialThreshold]);
 
   const respondToPrompt = useCallback((enabled: boolean) => {
     const next = updateStoredScreenAwakePrefs({ hasAsked: true, enabled });
     setPrefs(next);
+    lastAppliedOptionsRef.current = { ...lastAppliedOptionsRef.current, enabled: next.enabled };
     // Trigger synchronously inside the click handler to preserve Safari iOS user gesture activation.
     controllerRef.current?.updateOptions({ enabled: next.enabled });
   }, []);
@@ -115,6 +132,7 @@ export function useScreenAwake({
   const setEnabled = useCallback((enabled: boolean) => {
     const next = updateStoredScreenAwakePrefs({ enabled });
     setPrefs(next);
+    lastAppliedOptionsRef.current = { ...lastAppliedOptionsRef.current, enabled: next.enabled };
     // Trigger synchronously inside the click handler to preserve Safari iOS user gesture activation.
     controllerRef.current?.updateOptions({ enabled: next.enabled });
   }, []);
@@ -122,6 +140,10 @@ export function useScreenAwake({
   const setAutoReleaseOnIdle = useCallback((enabled: boolean) => {
     const next = updateStoredScreenAwakePrefs({ autoReleaseOnIdle: enabled });
     setPrefs(next);
+    lastAppliedOptionsRef.current = {
+      ...lastAppliedOptionsRef.current,
+      autoReleaseOnIdle: next.autoReleaseOnIdle,
+    };
     // Trigger synchronously inside the click handler to preserve Safari iOS user gesture activation.
     controllerRef.current?.updateOptions({ autoReleaseOnIdle: next.autoReleaseOnIdle });
   }, []);

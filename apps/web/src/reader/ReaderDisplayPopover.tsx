@@ -18,7 +18,7 @@ import {
   RectangleVertical,
   ScrollText,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import {
@@ -51,6 +51,10 @@ import {
 } from "./screen-awake-prefs.js";
 import { deriveControlVisibility } from "./useReaderController.js";
 import { EdgeTapZoneControl } from "./EdgeTapZoneControl.js";
+import {
+  READER_PRESENTATION_BOUNDS,
+  READER_TOUCH_HIT_TARGET_CLASS,
+} from "./reader-ui-constants.js";
 import { ResponsiveReaderPopover } from "./ResponsiveReaderPopover.js";
 import type { EdgeTapThreshold, ReaderPinPrefs } from "./useReaderPreferences.js";
 
@@ -188,8 +192,19 @@ function ReaderScreenAwakeSection({
   const isPreset = isPresetIdleTimeout(screenAwake.idleTimeoutMinutes);
   const [customMode, setCustomMode] = useState(() => !isPreset);
   const [customDraft, setCustomDraft] = useState(() => String(screenAwake.idleTimeoutMinutes));
+  const customInputRef = useRef<HTMLInputElement | null>(null);
+  const enabledId = useId();
+  const autoReleaseId = useId();
+  const customTimeoutId = useId();
 
   useEffect(() => {
+    if (
+      typeof document !== "undefined" &&
+      customInputRef.current &&
+      document.activeElement === customInputRef.current
+    ) {
+      return;
+    }
     setCustomDraft(String(screenAwake.idleTimeoutMinutes));
   }, [screenAwake.idleTimeoutMinutes]);
 
@@ -219,13 +234,13 @@ function ReaderScreenAwakeSection({
         <>
           <div className="flex items-center justify-between gap-3">
             <label
-              htmlFor="screen-awake-enabled"
+              htmlFor={enabledId}
               className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
             >
               Keep screen on
             </label>
             <Switch
-              id="screen-awake-enabled"
+              id={enabledId}
               checked={screenAwake.enabled}
               onCheckedChange={screenAwake.onChangeEnabled}
             />
@@ -255,13 +270,13 @@ function ReaderScreenAwakeSection({
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-3">
                   <label
-                    htmlFor="screen-awake-auto-release"
+                    htmlFor={autoReleaseId}
                     className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
                   >
                     Pause when idle
                   </label>
                   <Switch
-                    id="screen-awake-auto-release"
+                    id={autoReleaseId}
                     checked={screenAwake.autoReleaseOnIdle}
                     onCheckedChange={screenAwake.onChangeAutoReleaseOnIdle}
                   />
@@ -326,7 +341,8 @@ function ReaderScreenAwakeSection({
                 {screenAwake.autoReleaseOnIdle && showCustomInput ? (
                   <div className="flex items-center justify-end gap-2">
                     <Input
-                      id="screen-awake-custom-timeout"
+                      ref={customInputRef}
+                      id={customTimeoutId}
                       aria-label="Custom pause time in minutes"
                       type="number"
                       min={MIN_IDLE_TIMEOUT_MINUTES}
@@ -399,6 +415,10 @@ export function ReaderDisplayPanelBody({
   defaultTab = "theme",
 }: ReaderDisplayPanelBodyProps) {
   const controls = deriveControlVisibility(capabilities);
+  const autoLookupId = useId();
+  const pinTopBarId = useId();
+  const pinBottomBarId = useId();
+  const pinQuickActionsId = useId();
   const activePalette = resolveReaderTheme(theme, prefersDark);
   const themeVars = getReaderThemeCssVars(theme, prefersDark);
   const layout: ReaderLayoutMode = presentation.layout ?? "paginated";
@@ -457,11 +477,7 @@ export function ReaderDisplayPanelBody({
         </TabsTrigger>
       </TabsList>
 
-      <TabsContent
-        value="theme"
-        forceMount
-        className="flex flex-col gap-4 data-[state=inactive]:hidden"
-      >
+      <TabsContent value="theme" className="flex flex-col gap-4 data-[state=inactive]:hidden">
         {controls.showThemeControl ? (
           <section aria-label="Theme" className="flex flex-col gap-2">
             <span className={SECTION_LABEL_CLASS}>Theme</span>
@@ -657,11 +673,7 @@ export function ReaderDisplayPanelBody({
       </TabsContent>
 
       {showTextTab ? (
-        <TabsContent
-          value="text"
-          forceMount
-          className="flex flex-col gap-4 data-[state=inactive]:hidden"
-        >
+        <TabsContent value="text" className="flex flex-col gap-4 data-[state=inactive]:hidden">
           <section aria-label="Typography" className="flex flex-col gap-3.5">
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
@@ -671,8 +683,8 @@ export function ReaderDisplayPanelBody({
               <div className="[@media(pointer:coarse)]:py-1.5">
                 <Slider
                   aria-label="Font size"
-                  min={10}
-                  max={40}
+                  min={READER_PRESENTATION_BOUNDS.fontSize.min}
+                  max={READER_PRESENTATION_BOUNDS.fontSize.max}
                   step={1}
                   value={[fontSize]}
                   onValueChange={([value]) => {
@@ -694,8 +706,8 @@ export function ReaderDisplayPanelBody({
                 </div>
                 <Slider
                   aria-label="Line height"
-                  min={1}
-                  max={3}
+                  min={READER_PRESENTATION_BOUNDS.lineHeight.min}
+                  max={READER_PRESENTATION_BOUNDS.lineHeight.max}
                   step={0.1}
                   value={[lineHeight]}
                   onValueChange={([value]) => {
@@ -803,11 +815,7 @@ export function ReaderDisplayPanelBody({
         </TabsContent>
       ) : null}
 
-      <TabsContent
-        value="controls"
-        forceMount
-        className="flex flex-col gap-4 data-[state=inactive]:hidden"
-      >
+      <TabsContent value="controls" className="flex flex-col gap-4 data-[state=inactive]:hidden">
         {hasProgressControls && availableProgressMetrics && onChangeProgressMetric ? (
           <section aria-label="Progress display" className="flex flex-col gap-2">
             <span className={SECTION_LABEL_CLASS}>Progress display</span>
@@ -865,13 +873,13 @@ export function ReaderDisplayPanelBody({
               <span className={SECTION_LABEL_CLASS}>Reading tools</span>
               <div className="flex items-center justify-between gap-3">
                 <label
-                  htmlFor="display-auto-lookup"
+                  htmlFor={autoLookupId}
                   className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
                 >
                   Auto-lookup on select
                 </label>
                 <Switch
-                  id="display-auto-lookup"
+                  id={autoLookupId}
                   checked={autoLookup}
                   onCheckedChange={onChangeAutoLookup}
                 />
@@ -901,39 +909,39 @@ export function ReaderDisplayPanelBody({
           <span className={SECTION_LABEL_CLASS}>Reader Mode pins</span>
           <div className="flex items-center justify-between gap-3">
             <label
-              htmlFor="pin-top-bar"
+              htmlFor={pinTopBarId}
               className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
             >
               Pin top bar
             </label>
             <Switch
-              id="pin-top-bar"
+              id={pinTopBarId}
               checked={pinPrefs.pinTopBar}
               onCheckedChange={(checked) => onChangePinPref("pinTopBar", checked)}
             />
           </div>
           <div className="flex items-center justify-between gap-3">
             <label
-              htmlFor="pin-bottom-bar"
+              htmlFor={pinBottomBarId}
               className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
             >
               Pin bottom bar
             </label>
             <Switch
-              id="pin-bottom-bar"
+              id={pinBottomBarId}
               checked={pinPrefs.pinBottomBar}
               onCheckedChange={(checked) => onChangePinPref("pinBottomBar", checked)}
             />
           </div>
           <div className="flex items-center justify-between gap-3">
             <label
-              htmlFor="pin-quick-actions"
+              htmlFor={pinQuickActionsId}
               className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
             >
               Pin quick actions
             </label>
             <Switch
-              id="pin-quick-actions"
+              id={pinQuickActionsId}
               checked={pinPrefs.pinQuickActions}
               onCheckedChange={(checked) => onChangePinPref("pinQuickActions", checked)}
             />
@@ -970,7 +978,8 @@ export function ReaderDisplayPopover({
           size="icon"
           aria-label="Display settings"
           className={cn(
-            "relative size-8 rounded-[10px] font-display text-[0.9375rem] font-medium text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=open]:bg-[var(--reader-accent-soft)] data-[state=open]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11",
+            "size-8 rounded-[10px] font-display text-[0.9375rem] font-medium text-[var(--reader-muted)] transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=open]:bg-[var(--reader-accent-soft)] data-[state=open]:text-[var(--reader-accent)]",
+            READER_TOUCH_HIT_TARGET_CLASS,
             className,
           )}
         >

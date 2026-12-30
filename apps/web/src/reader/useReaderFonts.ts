@@ -217,6 +217,52 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
 
   const registeredFontsRef = useRef<Map<string, Promise<string | null>>>(new Map());
 
+  const ensureRegisteredFontFace = useCallback(
+    (
+      family: string,
+      blob: Blob,
+      weight: number,
+      style: "normal" | "italic",
+    ): Promise<string | null> => {
+      const faceKey = `${family.toLowerCase()}|${weight}|${style}`;
+      const existingPromise = registeredFontsRef.current.get(faceKey);
+      if (existingPromise) {
+        return existingPromise;
+      }
+      const normalizedFamily = family.replace(/^["']|["']$/g, "").toLowerCase();
+      const targetWeight = String(weight);
+      let alreadyLoaded = false;
+      if (typeof document !== "undefined" && document.fonts) {
+        for (const face of document.fonts) {
+          const faceFamily = face.family.replace(/^["']|["']$/g, "").toLowerCase();
+          if (
+            face.status === "loaded" &&
+            faceFamily === normalizedFamily &&
+            face.weight === targetWeight &&
+            face.style === style
+          ) {
+            alreadyLoaded = true;
+            break;
+          }
+        }
+      }
+      const loadPromise = alreadyLoaded
+        ? Promise.resolve(family)
+        : registerFontFaceInDocument(family, blob, document, {
+            weight: targetWeight,
+            style,
+          }).then((loaded) => {
+            if (!loaded) {
+              registeredFontsRef.current.delete(faceKey);
+            }
+            return loaded;
+          });
+      registeredFontsRef.current.set(faceKey, loadPromise);
+      return loadPromise;
+    },
+    [],
+  );
+
   // Load persisted font + cached binaries + catalog on mount.
   useEffect(() => {
     let active = true;
@@ -237,40 +283,12 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
         const key = buildFontBinaryKey(persisted.id, weight, style, subset);
         const blob = await getCachedFontBlob(key);
         if (active && blob) {
-          const faceKey = `${persisted.family.toLowerCase()}|${weight}|${style}`;
-          const normalizedFamily = persisted.family.replace(/^["']|["']$/g, "").toLowerCase();
-          const targetWeight = String(weight);
-          let alreadyLoaded = false;
-          if (typeof document !== "undefined" && document.fonts) {
-            for (const face of document.fonts) {
-              const faceFamily = face.family.replace(/^["']|["']$/g, "").toLowerCase();
-              if (
-                face.status === "loaded" &&
-                faceFamily === normalizedFamily &&
-                face.weight === targetWeight &&
-                face.style === style
-              ) {
-                alreadyLoaded = true;
-                break;
-              }
-            }
-          }
-          let loadPromise = registeredFontsRef.current.get(faceKey);
-          if (!loadPromise) {
-            loadPromise = alreadyLoaded
-              ? Promise.resolve(persisted.family)
-              : registerFontFaceInDocument(persisted.family, blob, document, {
-                  weight: targetWeight,
-                  style,
-                }).then((family) => {
-                  if (!family) {
-                    registeredFontsRef.current.delete(faceKey);
-                  }
-                  return family;
-                });
-            registeredFontsRef.current.set(faceKey, loadPromise);
-          }
-          const loadedFamily = await loadPromise;
+          const loadedFamily = await ensureRegisteredFontFace(
+            persisted.family,
+            blob,
+            weight,
+            style,
+          );
           if (active && loadedFamily) {
             setSelectedFont(persisted);
             setPreviewFont(toCatalogEntry(persisted));
@@ -293,7 +311,7 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
     return () => {
       active = false;
     };
-  }, []);
+  }, [ensureRegisteredFontFace]);
 
   const cachedFontIds = useMemo(() => {
     const ids = new Set<string>([BUNDLED_DEFAULT_FONT.id]);
@@ -320,11 +338,7 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
 
       const existingBlob = await getCachedFontBlob(key);
       if (existingBlob) {
-        const registered = await registerFontFaceInDocument(safeFamily, existingBlob, document, {
-          weight: String(weight),
-          style,
-        });
-        return registered;
+        return ensureRegisteredFontFace(safeFamily, existingBlob, weight, style);
       }
 
       if (offline) {
@@ -334,13 +348,9 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
 
       const downloaded = await downloadAndCacheFont(entry, { weight, style, subset });
       await refreshCachedMeta();
-      const registered = await registerFontFaceInDocument(safeFamily, downloaded.blob, document, {
-        weight: String(weight),
-        style,
-      });
-      return registered;
+      return ensureRegisteredFontFace(safeFamily, downloaded.blob, weight, style);
     },
-    [offline, refreshCachedMeta],
+    [ensureRegisteredFontFace, offline, refreshCachedMeta],
   );
 
   const selectForPreview = useCallback(

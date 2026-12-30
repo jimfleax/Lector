@@ -238,7 +238,7 @@ describe("FontPickerPopover SSR", () => {
     expect(html).toContain("Apply &amp; Save");
     expect(html).toContain("Recommended");
     expect(html).toContain("Other fonts");
-    expect(html).toContain("<fieldset");
+    expect(html).toContain('role="group"');
     expect(html).toContain("ABeeZee");
     expect(html.indexOf("Recommended")).toBeLessThan(html.indexOf("Literata"));
     expect(html.indexOf("Literata")).toBeLessThan(html.indexOf("Other fonts"));

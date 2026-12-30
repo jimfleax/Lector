@@ -40,6 +40,11 @@ export function FootnotePopover(props: FootnotePopoverProps) {
     width: DEFAULT_POPOVER_WIDTH,
     height: DEFAULT_POPOVER_HEIGHT,
   });
+  const [viewport, setViewport] = useState(() =>
+    typeof window !== "undefined"
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 1024, height: 768 },
+  );
 
   useLayoutEffect(() => {
     const el = popoverRef.current;
@@ -50,6 +55,29 @@ export function FootnotePopover(props: FootnotePopoverProps) {
     if (rect.width > 0 && rect.height > 0) {
       setSize({ width: rect.width, height: rect.height });
     }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const handleResize = () => {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener("resize", handleResize, { passive: true });
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    popoverRef.current?.focus({ preventScroll: true });
+    return () => {
+      previousFocus?.focus?.({ preventScroll: true });
+    };
   }, []);
 
   useEffect(() => {
@@ -83,16 +111,13 @@ export function FootnotePopover(props: FootnotePopoverProps) {
     };
   }, [onClose]);
 
-  const viewport =
-    typeof window !== "undefined"
-      ? { width: window.innerWidth, height: window.innerHeight }
-      : { width: 1024, height: 768 };
   const position = clampPopoverPosition(reference.rect, viewport, size);
   const kindLabel = formatKindLabel(reference.kind);
 
   return (
     <div
       ref={popoverRef}
+      tabIndex={-1}
       role="dialog"
       aria-label={`${kindLabel}: ${reference.label}`}
       data-testid="footnote-popover"

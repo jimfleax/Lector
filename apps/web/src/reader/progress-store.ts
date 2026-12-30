@@ -1,5 +1,6 @@
 import type { ReadingProgress, UpsertReadingProgressRequest } from "@lector/contracts";
 import type { LibraryApiClient } from "../library/api.js";
+import { anchorsEqual, clampProgress, getSafeLocalStorage } from "./reader-ui-constants.js";
 
 const BASE_KEY_PREFIX = "lector:progress:v1:";
 const ACCOUNT_KEY_SEGMENT = "acc:";
@@ -107,24 +108,6 @@ function parseStorageKey(
   return rest.length > 0 ? { accountId: null, bookId: rest } : null;
 }
 
-function getStorage(): Storage | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    return window.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function clampProgress(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-  return Math.max(0, Math.min(1, value));
-}
-
 function parseSnapshot(bookId: string, raw: string | null): LocalProgressSnapshot | null {
   if (!raw) {
     return null;
@@ -178,7 +161,7 @@ function snapshotsEqual(a: LocalProgressSnapshot | null, b: LocalProgressSnapsho
     a.lastReadAt === b.lastReadAt &&
     a.revision === b.revision &&
     a.pendingSync === b.pendingSync &&
-    JSON.stringify(a.anchor ?? null) === JSON.stringify(b.anchor ?? null)
+    anchorsEqual(a.anchor, b.anchor)
   );
 }
 
@@ -190,7 +173,7 @@ function emit(event: LocalProgressChangeEvent): void {
 
 function handleWindowStorageEvent(event: StorageEvent): void {
   if (event.storageArea !== undefined && event.storageArea !== null) {
-    const storage = getStorage();
+    const storage = getSafeLocalStorage();
     if (storage && event.storageArea !== storage) {
       return;
     }
@@ -243,12 +226,22 @@ export function isReadingProgressRecord(value: unknown): value is ReadingProgres
     return false;
   }
   const candidate = value as Partial<ReadingProgress>;
+  const hasValidRevision =
+    candidate.revision === undefined ||
+    (typeof candidate.revision === "number" && Number.isFinite(candidate.revision));
+  const hasValidFormat =
+    candidate.anchor === undefined ||
+    (typeof candidate.anchor === "object" &&
+      candidate.anchor !== null &&
+      typeof candidate.anchor.kind === "string");
   return (
     typeof candidate.bookId === "string" &&
     typeof candidate.progress === "number" &&
     Number.isFinite(candidate.progress) &&
     typeof candidate.lastReadAt === "string" &&
-    typeof candidate.updatedAt === "string"
+    typeof candidate.updatedAt === "string" &&
+    hasValidRevision &&
+    hasValidFormat
   );
 }
 
@@ -256,7 +249,7 @@ export function readLocalProgress(
   bookId: string,
   accountId?: string | null,
 ): LocalProgressSnapshot | null {
-  const storage = getStorage();
+  const storage = getSafeLocalStorage();
   if (!storage) {
     return null;
   }
@@ -271,7 +264,7 @@ export function readLocalProgress(
 export function readAllLocalProgress(
   accountId?: string | null,
 ): Record<string, LocalProgressSnapshot> {
-  const storage = getStorage();
+  const storage = getSafeLocalStorage();
   if (!storage) {
     return {};
   }
@@ -317,7 +310,7 @@ export function writeLocalProgress(
     pendingSync: input.pendingSync ?? true,
   };
 
-  const storage = getStorage();
+  const storage = getSafeLocalStorage();
   if (storage) {
     try {
       storage.setItem(
@@ -341,7 +334,7 @@ export function writeLocalProgress(
 
 export function removeLocalProgress(bookId: string, accountId?: string | null): void {
   const normalizedAccount = normalizeAccountId(accountId);
-  const storage = getStorage();
+  const storage = getSafeLocalStorage();
   if (storage) {
     try {
       storage.removeItem(getLocalProgressStorageKey(bookId, normalizedAccount));
@@ -358,7 +351,7 @@ export function removeLocalProgress(bookId: string, accountId?: string | null): 
 
 export function clearAccountLocalProgress(accountId?: string | null): void {
   const normalizedAccount = normalizeAccountId(accountId);
-  const storage = getStorage();
+  const storage = getSafeLocalStorage();
   if (storage) {
     try {
       const keysToDelete: string[] = [];
@@ -576,6 +569,10 @@ export function subscribeLocalProgress(
   const normalizedFilter = normalizeAccountId(accountId);
   const wrapped: ProgressListener = hasFilter
     ? (event) => {
+        if (event.type === "clear" && event.accountId === null) {
+          listener(event);
+          return;
+        }
         if (event.accountId === normalizedFilter) {
           listener(event);
         }

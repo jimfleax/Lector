@@ -1,3 +1,5 @@
+import { clampProgress, getSafeLocalStorage } from "./reader-ui-constants.js";
+
 export const RETURN_JUMP_THRESHOLD = 0.005;
 export const MAX_JUMP_DOTS = 5;
 export const RETURN_ANCHOR_STORAGE_PREFIX = "lector:return-anchor:";
@@ -88,30 +90,13 @@ const VALID_JUMP_SOURCES = new Set<ReturnJumpSource>([
   "other",
 ]);
 
-function resolveStorage(explicit?: Storage | null): Storage | null {
-  if (explicit !== undefined) {
-    return explicit;
-  }
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 export function getReturnAnchorStorageKey(bookId: string): string {
   return `${RETURN_ANCHOR_STORAGE_PREFIX}${bookId}`;
 }
 
-export function clampReturnProgress(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-  return Math.max(0, Math.min(1, value));
-}
+export { clampProgress as clampReturnProgress };
+
+const clampReturnProgress = clampProgress;
 
 function normalizeOptionalString(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -174,8 +159,7 @@ function parseReturnAnchor(raw: unknown): ReturnAnchor | null {
   const candidate = raw as Record<string, unknown>;
   const fallbackTime = new Date(0).toISOString();
   const source = normalizeAnchorSource(candidate.source);
-  const jumpSource =
-    normalizeJumpSource(candidate.jumpSource) ?? normalizeJumpSource(candidate.source);
+  const jumpSource = normalizeJumpSource(candidate.jumpSource);
   const cloudAnchor = parsePositionPoint(candidate.cloudAnchor) ?? undefined;
   return {
     ...point,
@@ -280,7 +264,7 @@ export function loadReturnState(bookId: string, storage?: Storage | null): Retur
   if (!bookId) {
     return EMPTY_RETURN_STATE;
   }
-  const store = resolveStorage(storage);
+  const store = getSafeLocalStorage(storage);
   if (!store) {
     return EMPTY_RETURN_STATE;
   }
@@ -320,7 +304,7 @@ export function saveReturnState(
   if (!bookId) {
     return false;
   }
-  const store = resolveStorage(storage);
+  const store = getSafeLocalStorage(storage);
   if (!store) {
     return false;
   }
@@ -353,7 +337,7 @@ export function clearReturnState(bookId: string, storage?: Storage | null): void
   if (!bookId) {
     return;
   }
-  const store = resolveStorage(storage);
+  const store = getSafeLocalStorage(storage);
   if (!store) {
     return;
   }
@@ -362,6 +346,17 @@ export function clearReturnState(bookId: string, storage?: Storage | null): void
   } catch {
     // Ignore storage removal errors (e.g., restricted/private mode).
   }
+}
+
+let jumpDotSeq = 0;
+
+function createJumpDotId(progress: number, createdAt: string): string {
+  jumpDotSeq = (jumpDotSeq + 1) % 1_000_000;
+  const suffix =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().slice(0, 8)
+      : jumpDotSeq.toString(36);
+  return `${Math.round(progress * 10000)}-${createdAt}-${suffix}`;
 }
 
 function appendJumpDot(
@@ -381,7 +376,7 @@ function appendJumpDot(
   });
 
   const nextDot: JumpDot = {
-    id: `${Math.round(progress * 10000)}-${createdAt}`,
+    id: createJumpDotId(progress, createdAt),
     progress,
     locator,
     label: normalizeOptionalString(point.label),

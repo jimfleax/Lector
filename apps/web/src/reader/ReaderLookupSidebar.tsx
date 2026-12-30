@@ -13,7 +13,15 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import {
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { AiStructuredError } from "@/ai/api.js";
 import {
   TRANSLATE_LANGUAGE_OPTIONS,
@@ -42,6 +50,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { cn } from "@/lib/utils.js";
 import { SpeakButton } from "@/tts/SpeakButton.js";
+import { READER_TOUCH_HIT_TARGET_CLASS } from "./reader-ui-constants.js";
 import type { ReaderThemeCssProperties } from "./reader-themes.js";
 
 export type ReaderSidebarTab = "lookup" | "annotations" | "review" | "catchup";
@@ -181,7 +190,7 @@ export function AiProseContent({
   readonly text: string;
   readonly compact?: boolean | undefined;
 }) {
-  const blocks = formatAiOutputBlocks(text);
+  const blocks = useMemo(() => formatAiOutputBlocks(text), [text]);
   if (blocks.length === 0) {
     return null;
   }
@@ -344,15 +353,17 @@ export function AiLoadingSkeleton({
 
   return (
     <div
-      role="status"
-      aria-live="polite"
       className={cn(
         "flex flex-col rounded-[14px] bg-[var(--reader-surface,var(--surface-soft))]",
         compact ? "gap-2.5 p-3" : "gap-3 p-4",
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--reader-muted,var(--muted-foreground))]">
+        <span
+          role="status"
+          aria-live="polite"
+          className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--reader-muted,var(--muted-foreground))]"
+        >
           <Sparkles
             className="size-3.5 animate-pulse text-[var(--reader-accent,var(--ns-accent))]"
             strokeWidth={1.75}
@@ -433,11 +444,33 @@ export function ReaderLookupPanelBody({
   readonly themeVars?: ReaderThemeCssProperties | undefined;
 }) {
   const { openContextMenu } = useContextMenu();
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoLookupId = useId();
+  const translateLangId = useId();
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const hasSelection = lookup.selectedText !== null && lookup.selectedText.trim() !== "";
   const activeResultMatchesTask =
     lookup.result !== null && lookup.result.task === lookup.activeTask;
+
+  const scheduleCopyReset = () => {
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopyState("idle");
+    }, 1600);
+  };
 
   const handleCopy = () => {
     if (!lookup.result) {
@@ -446,11 +479,14 @@ export function ReaderLookupPanelBody({
     const text = lookup.result.outputText;
     if (lookup.onCopyOutput) {
       lookup.onCopyOutput(text);
-    } else {
-      void copyTextToClipboard(text);
+      setCopyState("copied");
+      scheduleCopyReset();
+      return;
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    void copyTextToClipboard(text).then((ok) => {
+      setCopyState(ok ? "copied" : "failed");
+      scheduleCopyReset();
+    });
   };
 
   const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
@@ -529,7 +565,7 @@ export function ReaderLookupPanelBody({
       <div className="flex items-center justify-between gap-3 rounded-[12px] bg-[var(--reader-surface)] px-3 py-2.5">
         <div className="flex flex-col gap-0.5">
           <label
-            htmlFor="sidebar-auto-lookup"
+            htmlFor={autoLookupId}
             className="cursor-pointer text-[0.8125rem] font-medium text-[var(--reader-ink)]"
           >
             Auto-lookup on select
@@ -539,7 +575,7 @@ export function ReaderLookupPanelBody({
           </span>
         </div>
         <Switch
-          id="sidebar-auto-lookup"
+          id={autoLookupId}
           checked={lookup.autoLookup}
           onCheckedChange={lookup.onChangeAutoLookup}
         />
@@ -592,7 +628,7 @@ export function ReaderLookupPanelBody({
           {lookup.activeTask === "translate" && (
             <div className="flex items-center justify-between gap-2">
               <label
-                htmlFor="sidebar-translate-lang"
+                htmlFor={translateLangId}
                 className="text-[0.75rem] font-medium text-[var(--reader-muted)]"
               >
                 Translate to
@@ -603,7 +639,7 @@ export function ReaderLookupPanelBody({
                 onValueChange={lookup.onChangeTranslateLanguage}
               >
                 <SelectTrigger
-                  id="sidebar-translate-lang"
+                  id={translateLangId}
                   aria-label="Translate to"
                   className="h-8 w-auto min-w-[8rem] rounded-[9px] border border-[var(--reader-border)] bg-[var(--reader-canvas)] px-2.5 text-[0.8125rem] text-[var(--reader-ink)] hover:bg-[var(--reader-surface)] focus-visible:border-[var(--reader-accent)]"
                 >
@@ -693,12 +729,18 @@ export function ReaderLookupPanelBody({
                 onClick={handleCopy}
                 className="h-7 gap-1 rounded-[8px] px-2 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] [@media(pointer:coarse)]:min-h-10"
               >
-                {copied ? (
+                {copyState === "copied" ? (
                   <Check className="size-3" strokeWidth={1.75} aria-hidden="true" />
                 ) : (
                   <Copy className="size-3" strokeWidth={1.75} aria-hidden="true" />
                 )}
-                <span>{copied ? "Copied" : "Copy"}</span>
+                <span>
+                  {copyState === "copied"
+                    ? "Copied"
+                    : copyState === "failed"
+                      ? "Copy failed"
+                      : "Copy"}
+                </span>
               </Button>
               {lookup.onSaveWord && hasSelection && lookup.selectedText !== null && (
                 <Button
@@ -831,7 +873,10 @@ export function ReaderLookupSidebar({
           size="icon"
           aria-label="Close sidebar"
           onClick={onClose}
-          className="relative size-8 shrink-0 rounded-[9px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11"
+          className={cn(
+            "size-8 shrink-0 rounded-[9px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)]",
+            READER_TOUCH_HIT_TARGET_CLASS,
+          )}
         >
           <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
         </Button>

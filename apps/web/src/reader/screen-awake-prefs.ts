@@ -1,4 +1,5 @@
 import { DEFAULT_IDLE_CAP_SECONDS } from "@lector/domain";
+import { getSafeLocalStorage } from "./reader-ui-constants.js";
 
 export const SCREEN_AWAKE_PREFS_STORAGE_KEY = "lector:screen-awake-prefs:v1";
 export const DEFAULT_IDLE_TIMEOUT_MINUTES = DEFAULT_IDLE_CAP_SECONDS / 60;
@@ -26,17 +27,6 @@ type ScreenAwakePrefsListener = (prefs: ScreenAwakePrefs) => void;
 const listeners = new Set<ScreenAwakePrefsListener>();
 let storageListenerAttached = false;
 
-function getSafeStorage(): Storage | null {
-  try {
-    if (typeof window === "undefined" || !window.localStorage) {
-      return null;
-    }
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 function notifyListeners(prefs: ScreenAwakePrefs): void {
   for (const listener of [...listeners]) {
     listener(prefs);
@@ -44,6 +34,12 @@ function notifyListeners(prefs: ScreenAwakePrefs): void {
 }
 
 function handleStorageEvent(event: StorageEvent): void {
+  if (event.storageArea !== undefined && event.storageArea !== null) {
+    const storage = getSafeLocalStorage();
+    if (storage && event.storageArea !== storage) {
+      return;
+    }
+  }
   if (event.key !== null && event.key !== SCREEN_AWAKE_PREFS_STORAGE_KEY) {
     return;
   }
@@ -82,7 +78,7 @@ export function clampIdleTimeoutMinutes(value: number): number {
 }
 
 export function readStoredScreenAwakePrefs(
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): ScreenAwakePrefs {
   if (!storage) {
     return DEFAULT_SCREEN_AWAKE_PREFS;
@@ -113,10 +109,10 @@ export function readStoredScreenAwakePrefs(
 
 export function writeStoredScreenAwakePrefs(
   prefs: ScreenAwakePrefs,
-  storage: Storage | null = getSafeStorage(),
-): void {
+  storage: Storage | null = getSafeLocalStorage(),
+): boolean {
   if (!storage) {
-    return;
+    return false;
   }
   try {
     const sanitized: ScreenAwakePrefs = {
@@ -126,8 +122,9 @@ export function writeStoredScreenAwakePrefs(
       idleTimeoutMinutes: clampIdleTimeoutMinutes(prefs.idleTimeoutMinutes),
     };
     storage.setItem(SCREEN_AWAKE_PREFS_STORAGE_KEY, JSON.stringify(sanitized));
+    return true;
   } catch {
-    // Ignore quota/private-mode storage failures cleanly.
+    return false;
   }
 }
 
@@ -152,7 +149,7 @@ export function subscribeScreenAwakePrefs(listener: ScreenAwakePrefsListener): (
 
 export function updateStoredScreenAwakePrefs(
   patch: Partial<ScreenAwakePrefs>,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): ScreenAwakePrefs {
   const current = readStoredScreenAwakePrefs(storage);
   const next: ScreenAwakePrefs = {
@@ -167,7 +164,8 @@ export function updateStoredScreenAwakePrefs(
         ? clampIdleTimeoutMinutes(patch.idleTimeoutMinutes)
         : current.idleTimeoutMinutes,
   };
-  writeStoredScreenAwakePrefs(next, storage);
-  notifyListeners(next);
+  if (writeStoredScreenAwakePrefs(next, storage)) {
+    notifyListeners(next);
+  }
   return next;
 }
