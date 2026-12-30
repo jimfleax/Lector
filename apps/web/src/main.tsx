@@ -7,6 +7,7 @@ import "@fontsource/geist-sans/500.css";
 import "./index.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import { App } from "./App.js";
 import { migrateLegacyHashIfNeeded } from "./router.js";
 import { DesktopTitleBar } from "./shell/DesktopTitleBar.js";
@@ -24,5 +25,6 @@ createRoot(rootElement).render(
     <div className="lector-app-scroll">
       <App />
     </div>
+    <SpeedInsights />
   </StrictMode>,
 );
