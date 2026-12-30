@@ -53,6 +53,29 @@ function DropdownMenuItem({
   );
 }
 
+function DropdownMenuCheckboxItem({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
+  return (
+    <DropdownMenuPrimitive.CheckboxItem
+      data-slot="dropdown-menu-checkbox-item"
+      className={cn(
+        "relative flex cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2 sm:px-2.5 py-1.5 sm:py-2 pointer-coarse:py-2.5 text-[0.8125rem] sm:text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
+        "data-[highlighted]:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        className,
+      )}
+      {...props}
+    >
+      <span className="flex items-center gap-2 sm:gap-2.5">{children}</span>
+      <DropdownMenuPrimitive.ItemIndicator>
+        <Check className="size-3.5 text-[var(--reader-accent,var(--ns-accent))]" strokeWidth={2.25} />
+      </DropdownMenuPrimitive.ItemIndicator>
+    </DropdownMenuPrimitive.CheckboxItem>
+  );
+}
+
 function DropdownMenuRadioGroup(
   props: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>,
 ) {
@@ -113,6 +136,7 @@ export {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuCheckboxItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuLabel,

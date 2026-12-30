@@ -242,14 +242,17 @@ describe("useAnnotations helpers (CRUD, filters, tombstones, conflicts)", () => 
 });
 
 describe("SelectionPopover", () => {
-  it("renders toolbar with 5 highlight color buttons, Add Note, Save Word, and Close actions", () => {
+  it("renders ultra-compact capsule with 5 highlight dots, AI trigger, overflow menu, and no close button", () => {
     const html = renderToStaticMarkup(
       createElement(SelectionPopover, {
         selectedText: "Fearless mind",
         onHighlight: () => {},
         onAddNote: () => {},
         onSaveWord: () => {},
-        onDismiss: () => {},
+        onDefine: () => {},
+        onExplain: () => {},
+        onTranslate: () => {},
+        onSummarize: () => {},
       }),
     );
 
@@ -259,13 +262,154 @@ describe("SelectionPopover", () => {
       expect(html.toLowerCase()).toContain(`highlight ${color}`);
       expect(html).toContain(`data-color="${color}"`);
     }
-    expect(html).toContain("Add Note");
-    expect(html).toContain("Save Word");
-    expect(html).toContain('aria-label="Dismiss selection"');
-    expect(html).toContain("Close");
+    expect(html).toContain('aria-label="Define"');
+    expect(html).toContain('aria-label="More selection actions"');
+    expect(html).not.toContain('aria-label="Dismiss selection"');
+    expect(html).not.toContain(">Add Note<");
+    expect(html).not.toContain(">Save Word<");
     expect(html).toContain("var(--popover)");
     expect(html).toContain("var(--border)");
     expect(html).not.toContain("<img");
+  });
+
+  it("renders expanded lookup card with slim header, task tabs, prose, quota, and save word CTA", () => {
+    const html = renderToStaticMarkup(
+      createElement(SelectionPopover, {
+        selectedText: "ephemeral",
+        placement: "below",
+        arrowLeft: 180,
+        maxBodyHeight: 240,
+        onHighlight: () => {},
+        onAddNote: () => {},
+        onSaveWord: () => {},
+        lookup: {
+          expanded: true,
+          activeTask: "define",
+          translateLanguage: "fr",
+          result: {
+            requestId: "00000000-0000-4000-8000-000000000001",
+            task: "define",
+            outputText: "### Definition\nLasting for a very short time.\n\n- Brief",
+            cacheScope: "shared_public",
+            cacheTier: "client_idb",
+            cacheHit: true,
+            modelId: "test-model",
+            providerSlug: "test-provider",
+            retentionClass: "safety_only_disclosed",
+            remainingDailyForTask: 14,
+          },
+          error: null,
+          loading: false,
+          pendingConsent: null,
+          acceptedConsentVersion: "2026-12-v1",
+          autoLookup: true,
+          onChangeAutoLookup: () => {},
+          onSelectTask: () => {},
+          onChangeTranslateLanguage: () => {},
+          onConfirmConsent: () => {},
+          onCancelConsent: () => {},
+          onExpandToPanel: () => {},
+          onSaveWordWithDef: () => {},
+        },
+      }),
+    );
+
+    expect(html).toContain('aria-label="Open in panel"');
+    expect(html).toContain('aria-label="More selection actions"');
+    expect(html).not.toContain('aria-label="Dismiss selection"');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain("Define");
+    expect(html).toContain("Explain");
+    expect(html).toContain("Translate");
+    expect(html).toContain("Summarize");
+    expect(html).toContain("local cache");
+    expect(html).toContain("Lasting for a very short time.");
+    expect(html).toContain("14 left today");
+    expect(html).toContain("Copy");
+    expect(html).toContain("Save word");
+  });
+
+  it("renders inline consent, loading, error, and highlight edit states cleanly", () => {
+    const baseLookup = {
+      expanded: true,
+      activeTask: "define" as const,
+      translateLanguage: "es",
+      result: null,
+      error: null,
+      loading: false,
+      pendingConsent: null,
+      acceptedConsentVersion: null,
+      autoLookup: true,
+      onChangeAutoLookup: () => {},
+      onSelectTask: () => {},
+      onChangeTranslateLanguage: () => {},
+      onConfirmConsent: () => {},
+      onCancelConsent: () => {},
+    };
+
+    const consentHtml = renderToStaticMarkup(
+      createElement(SelectionPopover, {
+        selectedText: "ephemeral",
+        onHighlight: () => {},
+        onAddNote: () => {},
+        onSaveWord: () => {},
+        lookup: {
+          ...baseLookup,
+          pendingConsent: {
+            draft: { task: "define", selectedText: "ephemeral" },
+            requestId: "req-1",
+            consentVersion: "v1",
+            snippetPreview: "ephemeral",
+            isTruncated: false,
+            retentionDisclosure: "Only the selected snippet is sent.",
+            disclosureWarnings: [],
+          },
+        },
+      }),
+    );
+    expect(consentHtml).toContain("Enable contextual lookup");
+    expect(consentHtml).toContain("Allow &amp; look up");
+
+    const loadingHtml = renderToStaticMarkup(
+      createElement(SelectionPopover, {
+        selectedText: "ephemeral",
+        onHighlight: () => {},
+        onAddNote: () => {},
+        onSaveWord: () => {},
+        lookup: { ...baseLookup, loading: true, onCancelLoading: () => {} },
+      }),
+    );
+    expect(loadingHtml).toContain("Finding definition…");
+    expect(loadingHtml).toContain("Cancel");
+
+    const errorHtml = renderToStaticMarkup(
+      createElement(SelectionPopover, {
+        selectedText: "ephemeral",
+        onHighlight: () => {},
+        onAddNote: () => {},
+        onSaveWord: () => {},
+        lookup: {
+          ...baseLookup,
+          error: { status: 0, code: "NETWORK", message: "Offline" },
+          onRetry: () => {},
+        },
+      }),
+    );
+    expect(errorHtml).toContain("You appear to be offline.");
+    expect(errorHtml).toContain("Retry");
+
+    const editHtml = renderToStaticMarkup(
+      createElement(SelectionPopover, {
+        selectedText: "highlighted quote",
+        activeColor: "green",
+        onHighlight: () => {},
+        onDelete: () => {},
+        onAddNote: () => {},
+        onSaveWord: () => {},
+      }),
+    );
+    expect(editHtml).toContain('aria-label="Remove highlight"');
+    expect(editHtml).toContain('data-active="true"');
   });
 });
 
@@ -324,6 +468,35 @@ describe("AnnotationPanel", () => {
     expect(html).toContain("Delete");
     expect(html).toContain("Load more");
     expect(html).not.toContain("<img");
+  });
+
+  it("renders pinned draft note composer when draft prop is supplied", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(AnnotationPanel, {
+          items: [],
+          loading: false,
+          busy: false,
+          errorMessage: null,
+          draft: {
+            selectedText: "A quiet passage",
+            text: "My thought",
+            onChangeText: () => {},
+            onSave: () => {},
+            onCancel: () => {},
+          },
+        }),
+      ),
+    );
+
+    expect(html).toContain('aria-label="Add note"');
+    expect(html).toContain("New note");
+    expect(html).toContain("A quiet passage");
+    expect(html).toContain("My thought");
+    expect(html).toContain("Save note");
+    expect(html).toContain("Cancel");
   });
 });
 

@@ -13,6 +13,14 @@ import { Skeleton } from "../components/ui/skeleton.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
 
+export interface AnnotationDraftProps {
+  readonly selectedText?: string | undefined;
+  readonly text: string;
+  readonly onChangeText: (text: string) => void;
+  readonly onSave: (event: FormEvent<HTMLFormElement>) => void;
+  readonly onCancel: () => void;
+}
+
 export interface AnnotationPanelProps {
   readonly items: readonly AnnotationRecord[];
   readonly loading: boolean;
@@ -20,6 +28,7 @@ export interface AnnotationPanelProps {
   readonly errorMessage: string | null;
   readonly nextCursor?: string | null | undefined;
   readonly loadingMore?: boolean | undefined;
+  readonly draft?: AnnotationDraftProps | undefined;
   readonly onRefresh?: (() => void) | (() => Promise<unknown>) | undefined;
   readonly onLoadMore?: (() => void) | (() => Promise<unknown>) | undefined;
   readonly onJumpToAnchor?: ((annotation: AnnotationRecord) => void) | undefined;
@@ -42,6 +51,7 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
     errorMessage,
     nextCursor = null,
     loadingMore = false,
+    draft,
     onRefresh,
     onLoadMore,
     onJumpToAnchor,
@@ -197,6 +207,58 @@ export function AnnotationPanel(props: AnnotationPanelProps) {
         >
           {errorMessage}
         </div>
+      )}
+
+      {draft !== undefined && (
+        <form
+          aria-label="Add note"
+          onSubmit={draft.onSave}
+          className="flex flex-col gap-3 rounded-[14px] border border-[var(--reader-accent-ring,var(--border))] bg-[var(--reader-surface,var(--surface-soft))] p-3.5"
+        >
+          <span className="font-sans text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-[var(--reader-muted,var(--muted-foreground))]">
+            New note
+          </span>
+          {draft.selectedText !== undefined && draft.selectedText !== "" && (
+            <blockquote
+              data-selectable="true"
+              className="m-0 select-text border-l-2 border-[var(--reader-accent,var(--ns-accent))]/65 pl-3 font-[family-name:var(--font-serif)] text-[0.95rem] italic leading-relaxed text-[var(--reader-muted,var(--muted-foreground))]"
+            >
+              {draft.selectedText}
+            </blockquote>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="lector-new-note"
+              className="sr-only"
+            >
+              Note
+            </label>
+            <Textarea
+              id="lector-new-note"
+              rows={3}
+              autoFocus
+              placeholder="Write your note…"
+              value={draft.text}
+              disabled={busy}
+              onChange={(event) => draft.onChangeText(event.target.value)}
+              className="border-[var(--reader-border,var(--border))] bg-[var(--reader-canvas,var(--background))] text-[var(--reader-ink,var(--foreground))]"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <Button type="submit" size="sm" disabled={busy || draft.text.trim() === ""}>
+              Save note
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={draft.onCancel}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
       )}
 
       {loading && items.length === 0 ? (

@@ -704,10 +704,58 @@ describe("ReaderShell Phase 3 wiring", () => {
 
     expect(html).toContain("Bookmark");
     expect(html).toContain('aria-label="Selection actions"');
-    expect(html).toContain("Save Word");
-    expect(html).toContain("Add Note");
+    expect(html).toContain('aria-label="More selection actions"');
     expect(html).toContain('aria-label="Annotations"');
     expect(html).toContain('data-testid="reader-surface"');
+  });
+
+  it("keeps right lookup sidebar closed by default even when ai.result is present", () => {
+    const aiStub: UseAiResult = {
+      capabilities: null,
+      usage: null,
+      result: {
+        requestId: "00000000-0000-4000-8000-000000000001",
+        task: "define",
+        outputText: "Lasting for a very short time.",
+        cacheScope: "shared_public",
+        cacheTier: "client_idb",
+        cacheHit: true,
+        modelId: "test-model",
+        providerSlug: "test-provider",
+        retentionClass: "safety_only_disclosed",
+      },
+      streamingText: "",
+      error: null,
+      loading: false,
+      pendingConsent: null,
+      activeDraft: null,
+      acceptedConsentVersion: "2026-12-v1",
+      requestWithConsent: async () => null,
+      confirmConsentAndSend: async () => null,
+      cancelConsent: () => {},
+      revokeConsent: () => {},
+      cancelActiveRequest: () => {},
+      loadCapabilities: async () => null,
+      loadUsage: async () => null,
+      clearResult: () => {},
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(ReaderShell, {
+          book: makeBook(),
+          api: makeStubLibraryApi(),
+          fileStore: createSessionFileStore(),
+          onBack: () => {},
+          ai: aiStub,
+          controller: makeController(),
+        }),
+      ),
+    );
+
+    expect(html).not.toContain('aria-label="Lookup sidebar"');
   });
 
   it("surfaces annotation errors in ReaderShell even when the annotations panel is closed", () => {
@@ -852,12 +900,12 @@ describe("Phase 6 AI wiring", () => {
       ),
     );
     expect(withAi).toContain('role="toolbar"');
-    expect(withAi).toContain("Define");
-    expect(withAi).toContain("Explain");
+    expect(withAi).toContain('aria-label="Define"');
     expect(withAi).toContain('aria-label="More selection actions"');
+    expect(withAi).not.toContain('aria-label="Dismiss selection"');
   });
 
-  it("mounts unified right Lookup sidebar with consent disclosure, result prose, and error inside active book view", () => {
+  it("keeps right Lookup sidebar closed by default inside active book view even when AI state exists", () => {
     const aiWithConsentAndError = makeStubAi({
       pendingConsent: {
         draft: { task: "define", selectedText: "ephemeral" },
@@ -896,10 +944,8 @@ describe("Phase 6 AI wiring", () => {
       }),
     );
 
-    expect(consentHtml).toContain('aria-label="Lookup sidebar"');
-    expect(consentHtml).toContain("Enable contextual lookup");
-    expect(consentHtml).toContain("External provider processing applies.");
-    expect(consentHtml).toContain("Daily lookup limit reached. Try again in 60s.");
+    expect(consentHtml).not.toContain('aria-label="Lookup sidebar"');
+    expect(consentHtml).toContain('aria-label="Lookup"');
 
     const aiWithResult = makeStubAi({
       result: {
@@ -935,8 +981,7 @@ describe("Phase 6 AI wiring", () => {
       }),
     );
 
-    expect(resultHtml).toContain("local cache");
-    expect(resultHtml).toContain("Lasting for a very short time.");
+    expect(resultHtml).not.toContain('aria-label="Lookup sidebar"');
     expect(resultHtml).not.toContain("<pre");
   });
 });

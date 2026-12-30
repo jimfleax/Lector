@@ -37,7 +37,7 @@ import {
   Star,
   Type,
 } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type ChangeEvent,
   type FormEvent,
@@ -63,7 +63,8 @@ import {
   HIGHLIGHT_COLOR_STYLES,
   type SelectableHighlightColor,
   SelectionPopover,
-  computeFloatingStripPosition,
+  type SelectionPopoverLookupProps,
+  computeFloatingLookupPosition,
 } from "../annotations/SelectionPopover.js";
 import type { AnnotationsApiClient } from "../annotations/api.js";
 import { type UseAnnotationsResult, useAnnotations } from "../annotations/useAnnotations.js";
@@ -82,9 +83,9 @@ import {
 } from "../components/ui/dropdown-menu.js";
 import { SplashLoadingBar } from "../SplashScreen.js";
 import { Input } from "../components/ui/input.js";
+import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
 import { Progress } from "../components/ui/progress.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../components/ui/sheet.js";
-import { Textarea } from "../components/ui/textarea.js";
 import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
 import type { LibraryApiClient } from "../library/api.js";
 import type { PersistentFileStore } from "../library/persistent-file-store.js";
@@ -1029,18 +1030,27 @@ export function ReaderShell(props: ReaderShellProps) {
     registerFontFaceFn,
   ]);
 
-  const hasActiveAiPanelState =
-    ai !== undefined && (ai.pendingConsent !== null || ai.result !== null || ai.error !== null);
   const [tocOpen, setTocOpen] = useState(false);
   const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
   const [displayPopoverDefaultTab, setDisplayPopoverDefaultTab] =
     useState<ReaderDisplayTab>("theme");
   const [fontPopoverOpen, setFontPopoverOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(defaultShowAnnotations || hasActiveAiPanelState);
+  const [sidebarOpen, setSidebarOpen] = useState(defaultShowAnnotations);
   const [sidebarTab, setSidebarTab] = useState<ReaderSidebarTab>(
     defaultShowAnnotations ? "annotations" : "lookup",
   );
+  const [popoverLookupOpen, setPopoverLookupOpen] = useState(false);
+  const [popoverMeasuredHeight, setPopoverMeasuredHeight] = useState<number | undefined>(undefined);
+  const [viewportSize, setViewportSize] = useState<{
+    readonly width: number;
+    readonly height: number;
+  }>(() => {
+    if (typeof window === "undefined") {
+      return { width: 1280, height: 800 };
+    }
+    return { width: window.innerWidth, height: window.innerHeight };
+  });
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [jumpDialogOpen, setJumpDialogOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
@@ -1052,7 +1062,12 @@ export function ReaderShell(props: ReaderShellProps) {
   const vocabNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectionStripRef = useRef<HTMLDivElement | null>(null);
   const sidebarRef = useRef<HTMLDivElement | null>(null);
-  const noteDraftRef = useRef<HTMLFormElement | null>(null);
+  const lockedPlacementRef = useRef<{
+    readonly key: string;
+    readonly placement: "above" | "below";
+  } | null>(null);
+  const sidebarTabRef = useRef<ReaderSidebarTab>(sidebarTab);
+  sidebarTabRef.current = sidebarTab;
   const [translateTarget, setTranslateTarget] = useState<string>(() =>
     readStoredTranslateLanguage(),
   );
@@ -1122,6 +1137,9 @@ export function ReaderShell(props: ReaderShellProps) {
     ai?.cancelActiveRequest();
   }, [activeSelectionText, ai]);
 
+  const sidebarOpenRef = useRef(false);
+  sidebarOpenRef.current = sidebarOpen;
+
   const dispatchAiRequest = useCallback(
     (task: AiTask, text: string, prefix?: string, suffix?: string, options?: RequestAiOptions) => {
       const trimmed = text.trim();
@@ -1142,8 +1160,9 @@ export function ReaderShell(props: ReaderShellProps) {
       });
       setActiveLookupTask(task);
       if (ai !== undefined) {
-        setSidebarTab("lookup");
-        setSidebarOpen(true);
+        if (!(sidebarOpenRef.current && sidebarTabRef.current === "lookup")) {
+          setPopoverLookupOpen(true);
+        }
         void ai.requestWithConsent(draft, options);
         return;
       }
@@ -1151,6 +1170,12 @@ export function ReaderShell(props: ReaderShellProps) {
     },
     [ai, onRequestAi, translateTarget],
   );
+
+  const handleExpandLookupToSidebar = useCallback(() => {
+    setPopoverLookupOpen(false);
+    setSidebarTab("lookup");
+    setSidebarOpen(true);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -1230,20 +1255,39 @@ export function ReaderShell(props: ReaderShellProps) {
   const dismissSelectionStrip = useCallback(() => {
     cancelPendingAutoLookup();
     lookupSuppressedKeyRef.current = null;
+    lockedPlacementRef.current = null;
+    setPopoverLookupOpen(false);
+    setPopoverMeasuredHeight(undefined);
     clearAllReaderTextSelections();
     controller.clearSelection();
     controller.clearActiveDecorationClick?.();
     setDomSelection(null);
   }, [cancelPendingAutoLookup, controller]);
 
+  // Never leak stale inline AI lookup into highlight edit mode.
+  useEffect(() => {
+    if (isEditingHighlight) {
+      setPopoverLookupOpen(false);
+    }
+  }, [isEditingHighlight]);
+
   const hasStripVisibleRef = useRef(false);
   hasStripVisibleRef.current = stripText !== null && stripText.trim() !== "";
-  const sidebarOpenRef = useRef(false);
-  sidebarOpenRef.current = sidebarOpen;
   const isDesktopViewportRef = useRef(isDesktopViewport);
   isDesktopViewportRef.current = isDesktopViewport;
 
-  // Dismiss open popovers, menus, dialogs, selection strip, desktop right sidebar,
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const onResize = () => {
+      setViewportSize({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Dismiss open popovers, menus, dialogs, selection popover, desktop right sidebar,
   // and draft cards on outside clicks (including inside same-origin EPUB chapter iframes).
   useEffect(() => {
     if (typeof document === "undefined" || typeof window === "undefined") {
@@ -1268,14 +1312,10 @@ export function ReaderShell(props: ReaderShellProps) {
           element !== null && element.closest("mark[data-lector-highlight-id]") !== null,
         inSelectionStrip: Boolean(selectionStripRef.current?.contains(target)),
         inSidebar: Boolean(sidebarRef.current?.contains(target)),
-        inNoteDraft: Boolean(noteDraftRef.current?.contains(target)),
+        inNoteDraft: Boolean(sidebarRef.current?.contains(target)),
         inVocabDraft: false,
         inSidebarToggle: element !== null && element.closest("[data-sidebar-toggle]") !== null,
       });
-      if (decision.dismissNoteDraft && noteDraftRef.current) {
-        setNoteDraft(null);
-        setNoteText("");
-      }
       if (decision.dismissStrip) {
         if (hasStripVisibleRef.current) {
           dismissSelectionStrip();
@@ -1292,8 +1332,6 @@ export function ReaderShell(props: ReaderShellProps) {
       setFontPopoverOpen(false);
       setMoreMenuOpen(false);
       setShortcutsOpen(false);
-      setNoteDraft(null);
-      setNoteText("");
       if (hasStripVisibleRef.current) {
         dismissSelectionStrip();
       } else {
@@ -1476,6 +1514,7 @@ export function ReaderShell(props: ReaderShellProps) {
       return;
     }
     cancelPendingAutoLookup();
+    setPopoverLookupOpen(false);
     if (controller.selection) {
       const selection = controller.selection;
       void annotations
@@ -1526,25 +1565,40 @@ export function ReaderShell(props: ReaderShellProps) {
       return;
     }
     cancelPendingAutoLookup();
+    setPopoverLookupOpen(false);
+    let nextDraft: NoteDraft | null = null;
+    let initialNoteText = "";
     if (controller.selection) {
-      setNoteDraft({
+      nextDraft = {
         location: toContractAnchor(controller.selection.locator.native),
         ...(controller.selection.text !== "" ? { selectedText: controller.selection.text } : {}),
-      });
-      setNoteText("");
+      };
       controller.clearSelection();
       setDomSelection(null);
-      return;
-    }
-    if (activeHighlight) {
-      setNoteDraft({
+    } else if (activeHighlight) {
+      nextDraft = {
         location: activeHighlight.location,
         ...(activeHighlight.selectedText !== undefined
           ? { selectedText: activeHighlight.selectedText }
           : {}),
-      });
-      setNoteText(activeHighlight.note ?? "");
+      };
+      initialNoteText = activeHighlight.note ?? "";
       controller.clearActiveDecorationClick?.();
+    } else if (stripText !== null && stripText.trim() !== "" && controller.locator) {
+      nextDraft = {
+        location: toContractAnchor(controller.locator.native),
+        selectedText: stripText.trim(),
+      };
+      setDomSelection(null);
+    }
+    if (nextDraft !== null) {
+      setNoteDraft(nextDraft);
+      setNoteText(initialNoteText);
+      setSidebarTab("annotations");
+      setSidebarOpen(true);
+      if (externalAnnotations === undefined) {
+        void annotations.load();
+      }
     }
   };
 
@@ -1732,6 +1786,11 @@ export function ReaderShell(props: ReaderShellProps) {
       setNoteText("");
       return;
     }
+    if (popoverLookupOpen) {
+      cancelPendingAutoLookup();
+      setPopoverLookupOpen(false);
+      return;
+    }
     if (activeHighlight !== null) {
       controller.clearActiveDecorationClick?.();
       return;
@@ -1749,8 +1808,10 @@ export function ReaderShell(props: ReaderShellProps) {
     }
   }, [
     activeHighlight,
+    cancelPendingAutoLookup,
     controller.clearActiveDecorationClick,
     noteDraft,
+    popoverLookupOpen,
     prefs,
     shortcutsOpen,
     sidebarOpen,
@@ -1891,8 +1952,19 @@ export function ReaderShell(props: ReaderShellProps) {
 
   const showSelectionPopover =
     (annotationsEnabled || vocabularyEnabled || hasAiIntegration) &&
+    !(sidebarOpen && sidebarTab === "lookup") &&
     ((stripText !== null && stripText.trim() !== "") || isEditingHighlight);
   const showAiActions = hasAiIntegration && stripText !== null && stripText.trim() !== "";
+  const inferredSelectionTask = useMemo(
+    () => (stripText ? classifySelectionTask(stripText) : "define"),
+    [stripText],
+  );
+  const isPopoverLookupExpanded = ai !== undefined && popoverLookupOpen && !isEditingHighlight;
+  const popoverSelectionKey = isEditingHighlight
+    ? `hl-${activeHighlight?.publicId ?? ""}`
+    : stripText
+      ? `sel-${stripText.trim().slice(0, 48)}`
+      : "";
 
   const handleAiAction = (task: AiDraftRequest["task"]) => {
     if (!stripText) {
@@ -1904,23 +1976,151 @@ export function ReaderShell(props: ReaderShellProps) {
     });
   };
 
-  const floatingStripStyle = useMemo(() => {
-    if (
-      !stripRect ||
-      typeof window === "undefined" ||
-      window.innerWidth <= 0 ||
-      window.innerHeight <= 0
-    ) {
+  useEffect(() => {
+    if (!showSelectionPopover) {
+      setPopoverMeasuredHeight(undefined);
+      lockedPlacementRef.current = null;
+      return;
+    }
+    const el = selectionStripRef.current;
+    if (!el || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry && entry.contentRect.height > 0) {
+        setPopoverMeasuredHeight(Math.round(entry.contentRect.height));
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [showSelectionPopover, isPopoverLookupExpanded]);
+
+  const floatingLookupPos = useMemo(() => {
+    if (!stripRect || viewportSize.width <= 0 || viewportSize.height <= 0) {
       return undefined;
     }
-    const pos = computeFloatingStripPosition(stripRect, window.innerWidth, window.innerHeight);
+    const locked =
+      isPopoverLookupExpanded &&
+      lockedPlacementRef.current !== null &&
+      lockedPlacementRef.current.key === popoverSelectionKey
+        ? lockedPlacementRef.current.placement
+        : undefined;
+    const pos = computeFloatingLookupPosition({
+      rect: stripRect,
+      viewportWidth: viewportSize.width,
+      viewportHeight: viewportSize.height,
+      expanded: isPopoverLookupExpanded,
+      measuredHeight: popoverMeasuredHeight,
+      lockedPlacement: locked,
+    });
+    if (isPopoverLookupExpanded && popoverSelectionKey) {
+      lockedPlacementRef.current = { key: popoverSelectionKey, placement: pos.placement };
+    }
+    return pos;
+  }, [
+    isPopoverLookupExpanded,
+    popoverMeasuredHeight,
+    popoverSelectionKey,
+    stripRect,
+    viewportSize.height,
+    viewportSize.width,
+  ]);
+
+  const floatingStripStyle = useMemo(() => {
+    if (!floatingLookupPos) {
+      return undefined;
+    }
     return {
       position: "fixed" as const,
-      top: `${pos.top}px`,
-      left: `${pos.left}px`,
+      top: `${floatingLookupPos.top}px`,
+      left: `${floatingLookupPos.left}px`,
       zIndex: 40,
     };
-  }, [stripRect]);
+  }, [floatingLookupPos]);
+
+  const popoverLookupProps = useMemo<SelectionPopoverLookupProps | undefined>(() => {
+    if (ai === undefined) {
+      return undefined;
+    }
+    return {
+      expanded: isPopoverLookupExpanded,
+      activeTask: activeLookupTask,
+      translateLanguage: translateTarget,
+      result: ai.result,
+      streamingText: ai.streamingText,
+      error: ai.error,
+      loading: ai.loading,
+      pendingConsent: ai.pendingConsent,
+      acceptedConsentVersion: ai.acceptedConsentVersion,
+      autoLookup: prefs.autoLookup,
+      onChangeAutoLookup: prefs.setAutoLookup,
+      onSelectTask: (task: AiTask) => {
+        const text = stripText ?? lookupSelection?.text;
+        if (text) {
+          dispatchAiRequest(
+            task,
+            text,
+            stripPrefix ?? lookupSelection?.prefix,
+            stripSuffix ?? lookupSelection?.suffix,
+            { allowRememberedConsent: true },
+          );
+        } else {
+          setActiveLookupTask(task);
+        }
+      },
+      onChangeTranslateLanguage: handleChangeTranslateLanguage,
+      onConfirmConsent: () => void ai.confirmConsentAndSend(),
+      onCancelConsent: () => {
+        ai.cancelConsent();
+        setPopoverLookupOpen(false);
+      },
+      onRevokeConsent: () => ai.revokeConsent(),
+      onRetry: () => {
+        const text = stripText ?? lookupSelection?.text;
+        if (text) {
+          dispatchAiRequest(
+            activeLookupTask,
+            text,
+            stripPrefix ?? lookupSelection?.prefix,
+            stripSuffix ?? lookupSelection?.suffix,
+            { allowRememberedConsent: true },
+          );
+        } else {
+          void ai.confirmConsentAndSend();
+        }
+      },
+      onCancelLoading: () => {
+        ai.cancelActiveRequest();
+        setPopoverLookupOpen(false);
+      },
+      onExpandToPanel: handleExpandLookupToSidebar,
+      onSaveWordWithDef: vocabularyEnabled
+        ? (aiDef?: string) => {
+            const term = stripText ?? lookupSelection?.text;
+            if (term) {
+              handleSaveWordFromLookup(term, aiDef);
+            }
+          }
+        : undefined,
+    };
+  }, [
+    activeLookupTask,
+    ai,
+    dispatchAiRequest,
+    handleChangeTranslateLanguage,
+    handleExpandLookupToSidebar,
+    handleSaveWordFromLookup,
+    isPopoverLookupExpanded,
+    lookupSelection,
+    prefs.autoLookup,
+    prefs.setAutoLookup,
+    stripPrefix,
+    stripSuffix,
+    stripText,
+    translateTarget,
+    vocabularyEnabled,
+  ]);
 
   const selectionMenuActionsRef = useRef({
     handleHighlight,
@@ -2349,6 +2549,20 @@ export function ReaderShell(props: ReaderShellProps) {
       errorMessage={annotations.errorMessage}
       nextCursor={annotations.nextCursor}
       loadingMore={annotations.loadingMore}
+      draft={
+        noteDraft !== null
+          ? {
+              selectedText: noteDraft.selectedText,
+              text: noteText,
+              onChangeText: setNoteText,
+              onSave: handleSaveNote,
+              onCancel: () => {
+                setNoteDraft(null);
+                setNoteText("");
+              },
+            }
+          : undefined
+      }
       onRefresh={() => annotations.load()}
       onLoadMore={() => annotations.loadMore()}
       onJumpToAnchor={(annotation) => {
@@ -2827,110 +3041,81 @@ export function ReaderShell(props: ReaderShellProps) {
             }}
           />
 
-          {showSelectionPopover && (
-            <div
-              ref={selectionStripRef}
-              style={floatingStripStyle}
-              className={
-                floatingStripStyle
-                  ? "pointer-events-auto"
-                  : "pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-2.5 sm:px-4"
-              }
-            >
-              <motion.div
-                initial={{ opacity: 0, y: 4, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-                className="pointer-events-auto"
+          <AnimatePresence>
+            {showSelectionPopover && (
+              <div
+                key="lector-selection-popover"
+                ref={selectionStripRef}
+                style={floatingStripStyle}
+                className={
+                  floatingStripStyle
+                    ? "pointer-events-auto"
+                    : "pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom)+8px)] z-40 flex justify-center px-3"
+                }
               >
-                <SelectionPopover
-                  selectedText={stripText ?? undefined}
-                  activeColor={isEditingHighlight ? activeHighlightColor : undefined}
-                  disabled={annotations.busy || vocabulary.busy}
-                  aiBusy={effectiveAiBusy}
-                  showAnnotations={
-                    annotationsEnabled && (controller.selection !== null || isEditingHighlight)
-                  }
-                  showVocabulary={
-                    vocabularyEnabled &&
-                    (controller.selection !== null || Boolean(activeHighlight?.selectedText))
-                  }
-                  onHighlight={handleHighlight}
-                  onDelete={isEditingHighlight ? handleDeleteActiveHighlight : undefined}
-                  onAddNote={handleStartNote}
-                  onSaveWord={handleStartSaveWord}
-                  onDefine={showAiActions ? () => handleAiAction("define") : undefined}
-                  onExplain={showAiActions ? () => handleAiAction("explain") : undefined}
-                  onTranslate={showAiActions ? () => handleAiAction("translate") : undefined}
-                  onSummarize={showAiActions ? () => handleAiAction("summarize") : undefined}
-                  onCopy={() => {
-                    cancelPendingAutoLookup();
-                    if (
-                      stripText &&
-                      typeof navigator !== "undefined" &&
-                      navigator.clipboard?.writeText
-                    ) {
-                      void navigator.clipboard.writeText(stripText).catch(() => {});
-                    }
+                <motion.div
+                  initial={{
+                    opacity: 0,
+                    y: (floatingLookupPos?.placement ?? "above") === "above" ? 6 : -6,
+                    scale: 0.96,
                   }}
-                  onDismiss={dismissSelectionStrip}
-                />
-              </motion.div>
-            </div>
-          )}
-
-          {noteDraft !== null && (
-            <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-2.5 sm:px-4">
-              <form
-                ref={noteDraftRef}
-                aria-label="Add note"
-                onSubmit={handleSaveNote}
-                className="flex w-full max-w-xl flex-col gap-3 rounded-[12px] border border-[var(--reader-border)] bg-[var(--reader-surface)] p-3 text-[var(--reader-ink)] shadow-lg sm:rounded-[16px] sm:p-5"
-              >
-                {noteDraft.selectedText !== undefined && (
-                  <blockquote className="m-0 border-l-2 border-[var(--reader-accent)]/50 pl-3 font-[var(--font-serif)] text-[0.95rem] italic leading-relaxed text-[var(--reader-muted)]">
-                    {noteDraft.selectedText}
-                  </blockquote>
-                )}
-                <div className="flex flex-col gap-1.5">
-                  <label
-                    htmlFor="lector-new-note"
-                    className="font-sans text-[0.8125rem] font-medium text-[var(--reader-muted)]"
-                  >
-                    Note
-                  </label>
-                  <Textarea
-                    id="lector-new-note"
-                    rows={3}
-                    value={noteText}
-                    disabled={annotations.busy}
-                    onChange={(event) => setNoteText(event.target.value)}
-                    className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={annotations.busy || noteText.trim() === ""}
-                  >
-                    Save note
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={annotations.busy}
-                    onClick={() => {
-                      setNoteDraft(null);
-                      setNoteText("");
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{
+                    opacity: 0,
+                    scale: 0.97,
+                    transition: { duration: 0.12, ease: NEO_SWISS_EASE },
+                  }}
+                  transition={{ type: "spring", stiffness: 520, damping: 38, mass: 0.8 }}
+                  style={{
+                    transformOrigin:
+                      (floatingLookupPos?.placement ?? "above") === "above"
+                        ? "50% 100%"
+                        : "50% 0%",
+                  }}
+                  className="pointer-events-auto"
+                >
+                  <SelectionPopover
+                    selectedText={stripText ?? undefined}
+                    activeColor={isEditingHighlight ? activeHighlightColor : undefined}
+                    defaultAiTask={inferredSelectionTask}
+                    placement={floatingLookupPos?.placement ?? "above"}
+                    arrowLeft={floatingLookupPos?.arrowLeft}
+                    maxBodyHeight={floatingLookupPos?.maxBodyHeight}
+                    disabled={annotations.busy || vocabulary.busy}
+                    aiBusy={effectiveAiBusy}
+                    showAnnotations={
+                      annotationsEnabled && (controller.selection !== null || isEditingHighlight)
+                    }
+                    showVocabulary={
+                      vocabularyEnabled &&
+                      (controller.selection !== null || Boolean(activeHighlight?.selectedText))
+                    }
+                    themeVars={themeVars}
+                    lookup={popoverLookupProps}
+                    onHighlight={handleHighlight}
+                    onDelete={isEditingHighlight ? handleDeleteActiveHighlight : undefined}
+                    onAddNote={handleStartNote}
+                    onSaveWord={handleStartSaveWord}
+                    onDefine={showAiActions ? () => handleAiAction("define") : undefined}
+                    onExplain={showAiActions ? () => handleAiAction("explain") : undefined}
+                    onTranslate={showAiActions ? () => handleAiAction("translate") : undefined}
+                    onSummarize={showAiActions ? () => handleAiAction("summarize") : undefined}
+                    onExpandToPanel={ai !== undefined ? handleExpandLookupToSidebar : undefined}
+                    onCopy={() => {
+                      cancelPendingAutoLookup();
+                      if (
+                        stripText &&
+                        typeof navigator !== "undefined" &&
+                        navigator.clipboard?.writeText
+                      ) {
+                        void navigator.clipboard.writeText(stripText).catch(() => {});
+                      }
                     }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            </div>
-          )}
+                  />
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
 
           {vocabNotice !== null && (
             <div className="pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-2.5 sm:px-4">
@@ -2950,38 +3135,45 @@ export function ReaderShell(props: ReaderShellProps) {
         </div>
 
         {/* Desktop docked unified right sidebar (Lookup / Notes / Review) */}
-        {showSidebarPanel && isDesktopViewport && (
-          <div
-            ref={sidebarRef}
-            className="hidden h-full w-[360px] shrink-0 border-l border-[var(--reader-border)] lg:block"
-          >
-            <ReaderLookupSidebar
-              open={sidebarOpen}
-              activeTab={sidebarTab}
-              onChangeTab={(nextTab) => {
-                setSidebarTab(nextTab);
-                if (
-                  nextTab === "annotations" &&
-                  annotationsEnabled &&
-                  externalAnnotations === undefined
-                ) {
-                  void annotations.load();
-                }
-                if (nextTab === "review") {
-                  onLoadReview?.(book.publicId);
-                }
-              }}
-              onClose={() => setSidebarOpen(false)}
-              showLookupTab={ai !== undefined}
-              showAnnotationsTab={annotationsEnabled}
-              showReviewTab={onSaveReview !== undefined}
-              lookup={lookupSidebarState}
-              annotationsContent={annotationsPanelNode}
-              reviewContent={reviewPanelNode}
-              themeVars={themeVars}
-            />
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {showSidebarPanel && isDesktopViewport && (
+            <motion.div
+              key="lector-desktop-sidebar"
+              ref={sidebarRef}
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 16 }}
+              transition={{ duration: 0.22, ease: NEO_SWISS_EASE }}
+              className="hidden h-full w-[360px] shrink-0 border-l border-[var(--reader-border)] lg:block"
+            >
+              <ReaderLookupSidebar
+                open={sidebarOpen}
+                activeTab={sidebarTab}
+                onChangeTab={(nextTab) => {
+                  setSidebarTab(nextTab);
+                  if (
+                    nextTab === "annotations" &&
+                    annotationsEnabled &&
+                    externalAnnotations === undefined
+                  ) {
+                    void annotations.load();
+                  }
+                  if (nextTab === "review") {
+                    onLoadReview?.(book.publicId);
+                  }
+                }}
+                onClose={() => setSidebarOpen(false)}
+                showLookupTab={ai !== undefined}
+                showAnnotationsTab={annotationsEnabled}
+                showReviewTab={onSaveReview !== undefined}
+                lookup={lookupSidebarState}
+                annotationsContent={annotationsPanelNode}
+                reviewContent={reviewPanelNode}
+                themeVars={themeVars}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {showBottomBar ? (

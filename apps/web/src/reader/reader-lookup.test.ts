@@ -1,7 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { computeFloatingStripPosition } from "../annotations/SelectionPopover.js";
+import {
+  computeFloatingLookupPosition,
+  computeFloatingStripPosition,
+} from "../annotations/SelectionPopover.js";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { ReaderLookupSidebar } from "./ReaderLookupSidebar.js";
 import {
@@ -40,6 +43,66 @@ describe("computeFloatingStripPosition", () => {
       440,
     );
     expect(pos.left).toBeLessThanOrEqual(1280 - 440 - 12);
+  });
+});
+
+describe("computeFloatingLookupPosition", () => {
+  it("anchors compact capsule above selection and centers arrow on word", () => {
+    const pos = computeFloatingLookupPosition({
+      rect: { top: 240, left: 500, width: 80, height: 22 },
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      expanded: false,
+    });
+    expect(pos.placement).toBe("above");
+    expect(pos.effectiveWidth).toBe(200);
+    expect(pos.top).toBeLessThan(240);
+    expect(pos.arrowLeft).toBeCloseTo(100, 0);
+  });
+
+  it("prefers below when expanded and space allows, flipping above near bottom edge", () => {
+    const belowPos = computeFloatingLookupPosition({
+      rect: { top: 200, left: 400, width: 80, height: 22 },
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      expanded: true,
+    });
+    expect(belowPos.placement).toBe("below");
+    expect(belowPos.top).toBeGreaterThan(222);
+    expect(belowPos.effectiveWidth).toBe(360);
+
+    const abovePos = computeFloatingLookupPosition({
+      rect: { top: 700, left: 400, width: 80, height: 22 },
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      expanded: true,
+    });
+    expect(abovePos.placement).toBe("above");
+    expect(abovePos.top).toBeLessThan(700);
+    expect(abovePos.maxBodyHeight).toBeGreaterThanOrEqual(110);
+  });
+
+  it("clamps popover left edge and arrow offset near screen edges and mobile widths", () => {
+    const rightEdge = computeFloatingLookupPosition({
+      rect: { top: 200, left: 1220, width: 40, height: 20 },
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      expanded: true,
+    });
+    expect(rightEdge.left).toBe(1280 - 360 - 12);
+    expect(rightEdge.arrowLeft).toBeLessThanOrEqual(360 - 22);
+    expect(rightEdge.arrowLeft).toBeGreaterThanOrEqual(22);
+
+    const mobile = computeFloatingLookupPosition({
+      rect: { top: 220, left: 12, width: 60, height: 20 },
+      viewportWidth: 360,
+      viewportHeight: 640,
+      expanded: true,
+    });
+    expect(mobile.effectiveWidth).toBe(336);
+    expect(mobile.left).toBe(12);
+    expect(mobile.arrowLeft).toBeGreaterThanOrEqual(22);
+    expect(mobile.maxBodyHeight).toBeLessThanOrEqual(Math.floor(640 * 0.38));
   });
 });
 
