@@ -29,8 +29,8 @@ export function LogoutWarningDialogBody({
       <p className="m-0 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
         You have{" "}
         <span className="font-medium text-[var(--foreground)] tabular-nums">{pendingCount}</span>{" "}
-        unsynced {pendingCount === 1 ? "change" : "changes"} pending. Signing out now will pause
-        syncing until you sign back into this account.
+        {pendingCount === 1 ? "change" : "changes"} that haven&apos;t synced yet. Signing out will
+        pause syncing until you sign back into this account.
       </p>
       <AlertDialogFooter>
         <Button type="button" variant="secondary" onClick={onCancel}>
@@ -56,10 +56,11 @@ export function LogoutWarningDialog(props: LogoutWarningDialogProps) {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle id="logout-warning-title">
-            Unsynced changes on this device
+            Changes not yet synced
           </AlertDialogTitle>
           <AlertDialogDescription className="sr-only">
-            You have {pendingCount} unsynced {pendingCount === 1 ? "change" : "changes"} pending.
+            You have {pendingCount} {pendingCount === 1 ? "change" : "changes"} that haven&apos;t
+            synced yet.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <LogoutWarningDialogBody

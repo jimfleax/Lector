@@ -61,6 +61,13 @@ function getStatusBadgeVariant(statusValue: string): BadgeProps["variant"] {
   return "neutral";
 }
 
+function getStatusBadgeLabel(statusValue: string): string {
+  if (statusValue === "connected") return "Connected";
+  if (statusValue === "revocation_pending") return "Removing access";
+  if (statusValue === "error") return "Needs attention";
+  return "Not connected";
+}
+
 export function DrivePanel(props: DrivePanelProps) {
   const {
     drive,
@@ -97,9 +104,9 @@ export function DrivePanel(props: DrivePanelProps) {
   const disabledActionHint = isCheckingDrive
     ? "Connecting to Google Drive…"
     : !isConfigured
-      ? "Google Drive is currently unavailable"
+      ? "Google Drive isn't available right now"
       : !isConnected
-        ? "Connect Google Drive to use this action"
+        ? "Connect Google Drive first to use this."
         : undefined;
 
   const progress = drive.downloadProgress;
@@ -169,7 +176,9 @@ export function DrivePanel(props: DrivePanelProps) {
           <h2 className="m-0 font-serif text-[clamp(1.5rem,2.6vw,2.25rem)] leading-tight font-normal tracking-[-0.015em] text-[var(--foreground)]">
             Google Drive
           </h2>
-          <Badge variant={getStatusBadgeVariant(statusValue)}>{statusValue}</Badge>
+          <Badge variant={getStatusBadgeVariant(statusValue)}>
+            {getStatusBadgeLabel(statusValue)}
+          </Badge>
         </div>
         <p className="m-0 max-w-[65ch] text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]">
           {formatDriveStatusMessage(drive.status)}
@@ -183,18 +192,14 @@ export function DrivePanel(props: DrivePanelProps) {
         {(drive.status && drive.status.scopes.length > 0) ||
         drive.status?.folderId ||
         drive.status?.booksFolderId ? (
-          <div className="flex flex-col gap-1.5 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)] tabular-nums">
+          <div className="flex flex-col gap-1.5 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
             {drive.status && drive.status.scopes.length > 0 && (
-              <p className="m-0 select-text break-all" data-selectable="true">
-                Scopes: {drive.status.scopes.join(", ")}
+              <p className="m-0">
+                Access: Only Lector&apos;s folder and files you choose to share.
               </p>
             )}
             {(drive.status?.folderId || drive.status?.booksFolderId) && (
-              <p className="m-0 select-text break-all" data-selectable="true">
-                {drive.status.folderId ? `Root folder: ${drive.status.folderId}` : ""}
-                {drive.status.folderId && drive.status.booksFolderId ? " · " : ""}
-                {drive.status.booksFolderId ? `Books folder: ${drive.status.booksFolderId}` : ""}
-              </p>
+              <p className="m-0">Your Lector folder is ready in Google Drive.</p>
             )}
           </div>
         ) : null}
@@ -214,7 +219,7 @@ export function DrivePanel(props: DrivePanelProps) {
               disabled={drive.isBusy || drive.isLoading}
               onClick={() => void drive.retryRevoke()}
             >
-              Retry revocation
+              Try removing access again
             </Button>
           </div>
         )}
@@ -224,8 +229,8 @@ export function DrivePanel(props: DrivePanelProps) {
             role="status"
             className="m-0 rounded-[14px] bg-[var(--background)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
           >
-            Connecting to Google Drive… Drive actions will unlock once connected. Local books remain
-            available.
+            Checking your Google Drive connection… Cloud features will be ready in a moment. Books
+            on this device still work normally.
           </p>
         )}
 
@@ -235,7 +240,7 @@ export function DrivePanel(props: DrivePanelProps) {
             className="m-0 rounded-[14px] bg-[var(--background)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
           >
             {drive.error ??
-              "Google Drive is currently unavailable. Local reading and library actions continue normally."}
+              "Google Drive isn't available right now. You can keep reading books on this device."}
           </p>
         )}
 
@@ -265,7 +270,7 @@ export function DrivePanel(props: DrivePanelProps) {
             disabled={drive.isBusy || drive.isLoading}
             onClick={() => void drive.refreshStatus()}
           >
-            Refresh status
+            Check connection
           </Button>
 
           {!isConnected && !isRevocationPending && (
@@ -274,7 +279,7 @@ export function DrivePanel(props: DrivePanelProps) {
               variant="default"
               size="sm"
               disabled={connectDisabled}
-              title={!isConfigured ? "Google Drive is currently unavailable" : undefined}
+              title={!isConfigured ? "Google Drive isn't available right now" : undefined}
               onClick={handleConnect}
             >
               Connect Google Drive
@@ -301,7 +306,7 @@ export function DrivePanel(props: DrivePanelProps) {
             title={disabledActionHint}
             onClick={() => void drive.ensureFolder()}
           >
-            Ensure Lector folder
+            Set up Lector folder
           </Button>
 
           <Button
@@ -311,11 +316,13 @@ export function DrivePanel(props: DrivePanelProps) {
             disabled={pickerDisabled}
             title={
               disabledActionHint ??
-              (!drive.pickerConfigured ? "Google Picker is not configured" : undefined)
+              (!drive.pickerConfigured
+                ? "Choosing files from Google Drive isn't set up yet"
+                : undefined)
             }
             onClick={handlePickFile}
           >
-            Open Google Picker
+            Choose from Google Drive
           </Button>
         </div>
 
@@ -327,14 +334,14 @@ export function DrivePanel(props: DrivePanelProps) {
 
         {!isCheckingDrive && !isConnected && isConfigured && (
           <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
-            Connect Google Drive to enable cloud folder setup, picker import, downloads, uploads,
-            and Drive file deletion. Local books still open normally.
+            Connect Google Drive to set up your folder, import books, download for offline reading,
+            and back up files. Books on this device still open normally.
           </p>
         )}
 
         {!drive.pickerConfigured && (
           <p className="m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]">
-            Google Picker is disabled because VITE_GOOGLE_PICKER_API_KEY is not configured.
+            Choosing files directly from Google Drive isn&apos;t available right now.
           </p>
         )}
 
@@ -418,8 +425,8 @@ export function DrivePanel(props: DrivePanelProps) {
                   const driveFileId = driveSource?.driveFileId;
                   const isLectorManaged = driveSource?.isLectorManaged === true;
                   const driveIconLabel = isLectorManaged
-                    ? "In Google Drive (Lector-managed)"
-                    : "In Google Drive (linked)";
+                    ? "Saved in Google Drive by Lector"
+                    : "Linked from Google Drive";
                   const isConfirmingDelete =
                     isLectorManaged &&
                     driveFileId !== undefined &&
@@ -438,7 +445,7 @@ export function DrivePanel(props: DrivePanelProps) {
                     rowMenuItems.push({
                       kind: "action",
                       id: `drive-download-${book.publicId}`,
-                      label: "Download to offline",
+                      label: "Download for offline",
                       icon: <CloudDownload className="size-4" strokeWidth={1.75} />,
                       disabled: actionsDisabled,
                       onSelect: () => handleDownloadBook(book),
@@ -447,7 +454,7 @@ export function DrivePanel(props: DrivePanelProps) {
                   rowMenuItems.push({
                     kind: "action",
                     id: `drive-upload-${book.publicId}`,
-                    label: "Upload local file",
+                    label: "Back up to Drive",
                     icon: <CloudUpload className="size-4" strokeWidth={1.75} />,
                     disabled: actionsDisabled,
                     onSelect: () => uploadInputRefs.current[book.publicId]?.click(),
@@ -456,7 +463,7 @@ export function DrivePanel(props: DrivePanelProps) {
                     rowMenuItems.push({
                       kind: "action",
                       id: `drive-copy-id-${book.publicId}`,
-                      label: "Copy Drive file ID",
+                      label: "Copy Google Drive file ID",
                       icon: <Copy className="size-4" strokeWidth={1.75} />,
                       onSelect: () => {
                         void copyTextToClipboard(driveFileId);
@@ -547,7 +554,7 @@ export function DrivePanel(props: DrivePanelProps) {
                                 title={disabledActionHint}
                                 onClick={() => handleDownloadBook(book)}
                               >
-                                Download to offline
+                                Download for offline
                               </Button>
                             )}
 
@@ -616,7 +623,7 @@ export function DrivePanel(props: DrivePanelProps) {
                                 htmlFor={`drive-confirm-delete-${driveFileId}`}
                                 className="cursor-pointer"
                               >
-                                I confirm deleting this Lector-managed Drive file
+                                Yes, permanently delete this copy from my Google Drive
                               </label>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">

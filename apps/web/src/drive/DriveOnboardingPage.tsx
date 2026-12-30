@@ -28,17 +28,17 @@ const REASONS = [
     icon: Cloud,
     title: "Your library stays yours",
     description:
-      "Books are stored in a dedicated Lector folder inside your own Google Drive, never locked into a proprietary server.",
+      "Your books live in a Lector folder inside your own Google Drive — never locked into our app.",
   },
   {
     icon: BookOpen,
     title: "Seamless reading across devices",
     description:
-      "Open, sync, and cache your ebooks for offline reading across web and desktop without re-uploading files.",
+      "Open and save your books for offline reading on web and desktop without uploading them again.",
   },
   {
     icon: ShieldCheck,
-    title: "Strict minimal access",
+    title: "Minimal access",
     description:
       "Lector can only access the books it saves or files you choose to share—never anything else in your Drive.",
   },
@@ -160,7 +160,7 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
               className="m-0 rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]"
             >
               {error ??
-                "Google Drive is currently unavailable. You can continue using Lector with local books."}
+                "Google Drive isn't available right now. You can keep using Lector with books on this device."}
             </p>
           ) : (
             error && (
@@ -179,7 +179,7 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
               variant={unavailable ? "secondary" : "default"}
               size="lg"
               disabled={busy || unavailable}
-              title={unavailable ? "Google Drive is currently unavailable" : undefined}
+              title={unavailable ? "Google Drive isn't available right now" : undefined}
               onClick={onConnect}
               className="sm:min-w-[220px]"
             >

@@ -240,7 +240,7 @@ export function createOfflineAdapter(options: OfflineAdapterOptions): OfflineAda
     const executeLocal = async (): Promise<TResult> => {
       const store = await options.getStore();
       if (!store) {
-        throw new TypeError("Offline storage unavailable");
+        throw new TypeError("Offline storage isn't available on this device right now.");
       }
       const nowIso = now().toISOString();
       const existing = await store.getEntity<TResult>(spec.entityType, spec.entityPublicId);
@@ -291,7 +291,7 @@ export function createOfflineAdapter(options: OfflineAdapterOptions): OfflineAda
     const executeLocal = async (): Promise<TResult> => {
       const store = await options.getStore();
       if (!store) {
-        throw new TypeError("Offline storage unavailable");
+        throw new TypeError("Offline storage isn't available on this device right now.");
       }
       const nowIso = now().toISOString();
       const existing = await store.getEntity<TExisting>(spec.entityType, spec.entityPublicId);

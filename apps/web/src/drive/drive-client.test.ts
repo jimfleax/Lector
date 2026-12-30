@@ -156,7 +156,7 @@ describe("createDriveApiClient", () => {
       formatDriveStatusMessage(
         makeStatus({ status: "revocation_pending", revocationPending: true }),
       ),
-    ).toMatch(/revocation/i);
+    ).toMatch(/removing access/i);
   });
 
   it("requires explicit confirmed: true before calling deleteManagedFile", async () => {

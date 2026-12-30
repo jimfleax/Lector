@@ -58,7 +58,7 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
           {
             kind: "action" as const,
             id: "delete-account-retry",
-            label: "Retry failed deletion",
+            label: "Try deleting again",
             icon: <RefreshCw className="size-4" strokeWidth={1.9} />,
             disabled: busy,
             onSelect: () => onResumeDeletion(deletionResumeToken),

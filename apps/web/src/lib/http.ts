@@ -133,7 +133,7 @@ export async function parseJsonSafe(response: Response): Promise<unknown> {
 export function extractErrorEnvelope(
   status: number,
   body: unknown,
-  fallbackMessage = `Request failed with status ${status}`,
+  fallbackMessage = "Something went wrong. Please try again.",
 ): { status: number; code: string; message: string; requestId?: string } {
   const parsed = ErrorEnvelopeSchema.safeParse(body);
   if (parsed.success) {

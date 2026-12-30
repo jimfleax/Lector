@@ -46,12 +46,12 @@ export function OfflineRetentionPanel(props: OfflineRetentionPanelProps) {
           return;
         }
         openContextMenu(event, {
-          label: "Offline retention",
+          label: "Offline books",
           items: [
             {
               kind: "action",
               id: "offline-retention-save",
-              label: "Save retention setting",
+              label: "Save preference",
               icon: <Save className="size-4" strokeWidth={1.9} />,
               disabled: saving || !isDirty,
               onSelect: () => onSave(draft),

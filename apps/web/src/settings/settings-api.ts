@@ -80,7 +80,7 @@ export function createSettingsApiClient(
       const info = extractErrorEnvelope(
         response.status,
         body,
-        `Settings request failed with status ${response.status}.`,
+        "Couldn't save or load your settings. Please try again.",
       );
       return new SettingsApiError(info.status, info.code, info.message, info.requestId);
     },

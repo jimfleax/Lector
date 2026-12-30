@@ -46,17 +46,17 @@ function formatBytes(bytes: number | null): string {
 function statusBadgeLabel(status: OfflineBinaryStatus): string {
   switch (status) {
     case "downloaded":
-      return "Cached";
+      return "Saved";
     case "evicted":
-      return "Evicted";
+      return "Removed";
     case "missing":
-      return "Re-select needed";
+      return "File needed";
     case "downloading":
       return "Downloading";
     case "partial":
-      return "Partial";
+      return "Incomplete";
     case "failed":
-      return "Failed";
+      return "Couldn't save";
   }
 }
 
@@ -78,13 +78,13 @@ function statusBadgeVariant(status: OfflineBinaryStatus): BadgeProps["variant"] 
 function evictionReasonLabel(reason: EvictionReason | undefined): string | null {
   switch (reason) {
     case "age":
-      return "Inactive";
+      return "Not opened recently";
     case "quota":
-      return "Storage full";
+      return "Device space full";
     case "browser":
       return "Cleared by browser";
     case "manual":
-      return "Cleared manually";
+      return "Removed by you";
     default:
       return null;
   }
@@ -108,10 +108,10 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
 
   const persistedLabel =
     persisted === true
-      ? "Persistent storage enabled"
+      ? "Protected from auto-cleanup"
       : persisted === "unsupported"
-        ? "Persistent storage unsupported"
-        : "Not persistent";
+        ? "Not supported on this browser"
+        : "Browser may clear when low on space";
 
   const persistedVariant: BadgeProps["variant"] =
     persisted === true ? "success" : persisted === "unsupported" ? "neutral" : "warning";
@@ -127,7 +127,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
           {
             kind: "action" as const,
             id: "offline-request-persist",
-            label: "Request persist",
+            label: "Keep files saved offline",
             icon: <HardDrive className="size-4" strokeWidth={1.9} />,
             disabled: busy,
             onSelect: onRequestPersist,
@@ -139,7 +139,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
           {
             kind: "action" as const,
             id: "offline-run-cleanup",
-            label: "Run cleanup",
+            label: "Clean up now",
             icon: <Eraser className="size-4" strokeWidth={1.9} />,
             disabled: busy,
             onSelect: onRunCleanup,
@@ -172,7 +172,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
             data-selectable="true"
             className="select-text text-[var(--foreground)] tabular-nums"
           >
-            Quota:{" "}
+            Space used:{" "}
             {quota?.supported
               ? `${formatBytes(quota.usage)} / ${formatBytes(quota.quota)}`
               : "Unavailable"}
@@ -189,7 +189,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
 
         {usagePercent !== null && (
           <Progress
-            aria-label="Storage quota used"
+            aria-label="Offline space used"
             value={usagePercent}
             max={100}
             indicatorClassName={quota?.lowStorage ? "bg-[var(--warning)]" : "bg-[var(--ns-accent)]"}
@@ -206,7 +206,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
           onClick={onRequestPersist}
           className="bg-[var(--background)] hover:bg-[var(--surface-hover)] pointer-coarse:min-h-10"
         >
-          Request persistent storage
+          Keep files saved offline
         </Button>
         {onRunCleanup && (
           <Button
@@ -227,9 +227,9 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
         className="select-text m-0 text-[0.8125rem] leading-relaxed text-[var(--muted-foreground)]"
       >
         {retentionDays !== undefined
-          ? `Currently reading books stay pinned on this device. Other backed-up books are cleaned up when storage runs low or after ${retentionDays} days unopened. `
+          ? `Books you're currently reading stay saved on this device. Other books backed up to Google Drive are removed automatically when space runs low or after ${retentionDays} days unopened. `
           : ""}
-        Clearing a cached file removes only the local book binary; your notes, vocabulary, and
+        Removing a book only clears the copy on this device — your notes, saved words, and
         reading progress stay safe.
       </p>
 
@@ -237,7 +237,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
 
       {entries.length === 0 ? (
         <p className="m-0 text-[0.875rem] text-[var(--muted-foreground)]">
-          No cached book files yet.
+          No books saved for offline reading yet.
         </p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
@@ -261,7 +261,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                           {
                             kind: "action" as const,
                             id: `offline-reselect-${entry.publicId}`,
-                            label: "Re-select file",
+                            label: "Choose file again",
                             icon: <Upload className="size-4" strokeWidth={1.9} />,
                             disabled: busy,
                             onSelect: () => {
@@ -273,7 +273,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                     {
                       kind: "action",
                       id: `offline-copy-id-${entry.publicId}`,
-                      label: "Copy publicId",
+                      label: "Copy book ID",
                       icon: <Copy className="size-4" strokeWidth={1.9} />,
                       onSelect: () => {
                         void copyTextToClipboard(entry.publicId);
@@ -286,7 +286,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                     {
                       kind: "action",
                       id: `offline-clear-${entry.publicId}`,
-                      label: "Clear cached file",
+                      label: "Remove from device",
                       icon: <Trash2 className="size-4" strokeWidth={1.9} />,
                       destructive: true,
                       disabled: busy,
@@ -314,7 +314,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                     {statusBadgeLabel(entry.status)}
                   </Badge>
                   {entry.pinned && entry.status === "downloaded" && (
-                    <Badge variant="accent">Pinned (reading)</Badge>
+                    <Badge variant="accent">Kept (reading)</Badge>
                   )}
                   {reasonLabel && <Badge variant="neutral">{reasonLabel}</Badge>}
                   {entry.sizeBytes !== undefined && (
@@ -332,7 +332,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                         busy && "pointer-events-none opacity-50",
                       )}
                     >
-                      Re-select file
+                      Choose file again
                       <input
                         ref={(el) => {
                           if (el) {
@@ -363,7 +363,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                     onClick={() => onClearCachedFile(entry.publicId)}
                     className="text-[var(--muted-foreground)] hover:text-[var(--destructive)] pointer-coarse:min-h-10"
                   >
-                    Clear cached file
+                    Remove from device
                   </Button>
                 </div>
               </li>

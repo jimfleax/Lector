@@ -38,7 +38,12 @@ function ConflictItem({
   const [mergedText, setMergedText] = useState(deviceText);
   const { openContextMenu } = useContextMenu();
   const mergeField = conflict.entityType === "vocabulary_entry" ? "definition" : "note";
-  const entityLabel = conflict.entityType.replace(/_/g, " ");
+  const entityLabel =
+    conflict.entityType === "vocabulary_entry"
+      ? "saved word"
+      : conflict.entityType === "annotation"
+        ? "note"
+        : "reading setting";
   const mergeValid = mergedText.trim() !== "";
 
   const handleSaveMerge = () => {
@@ -55,7 +60,7 @@ function ConflictItem({
     {
       kind: "action",
       id: `conflict-keep-server-${conflict.conflictId}`,
-      label: "Keep server",
+      label: "Keep online copy",
       icon: <Check className="size-4" strokeWidth={1.9} />,
       disabled: busy,
       onSelect: () => onResolve(conflict.conflictId, "keep_server", conflict.serverRevision),
@@ -63,7 +68,7 @@ function ConflictItem({
     {
       kind: "action",
       id: `conflict-keep-device-${conflict.conflictId}`,
-      label: "Keep device",
+      label: "Keep this device",
       icon: <Smartphone className="size-4" strokeWidth={1.9} />,
       disabled: busy,
       onSelect: () => onResolve(conflict.conflictId, "keep_device", conflict.serverRevision),
@@ -71,7 +76,7 @@ function ConflictItem({
     {
       kind: "action",
       id: `conflict-save-merge-${conflict.conflictId}`,
-      label: "Save manual merge",
+      label: "Save combined text",
       icon: <GitMerge className="size-4" strokeWidth={1.9} />,
       disabled: busy || !mergeValid,
       onSelect: handleSaveMerge,
@@ -83,7 +88,7 @@ function ConflictItem({
     {
       kind: "action",
       id: `conflict-copy-server-${conflict.conflictId}`,
-      label: "Copy server payload",
+      label: "Copy online copy",
       icon: <Copy className="size-4" strokeWidth={1.9} />,
       onSelect: () => {
         void copyTextToClipboard(serverText);
@@ -92,7 +97,7 @@ function ConflictItem({
     {
       kind: "action",
       id: `conflict-copy-device-${conflict.conflictId}`,
-      label: "Copy device payload",
+      label: "Copy this device's copy",
       icon: <Copy className="size-4" strokeWidth={1.9} />,
       onSelect: () => {
         void copyTextToClipboard(deviceText);
@@ -101,7 +106,7 @@ function ConflictItem({
     {
       kind: "action",
       id: `conflict-copy-merged-${conflict.conflictId}`,
-      label: "Copy merged payload",
+      label: "Copy combined text",
       icon: <Copy className="size-4" strokeWidth={1.9} />,
       onSelect: () => {
         void copyTextToClipboard(mergedText);
@@ -115,7 +120,7 @@ function ConflictItem({
         if (shouldAllowNativeContextMenu(event.target)) {
           return;
         }
-        openContextMenu(event, { items: menuItems, label: `${entityLabel} conflict` });
+        openContextMenu(event, { items: menuItems, label: `Two versions of ${entityLabel}` });
       }}
       className="rounded-[16px] bg-[var(--surface-soft)] p-4 font-sans text-[var(--foreground)] sm:rounded-[20px] sm:p-6"
     >
@@ -124,17 +129,15 @@ function ConflictItem({
           data-selectable="true"
           className="select-text font-display text-[1.125rem] font-medium capitalize text-[var(--foreground)]"
         >
-          {entityLabel} conflict
+          {entityLabel} has two versions
         </strong>
-        <Badge variant="warning" data-selectable="true" className="select-text">
-          rev {conflict.serverRevision}
-        </Badge>
+        <Badge variant="warning">Needs your choice</Badge>
       </header>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <section aria-label="Server version" className="rounded-[12px] bg-[var(--background)] p-3 sm:rounded-[14px] sm:p-4">
+        <section aria-label="Online version" className="rounded-[12px] bg-[var(--background)] p-3 sm:rounded-[14px] sm:p-4">
           <h3 className="m-0 mb-2 text-[0.75rem] font-medium tracking-[0.04em] text-[var(--muted-foreground)] uppercase">
-            Server version
+            Online version
           </h3>
           <pre
             data-selectable="true"
@@ -164,7 +167,7 @@ function ConflictItem({
           htmlFor={`merge-${conflict.conflictId}`}
           className="mb-1.5 block text-[0.8125rem] font-medium text-[var(--muted-foreground)]"
         >
-          Merged text
+          Combined text
         </label>
         <Textarea
           id={`merge-${conflict.conflictId}`}
@@ -185,7 +188,7 @@ function ConflictItem({
           disabled={busy}
           onClick={() => onResolve(conflict.conflictId, "keep_server", conflict.serverRevision)}
         >
-          Keep server
+          Keep online copy
         </Button>
         <Button
           type="button"
@@ -203,7 +206,7 @@ function ConflictItem({
           disabled={busy || !mergeValid}
           onClick={handleSaveMerge}
         >
-          Save merged text
+          Save combined text
         </Button>
       </div>
     </article>
@@ -218,10 +221,15 @@ export function ConflictResolutionPanel(props: ConflictResolutionPanelProps) {
   }
 
   return (
-    <section aria-label="Sync conflicts" className="my-6 flex flex-col gap-4">
-      <h2 className="m-0 font-display text-[1.25rem] leading-tight font-medium text-[var(--foreground)] sm:text-[1.5rem]">
-        Sync conflicts
-      </h2>
+    <section aria-label="Changes to review" className="my-6 flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 className="m-0 font-display text-[1.25rem] leading-tight font-medium text-[var(--foreground)] sm:text-[1.5rem]">
+          Changes to review
+        </h2>
+        <p className="m-0 text-[0.875rem] text-[var(--muted-foreground)]">
+          Two different versions were saved — choose which one to keep.
+        </p>
+      </div>
       <div className="flex flex-col gap-3">
         {conflicts.map((conflict) => (
           <ConflictItem

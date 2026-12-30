@@ -52,8 +52,8 @@ export function useDriveOAuthCallback(options: UseDriveOAuthCallbackOptions) {
     if (driveError) {
       setDriveCallbackError(
         driveError === "access_denied"
-          ? "Google Drive access was cancelled. Connect whenever you are ready."
-          : "Google Drive connection could not be completed. Please try again.",
+          ? "Google Drive connection was cancelled. You can connect whenever you're ready."
+          : "Couldn't finish connecting Google Drive. Please try again.",
       );
       return;
     }
