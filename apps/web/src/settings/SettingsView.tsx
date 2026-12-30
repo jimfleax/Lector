@@ -223,12 +223,12 @@ export function SettingsView(props: SettingsViewProps) {
         }
         openContextMenu(event, { items: viewMenuItems, label: "Settings" });
       }}
-      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-1 sm:gap-10 sm:py-4"
     >
       <Reveal className="flex flex-col gap-2">
         <h2
           id="settings-heading"
-          className="m-0 font-display text-[clamp(2rem,3vw,2.5rem)] font-normal leading-tight tracking-[-0.01em] text-[var(--foreground)]"
+          className="m-0 font-display text-[clamp(1.5rem,3vw,2.5rem)] font-normal leading-tight tracking-[-0.01em] text-[var(--foreground)]"
         >
           Settings
         </h2>
@@ -256,7 +256,7 @@ export function SettingsView(props: SettingsViewProps) {
       <div
         className={
           onSaveOfflineRetentionDays
-            ? "grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] 2xl:items-stretch"
+            ? "grid grid-cols-1 gap-5 sm:gap-8 2xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] 2xl:items-stretch"
             : "flex flex-col"
         }
       >
@@ -288,12 +288,12 @@ export function SettingsView(props: SettingsViewProps) {
         <Reveal delay={0.07}>
           <section
             aria-labelledby="drive-sync-settings-heading"
-            className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+            className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-4 sm:rounded-[20px] sm:p-8"
           >
             <div className="flex flex-col gap-1">
               <h3
                 id="drive-sync-settings-heading"
-                className="m-0 font-display text-[1.5rem] font-normal leading-snug text-[var(--foreground)]"
+                className="m-0 font-display text-[1.25rem] font-normal leading-snug text-[var(--foreground)] sm:text-[1.5rem]"
               >
                 Google Drive sync
               </h3>
@@ -302,7 +302,7 @@ export function SettingsView(props: SettingsViewProps) {
               </p>
             </div>
 
-            <div className="flex items-start justify-between gap-6">
+            <div className="flex items-start justify-between gap-4 sm:gap-6">
               <label
                 htmlFor="settings-drive-auto-upload"
                 className="flex flex-1 cursor-pointer flex-col gap-1"
@@ -341,7 +341,7 @@ export function SettingsView(props: SettingsViewProps) {
 
       <Separator />
 
-      <div className="grid grid-cols-1 gap-8 2xl:grid-cols-2 2xl:items-stretch">
+      <div className="grid grid-cols-1 gap-5 sm:gap-8 2xl:grid-cols-2 2xl:items-stretch">
         <Reveal delay={0.08} className="h-full">
           <ExportPanel
             jobs={exportJobs}

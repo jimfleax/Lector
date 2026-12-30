@@ -201,7 +201,7 @@ const SERIF_FONT = 'var(--font-display, "EB Garamond", Georgia, "Times New Roman
 const SANS_FONT =
   'var(--font-sans, "Geist Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif)';
 
-const standaloneCardClass = "lector-auth-card box-border w-full max-w-[392px] rounded-[20px] p-7";
+const standaloneCardClass = "lector-auth-card box-border w-full max-w-[392px] rounded-[16px] p-5 sm:rounded-[20px] sm:p-7";
 const embeddedClass = "box-border flex w-full flex-col items-center";
 
 const noteStyle = {
@@ -717,14 +717,14 @@ export function AuthPanel({
           className="m-0 font-normal leading-[1.08] tracking-[-0.02em]"
           style={{
             fontFamily: SERIF_FONT,
-            fontSize: "clamp(2.25rem, 3.6vw, 3.25rem)",
+            fontSize: "clamp(1.75rem, 3.6vw, 3.25rem)",
             color: "var(--foreground, #182235)",
           }}
         >
           Read without distraction
         </h2>
         <p
-          className="mx-auto mt-3 mb-11 max-w-[36ch] text-[0.9375rem] leading-relaxed"
+          className="mx-auto mt-2.5 mb-7 max-w-[36ch] text-[0.9rem] leading-relaxed sm:mt-3 sm:mb-11 sm:text-[0.9375rem]"
           style={{
             fontFamily: SANS_FONT,
             color: "var(--muted-foreground, #526074)",
@@ -750,7 +750,7 @@ export function AuthPanel({
   return (
     <section
       aria-label="Account settings"
-      className="box-border w-full max-w-[520px] rounded-[20px] border p-6"
+      className="box-border w-full max-w-[520px] rounded-[16px] border p-4 sm:rounded-[20px] sm:p-6"
       style={{
         borderColor: "rgba(57, 95, 162, 0.16)",
         backgroundColor: "#ffffff",

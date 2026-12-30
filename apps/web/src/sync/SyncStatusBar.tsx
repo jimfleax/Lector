@@ -88,7 +88,7 @@ export function SyncStatusBar(props: SyncStatusBarProps) {
         }
         openContextMenu(event, { items: menuItems, label: "Sync status" });
       }}
-      className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 font-sans text-[var(--foreground)]"
+      className="my-2.5 flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] bg-[var(--surface-soft)] px-3 py-2.5 font-sans text-[var(--foreground)] sm:my-3 sm:gap-3 sm:px-4 sm:py-3"
     >
       <div className="flex flex-wrap items-center gap-2.5 text-[0.8125rem]">
         <Badge variant={statusBadgeVariant(status)} data-status={status}>

@@ -196,7 +196,7 @@ export function ErrorPageLayout({
         role={role}
         aria-labelledby={headingId}
         onContextMenu={handleContextMenu}
-        className="mx-auto flex w-full max-w-[560px] flex-col items-start gap-5 rounded-[20px] bg-[var(--surface-soft)] px-6 py-10 sm:px-9 sm:py-12"
+        className="mx-auto flex w-full max-w-[560px] flex-col items-start gap-4 rounded-[16px] bg-[var(--surface-soft)] px-4 py-6 sm:gap-5 sm:rounded-[20px] sm:px-9 sm:py-12"
       >
         <div className="flex items-center gap-3">
           <span
@@ -254,7 +254,7 @@ export function ErrorPageLayout({
         onContextMenu={handleContextMenu}
         className="flex min-h-svh w-full flex-col bg-[var(--background)] text-[var(--foreground)]"
       >
-        <div className="mx-auto flex w-full max-w-[840px] flex-1 flex-col px-5 py-9 sm:px-6 sm:py-12">
+        <div className="mx-auto flex w-full max-w-[840px] flex-1 flex-col px-4 py-6 sm:px-6 sm:py-12">
           <Reveal className="flex flex-1 flex-col">
             <header className="flex items-center justify-between gap-4">
               <AppLink
@@ -272,13 +272,13 @@ export function ErrorPageLayout({
             <main
               role={role}
               aria-labelledby={headingId}
-              className="flex flex-1 flex-col justify-center py-12 sm:py-16"
+              className="flex flex-1 flex-col justify-center py-8 sm:py-16"
             >
               <div className="flex flex-col gap-6 sm:gap-7">
                 <div className="flex items-baseline gap-4">
                   <span
                     className={cn(
-                      "font-display text-[clamp(2.5rem,5vw,3.5rem)] font-normal leading-none tracking-[-0.03em] tabular-nums",
+                      "font-display text-[clamp(2rem,5vw,3.5rem)] font-normal leading-none tracking-[-0.03em] tabular-nums",
                       codeAccentClass,
                     )}
                   >
@@ -293,7 +293,7 @@ export function ErrorPageLayout({
                 <div className="flex flex-col gap-3">
                   <h1
                     id={headingId}
-                    className="m-0 select-text font-display text-[clamp(2rem,3.6vw,2.75rem)] font-normal leading-[1.09] tracking-[-0.02em] text-[var(--foreground)]"
+                    className="m-0 select-text font-display text-[clamp(1.6rem,3.6vw,2.75rem)] font-normal leading-[1.09] tracking-[-0.02em] text-[var(--foreground)]"
                   >
                     {heading}
                   </h1>
@@ -318,7 +318,7 @@ export function ErrorPageLayout({
                 {note && (
                   <aside
                     aria-label="Note"
-                    className="mt-1 rounded-[16px] bg-[var(--surface-soft)] px-5 py-4 font-sans text-[0.875rem] leading-[1.6] text-[var(--muted-foreground)]"
+                    className="mt-1 rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 font-sans text-[0.875rem] leading-[1.6] text-[var(--muted-foreground)] sm:rounded-[16px] sm:px-5 sm:py-4"
                   >
                     {note}
                   </aside>
@@ -327,7 +327,7 @@ export function ErrorPageLayout({
                 {recoveryLinks && recoveryLinks.length > 0 && (
                   <section
                     aria-label={recoveryTitle ?? "Where to go next"}
-                    className="lector-library-card mt-4 flex flex-col gap-3 rounded-[20px] p-5 sm:p-6"
+                    className="lector-library-card mt-4 flex flex-col gap-2.5 rounded-[16px] p-3.5 sm:gap-3 sm:rounded-[20px] sm:p-6"
                   >
                     <h2 className="m-0 px-1 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
                       {recoveryTitle ?? "Where to go next"}

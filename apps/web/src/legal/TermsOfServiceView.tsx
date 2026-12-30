@@ -80,7 +80,7 @@ export function TermsOfServiceView({ onBack }: TermsOfServiceViewProps) {
           });
         }}
       >
-        <main className="mx-auto w-full max-w-[840px] px-5 py-9 sm:px-6 sm:py-12">
+        <main className="mx-auto w-full max-w-[840px] px-4 py-6 sm:px-6 sm:py-12">
           <Reveal>
             <header className="flex items-center justify-between gap-4">
               <AppLink
@@ -95,8 +95,8 @@ export function TermsOfServiceView({ onBack }: TermsOfServiceViewProps) {
               </Button>
             </header>
 
-            <div className="mt-12 sm:mt-14">
-              <h1 className="m-0 font-display text-[2.25rem] font-normal leading-[1.1] tracking-[-0.015em] text-[var(--foreground)] sm:text-[2.75rem]">
+            <div className="mt-8 sm:mt-14">
+              <h1 className="m-0 font-display text-[1.75rem] font-normal leading-[1.1] tracking-[-0.015em] text-[var(--foreground)] sm:text-[2.75rem]">
                 Terms of Service
               </h1>
               <p className="mt-3 font-sans text-[0.875rem] text-[var(--muted-foreground)] tabular-nums">
@@ -106,7 +106,7 @@ export function TermsOfServiceView({ onBack }: TermsOfServiceViewProps) {
 
             <aside
               aria-label="Draft notice"
-              className="mt-8 rounded-[16px] bg-[var(--surface-soft)] px-5 py-4 font-sans text-[0.875rem] leading-[1.6] text-[var(--muted-foreground)]"
+              className="mt-6 rounded-[14px] bg-[var(--surface-soft)] px-4 py-3 font-sans text-[0.875rem] leading-[1.6] text-[var(--muted-foreground)] sm:mt-8 sm:rounded-[16px] sm:px-5 sm:py-4"
             >
               This document is a working draft summarizing how Lector may be used. A finalized
               version will replace this notice after formal legal review.

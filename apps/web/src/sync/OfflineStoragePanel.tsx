@@ -157,10 +157,10 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
         }
         openContextMenu(event, { items: panelMenuItems, label: "Offline storage" });
       }}
-      className="rounded-[20px] bg-[var(--surface-soft)] p-5 font-sans text-[var(--foreground)] sm:p-6"
+      className="rounded-[16px] bg-[var(--surface-soft)] p-4 font-sans text-[var(--foreground)] sm:rounded-[20px] sm:p-6"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="m-0 font-display text-[1.5rem] leading-tight font-medium text-[var(--foreground)]">
+        <h2 className="m-0 font-display text-[1.25rem] leading-tight font-medium text-[var(--foreground)] sm:text-[1.5rem]">
           Offline storage
         </h2>
         <Badge variant={persistedVariant}>{persistedLabel}</Badge>
@@ -295,7 +295,7 @@ export function OfflineStoragePanel(props: OfflineStoragePanelProps) {
                   ];
                   openContextMenu(event, { items: rowItems, label: entry.title });
                 }}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] px-3 py-3 transition-colors hover:bg-[var(--surface-hover)]"
+                className="flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--surface-hover)] sm:gap-3 sm:rounded-[14px] sm:px-3 sm:py-3"
               >
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <strong

@@ -137,13 +137,13 @@ export function DesktopStoragePanel(props: DesktopStoragePanelProps = {}) {
   return (
     <section
       aria-labelledby="desktop-storage-heading"
-      className="flex h-full flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+      className="flex h-full flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h3
             id="desktop-storage-heading"
-            className="m-0 flex items-center gap-2 font-display text-[1.5rem] font-normal leading-snug text-[var(--foreground)]"
+            className="m-0 flex items-center gap-2 font-display text-[1.25rem] font-normal leading-snug text-[var(--foreground)] sm:text-[1.5rem]"
           >
             <HardDrive className="size-5 text-[var(--ns-accent)]" strokeWidth={1.75} />
             Desktop storage

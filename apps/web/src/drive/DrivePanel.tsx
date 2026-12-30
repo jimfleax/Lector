@@ -162,11 +162,11 @@ export function DrivePanel(props: DrivePanelProps) {
   return (
     <section
       aria-label="Google Drive"
-      className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 font-sans text-[var(--foreground)] sm:gap-8"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-5 font-sans text-[var(--foreground)] sm:gap-8"
     >
       <Reveal className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="m-0 font-serif text-[clamp(1.75rem,2.6vw,2.25rem)] leading-tight font-normal tracking-[-0.015em] text-[var(--foreground)]">
+          <h2 className="m-0 font-serif text-[clamp(1.5rem,2.6vw,2.25rem)] leading-tight font-normal tracking-[-0.015em] text-[var(--foreground)]">
             Google Drive
           </h2>
           <Badge variant={getStatusBadgeVariant(statusValue)}>{statusValue}</Badge>
@@ -178,7 +178,7 @@ export function DrivePanel(props: DrivePanelProps) {
 
       <Reveal
         delay={0.05}
-        className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+        className="flex flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
       >
         {(drive.status && drive.status.scopes.length > 0) ||
         drive.status?.folderId ||
@@ -370,7 +370,7 @@ export function DrivePanel(props: DrivePanelProps) {
 
       <Reveal
         delay={0.08}
-        className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+        className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-4 sm:rounded-[20px] sm:p-8"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -488,7 +488,7 @@ export function DrivePanel(props: DrivePanelProps) {
                         openContextMenu(event, { items: rowMenuItems, label: book.title })
                       }
                     >
-                      <StaggerItem className="flex flex-col gap-3 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)]">
+                      <StaggerItem className="flex flex-col gap-2.5 rounded-[14px] px-2.5 py-2.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-3 sm:px-3.5 sm:py-3.5">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                           <div className="flex min-w-0 flex-col gap-1">
                             <span
