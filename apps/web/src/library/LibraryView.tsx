@@ -147,10 +147,10 @@ export function LibraryView(props: LibraryViewProps) {
   return (
     <section
       aria-label="Library"
-      className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-2 sm:gap-10 sm:py-4"
+      className="mx-auto flex w-full max-w-[1200px] flex-col gap-5 py-1.5 sm:gap-10 sm:py-4"
     >
       <Reveal duration={0.32} yOffset={6}>
-        <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <header className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between sm:gap-5">
           <div className="min-w-0">
             <h2
               className="m-0 font-normal leading-[1.1] tracking-[-0.02em] text-[var(--foreground)]"
@@ -269,7 +269,7 @@ export function LibraryView(props: LibraryViewProps) {
       <Reveal delay={0.04} duration={0.34} yOffset={6}>
         <nav
           aria-label="Collections"
-          className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between"
+          className="flex flex-col gap-3 sm:gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between"
         >
           {library.collections.length > 0 && (
             <ToggleGroup
@@ -305,7 +305,7 @@ export function LibraryView(props: LibraryViewProps) {
 
           <form
             onSubmit={handleCreateCollection}
-            className="flex flex-wrap items-center gap-2 sm:flex-nowrap"
+            className="flex w-full items-center gap-2 sm:w-auto sm:flex-nowrap"
           >
             <label htmlFor="lector-new-collection" className="sr-only">
               New collection name
@@ -317,22 +317,25 @@ export function LibraryView(props: LibraryViewProps) {
               value={newCollectionName}
               disabled={library.busy}
               onChange={(event) => setNewCollectionName(event.target.value)}
-              className="w-full sm:w-[200px]"
+              className="min-w-0 flex-1 sm:w-[200px] sm:flex-none"
             />
             <Button
               type="submit"
               variant="secondary"
               disabled={library.busy || newCollectionName.trim() === ""}
+              className="shrink-0 px-3 sm:px-4"
             >
               <FolderPlus className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-              <span>Create collection</span>
+              <span>
+                Create<span className="sr-only sm:not-sr-only"> collection</span>
+              </span>
             </Button>
           </form>
         </nav>
       </Reveal>
 
       <Reveal delay={0.08} duration={0.36} yOffset={8}>
-        <div className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8">
+        <div className="flex flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8">
           {library.loading && library.books.length === 0 ? (
             <div className="flex flex-col gap-4" aria-busy="true">
               <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
@@ -340,7 +343,10 @@ export function LibraryView(props: LibraryViewProps) {
               </p>
               <div className="flex flex-col gap-2.5">
                 {[0, 1, 2].map((index) => (
-                  <div key={index} className="flex items-center gap-4 rounded-[14px] px-3.5 py-3.5">
+                  <div
+                    key={index}
+                    className="flex items-center gap-3 rounded-[14px] px-2.5 py-2.5 sm:gap-4 sm:px-3.5 sm:py-3.5"
+                  >
                     <Skeleton className="h-[56px] w-[40px] shrink-0 rounded-[6px]" />
                     <div className="flex flex-1 flex-col gap-2">
                       <Skeleton className="h-4 w-48 max-w-[60%]" />
@@ -469,8 +475,8 @@ export function LibraryView(props: LibraryViewProps) {
                               openContextMenu(event, { items: rowMenuItems, label: book.title })
                             }
                           >
-                            <StaggerItem className="flex flex-col gap-4 rounded-[14px] px-3.5 py-3.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-                              <div className="flex min-w-0 flex-1 items-center gap-4">
+                            <StaggerItem className="flex flex-col gap-3 rounded-[14px] px-2.5 py-2.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-3.5 sm:py-3.5">
+                              <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
                                 <BookPoster
                                   title={book.title}
                                   coverUrl={coversById?.[book.publicId] ?? null}
@@ -571,7 +577,7 @@ export function LibraryView(props: LibraryViewProps) {
                                 </div>
                               </div>
 
-                              <div className="flex shrink-0 flex-wrap items-center gap-3 pl-[56px] sm:flex-nowrap sm:gap-4 sm:pl-0">
+                              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:justify-start sm:gap-4 sm:pl-0">
                                 {hasProgress && (
                                   <DottedProgressBar
                                     title={book.title}

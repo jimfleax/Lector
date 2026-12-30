@@ -59,7 +59,7 @@ export function CatalogSearchPanel({
   }
 
   return (
-    <section aria-label="Catalog search" className="flex flex-col gap-5">
+    <section aria-label="Catalog search" className="flex flex-col gap-4 sm:gap-5">
       <h3
         className="m-0 text-[1.5rem] font-medium leading-[1.2] tracking-[-0.01em] text-[var(--foreground)]"
         style={{ fontFamily: "var(--font-serif)" }}
@@ -67,11 +67,11 @@ export function CatalogSearchPanel({
         Search catalog
       </h3>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1.6fr_0.8fr_0.8fr_auto]">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-2 items-end gap-2 sm:gap-3 lg:grid-cols-[1.6fr_0.8fr_0.8fr_auto]">
           <label
             htmlFor={searchId}
-            className="flex flex-col gap-1.5 font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]"
+            className="col-span-2 flex flex-col gap-1.5 font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)] sm:col-span-1"
           >
             <span>Search</span>
             <Input
@@ -118,7 +118,7 @@ export function CatalogSearchPanel({
             </Select>
           </div>
 
-          <Button type="submit" disabled={loading} className="w-full lg:w-auto">
+          <Button type="submit" disabled={loading} className="col-span-2 w-full sm:col-span-1 lg:w-auto">
             Search
           </Button>
         </div>

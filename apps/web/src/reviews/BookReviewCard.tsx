@@ -94,7 +94,7 @@ export function BookReviewCard(props: BookReviewCardProps) {
     <section
       aria-labelledby={`review-heading-${bookId}`}
       onContextMenu={handleContextMenu}
-      className="flex flex-col gap-4 rounded-[20px] bg-[var(--surface-soft)] p-5 sm:p-6"
+      className="flex flex-col gap-3.5 rounded-[16px] bg-[var(--surface-soft)] p-3.5 sm:gap-4 sm:rounded-[20px] sm:p-6"
     >
       <div className="flex flex-col gap-0.5">
         <h3
@@ -109,8 +109,8 @@ export function BookReviewCard(props: BookReviewCardProps) {
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1" aria-hidden="true">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-0.5 sm:gap-1" aria-hidden="true">
             {RATING_OPTIONS.map((value) => {
               const active = value <= rating;
               return (
@@ -120,7 +120,7 @@ export function BookReviewCard(props: BookReviewCardProps) {
                   tabIndex={-1}
                   disabled={saving}
                   onClick={() => setRating(value)}
-                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[8px] border-0 bg-transparent p-0 transition-colors hover:bg-[var(--surface-hover)] pointer-coarse:min-h-10 pointer-coarse:min-w-10 disabled:pointer-events-none disabled:opacity-50"
+                  className="touch-hit inline-flex size-7 cursor-pointer items-center justify-center rounded-[8px] border-0 bg-transparent p-0 transition-colors hover:bg-[var(--surface-hover)] sm:size-8 disabled:pointer-events-none disabled:opacity-50"
                 >
                   <Star
                     className={
@@ -137,7 +137,7 @@ export function BookReviewCard(props: BookReviewCardProps) {
 
           <label
             htmlFor={`review-rating-${bookId}`}
-            className="inline-flex items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
+            className="inline-flex items-center gap-1.5 font-sans text-[0.8125rem] text-[var(--muted-foreground)] sm:gap-2"
           >
             <span>Rating</span>
             <Select
@@ -149,7 +149,7 @@ export function BookReviewCard(props: BookReviewCardProps) {
               <SelectTrigger
                 id={`review-rating-${bookId}`}
                 aria-label="Rating"
-                className="h-8 w-[5.5rem] rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 text-[0.8125rem] tabular-nums pointer-coarse:min-h-10 pointer-coarse:text-base"
+                className="touch-hit h-8 w-[4.75rem] rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2 text-[0.8125rem] tabular-nums sm:w-[5.5rem] sm:px-2.5"
               >
                 <SelectValue>{rating} / 5</SelectValue>
               </SelectTrigger>

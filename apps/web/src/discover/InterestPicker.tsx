@@ -44,7 +44,7 @@ export function InterestPicker(props: InterestPickerProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-5 rounded-[20px] bg-[var(--surface-soft)] p-6 sm:p-8"
+      className="flex flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
     >
       <fieldset disabled={saving} className="m-0 flex flex-col gap-4 border-0 p-0">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -63,7 +63,7 @@ export function InterestPicker(props: InterestPickerProps) {
             No interests available.
           </p>
         ) : (
-          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+          <ul className="m-0 flex list-none flex-wrap gap-x-2 gap-y-2.5 p-0 sm:gap-2">
             {taxonomy.map((interest) => {
               const checked = selectedSet.has(interest.id);
               return (
@@ -89,7 +89,7 @@ export function InterestPicker(props: InterestPickerProps) {
                       })
                     }
                     className={cn(
-                      "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 pointer-coarse:min-h-11",
+                      "touch-hit inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 sm:gap-1.5 sm:px-3.5 sm:py-2",
                       "font-sans text-[0.8125rem] font-medium select-none",
                       "transition-[background-color,color,opacity] duration-150",
                       "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--ns-accent)]",
