@@ -120,6 +120,16 @@ describe("Neo-Swiss UI kit", () => {
       );
       expect(inputHtml).toContain('data-slot="input"');
       expect(inputHtml).toContain("bg-[var(--surface-soft)]");
+      expect(inputHtml).not.toContain("sm:px-");
+      expect(inputHtml).not.toContain("sm:py-");
+      expect(inputHtml).not.toContain("sm:h-");
+
+      const iconSearchInputHtml = renderToStaticMarkup(
+        createElement(Input, { className: "pl-10 pr-8", "aria-label": "Search terms" }),
+      );
+      expect(iconSearchInputHtml).toContain("pl-10");
+      expect(iconSearchInputHtml).toContain("pr-8");
+      expect(iconSearchInputHtml).not.toContain("sm:px-");
 
       const textareaHtml = renderToStaticMarkup(
         createElement(Textarea, { placeholder: "Write a note", rows: 3 }),
