@@ -46,83 +46,95 @@ function escapeHtml(raw: string): string {
 
 function renderStatusIcon(variant: PageVariant): string {
   if (variant === "success") {
-    return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
+    return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
   }
   if (variant === "not_found") {
-    return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`;
+    return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`;
   }
-  return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 9 0 4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>`;
+  return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>`;
+}
+
+interface RenderHtmlPageOptions {
+  readonly variant?: PageVariant;
+  readonly heading?: string;
+  readonly accentWord?: string;
+  readonly hint?: string;
+  readonly pageTitle?: string;
 }
 
 function renderHtmlPage(
   title: string,
   message: string,
-  options: {
-    readonly variant?: PageVariant;
-    readonly pill?: string;
-    readonly hint?: string;
-  } = {},
+  options: RenderHtmlPageOptions = {},
 ): string {
   const variant = options.variant ?? "error";
-  const safeTitle = escapeHtml(title);
+  const safePageTitle = escapeHtml(options.pageTitle ?? title);
+  const safeHeading = escapeHtml(options.heading ?? title);
+  const safeAccentWord = options.accentWord ? escapeHtml(options.accentWord) : null;
   const safeMessage = escapeHtml(message);
-  const safePill = options.pill ? escapeHtml(options.pill) : null;
   const safeHint = options.hint ? escapeHtml(options.hint) : null;
+  const dotStates =
+    variant === "success"
+      ? ["dot active", "dot active", "dot active"]
+      : ["dot error", "dot", "dot"];
 
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${safeTitle} — Lector</title>
+    <title>${safePageTitle} — Lector</title>
     <style>
       :root {
-        --bg: #ffffff;
+        --background: #ffffff;
+        --foreground: #182235;
+        --muted-foreground: #526074;
+        --footnote: #64748b;
+        --ns-accent: #395fa2;
+        --sidebar-active: #e9eef6;
         --surface-soft: #f6f7f9;
-        --fg: #182235;
-        --muted: #526074;
-        --border: rgba(24, 34, 53, 0.08);
-        --accent: #395fa2;
-        --accent-soft: #e9eef6;
-        --accent-fg: #234176;
+        --dot-inactive: rgba(24, 34, 53, 0.14);
         --success: #166534;
         --success-soft: rgba(22, 101, 52, 0.1);
-        --error: #b42318;
-        --error-soft: rgba(180, 35, 24, 0.1);
+        --destructive: #b42318;
+        --destructive-soft: rgba(180, 35, 24, 0.1);
+        --font-display: "EB Garamond", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, "Times New Roman", serif;
+        --font-sans: "Geist Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #0b101b;
+          --background: #0b101b;
+          --foreground: #f1f5f9;
+          --muted-foreground: #94a3b8;
+          --footnote: #94a3b8;
+          --ns-accent: #7aa0e0;
+          --sidebar-active: #1a2538;
           --surface-soft: #111827;
-          --fg: #f1f5f9;
-          --muted: #94a3b8;
-          --border: rgba(148, 163, 184, 0.14);
-          --accent: #7aa0e0;
-          --accent-soft: #1a2538;
-          --accent-fg: #b8d0f8;
+          --dot-inactive: rgba(241, 245, 249, 0.18);
           --success: #4ade80;
           --success-soft: rgba(74, 222, 128, 0.14);
-          --error: #f87171;
-          --error-soft: rgba(248, 113, 113, 0.16);
+          --destructive: #f87171;
+          --destructive-soft: rgba(248, 113, 113, 0.16);
         }
       }
       *, *::before, *::after { box-sizing: border-box; }
       html, body {
         margin: 0;
         min-height: 100%;
-        background: var(--bg);
-        color: var(--fg);
-        font-family: "Geist Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background-color: var(--background);
+        color: var(--foreground);
+        font-family: var(--font-sans);
         -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
       }
       body {
         display: flex;
         flex-direction: column;
         min-height: 100dvh;
-        padding: 24px 28px;
+        padding: 24px 24px 28px;
       }
       @media (min-width: 640px) {
-        body { padding: 32px 40px; }
+        body { padding: 32px 40px 36px; }
       }
       header {
         display: flex;
@@ -130,78 +142,106 @@ function renderHtmlPage(
       }
       .wordmark {
         margin: 0;
-        font-family: "EB Garamond", Georgia, "Times New Roman", serif;
+        font-family: var(--font-display);
         font-size: 1.75rem;
         font-weight: 500;
         letter-spacing: 0.015em;
         line-height: 1;
-        color: var(--accent);
+        color: var(--ns-accent);
       }
       main {
         flex: 1;
         width: 100%;
-        max-width: 400px;
+        max-width: 440px;
         margin: 0 auto;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         text-align: center;
-        padding: 40px 0;
+        padding: 32px 0 10vh;
+        animation: lector-reveal 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
       }
-      .badge-icon {
-        width: 48px;
-        height: 48px;
-        border-radius: 999px;
-        margin-bottom: 20px;
+      .status-mark {
+        width: 44px;
+        height: 44px;
+        border-radius: 9999px;
+        margin-bottom: 24px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
       }
-      .badge-icon.success { background: var(--success-soft); color: var(--success); }
-      .badge-icon.error { background: var(--error-soft); color: var(--error); }
-      .badge-icon.not_found { background: var(--accent-soft); color: var(--accent); }
-      .pill {
+      .status-mark.success {
+        background-color: var(--success-soft);
+        color: var(--success);
+      }
+      .status-mark.error {
+        background-color: var(--destructive-soft);
+        color: var(--destructive);
+      }
+      .status-mark.not_found {
+        background-color: var(--sidebar-active);
+        color: var(--ns-accent);
+      }
+      h1 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: clamp(2.25rem, 4.2vw, 3.125rem);
+        font-weight: 400;
+        line-height: 1.08;
+        letter-spacing: -0.02em;
+        color: var(--foreground);
+      }
+      h1 em {
+        font-style: italic;
+        color: var(--ns-accent);
+      }
+      p.lead {
+        margin: 14px 0 0;
+        max-width: 34ch;
+        font-family: var(--font-sans);
+        font-size: 0.9375rem;
+        line-height: 1.6;
+        color: var(--muted-foreground);
+      }
+      .dots {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        margin-bottom: 14px;
-        padding: 4px 12px;
-        border-radius: 999px;
-        font-size: 0.75rem;
-        font-weight: 500;
-        line-height: 1.3;
+        margin-top: 28px;
       }
-      .pill.success { background: var(--success-soft); color: var(--success); }
-      .pill.error { background: var(--error-soft); color: var(--error); }
-      .pill.not_found { background: var(--accent-soft); color: var(--accent-fg); }
-      h1 {
-        margin: 0;
-        font-family: "EB Garamond", Georgia, "Times New Roman", serif;
-        font-size: 2.125rem;
-        font-weight: 400;
-        line-height: 1.15;
-        letter-spacing: -0.02em;
-        color: var(--fg);
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 9999px;
+        background-color: var(--dot-inactive);
       }
-      p.lead {
-        margin: 12px 0 0;
-        font-size: 0.9375rem;
-        line-height: 1.6;
-        color: var(--muted);
-        max-width: 34ch;
+      .dot.active {
+        background-color: var(--ns-accent);
       }
-      .divider {
-        width: 100%;
-        height: 1px;
-        background: var(--border);
-        margin: 24px 0 16px;
+      .dot.error {
+        background-color: var(--destructive);
+        opacity: 0.65;
+      }
+      footer {
+        display: flex;
+        justify-content: center;
+        text-align: center;
       }
       p.hint {
         margin: 0;
-        font-size: 0.8125rem;
-        line-height: 1.5;
-        color: var(--muted);
+        max-width: 36ch;
+        font-family: var(--font-sans);
+        font-size: 0.78125rem;
+        line-height: 1.55;
+        color: var(--footnote);
+      }
+      @keyframes lector-reveal {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        main { animation: none; }
       }
     </style>
   </head>
@@ -210,12 +250,16 @@ function renderHtmlPage(
       <div class="wordmark">Lector</div>
     </header>
     <main role="main">
-      <div class="badge-icon ${variant}">${renderStatusIcon(variant)}</div>
-      ${safePill ? `<span class="pill ${variant}">${safePill}</span>` : ""}
-      <h1>${safeTitle}</h1>
+      <div class="status-mark ${variant}">${renderStatusIcon(variant)}</div>
+      <h1>${safeHeading}${safeAccentWord ? ` <em>${safeAccentWord}</em>` : ""}</h1>
       <p class="lead">${safeMessage}</p>
-      ${safeHint ? `<div class="divider" aria-hidden="true"></div><p class="hint">${safeHint}</p>` : ""}
+      <div class="dots" aria-hidden="true">
+        <span class="${dotStates[0]}"></span>
+        <span class="${dotStates[1]}"></span>
+        <span class="${dotStates[2]}"></span>
+      </div>
     </main>
+    ${safeHint ? `<footer><p class="hint">${safeHint}</p></footer>` : ""}
   </body>
 </html>`;
 }
@@ -252,9 +296,10 @@ export async function startLoopbackOAuthServer(
     if (req.method !== "GET" || requestUrl.pathname !== callbackPath) {
       res.writeHead(404, { "content-type": "text/html; charset=utf-8" });
       res.end(
-        renderHtmlPage("Page Not Found", "This sign-in callback path is not valid.", {
+        renderHtmlPage("Page not found", "This sign-in callback path is not valid.", {
           variant: "not_found",
-          pill: "Invalid link",
+          heading: "Page not",
+          accentWord: "found",
           hint: "Close this tab and try signing in again from Lector Desktop.",
         }),
       );
@@ -265,11 +310,12 @@ export async function startLoopbackOAuthServer(
       res.writeHead(400, { "content-type": "text/html; charset=utf-8" });
       res.end(
         renderHtmlPage(
-          "Link Already Used",
+          "Link already used",
           "This sign-in callback has already been completed or expired.",
           {
             variant: "error",
-            pill: "Expired",
+            heading: "Link already",
+            accentWord: "used",
             hint: "Return to Lector Desktop and start a new sign-in if needed.",
           },
         ),
@@ -282,11 +328,12 @@ export async function startLoopbackOAuthServer(
       res.writeHead(400, { "content-type": "text/html; charset=utf-8" });
       res.end(
         renderHtmlPage(
-          "Verification Failed",
+          "Verification failed",
           "The security state parameter did not match this sign-in session.",
           {
             variant: "error",
-            pill: "Sign-in cancelled",
+            heading: "Verification",
+            accentWord: "failed",
             hint: "Close this tab and try signing in again from Lector Desktop.",
           },
         ),
@@ -299,9 +346,10 @@ export async function startLoopbackOAuthServer(
     if (oauthError) {
       res.writeHead(400, { "content-type": "text/html; charset=utf-8" });
       res.end(
-        renderHtmlPage("Sign-in Cancelled", "Access was denied or could not be completed.", {
+        renderHtmlPage("Sign-in cancelled", "Access was denied or could not be completed.", {
           variant: "error",
-          pill: "Not connected",
+          heading: "Sign-in",
+          accentWord: "cancelled",
           hint: "Return to Lector Desktop whenever you're ready to try again.",
         }),
       );
@@ -314,11 +362,12 @@ export async function startLoopbackOAuthServer(
       res.writeHead(400, { "content-type": "text/html; charset=utf-8" });
       res.end(
         renderHtmlPage(
-          "Missing Authorization Code",
+          "Missing authorization code",
           "The sign-in response did not include a verification code.",
           {
             variant: "error",
-            pill: "Sign-in failed",
+            heading: "Missing authorization",
+            accentWord: "code",
             hint: "Close this tab and try signing in again from Lector Desktop.",
           },
         ),
@@ -331,11 +380,12 @@ export async function startLoopbackOAuthServer(
     res.end(
       renderHtmlPage(
         "Sign-in Complete",
-        "Your account is now connected to Lector Desktop and your library is ready.",
+        "Your account is connected to Lector Desktop and your library is ready.",
         {
           variant: "success",
-          pill: "Connected to Lector Desktop",
-          hint: "You can safely close this browser tab and return to the app.",
+          heading: "Sign-in",
+          accentWord: "complete",
+          hint: "You can safely close this browser tab and return to Lector Desktop.",
         },
       ),
     );

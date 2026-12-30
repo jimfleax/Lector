@@ -434,6 +434,12 @@ describe("pkce & loopback-oauth", () => {
     const html = await res.text();
 
     expect(res.status).toBe(200);
+    expect(html).toContain("Sign-in <em>complete</em>");
+    expect(html).toContain("prefers-color-scheme: dark");
+    expect(html).toContain("prefers-reduced-motion: reduce");
+    expect(html).toContain("--ns-accent");
+    expect(html).not.toContain('class="pill');
+    expect(html).not.toContain('class="divider"');
     expect(html.toLowerCase()).not.toContain("<script");
     expect(callback).toEqual({ code: "test-auth-code", state });
   });
@@ -449,6 +455,7 @@ describe("pkce & loopback-oauth", () => {
     const html = await res.text();
 
     expect(res.status).toBe(400);
+    expect(html).toContain("Verification <em>failed</em>");
     expect(html.toLowerCase()).not.toContain("<script");
     await callbackExpect;
   });
