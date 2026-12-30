@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  ALPHA_POLICY_VERSION,
   type ExternalIdentityProvider,
   type ExternalIdentityRecord,
-  isAdultAttested,
   isSessionActive,
   type SessionRecord,
   type ThemePreference,
-  type UserEligibility,
   type UserPreferences,
   type UserRecord,
   type UserStatus,
@@ -36,19 +33,12 @@ function makeUser(overrides: Partial<UserRecord> = {}): UserRecord {
     status: "active",
     interests: [],
     preferences: {},
-    eligibility: {},
     createdAt: now,
     updatedAt: now,
     schemaVersion: 1,
     ...overrides,
   };
 }
-
-describe("ALPHA_POLICY_VERSION", () => {
-  it("is a non-empty version string", () => {
-    expect(ALPHA_POLICY_VERSION).toBe("2026-12-alpha-1");
-  });
-});
 
 describe("identity domain types", () => {
   it("supports user statuses, theme preferences, and google identity provider", () => {
@@ -62,10 +52,6 @@ describe("identity domain types", () => {
       defaultReaderSettings: { fontSize: 16 },
       privacy: { analytics: false },
     };
-    const eligibility: UserEligibility = {
-      adultAttestedAt: new Date("2026-12-10T00:00:00.000Z"),
-      alphaPolicyVersion: ALPHA_POLICY_VERSION,
-    };
     const identity: ExternalIdentityRecord = {
       userId: "22222222-2222-4222-8222-222222222222",
       provider,
@@ -77,13 +63,13 @@ describe("identity domain types", () => {
       createdAt: new Date("2026-12-10T00:00:00.000Z"),
       updatedAt: new Date("2026-12-10T00:00:00.000Z"),
     };
-    const user = makeUser({ status: statuses[0] ?? "active", preferences, eligibility });
+    const user = makeUser({ status: statuses[0] ?? "active", preferences });
 
     expect(statuses).toHaveLength(4);
     expect(themes).toHaveLength(3);
     expect(identity.provider).toBe("google");
     expect(user.preferences.theme).toBe("system");
-    expect("dateOfBirth" in user.eligibility).toBe(false);
+    expect("eligibility" in user).toBe(false);
   });
 
   it("allows explicit undefined for optional fields under exactOptionalPropertyTypes", () => {
@@ -101,10 +87,6 @@ describe("identity domain types", () => {
         defaultReaderSettings: undefined,
         privacy: undefined,
         driveAutoUpload: undefined,
-      },
-      eligibility: {
-        adultAttestedAt: undefined,
-        alphaPolicyVersion: undefined,
       },
     });
 
@@ -175,60 +157,5 @@ describe("isSessionActive", () => {
     expect(session.expiresAt.getTime()).toBe(beforeExpires);
     expect(now.getTime()).toBe(beforeNow);
     expect(session.revokedAt).toBeUndefined();
-  });
-});
-
-describe("isAdultAttested", () => {
-  it("returns true when adultAttestedAt is valid and alphaPolicyVersion matches", () => {
-    const user = makeUser({
-      eligibility: {
-        adultAttestedAt: new Date("2026-12-10T00:00:00.000Z"),
-        alphaPolicyVersion: ALPHA_POLICY_VERSION,
-      },
-    });
-
-    expect(isAdultAttested(user)).toBe(true);
-  });
-
-  it("returns false when eligibility is empty", () => {
-    expect(isAdultAttested(makeUser())).toBe(false);
-  });
-
-  it("returns false when adultAttestedAt is missing", () => {
-    const user = makeUser({
-      eligibility: {
-        alphaPolicyVersion: ALPHA_POLICY_VERSION,
-      },
-    });
-
-    expect(isAdultAttested(user)).toBe(false);
-  });
-
-  it("returns false when adultAttestedAt is an invalid Date", () => {
-    const user = makeUser({
-      eligibility: {
-        adultAttestedAt: new Date(Number.NaN),
-        alphaPolicyVersion: ALPHA_POLICY_VERSION,
-      },
-    });
-
-    expect(isAdultAttested(user)).toBe(false);
-  });
-
-  it("returns false when alphaPolicyVersion is missing or outdated", () => {
-    const missing = makeUser({
-      eligibility: {
-        adultAttestedAt: new Date("2026-12-10T00:00:00.000Z"),
-      },
-    });
-    const outdated = makeUser({
-      eligibility: {
-        adultAttestedAt: new Date("2026-12-10T00:00:00.000Z"),
-        alphaPolicyVersion: "2026-01-alpha-0",
-      },
-    });
-
-    expect(isAdultAttested(missing)).toBe(false);
-    expect(isAdultAttested(outdated)).toBe(false);
   });
 });

@@ -9,10 +9,7 @@ const TEST_REQUEST_ID = "11111111-1111-4111-8111-111111111111";
 const TEST_USER_ID = "22222222-2222-4222-8222-222222222222";
 const TEST_SESSION_ID = "33333333-3333-4333-8333-333333333333";
 
-function buildUserProfile(options: {
-  adultAttestedAt: string | null;
-  policyVersion: string | null;
-}) {
+function buildUserProfile() {
   const now = "2026-01-01T00:00:00.000Z";
   return {
     id: TEST_USER_ID,
@@ -21,11 +18,6 @@ function buildUserProfile(options: {
     email: "asha@example.com",
     interests: [],
     preferences: { theme: "system" },
-    eligibility: {
-      adultAttestedAt: options.adultAttestedAt,
-      alphaPolicyVersion: options.policyVersion,
-    },
-    onboardingComplete: options.adultAttestedAt !== null,
     createdAt: now,
     updatedAt: now,
   };
@@ -91,7 +83,7 @@ test("logged-out view renders Lector heading, Google sign-in entry, and legal li
   expect(pageErrors, "expected 0 uncaught page errors").toEqual([]);
 });
 
-test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
+test.describe("mocked Google sign-in and onboarding flow", () => {
   let devServer: ChildProcess | undefined;
 
   test.beforeAll(async () => {
@@ -194,9 +186,7 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(
-          buildSessionEnvelope(buildUserProfile({ adultAttestedAt: null, policyVersion: null })),
-        ),
+        body: JSON.stringify(buildSessionEnvelope(buildUserProfile())),
       });
     });
 
@@ -210,10 +200,7 @@ test.describe("mocked Google sign-in and minimal 18+ onboarding flow", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          data: buildUserProfile({
-            adultAttestedAt: null,
-            policyVersion: null,
-          }),
+          data: buildUserProfile(),
           meta: { requestId: TEST_REQUEST_ID },
         }),
       });

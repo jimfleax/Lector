@@ -133,7 +133,6 @@ export {
   UserModel,
   userSchema,
   type UserDoc,
-  type UserEligibilityDoc,
   type UserPreferencesDoc,
 } from "./user.model.js";
 export {

@@ -1,5 +1,4 @@
 import { ConflictError } from "@lector/application";
-import { ALPHA_POLICY_VERSION } from "@lector/domain";
 import { Types } from "mongoose";
 import { describe, expect, it, vi } from "vitest";
 import { pingDatabase } from "./health.js";
@@ -19,13 +18,7 @@ describe("Mongoose schema definitions & indexes", () => {
   it("defines required unique and compound indexes", () => {
     expect(userSchema.path("publicId").options.unique).toBe(true);
     expect(userSchema.path("email").options.unique).toBeFalsy();
-
-    // Ensure no DOB or ID document fields exist on user eligibility
-    const eligibilityPaths = Object.keys(
-      (userSchema.path("eligibility") as unknown as { schema: { paths: Record<string, unknown> } })
-        .schema.paths,
-    );
-    expect(eligibilityPaths.sort()).toEqual(["adultAttestedAt", "alphaPolicyVersion"]);
+    expect(userSchema.path("eligibility")).toBeUndefined();
 
     const extIndexes = externalIdentitySchema.indexes();
     expect(extIndexes).toContainEqual([
@@ -58,7 +51,6 @@ describe("doc-to-domain mappers", () => {
       email: "reader@example.com",
       interests: ["sci-fi"],
       preferences: { theme: "dark" as const, privacy: { analytics: false } },
-      eligibility: { adultAttestedAt: now, alphaPolicyVersion: ALPHA_POLICY_VERSION },
       schemaVersion: 1,
       createdAt: now,
       updatedAt: now,
@@ -69,7 +61,7 @@ describe("doc-to-domain mappers", () => {
     expect(mapped).not.toHaveProperty("__v");
     expect(mapped.publicId).toBe(doc.publicId);
     expect(mapped.preferences).toEqual({ theme: "dark", privacy: { analytics: false } });
-    expect(mapped.eligibility.alphaPolicyVersion).toBe(ALPHA_POLICY_VERSION);
+    expect("eligibility" in mapped).toBe(false);
     expect(mapped.createdAt).not.toBe(now);
     expect(mapped.createdAt.getTime()).toBe(now.getTime());
     expect("avatarUrl" in mapped).toBe(false);

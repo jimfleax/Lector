@@ -1,10 +1,9 @@
-import {
-  ALPHA_POLICY_VERSION,
-  type ExternalIdentityProvider,
-  type ExternalIdentityRecord,
-  type PublicId,
-  type SessionRecord,
-  type UserRecord,
+import type {
+  ExternalIdentityProvider,
+  ExternalIdentityRecord,
+  PublicId,
+  SessionRecord,
+  UserRecord,
 } from "@lector/domain";
 import { describe, expect, it } from "vitest";
 import {
@@ -117,7 +116,6 @@ class InMemoryUserRepository implements UserRepository {
       avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : existing.avatarUrl,
       interests: patch.interests !== undefined ? patch.interests : existing.interests,
       preferences: patch.preferences !== undefined ? patch.preferences : existing.preferences,
-      eligibility: patch.eligibility !== undefined ? patch.eligibility : existing.eligibility,
       updatedAt: patch.updatedAt,
     };
     this.items.set(ownerId, updated);
@@ -531,7 +529,7 @@ describe("getMyProfile and updateMyProfile", () => {
     await expect(getMyProfile(h, ghostActor)).rejects.toThrow(NotFoundError);
   });
 
-  it("updates preferences, adult attestation, and alphaPolicyVersion without altering email/id/status", async () => {
+  it("updates preferences without altering email/id/status", async () => {
     const h = createHarness({
       "tok-1": { subject: "sub-1", email: "a@example.com", emailVerified: true },
     });
@@ -554,8 +552,6 @@ describe("getMyProfile and updateMyProfile", () => {
         defaultReaderSettings: { fontSize: 18 },
         privacy: { analytics: false },
       },
-      attestAdult: true,
-      acceptAlphaPolicyVersion: ALPHA_POLICY_VERSION,
     });
 
     expect(updated.publicId).toBe(signedIn.user.publicId);
@@ -565,36 +561,6 @@ describe("getMyProfile and updateMyProfile", () => {
     expect(updated.interests).toEqual(["history", "sci-fi"]);
     expect(updated.preferences.theme).toBe("dark");
     expect(updated.preferences.language).toBe("en-IN");
-    expect(updated.eligibility.adultAttestedAt).toEqual(h.clock.now());
-    expect(updated.eligibility.alphaPolicyVersion).toBe(ALPHA_POLICY_VERSION);
-  });
-
-  it("rejects mismatched or missing alphaPolicyVersion on adult attestation", async () => {
-    const h = createHarness({
-      "tok-1": { subject: "sub-1", emailVerified: true },
-    });
-    const signedIn = await signInWithGoogle(h, { idToken: "tok-1", platform: "web" });
-    const actor: Actor = {
-      userId: signedIn.user.publicId,
-      sessionId: signedIn.session.publicId,
-      status: "active",
-      platform: "web",
-    };
-
-    await expect(
-      updateMyProfile(h, {
-        actor,
-        attestAdult: true,
-        acceptAlphaPolicyVersion: "wrong-version",
-      }),
-    ).rejects.toThrow(ValidationError);
-
-    await expect(
-      updateMyProfile(h, {
-        actor,
-        acceptAlphaPolicyVersion: ALPHA_POLICY_VERSION,
-      }),
-    ).rejects.toThrow(ValidationError);
   });
 
   it("updates driveAutoUpload to false, true, and preserves prior value when omitted", async () => {

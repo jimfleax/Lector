@@ -37,8 +37,6 @@ export {
   ThemePreferenceSchema,
   type UpdateMeRequest,
   UpdateMeRequestSchema,
-  type UserEligibility,
-  UserEligibilitySchema,
   type UserPreferences,
   UserPreferencesSchema,
   type UserProfile,

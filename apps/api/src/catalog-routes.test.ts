@@ -53,7 +53,6 @@ function makeUser(publicId: string, interests: string[] = ["classic-literature"]
     status: "active",
     interests,
     preferences: {},
-    eligibility: { adultAttestedAt: NOW, alphaPolicyVersion: "v1" },
     schemaVersion: 1,
     createdAt: NOW,
     updatedAt: NOW,

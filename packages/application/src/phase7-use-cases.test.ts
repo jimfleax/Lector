@@ -74,7 +74,6 @@ function makeUser(overrides?: Partial<UserRecord>): UserRecord {
     status: "active",
     interests: [],
     preferences: {},
-    eligibility: {},
     createdAt: now,
     updatedAt: now,
     schemaVersion: 1,
@@ -101,7 +100,6 @@ function makeUserRepo(initialUsers: UserRecord[]): UserRepository {
         ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
         ...(patch.interests !== undefined ? { interests: patch.interests } : {}),
         ...(patch.preferences !== undefined ? { preferences: patch.preferences } : {}),
-        ...(patch.eligibility !== undefined ? { eligibility: patch.eligibility } : {}),
         updatedAt: patch.updatedAt,
       };
       store.set(ownerId, updated);

@@ -975,8 +975,6 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
         displayName: body.displayName,
         interests: body.interests,
         preferences: body.preferences,
-        attestAdult: body.attestAdult,
-        acceptAlphaPolicyVersion: body.acceptAlphaPolicyVersion,
       },
     );
 

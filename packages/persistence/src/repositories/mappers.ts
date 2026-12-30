@@ -4,7 +4,6 @@ import {
   isValidReadingSpeedWpm,
   type PublicId,
   type SessionRecord,
-  type UserEligibility,
   type UserPreferences,
   type UserRecord,
 } from "@lector/domain";
@@ -12,7 +11,6 @@ import type {
   ExternalIdentityDoc,
   SessionDoc,
   UserDoc,
-  UserEligibilityDoc,
   UserPreferencesDoc,
 } from "../models/index.js";
 
@@ -62,23 +60,6 @@ function mapPreferences(doc: UserPreferencesDoc | undefined): UserPreferences {
   return prefs;
 }
 
-function mapEligibility(doc: UserEligibilityDoc | undefined): UserEligibility {
-  if (doc === undefined) {
-    return {};
-  }
-  const eligibility: {
-    adultAttestedAt?: Date;
-    alphaPolicyVersion?: string;
-  } = {};
-  if (doc.adultAttestedAt !== undefined) {
-    eligibility.adultAttestedAt = new Date(doc.adultAttestedAt.getTime());
-  }
-  if (doc.alphaPolicyVersion !== undefined) {
-    eligibility.alphaPolicyVersion = doc.alphaPolicyVersion;
-  }
-  return eligibility;
-}
-
 export function toUserRecord(doc: Omit<UserDoc, "_id"> & { _id?: unknown }): UserRecord {
   const record: {
     publicId: PublicId;
@@ -88,7 +69,6 @@ export function toUserRecord(doc: Omit<UserDoc, "_id"> & { _id?: unknown }): Use
     avatarUrl?: string;
     interests: readonly string[];
     preferences: UserPreferences;
-    eligibility: UserEligibility;
     createdAt: Date;
     updatedAt: Date;
     schemaVersion: number;
@@ -97,7 +77,6 @@ export function toUserRecord(doc: Omit<UserDoc, "_id"> & { _id?: unknown }): Use
     status: doc.status,
     interests: [...doc.interests],
     preferences: mapPreferences(doc.preferences),
-    eligibility: mapEligibility(doc.eligibility),
     createdAt: new Date(doc.createdAt.getTime()),
     updatedAt: new Date(doc.updatedAt.getTime()),
     schemaVersion: doc.schemaVersion,

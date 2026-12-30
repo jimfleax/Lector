@@ -83,19 +83,6 @@ export const UserPreferencesSchema = z
 
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
-/**
- * Minimal alpha eligibility attestation (D-64 / D-68 / D-69).
- * Deliberately excludes date of birth, ID documents, and geofencing fields.
- */
-export const UserEligibilitySchema = z
-  .object({
-    adultAttestedAt: z.string().datetime().nullable().optional(),
-    alphaPolicyVersion: z.string().min(1).max(64).nullable().optional(),
-  })
-  .strict();
-
-export type UserEligibility = z.infer<typeof UserEligibilitySchema>;
-
 const HttpsUrlSchema = z
   .string()
   .url()
@@ -116,8 +103,6 @@ export const UserProfileSchema = z
     avatarUrl: HttpsUrlSchema.optional(),
     interests: z.array(z.string().min(1).max(64)).max(50),
     preferences: UserPreferencesSchema,
-    eligibility: UserEligibilitySchema,
-    onboardingComplete: z.boolean(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -138,8 +123,6 @@ export const UpdateMeRequestSchema = z
     displayName: z.string().trim().min(1).max(120).optional(),
     preferences: UserPreferencesSchema.optional(),
     interests: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
-    attestAdult: z.literal(true).optional(),
-    acceptAlphaPolicyVersion: z.string().trim().min(1).max(64).optional(),
   })
   .strict();
 

@@ -63,7 +63,6 @@ function createInMemoryStores() {
         avatarUrl: patch.avatarUrl ?? existing.avatarUrl,
         interests: patch.interests ?? existing.interests,
         preferences: patch.preferences ?? existing.preferences,
-        eligibility: patch.eligibility ?? existing.eligibility,
         updatedAt: patch.updatedAt,
       };
       usersById.set(ownerId, next);
@@ -488,7 +487,6 @@ async function createHandoffTestApp(options?: {
     email: "web@example.com",
     interests: [],
     preferences: {},
-    eligibility: {},
     createdAt: currentNow,
     updatedAt: currentNow,
     schemaVersion: 1,

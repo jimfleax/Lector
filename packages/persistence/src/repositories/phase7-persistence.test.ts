@@ -460,7 +460,6 @@ describe.skipIf(!mongoUri)("Phase 7 persistence integration (MongoDB)", () => {
       status: "active",
       interests: ["sci-fi"],
       preferences: {},
-      eligibility: {},
       createdAt: now,
       updatedAt: now,
       schemaVersion: 1,
@@ -485,7 +484,6 @@ describe.skipIf(!mongoUri)("Phase 7 persistence integration (MongoDB)", () => {
       status: "deleting",
       interests: [],
       preferences: {},
-      eligibility: {},
       schemaVersion: 1,
     });
     const userBDoc = await UserModel.create({
@@ -493,7 +491,6 @@ describe.skipIf(!mongoUri)("Phase 7 persistence integration (MongoDB)", () => {
       status: "active",
       interests: [],
       preferences: {},
-      eligibility: {},
       schemaVersion: 1,
     });
 
