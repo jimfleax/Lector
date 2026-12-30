@@ -11,7 +11,7 @@ import {
   hasRequiredDriveScope,
   isDriveActionAllowed,
   isLectorManagedDriveFile,
-  mapDriveMimeOrExtToAlphaFormat,
+  mapDriveMimeOrExtToFormat,
   normalizeContentFingerprint,
   validateDriveScopeOnlyDriveFile,
   type BookRecord,
@@ -388,7 +388,7 @@ export async function importDriveFile(
     }
   }
 
-  const initialFormat = mapDriveMimeOrExtToAlphaFormat(input.mimeType, fileName);
+  const initialFormat = mapDriveMimeOrExtToFormat(input.mimeType, fileName);
   if (initialFormat === null) {
     throw new ValidationError("Unsupported file format. Please choose an EPUB, PDF, TXT, or HTML file.");
   }
@@ -405,7 +405,7 @@ export async function importDriveFile(
   }
 
   const resolvedFormat =
-    mapDriveMimeOrExtToAlphaFormat(
+    mapDriveMimeOrExtToFormat(
       metadata.mimeType ?? input.mimeType,
       metadata.name || fileName,
     ) ?? initialFormat;
@@ -576,7 +576,7 @@ export async function uploadBookToDrive(
     throw new ValidationError("This file is too large for Google Drive (maximum 50 MB).");
   }
 
-  const format = mapDriveMimeOrExtToAlphaFormat(input.mimeType, input.fileName);
+  const format = mapDriveMimeOrExtToFormat(input.mimeType, input.fileName);
   if (format === null) {
     throw new ValidationError("Unsupported file format. Please choose an EPUB, PDF, TXT, or HTML file.");
   }

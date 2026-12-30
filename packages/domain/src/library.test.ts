@@ -13,7 +13,7 @@ import {
   FORMAT_TIERS,
   type FormatCapability,
   type FormatTier,
-  isAlphaFormat,
+  isSupportedFormat,
   type ReadingProgressRecord,
   sanitizeOriginalFilename,
   shouldAdvanceProgress,
@@ -113,7 +113,7 @@ describe("library domain types", () => {
 });
 
 describe("FORMAT_TIERS and FORMAT_CAPABILITIES", () => {
-  it("marks only epub, pdf, txt, and html as alpha", () => {
+  it("marks only epub, pdf, txt, and html as supported", () => {
     const allFormats: readonly AllKnownBookFormat[] = [
       "epub",
       "pdf",
@@ -126,19 +126,19 @@ describe("FORMAT_TIERS and FORMAT_CAPABILITIES", () => {
       "azw3",
       "cbz",
     ];
-    const alphaFormats = allFormats.filter((fmt) => FORMAT_TIERS[fmt] === "alpha");
-    const postAlphaFormats = allFormats.filter((fmt) => FORMAT_TIERS[fmt] === "post_alpha");
+    const supportedFormats = allFormats.filter((fmt) => FORMAT_TIERS[fmt] === "supported");
+    const upcomingFormats = allFormats.filter((fmt) => FORMAT_TIERS[fmt] === "upcoming");
     const deferredFormats = allFormats.filter((fmt) => FORMAT_TIERS[fmt] === "deferred");
 
-    expect(alphaFormats).toEqual(["epub", "pdf", "txt", "html"]);
-    expect(postAlphaFormats).toEqual(["docx", "rtf", "fb2", "mobi", "azw3"]);
+    expect(supportedFormats).toEqual(["epub", "pdf", "txt", "html"]);
+    expect(upcomingFormats).toEqual(["docx", "rtf", "fb2", "mobi", "azw3"]);
     expect(deferredFormats).toEqual(["cbz"]);
 
-    const tiers: readonly FormatTier[] = ["alpha", "post_alpha", "deferred"];
+    const tiers: readonly FormatTier[] = ["supported", "upcoming", "deferred"];
     expect(tiers).toHaveLength(3);
   });
 
-  it("exposes accurate ADR 0011 runtime capabilities per alpha format", () => {
+  it("exposes accurate ADR 0011 runtime capabilities per supported format", () => {
     const epub: FormatCapability = FORMAT_CAPABILITIES.epub;
     const pdf: FormatCapability = FORMAT_CAPABILITIES.pdf;
     const txt: FormatCapability = FORMAT_CAPABILITIES.txt;
@@ -146,7 +146,7 @@ describe("FORMAT_TIERS and FORMAT_CAPABILITIES", () => {
 
     expect(epub).toEqual({
       format: "epub",
-      tier: "alpha",
+      tier: "supported",
       reflowable: true,
       pagination: true,
       fontAdjustment: true,
@@ -157,7 +157,7 @@ describe("FORMAT_TIERS and FORMAT_CAPABILITIES", () => {
     });
     expect(pdf).toEqual({
       format: "pdf",
-      tier: "alpha",
+      tier: "supported",
       reflowable: false,
       pagination: true,
       fontAdjustment: false,
@@ -168,7 +168,7 @@ describe("FORMAT_TIERS and FORMAT_CAPABILITIES", () => {
     });
     expect(txt).toEqual({
       format: "txt",
-      tier: "alpha",
+      tier: "supported",
       reflowable: true,
       pagination: false,
       fontAdjustment: true,
@@ -179,7 +179,7 @@ describe("FORMAT_TIERS and FORMAT_CAPABILITIES", () => {
     });
     expect(html).toEqual({
       format: "html",
-      tier: "alpha",
+      tier: "supported",
       reflowable: true,
       pagination: false,
       fontAdjustment: true,
@@ -189,26 +189,26 @@ describe("FORMAT_TIERS and FORMAT_CAPABILITIES", () => {
       toc: false,
     });
     expect(FORMAT_CAPABILITIES.cbz.tier).toBe("deferred");
-    expect(FORMAT_CAPABILITIES.docx.tier).toBe("post_alpha");
+    expect(FORMAT_CAPABILITIES.docx.tier).toBe("upcoming");
     expect(FORMAT_CAPABILITIES.docx.textSelection).toBe(false);
   });
 });
 
-describe("isAlphaFormat", () => {
-  it("returns true only for alpha-supported formats", () => {
-    expect(isAlphaFormat("epub")).toBe(true);
-    expect(isAlphaFormat("pdf")).toBe(true);
-    expect(isAlphaFormat("txt")).toBe(true);
-    expect(isAlphaFormat("html")).toBe(true);
+describe("isSupportedFormat", () => {
+  it("returns true only for supported formats", () => {
+    expect(isSupportedFormat("epub")).toBe(true);
+    expect(isSupportedFormat("pdf")).toBe(true);
+    expect(isSupportedFormat("txt")).toBe(true);
+    expect(isSupportedFormat("html")).toBe(true);
 
-    expect(isAlphaFormat("docx")).toBe(false);
-    expect(isAlphaFormat("rtf")).toBe(false);
-    expect(isAlphaFormat("fb2")).toBe(false);
-    expect(isAlphaFormat("mobi")).toBe(false);
-    expect(isAlphaFormat("azw3")).toBe(false);
-    expect(isAlphaFormat("cbz")).toBe(false);
-    expect(isAlphaFormat("exe")).toBe(false);
-    expect(isAlphaFormat("EPUB")).toBe(false);
+    expect(isSupportedFormat("docx")).toBe(false);
+    expect(isSupportedFormat("rtf")).toBe(false);
+    expect(isSupportedFormat("fb2")).toBe(false);
+    expect(isSupportedFormat("mobi")).toBe(false);
+    expect(isSupportedFormat("azw3")).toBe(false);
+    expect(isSupportedFormat("cbz")).toBe(false);
+    expect(isSupportedFormat("exe")).toBe(false);
+    expect(isSupportedFormat("EPUB")).toBe(false);
   });
 });
 

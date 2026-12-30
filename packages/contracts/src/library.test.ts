@@ -86,7 +86,7 @@ describe("ErrorCodeSchema CONFLICT", () => {
 });
 
 describe("Library enums", () => {
-  it("validates BookFormatSchema for Alpha formats only", () => {
+  it("validates BookFormatSchema for supported formats only", () => {
     for (const format of ["epub", "pdf", "txt", "html"]) {
       expect(BookFormatSchema.safeParse(format).success).toBe(true);
     }

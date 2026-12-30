@@ -648,7 +648,7 @@ describe("drive use cases", () => {
     expect(status.booksFolderId).toBe("books-folder-1");
   });
 
-  it("importDriveFile registers Picker-selected Alpha format book as non-Lector-managed", async () => {
+  it("importDriveFile registers Picker-selected supported format book as non-Lector-managed", async () => {
     const { deps } = makeDeps();
     const actor = makeActor("user-a");
     const begin = await beginDriveConnect(deps, actor);

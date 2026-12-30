@@ -15,7 +15,7 @@ export const DRIVE_CONNECTION_STATUSES = [
 export const DriveConnectionStatusSchema = z.enum(DRIVE_CONNECTION_STATUSES);
 export type DriveConnectionStatus = z.infer<typeof DriveConnectionStatusSchema>;
 
-const DRIVE_ALPHA_MIME_TYPES = new Set([
+const DRIVE_SUPPORTED_MIME_TYPES = new Set([
   "application/epub+zip",
   "application/pdf",
   "text/plain",
@@ -23,7 +23,7 @@ const DRIVE_ALPHA_MIME_TYPES = new Set([
   "application/xhtml+xml",
 ]);
 
-const DRIVE_ALPHA_EXTENSIONS = [".epub", ".pdf", ".txt", ".html", ".htm"] as const;
+const DRIVE_SUPPORTED_EXTENSIONS = [".epub", ".pdf", ".txt", ".html", ".htm"] as const;
 
 function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -33,14 +33,14 @@ function hasControlChars(value: string): boolean {
   return false;
 }
 
-function hasAlphaMimeOrExtension(mimeType?: string, fileName?: string): boolean {
+function hasSupportedMimeOrExtension(mimeType?: string, fileName?: string): boolean {
   if (typeof mimeType === "string") {
     const baseMime = (mimeType.split(";")[0] ?? "").trim().toLowerCase();
-    if (DRIVE_ALPHA_MIME_TYPES.has(baseMime)) return true;
+    if (DRIVE_SUPPORTED_MIME_TYPES.has(baseMime)) return true;
   }
   if (typeof fileName === "string") {
     const lower = fileName.trim().toLowerCase();
-    if (DRIVE_ALPHA_EXTENSIONS.some((ext) => lower.endsWith(ext))) return true;
+    if (DRIVE_SUPPORTED_EXTENSIONS.some((ext) => lower.endsWith(ext))) return true;
   }
   return false;
 }
@@ -177,7 +177,7 @@ export type DriveFolderEnsureEnvelope = z.infer<typeof DriveFolderEnsureEnvelope
 
 /**
  * Registers an explicitly Picker-selected Drive file.
- * Accepts Alpha formats (`epub|pdf|txt|html`) only and enforces the 50 MiB cap.
+ * Accepts supported formats (`epub|pdf|txt|html`) only and enforces the 50 MiB cap.
  */
 export const DriveImportRequestSchema = z
   .object({
@@ -193,11 +193,11 @@ export const DriveImportRequestSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
-    if (data.format === undefined && !hasAlphaMimeOrExtension(data.mimeType, data.fileName)) {
+    if (data.format === undefined && !hasSupportedMimeOrExtension(data.mimeType, data.fileName)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["fileName"],
-        message: "Only Alpha ebook formats (epub, pdf, txt, html) are supported for Drive import",
+        message: "Supported ebook formats for Drive import are epub, pdf, txt, and html.",
       });
     }
   });

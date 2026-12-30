@@ -8,7 +8,7 @@ import {
   type CollectionMembershipRecord,
   type CollectionRecord,
   type EpubLayoutPreference,
-  isAlphaFormat,
+  isSupportedFormat,
   isValidReadingSpeedWpm,
   MAX_READING_SPEED_SAMPLES,
   normalizeContentFingerprint,
@@ -116,7 +116,7 @@ export async function listBooks(
   authorize(input.actor, "book:read", { ownerId: input.actor?.userId });
   const limit = validatePageLimit(input.limit);
 
-  if (input.format !== undefined && !isAlphaFormat(input.format)) {
+  if (input.format !== undefined && !isSupportedFormat(input.format)) {
     throw new ValidationError(`The ${String(input.format).toUpperCase()} format isn't supported.`);
   }
 
@@ -159,7 +159,7 @@ export async function createBook(
   authorize(input.actor, "book:create", { ownerId: input.actor?.userId });
 
   const title = requireValidTitle(input.title);
-  if (!isAlphaFormat(input.format)) {
+  if (!isSupportedFormat(input.format)) {
     throw new ValidationError(`The ${String(input.format).toUpperCase()} format isn't supported.`);
   }
 
