@@ -98,6 +98,7 @@ import { useTts } from "../tts/useTts.js";
 import type { VocabularyApiClient } from "../vocabulary/api.js";
 import { type UseVocabularyResult, useVocabulary } from "../vocabulary/useVocabulary.js";
 import { FontPickerPopover } from "./FontPickerPopover.js";
+import { FootnotePopover } from "./FootnotePopover.js";
 import { ReaderBottomBar } from "./ReaderBottomBar.js";
 import {
   fromBookTheme,
@@ -3439,6 +3440,17 @@ export function ReaderShell(props: ReaderShellProps) {
         onJump={(anchor) => void controller.goTo(anchor)}
         themeVars={themeVars}
       />
+      {controller.activeReference && (
+        <FootnotePopover
+          reference={controller.activeReference}
+          onGoTo={(anchor) => {
+            void controller.goTo(anchor);
+            controller.clearActiveReference?.();
+          }}
+          onClose={() => controller.clearActiveReference?.()}
+          themeVars={themeVars}
+        />
+      )}
       </PortalContainerProvider>
     </section>
   );

@@ -16,6 +16,7 @@ import {
   pdfCapabilities,
   viewportRectToNormalized,
 } from "./index.js";
+import { detectPdfReferenceAnnotation } from "./pdf-engine.js";
 
 const require = createRequire(import.meta.url);
 const CORPUS_DIR = resolve(
@@ -844,5 +845,82 @@ describe("PdfReaderEngine render hardening & lifecycle guards", () => {
       engine as unknown as { getReadableContent(): Promise<unknown> }
     ).getReadableContent();
     expect(afterClose).toBeNull();
+  });
+
+  it("detects footnote-like PDF link annotations and emits referenceclick", async () => {
+    const { pdfjs } = makeFakePdfjs({
+      numPages: 3,
+      pageTexts: {
+        1: ["Main", "text", "with", "citation"],
+        2: ["Second", "page"],
+        3: ["Footnote", "1:", "See", "appendix", "for", "details."],
+      },
+      destinations: {
+        fn1: [2, "XYZ", 0, 700, 1],
+      },
+    });
+    const engine = new PdfReaderEngine({
+      workerSrc: "/assets/pdf.worker.mjs",
+      pdfjsLoader: async () => pdfjs,
+    });
+    await engine.open({
+      fileName: "notes.pdf",
+      byteLength: 10,
+      mimeType: "application/pdf",
+      async readAll() {
+        return new Uint8Array(10);
+      },
+    });
+
+    const events: Array<{ type: string; reference?: unknown }> = [];
+    engine.subscribe((e) => events.push(e as { type: string; reference?: unknown }));
+
+    const handled = await engine.handleReferenceLinkClick(
+      1,
+      {
+        id: "annot-1",
+        subtype: "Link",
+        dest: "fn1",
+        title: "1",
+        rect: [100, 200, 110, 212],
+      },
+      { top: 120, left: 240, width: 10, height: 12 },
+    );
+    expect(handled).toBe(true);
+    const refEvent = events.find((e) => e.type === "referenceclick") as
+      | {
+          type: "referenceclick";
+          reference: {
+            id: string;
+            label: string;
+            snippet: string;
+            kind?: string;
+            targetAnchor?: { format: string; payload: { kind: string; page: number } };
+          };
+        }
+      | undefined;
+    expect(refEvent?.reference.label).toBe("1");
+    expect(refEvent?.reference.kind).toBe("footnote");
+    expect(refEvent?.reference.snippet).toContain("Footnote 1: See appendix for details.");
+    expect(refEvent?.reference.targetAnchor?.payload).toEqual({ kind: "pdf", page: 3 });
+
+    // Non-reference destination returns false
+    const skipped = await engine.handleReferenceLinkClick(1, {
+      subtype: "Link",
+      dest: "chapter-2",
+      title: "Go to Chapter 2",
+      rect: [10, 10, 200, 40],
+    });
+    expect(skipped).toBe(false);
+
+    expect(detectPdfReferenceAnnotation({ dest: "endnote-4" })).toEqual({
+      isReference: true,
+      kind: "endnote",
+    });
+    expect(detectPdfReferenceAnnotation({ dest: "bib12" })).toEqual({
+      isReference: true,
+      kind: "citation",
+    });
+    await engine.close();
   });
 });

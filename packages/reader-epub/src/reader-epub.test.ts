@@ -6,6 +6,7 @@ import {
   type ReaderEvent,
 } from "@lector/reader-core";
 import { describe, expect, it } from "vitest";
+import { detectEpubReferenceLink, extractFootnoteSnippetFromHtml } from "./epub-engine.js";
 import {
   EPUB_CSP_CONTENT,
   epubCapabilities,
@@ -849,5 +850,52 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
       engine as unknown as { getReadableContent(): Promise<unknown> }
     ).getReadableContent();
     expect(afterClose).toBeNull();
+  });
+
+  it("detects EPUB footnote, endnote, citation, backlink, and superscript reference links", () => {
+    expect(detectEpubReferenceLink({ href: "#fn1", epubType: "noteref", text: "1" })).toEqual({
+      isReference: true,
+      kind: "footnote",
+    });
+    expect(detectEpubReferenceLink({ href: "notes.xhtml#n2", role: "doc-noteref" })).toEqual({
+      isReference: true,
+      kind: "footnote",
+    });
+    expect(detectEpubReferenceLink({ href: "#endnote-3", className: "endnote-ref" })).toEqual({
+      isReference: true,
+      kind: "endnote",
+    });
+    expect(detectEpubReferenceLink({ href: "#bib12", className: "cite" })).toEqual({
+      isReference: true,
+      kind: "citation",
+    });
+    expect(detectEpubReferenceLink({ href: "#ref1", role: "doc-backlink" })).toEqual({
+      isReference: true,
+      kind: "backlink",
+    });
+    expect(detectEpubReferenceLink({ href: "#x", isSuperscript: true, text: "[4]" })).toEqual({
+      isReference: true,
+      kind: "footnote",
+    });
+    expect(detectEpubReferenceLink({ href: "chapter2.xhtml", text: "Next chapter" })).toEqual({
+      isReference: false,
+      kind: "reference",
+    });
+    expect(
+      detectEpubReferenceLink({ href: "https://example.com#fn1", epubType: "noteref" }),
+    ).toEqual({
+      isReference: false,
+      kind: "reference",
+    });
+  });
+
+  it("extracts normalized plain-text footnote snippets from sanitized EPUB HTML", () => {
+    const html = `<section><aside id="fn1"><p>See <em>Smith &amp; Jones</em> (2024), pp. 12&ndash;18.</p></aside></section>`;
+    const snippet = extractFootnoteSnippetFromHtml(html, "fn1");
+    expect(snippet).toBe("See Smith & Jones (2024), pp. 12&ndash;18.");
+    const longHtml = `<aside id="fn2">${"word ".repeat(150)}</aside>`;
+    const truncated = extractFootnoteSnippetFromHtml(longHtml, "fn2", 60);
+    expect(truncated.length).toBeLessThanOrEqual(60);
+    expect(truncated.endsWith("…")).toBe(true);
   });
 });

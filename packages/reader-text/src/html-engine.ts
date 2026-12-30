@@ -19,6 +19,8 @@ import {
   type ReaderEvent,
   type ReaderLocator,
   type ReaderPresentationSettings,
+  type ReaderReferenceKind,
+  type ReaderReferencePreview,
   type ReaderSelection,
   type SelectableReaderEngine,
   type SelectionViewportRect,
@@ -81,6 +83,132 @@ export interface HtmlContainerLike {
   ownerDocument?: {
     createElement(tagName: string): HtmlIframeElementLike;
   };
+}
+
+export interface HtmlReferenceLinkHint {
+  readonly epubType?: string | null | undefined;
+  readonly role?: string | null | undefined;
+  readonly rel?: string | null | undefined;
+  readonly className?: string | null | undefined;
+  readonly text?: string | null | undefined;
+  readonly isSuperscript?: boolean | undefined;
+}
+
+const HTML_MAX_SNIPPET_LENGTH = 480;
+const HTML_NOTE_CLASS_RE =
+  /\b(?:footnote|endnote|noteref|footnoteref|endnoteref|bibref|biblioref|cite|citation)\b/i;
+const HTML_BACKLINK_RE = /\b(?:backlink|footnote-back|reversefootnote|doc-backlink)\b/i;
+const HTML_ENDNOTE_RE = /\bendnote|edn|rearnotes?\b/i;
+const HTML_CITATION_RE = /\bbib(?:lio(?:ref|entry)?)?|cit(?:e|ation|eref)\b/i;
+const HTML_FRAG_REF_RE =
+  /^(?:fn|footnote|endnote|note|en|ref|bib|cite|ftn|edn|nt)[-_.:]?\d+[a-z0-9_-]*$/i;
+const HTML_FRAG_PREFIX_RE = /^(?:_?ftn|_?edn|fnref|footnote-|endnote-|note-|bib-|cite-)/i;
+const HTML_SHORT_SUP_RE = /^\[?(?:\d{1,4}|[a-z]{1,2}|[ivxlcdm]{1,5}|[*†‡§¶#]+)\]?$/i;
+
+function escapeHtmlRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeHtmlSnippet(raw: string, maxLength = HTML_MAX_SNIPPET_LENGTH): string {
+  const plain = extractPlainText(raw).replace(/\s+/g, " ").trim();
+  if (plain.length <= maxLength) {
+    return plain;
+  }
+  const sliced = plain.slice(0, maxLength - 1);
+  const lastSpace = sliced.lastIndexOf(" ");
+  const cut = lastSpace > maxLength * 0.6 ? sliced.slice(0, lastSpace) : sliced;
+  return `${cut.trimEnd()}…`;
+}
+
+export function extractHtmlAnchorSnippet(
+  sanitizedHtml: string,
+  fragmentId: string,
+  maxLength = HTML_MAX_SNIPPET_LENGTH,
+): string {
+  if (!sanitizedHtml || !fragmentId) {
+    return "";
+  }
+  const escaped = escapeHtmlRegExp(fragmentId);
+  const idRe = new RegExp(
+    `<(aside|li|div|p|dd|section|span|blockquote)\\b[^>]*\\bid\\s*=\\s*["']${escaped}["'][^>]*>([\\s\\S]*?)<\\/\\1>`,
+    "i",
+  );
+  const match = idRe.exec(sanitizedHtml);
+  if (match?.[2]) {
+    return normalizeHtmlSnippet(match[2], maxLength);
+  }
+  const fallbackIdx = sanitizedHtml.search(new RegExp(`\\bid\\s*=\\s*["']${escaped}["']`, "i"));
+  if (fallbackIdx >= 0) {
+    const closeTag = sanitizedHtml.indexOf(">", fallbackIdx);
+    if (closeTag >= 0) {
+      return normalizeHtmlSnippet(
+        sanitizedHtml.slice(closeTag + 1, closeTag + maxLength * 2),
+        maxLength,
+      );
+    }
+  }
+  return "";
+}
+
+export function detectHtmlReferenceLink(
+  rawUrl: string,
+  hint?: HtmlReferenceLinkHint,
+): {
+  readonly isReference: boolean;
+  readonly kind: ReaderReferenceKind;
+  readonly fragment: string;
+} {
+  const trimmed = rawUrl.trim();
+  if (!trimmed.startsWith("#") || trimmed.length <= 1) {
+    return { isReference: false, kind: "reference", fragment: "" };
+  }
+  const fragment = trimmed.slice(1);
+  const epubType = (hint?.epubType ?? "").toLowerCase();
+  const role = (hint?.role ?? "").toLowerCase();
+  const rel = (hint?.rel ?? "").toLowerCase();
+  const className = (hint?.className ?? "").toLowerCase();
+  const text = (hint?.text ?? "").trim();
+
+  if (
+    role === "doc-backlink" ||
+    epubType.includes("backlink") ||
+    HTML_BACKLINK_RE.test(className)
+  ) {
+    return { isReference: true, kind: "backlink", fragment };
+  }
+  if (
+    epubType.includes("biblioref") ||
+    epubType.includes("biblioentry") ||
+    role === "doc-biblioref" ||
+    HTML_CITATION_RE.test(className) ||
+    /^bib|^cite/i.test(fragment)
+  ) {
+    return { isReference: true, kind: "citation", fragment };
+  }
+  if (
+    epubType.includes("endnote") ||
+    HTML_ENDNOTE_RE.test(className) ||
+    HTML_ENDNOTE_RE.test(rel) ||
+    /^(?:endnote|_?edn|en[-_.]?\d)/i.test(fragment)
+  ) {
+    return { isReference: true, kind: "endnote", fragment };
+  }
+  if (
+    epubType.includes("noteref") ||
+    epubType.includes("footnote") ||
+    role === "doc-noteref" ||
+    rel.includes("footnote") ||
+    HTML_NOTE_CLASS_RE.test(className)
+  ) {
+    return { isReference: true, kind: "footnote", fragment };
+  }
+  if (HTML_FRAG_REF_RE.test(fragment) || HTML_FRAG_PREFIX_RE.test(fragment)) {
+    return { isReference: true, kind: "footnote", fragment };
+  }
+  if (hint?.isSuperscript && text.length > 0 && text.length <= 8 && HTML_SHORT_SUP_RE.test(text)) {
+    return { isReference: true, kind: "footnote", fragment };
+  }
+  return { isReference: false, kind: "reference", fragment };
 }
 
 export interface HtmlReaderEngineOptions {
@@ -339,12 +467,64 @@ export class HtmlReaderEngine
     this.refreshIframe();
   }
 
-  handleLinkClick(rawUrl: string): boolean {
+  handleLinkClick(
+    rawUrl: string,
+    hint?: HtmlReferenceLinkHint,
+    rect?: SelectionViewportRect,
+  ): boolean {
     if (!isSafeLinkUrl(rawUrl)) {
       return false;
     }
+    const detection = detectHtmlReferenceLink(rawUrl, hint);
+    if (detection.isReference) {
+      const snippet = extractHtmlAnchorSnippet(this.sanitizedHtml, detection.fragment);
+      const label =
+        (hint?.text ?? "").replace(/\s+/g, " ").trim() ||
+        detection.fragment.replace(/[-_]+/g, " ") ||
+        detection.kind;
+      let targetAnchor: ReaderAnchor | undefined;
+      if (this.plainText !== null && snippet.length > 0) {
+        const probe = snippet.slice(0, Math.min(48, snippet.length));
+        const pos = this.plainText.indexOf(probe);
+        if (pos >= 0) {
+          targetAnchor = {
+            format: "html",
+            version: 1,
+            payload: {
+              kind: "html",
+              startOffset: pos,
+              endOffset: Math.min(this.plainText.length, pos + probe.length),
+              cssSelector: `#${detection.fragment}`,
+            },
+          };
+        }
+      }
+      const preview: ReaderReferencePreview = {
+        id: `#${detection.fragment}`,
+        label,
+        snippet,
+        targetHref: `#${detection.fragment}`,
+        ...(targetAnchor !== undefined ? { targetAnchor } : {}),
+        kind: detection.kind,
+        ...(rect !== undefined ? { rect } : {}),
+      };
+      this.emit({ type: "referenceclick", reference: preview });
+      return true;
+    }
     this.onLinkClick?.(rawUrl.trim());
     return true;
+  }
+
+  handleReferenceClick(
+    rawUrl: string,
+    hint?: HtmlReferenceLinkHint,
+    rect?: SelectionViewportRect,
+  ): boolean {
+    const detection = detectHtmlReferenceLink(rawUrl, hint);
+    if (!detection.isReference) {
+      return false;
+    }
+    return this.handleLinkClick(rawUrl, hint, rect);
   }
 
   getSanitizedHtml(): string {

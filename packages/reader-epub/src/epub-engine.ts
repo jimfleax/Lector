@@ -22,6 +22,8 @@ import {
   type ReaderLayoutMode,
   type ReaderLocator,
   type ReaderPresentationSettings,
+  type ReaderReferenceKind,
+  type ReaderReferencePreview,
   type ReaderSelection,
   type SelectableReaderEngine,
   type TocItem,
@@ -230,6 +232,155 @@ function splitHrefAndFragment(href: string): { path: string; fragment?: string |
     path: href.slice(0, hashIdx),
     fragment: href.slice(hashIdx + 1) || undefined,
   };
+}
+
+const EPUB_MAX_SNIPPET_LENGTH = 480;
+const EPUB_EXTERNAL_SCHEME_RE = /^(?:https?:|\/\/|ftp:|mailto:|javascript:|vbscript:|data:)/i;
+const EPUB_NOTE_CLASS_RE =
+  /\b(?:footnote|endnote|noteref|footnoteref|endnoteref|bibref|biblioref|cite|citation)\b/i;
+const EPUB_BACKLINK_RE = /\b(?:backlink|footnote-back|reversefootnote|doc-backlink)\b/i;
+const EPUB_ENDNOTE_RE = /\bendnote|edn|rearnotes?\b/i;
+const EPUB_CITATION_RE = /\bbib(?:lio(?:ref|entry)?)?|cit(?:e|ation|eref)\b/i;
+const EPUB_FRAG_REF_RE =
+  /^(?:fn|footnote|endnote|note|en|ref|bib|cite|ftn|edn|nt)[-_.:]?\d+[a-z0-9_-]*$/i;
+const EPUB_FRAG_PREFIX_RE = /^(?:_?ftn|_?edn|fnref|footnote-|endnote-|note-|bib-|cite-)/i;
+const EPUB_SHORT_SUP_RE = /^\[?(?:\d{1,4}|[a-z]{1,2}|[ivxlcdm]{1,5}|[*†‡§¶#]+)\]?$/i;
+
+function normalizeEpubSnippet(raw: string, maxLength = EPUB_MAX_SNIPPET_LENGTH): string {
+  const cleaned = raw
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned.length <= maxLength) {
+    return cleaned;
+  }
+  const sliced = cleaned.slice(0, maxLength - 1);
+  const lastSpace = sliced.lastIndexOf(" ");
+  const cut = lastSpace > maxLength * 0.6 ? sliced.slice(0, lastSpace) : sliced;
+  return `${cut.trimEnd()}…`;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function resolveRelativeEpubPath(baseHref: string, targetPath: string): string {
+  if (!targetPath) return baseHref;
+  if (targetPath.startsWith("/")) return targetPath.slice(1);
+  const parts = baseHref.split("/");
+  parts.pop();
+  for (const segment of targetPath.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      parts.pop();
+    } else {
+      parts.push(segment);
+    }
+  }
+  return parts.join("/");
+}
+
+export function extractFootnoteSnippetFromHtml(
+  html: string,
+  fragmentId: string,
+  maxLength = EPUB_MAX_SNIPPET_LENGTH,
+): string {
+  if (!html || !fragmentId) {
+    return "";
+  }
+  const escaped = escapeRegExp(fragmentId);
+  const idRe = new RegExp(
+    `<(aside|li|div|p|dd|section|span|blockquote)\\b[^>]*\\bid\\s*=\\s*["']${escaped}["'][^>]*>([\\s\\S]*?)<\\/\\1>`,
+    "i",
+  );
+  const match = idRe.exec(html);
+  if (match?.[2]) {
+    return normalizeEpubSnippet(match[2], maxLength);
+  }
+  const fallbackIdx = html.search(new RegExp(`\\bid\\s*=\\s*["']${escaped}["']`, "i"));
+  if (fallbackIdx >= 0) {
+    const closeTag = html.indexOf(">", fallbackIdx);
+    if (closeTag >= 0) {
+      return normalizeEpubSnippet(html.slice(closeTag + 1, closeTag + maxLength * 2), maxLength);
+    }
+  }
+  return "";
+}
+
+export interface EpubReferenceHint {
+  readonly href: string;
+  readonly epubType?: string | null | undefined;
+  readonly role?: string | null | undefined;
+  readonly rel?: string | null | undefined;
+  readonly className?: string | null | undefined;
+  readonly text?: string | null | undefined;
+  readonly isSuperscript?: boolean | undefined;
+}
+
+export function detectEpubReferenceLink(hint: EpubReferenceHint): {
+  readonly isReference: boolean;
+  readonly kind: ReaderReferenceKind;
+} {
+  const href = hint.href.trim();
+  if (!href || EPUB_EXTERNAL_SCHEME_RE.test(href)) {
+    return { isReference: false, kind: "reference" };
+  }
+  const epubType = (hint.epubType ?? "").toLowerCase();
+  const role = (hint.role ?? "").toLowerCase();
+  const rel = (hint.rel ?? "").toLowerCase();
+  const className = (hint.className ?? "").toLowerCase();
+  const text = (hint.text ?? "").trim();
+  const { fragment = "" } = splitHrefAndFragment(href);
+
+  if (
+    role === "doc-backlink" ||
+    epubType.includes("backlink") ||
+    EPUB_BACKLINK_RE.test(className)
+  ) {
+    return { isReference: true, kind: "backlink" };
+  }
+  if (
+    epubType.includes("biblioref") ||
+    epubType.includes("biblioentry") ||
+    role === "doc-biblioref" ||
+    EPUB_CITATION_RE.test(className) ||
+    (fragment.length > 0 && /^bib|^cite/i.test(fragment))
+  ) {
+    return { isReference: true, kind: "citation" };
+  }
+  if (
+    epubType.includes("endnote") ||
+    EPUB_ENDNOTE_RE.test(className) ||
+    EPUB_ENDNOTE_RE.test(rel) ||
+    (fragment.length > 0 && /^(?:endnote|_?edn|en[-_.]?\d)/i.test(fragment))
+  ) {
+    return { isReference: true, kind: "endnote" };
+  }
+  if (
+    epubType.includes("noteref") ||
+    epubType.includes("footnote") ||
+    role === "doc-noteref" ||
+    rel.includes("footnote") ||
+    EPUB_NOTE_CLASS_RE.test(className)
+  ) {
+    return { isReference: true, kind: "footnote" };
+  }
+  if (
+    fragment.length > 0 &&
+    (EPUB_FRAG_REF_RE.test(fragment) || EPUB_FRAG_PREFIX_RE.test(fragment))
+  ) {
+    return { isReference: true, kind: "footnote" };
+  }
+  if (hint.isSuperscript && text.length > 0 && text.length <= 8 && EPUB_SHORT_SUP_RE.test(text)) {
+    return { isReference: true, kind: "footnote" };
+  }
+  return { isReference: false, kind: "reference" };
 }
 
 function mapTocEntries(entries: readonly EpubTocEntry[]): TocItem[] {
@@ -748,6 +899,113 @@ export class FoliateEpubEngine
           };
           doc.addEventListener("pointerdown", forwardOutsidePointerDown, true);
 
+          const findReferenceAnchor = (target: unknown) => {
+            const el = target as {
+              closest?: (selector: string) => {
+                getAttribute(name: string): string | null;
+                getBoundingClientRect?(): DomRectLike;
+                textContent?: string | null;
+                parentElement?: { tagName?: string } | null;
+                querySelector?(selector: string): unknown;
+                className?: string;
+                closest?(selector: string): unknown;
+              } | null;
+            } | null;
+            return el?.closest?.("a[href]") ?? null;
+          };
+
+          const handleReferenceClick = (e: KeyEventLike) => {
+            if (gen !== this.openGeneration || !this.archive) {
+              return;
+            }
+            const sel = doc.getSelection?.();
+            if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+              return;
+            }
+            const anchorEl = findReferenceAnchor(e.target);
+            if (!anchorEl) {
+              return;
+            }
+            const rawHref = anchorEl.getAttribute("href");
+            if (!rawHref) {
+              return;
+            }
+            const isSup =
+              Boolean(anchorEl.closest?.("sup")) ||
+              anchorEl.parentElement?.tagName?.toUpperCase() === "SUP" ||
+              Boolean(anchorEl.querySelector?.("sup"));
+            const detection = detectEpubReferenceLink({
+              href: rawHref,
+              epubType: anchorEl.getAttribute("epub:type"),
+              role: anchorEl.getAttribute("role"),
+              rel: anchorEl.getAttribute("rel"),
+              className: anchorEl.getAttribute("class") ?? anchorEl.className ?? null,
+              text: anchorEl.textContent,
+              isSuperscript: isSup,
+            });
+            if (!detection.isReference) {
+              return;
+            }
+            e.preventDefault();
+            (e as unknown as { stopPropagation?: () => void }).stopPropagation?.();
+
+            const currentHref = this.archive.spine[sectionIndex]?.href ?? "";
+            const { path, fragment } = splitHrefAndFragment(rawHref);
+            const targetPath = path ? resolveRelativeEpubPath(currentHref, path) : currentHref;
+            const targetHref = fragment ? `${targetPath}#${fragment}` : targetPath;
+            let snippet = "";
+            if (fragment) {
+              const maybeGetById = (
+                doc as unknown as {
+                  getElementById?: (id: string) => { textContent?: string | null } | null;
+                }
+              ).getElementById;
+              if (!path && typeof maybeGetById === "function") {
+                const targetEl = maybeGetById.call(doc, fragment);
+                if (targetEl?.textContent) {
+                  snippet = normalizeEpubSnippet(targetEl.textContent);
+                }
+              }
+              if (!snippet) {
+                const spineItem = this.archive.spine.find(
+                  (item) => item.href.toLowerCase() === targetPath.toLowerCase(),
+                );
+                if (spineItem) {
+                  snippet = extractFootnoteSnippetFromHtml(spineItem.sanitizedHtml, fragment);
+                }
+              }
+            }
+            const labelText = (anchorEl.textContent ?? "").replace(/\s+/g, " ").trim();
+            const label =
+              labelText || (fragment ? fragment.replace(/[-_]+/g, " ") : detection.kind);
+            const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect?.();
+            const rect = anchorEl.getBoundingClientRect
+              ? normalizeViewportRect(
+                  anchorEl.getBoundingClientRect(),
+                  frameRect?.left ?? 0,
+                  frameRect?.top ?? 0,
+                )
+              : undefined;
+            const preview: ReaderReferencePreview = {
+              id: targetHref || `ref-${sectionIndex}-${label}`,
+              label,
+              snippet,
+              targetHref,
+              targetAnchor: {
+                format: "epub",
+                version: 1,
+                payload: {
+                  kind: "epub",
+                  href: targetHref,
+                },
+              },
+              kind: detection.kind,
+              ...(rect !== undefined ? { rect } : {}),
+            };
+            this.emit({ type: "referenceclick", reference: preview });
+          };
+          doc.addEventListener("click", handleReferenceClick, true);
+
           const handleHighlightClick = (e: KeyEventLike) => {
             if (gen !== this.openGeneration) {
               return;
@@ -810,6 +1068,7 @@ export class FoliateEpubEngine
           this.iframeDocCleanups.set(doc, () => {
             doc.removeEventListener?.("keydown", forwardKey);
             doc.removeEventListener?.("pointerdown", forwardOutsidePointerDown, true);
+            doc.removeEventListener?.("click", handleReferenceClick, true);
             doc.removeEventListener?.("click", handleHighlightClick);
             if (selectionTimer !== null) {
               clearTimeout(selectionTimer);
@@ -1332,9 +1591,9 @@ export class FoliateEpubEngine
       typeof this.foliateView.lastLocation?.index === "number"
         ? this.foliateView.lastLocation.index
         : this.resolveCurrentSpineIndex();
-    const candidateRange = (this.lastVisibleRange ?? this.foliateView.lastLocation?.range ?? null) as
-      | { readonly startContainer?: { readonly ownerDocument?: unknown } | null }
-      | null;
+    const candidateRange = (this.lastVisibleRange ??
+      this.foliateView.lastLocation?.range ??
+      null) as { readonly startContainer?: { readonly ownerDocument?: unknown } | null } | null;
     const isPaginated = this.presentation.layout !== "scroll";
     const contents = this.foliateView.getContents?.();
     if (contents && contents.length > 0) {
@@ -1350,8 +1609,7 @@ export class FoliateEpubEngine
         const body = entry?.doc?.body;
         if (body && (body.textContent ?? "").trim() !== "") {
           const matchesDoc =
-            candidateRange !== null &&
-            candidateRange.startContainer?.ownerDocument === entry.doc;
+            candidateRange !== null && candidateRange.startContainer?.ownerDocument === entry.doc;
           return {
             kind: "dom",
             doc: entry.doc,
