@@ -78,9 +78,15 @@ export interface BookReadingSpeedEntry {
 export interface ReadingSpeedCardProps {
   readonly globalWpm: number | null | undefined;
   readonly books: readonly BookReadingSpeedEntry[];
+  /** Hide the nested per-book list when the parent view already renders a combined book breakdown. */
+  readonly hideBookBreakdown?: boolean;
 }
 
-export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
+export function ReadingSpeedCard({
+  globalWpm,
+  books,
+  hideBookBreakdown = false,
+}: ReadingSpeedCardProps) {
   const { openContextMenu } = useContextMenu();
   const calibratedBooks = books.filter(
     (b) => b.snapshot.sampleCount >= SPEED_CALIBRATED_MIN_SAMPLES,
@@ -256,7 +262,7 @@ export function ReadingSpeedCard({ globalWpm, books }: ReadingSpeedCardProps) {
       </dl>
 
       {/* Per-book pace breakdown when available */}
-      {visibleBooks.length > 0 && (
+      {!hideBookBreakdown && visibleBooks.length > 0 && (
         <div className="flex flex-col gap-3">
           <Separator />
           <div className="flex items-center justify-between gap-2">

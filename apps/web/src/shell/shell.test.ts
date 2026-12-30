@@ -118,7 +118,7 @@ describe("Workspace shell components", () => {
       "Library",
       "Annotations",
       "Vocabulary",
-      "Activity",
+      "Progress",
       "Discover",
       "Drive",
       "Settings",

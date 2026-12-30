@@ -180,7 +180,7 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
   }, [fileStore, runOfflineRetentionCleanup]);
 
   useEffect(() => {
-    if (!autoLoadSync && !(activeTab === "activity" && activeBook === null)) {
+    if (!autoLoadSync && !(activeTab === "progress" && activeBook === null)) {
       return;
     }
     void refreshStorageState();

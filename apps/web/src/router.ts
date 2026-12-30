@@ -21,13 +21,18 @@ export const APP_TABS = [
   "library",
   "annotations",
   "vocabulary",
-  "activity",
+  "progress",
   "drive",
   "discover",
   "settings",
 ] as const;
 
 export type AppTab = (typeof APP_TABS)[number];
+
+/** Legacy tab path aliases redirected transparently to their canonical AppTab. */
+export const LEGACY_TAB_REDIRECTS: Readonly<Record<string, AppTab>> = Object.freeze({
+  activity: "progress",
+});
 
 export const LEGAL_ROUTES = ["privacy", "terms"] as const;
 
@@ -318,8 +323,14 @@ export function parseRoute(
   const segments = normalized.split("/");
   if (segments.length === 1) {
     const tab = segments[0];
-    if (tab !== undefined && isAppTab(tab)) {
-      return { tab, bookId: null };
+    if (tab !== undefined) {
+      if (isAppTab(tab)) {
+        return { tab, bookId: null };
+      }
+      const redirected = LEGACY_TAB_REDIRECTS[tab];
+      if (redirected !== undefined) {
+        return { tab: redirected, bookId: null };
+      }
     }
     return fallback;
   }
@@ -383,8 +394,14 @@ export function parseRouteState(
   const segments = normalized.split("/");
   if (segments.length === 1) {
     const tab = segments[0];
-    if (tab !== undefined && isAppTab(tab)) {
-      return { kind: "app", tab, bookId: null };
+    if (tab !== undefined) {
+      if (isAppTab(tab)) {
+        return { kind: "app", tab, bookId: null };
+      }
+      const redirected = LEGACY_TAB_REDIRECTS[tab];
+      if (redirected !== undefined) {
+        return { kind: "app", tab: redirected, bookId: null };
+      }
     }
   } else if (segments.length === 2 && segments[0] === "books" && segments[1] !== undefined) {
     let decoded: string | null = null;
@@ -468,15 +485,42 @@ function notifyListeners(target: RouterWindowLike): void {
 }
 
 /**
- * Upgrade legacy `#/...` bookmarks on `/` to clean pathname URLs using `replaceState`.
- * Leaves normal fragment anchors (such as `#lector-book-content`) and `file:` hash mode untouched.
+ * Upgrade legacy `#/...` bookmarks on `/` to clean pathname URLs and normalize
+ * renamed tab routes (e.g. `/activity` → `/progress`) using `replaceState`.
+ * Leaves normal fragment anchors (such as `#lector-book-content`) and canonical
+ * `file:` hash routes untouched.
  */
 export function migrateLegacyHashIfNeeded(win?: RouterWindowLike | undefined): boolean {
   const target = getBrowserWindow(win);
-  if (!target || detectRouterMode(target) !== "history") {
+  if (!target) {
     return false;
   }
   const parts = readLocationParts(target);
+  const mode = detectRouterMode(target);
+
+  if (mode === "hash") {
+    const normalizedHash = parts.hash.replace(/^#\/+/, "").replace(/\/+$/, "");
+    const redirectedTab = LEGACY_TAB_REDIRECTS[normalizedHash];
+    if (redirectedTab === undefined || typeof target.history?.replaceState !== "function") {
+      return false;
+    }
+    const nextUrl = `${parts.pathname}${parts.search}#/${redirectedTab}`;
+    const historyState = buildNextHistoryState(target, readHistoryDepth(target));
+    target.history.replaceState(historyState, "", nextUrl);
+    notifyListeners(target);
+    return true;
+  }
+
+  const normalizedPathname = parts.pathname.replace(/^\/+/, "").replace(/\/+$/, "");
+  const redirectedPathnameTab = LEGACY_TAB_REDIRECTS[normalizedPathname];
+  if (redirectedPathnameTab !== undefined && typeof target.history?.replaceState === "function") {
+    const nextUrl = `/${redirectedPathnameTab}${parts.search}${parts.hash}`;
+    const historyState = buildNextHistoryState(target, readHistoryDepth(target));
+    target.history.replaceState(historyState, "", nextUrl);
+    notifyListeners(target);
+    return true;
+  }
+
   if ((parts.pathname !== "/" && parts.pathname !== "") || !parts.hash.startsWith("#/")) {
     return false;
   }

@@ -1,5 +1,5 @@
 import {
-  Activity,
+  BarChart3,
   BookA,
   Cloud,
   Compass,
@@ -27,7 +27,7 @@ const PRIMARY_ITEMS: readonly SidebarItemDef[] = [
 ];
 
 const INSIGHTS_ITEMS: readonly SidebarItemDef[] = [
-  { id: "activity", label: "Activity", icon: Activity },
+  { id: "progress", label: "Progress", icon: BarChart3 },
   { id: "discover", label: "Discover", icon: Compass },
 ];
 

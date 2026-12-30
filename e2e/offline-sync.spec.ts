@@ -1135,8 +1135,8 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
       page.locator('ul[aria-label="Books"] li', { hasText: "Evicted Test Book" }),
     ).toBeVisible();
 
-    // Open Activity tab where OfflineStoragePanel is rendered
-    await nav.getByRole("button", { name: "Activity" }).click();
+    // Open Progress tab where OfflineStoragePanel is rendered
+    await nav.getByRole("button", { name: "Progress" }).click();
 
     const storagePanel = page.getByRole("region", { name: "Offline storage" });
     await expect(storagePanel).toBeVisible();
@@ -1151,7 +1151,7 @@ test.describe("Phase 4 offline storage, sync protocol, conflicts, and safety gat
     await expect(review).toContainText("Preserved metadata note after eviction");
 
     // Re-select local file restores status to Cached
-    await nav.getByRole("button", { name: "Activity" }).click();
+    await nav.getByRole("button", { name: "Progress" }).click();
     await storagePanel
       .locator('input[type="file"]')
       .setInputFiles(path.join(CORPUS_DIR, "txt-utf8-basic.txt"));

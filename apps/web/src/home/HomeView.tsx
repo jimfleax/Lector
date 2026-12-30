@@ -33,7 +33,7 @@ import {
   sortBooksForHome,
 } from "./home-helpers.js";
 
-export type HomeNavTarget = "library" | "annotations" | "vocabulary" | "activity" | "discover";
+export type HomeNavTarget = "library" | "annotations" | "vocabulary" | "progress" | "discover";
 
 export interface HomeViewProps {
   readonly books: readonly BookRecord[];

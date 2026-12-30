@@ -504,7 +504,7 @@ describe("App wiring", () => {
       library: 'aria-label="Library"',
       annotations: 'aria-label="Annotations review"',
       vocabulary: 'aria-label="Vocabulary"',
-      activity: 'aria-label="Reading Activity"',
+      progress: 'aria-label="Reading Progress"',
       drive: 'aria-label="Google Drive"',
       discover: 'id="discover-heading"',
       settings: 'id="settings-heading"',
@@ -538,12 +538,12 @@ describe("App wiring", () => {
       expect(html).toContain("Library");
       expect(html).toContain("Annotations");
       expect(html).toContain("Vocabulary");
-      expect(html).toContain("Activity");
+      expect(html).toContain("Progress");
       expect(html).toContain("Drive");
       expect(html).toContain("Discover");
       expect(html).toContain("Settings");
       expect(html).toContain(snippet);
-      if (tab === "activity") {
+      if (tab === "progress") {
         expect(html).toContain('aria-label="Reading Goals"');
         expect(html).toContain('aria-label="Offline storage"');
       }

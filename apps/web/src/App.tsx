@@ -15,9 +15,9 @@ import type {
 import type { LocalAiCache } from "@lector/platform-web";
 import { AppShell } from "@lector/ui";
 import {
-  Activity,
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   BookA,
   Cloud,
   Compass,
@@ -982,11 +982,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           },
           {
             kind: "action",
-            id: "global-go-activity",
-            label: "Activity",
-            icon: <Activity className="size-4" strokeWidth={1.75} />,
-            checked: activeTab === "activity" && !isReading,
-            onSelect: () => onSelectTab("activity"),
+            id: "global-go-progress",
+            label: "Progress",
+            icon: <BarChart3 className="size-4" strokeWidth={1.75} />,
+            checked: activeTab === "progress" && !isReading,
+            onSelect: () => onSelectTab("progress"),
           },
           {
             kind: "action",
@@ -1420,6 +1420,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                           accountId={accountId}
                           globalReadingSpeedWpm={user?.preferences.readingSpeedWpm ?? null}
                           books={homeBooks}
+                          coversById={bookCovers.coversById}
+                          timeZone={activity.goals?.timezone}
+                          onOpenBook={onOpenBook}
                         />
                         <GoalsEditor
                           goals={activity.goals}

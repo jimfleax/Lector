@@ -434,7 +434,7 @@ describe("router", () => {
     mock.dispatch("popstate");
 
     expect(seen).toEqual([
-      { kind: "app", tab: "activity", bookId: null },
+      { kind: "app", tab: "progress", bookId: null },
       { kind: "app", tab: "library", bookId: "b-99" },
     ]);
 
@@ -445,6 +445,17 @@ describe("router", () => {
     mock.setUrl({ pathname: "/settings" });
     mock.dispatch("popstate");
     expect(seen).toHaveLength(2);
+  });
+
+  it("redirects legacy /activity pathname and #/activity hash to /progress", () => {
+    const web = createMockWindow({ protocol: "https:", pathname: "/activity", search: "?from=old" });
+    expect(migrateLegacyHashIfNeeded(web.win)).toBe(true);
+    expect(web.win.location.pathname).toBe("/progress");
+    expect(web.win.location.search).toBe("?from=old");
+
+    const electron = createMockWindow({ protocol: "file:", pathname: "/index.html", hash: "#/activity" });
+    expect(migrateLegacyHashIfNeeded(electron.win)).toBe(true);
+    expect(electron.win.location.hash).toBe("#/progress");
   });
 
   it("round-trips legal routes through formatLegalRouteHash and parseLegalRoute", () => {

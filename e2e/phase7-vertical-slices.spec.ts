@@ -842,7 +842,7 @@ test.describe("Phase 7 vertical slices E2E", () => {
     await setupMockRoutes(page, state);
     await signInAndAttest(page);
 
-    await page.getByRole("button", { name: "Activity", exact: true }).click();
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
 
     await expect(page.getByText("9 days")).toBeVisible();

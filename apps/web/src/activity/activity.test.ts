@@ -14,9 +14,18 @@ function renderWithMenu(node: ReturnType<typeof createElement>): string {
   return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
 }
 import { ActivityView } from "./ActivityView.js";
+import { FormatBreakdownCard } from "./FormatBreakdownCard.js";
 import { GoalsEditor } from "./GoalsEditor.js";
 import { ReadingSpeedCard, classifyReadingPace } from "./ReadingSpeedCard.js";
 import type { ActivityApiClient } from "./api.js";
+import {
+  buildConsistencyStrip,
+  computeBookShares,
+  computeFormatShares,
+  formatDurationMs,
+  groupSittingsByDay,
+  resolveVisibleSittings,
+} from "./progress-helpers.js";
 import type { UseActivityResult } from "./useActivity.js";
 import { saveGoalsWithActivityRefresh, toSafeActivityErrorMessage } from "./useActivity.js";
 import { ActivityApiError, createActivityApiClient } from "./api.js";
@@ -369,7 +378,7 @@ describe("ActivityView & GoalsEditor", () => {
     clearError: () => {},
   };
 
-  it("renders honest zero-state without fabricated stats and explains active reading tracking", () => {
+  it("renders honest zero-state with inline SVG illustration and explains active reading tracking", () => {
     const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
@@ -377,18 +386,33 @@ describe("ActivityView & GoalsEditor", () => {
       }),
     );
 
+    expect(html).toContain('aria-label="Reading Progress"');
     expect(html).toContain("Only counts time while you’re actively reading");
     expect(html).toContain("No reading sessions yet.");
+    expect(html).toContain("<svg");
+    expect(html).not.toContain("<img");
     expect(html).not.toContain("<table");
   });
 
-  it("renders summary metrics, daily table, and recent session history from real data", () => {
+  it("renders summary metrics, merged daily rhythm, and human-friendly recent sittings without raw UUIDs or ISO timestamps", () => {
     const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
+        timeZone: "UTC",
         activity: {
           ...baseActivity,
-          summary: makeSummary(),
+          summary: makeSummary({
+            bookBreakdown: [
+              {
+                bookId: BOOK_ID,
+                title: "Discovery of India",
+                format: "epub",
+                durationMs: 180_000,
+                sessionCount: 1,
+                pagesRead: 12,
+              },
+            ],
+          }),
           sessions: [makeSession()],
         },
       }),
@@ -396,13 +420,19 @@ describe("ActivityView & GoalsEditor", () => {
 
     expect(html).toContain("Only counts time while you’re actively reading");
     expect(html).toContain("3m");
-    expect(html).toContain("2026-12-27");
-    expect(html).toContain("<table");
-    expect(html).toContain("12");
-    expect(html).toContain(BOOK_ID);
+    expect(html).toContain('aria-label="Daily rhythm"');
+    expect(html).toContain('aria-label="28-day reading consistency"');
+    expect(html).not.toContain('aria-label="Daily activity"');
+    expect(html).not.toContain("<table");
+    expect(html).toContain('aria-label="Recent reading sittings"');
+    expect(html).toContain("Discovery of India");
+    expect(html).toContain("10% to 25%");
+    expect(html).not.toContain(BOOK_ID);
+    expect(html).not.toContain(ISO_NOW);
+    expect(html).not.toContain("actions");
   });
 
-  it("renders optional detailed stats breakdowns when present in summary", () => {
+  it("renders optional detailed stats breakdowns with format chart, BookPoster monograms, and no duplicate book list inside ReadingSpeedCard", () => {
     const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
@@ -439,6 +469,21 @@ describe("ActivityView & GoalsEditor", () => {
     expect(html).toContain("pdf");
     expect(html).toContain('aria-label="Reading by book"');
     expect(html).toContain("Discovery of India");
+    expect(html).toContain("lector-book-poster");
+    expect(html).not.toContain("<table");
+    expect(html).not.toContain("<img");
+  });
+
+  it("renders single-format summary cleanly without a full donut ring", () => {
+    const html = renderWithMenu(
+      createElement(FormatBreakdownCard, {
+        totalDurationMs: 600_000,
+        items: [{ format: "epub", durationMs: 600_000, sessionCount: 2, pagesRead: 24 }],
+      }),
+    );
+    expect(html).toContain("100% of your reading");
+    expect(html).toContain("24 pages");
+    expect(html).toContain("2 sittings");
   });
 
   it("renders GoalsEditor form with verbatim ReadingGoal field names", () => {
@@ -533,7 +578,7 @@ describe("ActivityView & GoalsEditor", () => {
     expect(getReadingActivity).not.toHaveBeenCalled();
   });
 
-  it("renders chart container for dailyBuckets, goal progress, and zero external images", () => {
+  it("renders merged chart container for dailyBuckets, goal progress, and zero external images", () => {
     const html = renderWithMenu(
       createElement(ActivityView, {
         api: {} as ActivityApiClient,
@@ -547,9 +592,11 @@ describe("ActivityView & GoalsEditor", () => {
 
     expect(html).toContain('data-testid="daily-activity-chart"');
     expect(html).toContain('data-slot="toggle-group"');
-    expect(html).toContain('aria-label="Daily activity"');
-    expect(html).toContain('aria-label="Recent sessions"');
-    expect(html).toContain('data-slot="table"');
+    expect(html).toContain('aria-label="Daily rhythm"');
+    expect(html).toContain('aria-label="28-day reading consistency"');
+    expect(html).not.toContain('aria-label="Daily activity"');
+    expect(html).toContain('aria-label="Recent reading sittings"');
+    expect(html).not.toContain('data-slot="table"');
     expect(html).toContain('data-slot="progress"');
     expect(html).toContain("tabular-nums");
     expect(html).toContain("30 min");
@@ -673,5 +720,115 @@ describe("ReadingSpeedCard", () => {
     expect(html).toContain('aria-label="Reading speed"');
     expect(html).toContain("295");
     expect(html).toContain("WPM");
+  });
+});
+
+describe("progress-helpers", () => {
+  it("formats durations cleanly and builds a 28-day consistency strip with gap filling", () => {
+    expect(formatDurationMs(3_600_000)).toBe("1h");
+    expect(formatDurationMs(4_500_000)).toBe("1h 15m");
+    expect(formatDurationMs(180_000)).toBe("3m");
+    expect(formatDurationMs(12_000)).toBe("12s");
+
+    const strip = buildConsistencyStrip(
+      [
+        {
+          date: "2026-12-27",
+          durationMs: 1_800_000,
+          sessionCount: 2,
+          pagesRead: 20,
+          progressDelta: 0.1,
+        },
+      ],
+      28,
+      "UTC",
+      new Date("2026-12-27T12:00:00.000Z"),
+    );
+    expect(strip).toHaveLength(28);
+    expect(strip[27]?.date).toBe("2026-12-27");
+    expect(strip[27]?.intensity).toBe(4);
+    expect(strip[27]?.isToday).toBe(true);
+    expect(strip[0]?.intensity).toBe(0);
+  });
+
+  it("computes format shares and book shares sorted descending", () => {
+    const formats = computeFormatShares([
+      { format: "pdf", durationMs: 300_000, sessionCount: 1, pagesRead: 10 },
+      { format: "epub", durationMs: 900_000, sessionCount: 3, pagesRead: 40 },
+    ]);
+    expect(formats[0]?.format).toBe("epub");
+    expect(formats[0]?.sharePercent).toBe(75);
+    expect(formats[1]?.sharePercent).toBe(25);
+
+    const wpmMap = new Map([[BOOK_ID, 282]]);
+    const books = computeBookShares(
+      [
+        {
+          bookId: "other-book",
+          title: "Short Notes",
+          format: "pdf",
+          durationMs: 300_000,
+          sessionCount: 1,
+          pagesRead: 30,
+        },
+        {
+          bookId: BOOK_ID,
+          title: "Long Novel",
+          format: "epub",
+          durationMs: 600_000,
+          sessionCount: 2,
+          pagesRead: 15,
+        },
+      ],
+      "pages",
+      wpmMap,
+    );
+    expect(books[0]?.title).toBe("Short Notes");
+    expect(books[0]?.barRatio).toBe(1);
+    expect(books[1]?.barRatio).toBe(0.5);
+    expect(books[1]?.calibratedWpm).toBe(282);
+  });
+
+  it("filters empty zero-duration sessions, resolves titles, detects multi-source, and groups by day", () => {
+    const meta = new Map([[BOOK_ID, { title: "Discovery of India", format: "epub" }]]);
+    const result = resolveVisibleSittings(
+      [
+        makeSession({
+          publicId: "empty-1",
+          durationMs: 0,
+          activeEventCount: 0,
+          pagesRead: 0,
+        }),
+        makeSession({
+          publicId: "web-1",
+          startedAt: "2026-12-27T10:00:00.000Z",
+          endedAt: "2026-12-27T10:30:00.000Z",
+          durationMs: 1_800_000,
+          source: "web",
+        }),
+        makeSession({
+          publicId: "desktop-1",
+          startedAt: "2026-12-26T21:00:00.000Z",
+          endedAt: "2026-12-26T21:15:00.000Z",
+          durationMs: 900_000,
+          source: "desktop",
+        }),
+      ],
+      meta,
+      "UTC",
+      new Date("2026-12-27T15:00:00.000Z"),
+    );
+
+    expect(result.hiddenEmptyCount).toBe(1);
+    expect(result.hasMultipleSources).toBe(true);
+    expect(result.sittings).toHaveLength(2);
+    expect(result.sittings[0]?.title).toBe("Discovery of India");
+    expect(result.sittings[0]?.durationRatio).toBe(1);
+    expect(result.sittings[1]?.durationRatio).toBe(0.5);
+
+    const groups = groupSittingsByDay(result.sittings);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.dayLabel).toBe("Today");
+    expect(groups[1]?.dayLabel).toBe("Yesterday");
   });
 });

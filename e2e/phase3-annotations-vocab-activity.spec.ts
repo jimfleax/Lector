@@ -863,12 +863,11 @@ test.describe("Phase 3 annotations, vocabulary, activity, goals, home, and reloa
     await expect(vocab).toBeVisible();
     await expect(vocab).toContainText("No vocabulary entries yet.");
 
-    // Activity zero-state
-    await nav.getByRole("button", { name: "Activity" }).click();
-    const activity = page.getByRole("region", { name: "Reading Activity" });
+    // Progress zero-state
+    await nav.getByRole("button", { name: "Progress" }).click();
+    const activity = page.getByRole("region", { name: "Reading Progress" });
     await expect(activity).toBeVisible();
-    await expect(activity).toContainText("active_events_capped_idle_v1");
-    await expect(activity).toContainText("No active reading sessions recorded yet.");
+    await expect(activity).toContainText("No reading sessions yet.");
 
     expect(consoleErrors, "expected 0 console errors").toEqual([]);
     expect(pageErrors, "expected 0 uncaught page errors").toEqual([]);
@@ -1182,15 +1181,13 @@ test.describe("Phase 3 annotations, vocabulary, activity, goals, home, and reloa
 
     await signInAndAttest(page);
     const nav = page.getByRole("navigation", { name: "Primary" });
-    await nav.getByRole("button", { name: "Activity" }).click();
+    await nav.getByRole("button", { name: "Progress" }).click();
 
-    const activity = page.getByRole("region", { name: "Reading Activity" });
+    const activity = page.getByRole("region", { name: "Reading Progress" });
     await activity.getByRole("button", { name: "Refresh" }).click();
 
-    await expect(activity).toContainText("active_events_capped_idle_v1");
     await expect(activity).toContainText("15m");
-    await expect(activity).toContainText("0s · 0 events");
-    await expect(activity).toContainText("12 events");
+    await expect(activity).toContainText("1 brief open with no reading hidden");
 
     // Update goal via GoalsEditor (PUT /api/v1/reading-goals)
     await page.locator("#goal-dailyTargetMinutes").fill("45");
