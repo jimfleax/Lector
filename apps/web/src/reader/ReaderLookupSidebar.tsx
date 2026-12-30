@@ -44,7 +44,7 @@ import { cn } from "@/lib/utils.js";
 import { SpeakButton } from "@/tts/SpeakButton.js";
 import type { ReaderThemeCssProperties } from "./reader-themes.js";
 
-export type ReaderSidebarTab = "lookup" | "annotations" | "review";
+export type ReaderSidebarTab = "lookup" | "annotations" | "review" | "catchup";
 
 export interface ReaderLookupState {
   readonly selectedText: string | null;
@@ -79,9 +79,11 @@ export interface ReaderLookupSidebarProps {
   readonly showLookupTab: boolean;
   readonly showAnnotationsTab: boolean;
   readonly showReviewTab: boolean;
+  readonly showCatchUpTab?: boolean | undefined;
   readonly lookup?: ReaderLookupState | undefined;
   readonly annotationsContent?: ReactNode;
   readonly reviewContent?: ReactNode;
+  readonly catchUpContent?: ReactNode;
   readonly className?: string | undefined;
   readonly themeVars?: ReaderThemeCssProperties | undefined;
 }
@@ -213,10 +215,7 @@ export function AiProseContent({
           return (
             <ul
               key={listKey}
-              className={cn(
-                "m-0 flex list-disc flex-col pl-4",
-                compact ? "gap-1" : "gap-1.5 pl-5",
-              )}
+              className={cn("m-0 flex list-disc flex-col pl-4", compact ? "gap-1" : "gap-1.5 pl-5")}
             >
               {block.items.map((item) => (
                 <li
@@ -296,7 +295,13 @@ export function AiConsentCard({
         <Button type="button" size="sm" onClick={onConfirm} className="rounded-[9px]">
           Allow &amp; look up
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel} className="rounded-[9px]">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={onCancel}
+          className="rounded-[9px]"
+        >
           Not now
         </Button>
       </div>
@@ -742,9 +747,11 @@ export function ReaderLookupSidebar({
   showLookupTab,
   showAnnotationsTab,
   showReviewTab,
+  showCatchUpTab = false,
   lookup,
   annotationsContent,
   reviewContent,
+  catchUpContent,
   className,
   themeVars,
 }: ReaderLookupSidebarProps) {
@@ -759,7 +766,9 @@ export function ReaderLookupSidebar({
           ? "Lookup sidebar"
           : activeTab === "annotations"
             ? "Annotations sidebar"
-            : "Book review sidebar"
+            : activeTab === "catchup"
+              ? "Catch-up sidebar"
+              : "Book review sidebar"
       }
       className={cn(
         "flex h-full min-h-0 flex-col bg-[var(--reader-canvas)] text-[var(--reader-ink)]",
@@ -805,6 +814,15 @@ export function ReaderLookupSidebar({
               <span>Review</span>
             </ToggleGroupItem>
           )}
+          {showCatchUpTab && (
+            <ToggleGroupItem
+              value="catchup"
+              className="h-8 rounded-[9px] px-2 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 sm:px-2.5"
+            >
+              <ShieldCheck className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Catch-up</span>
+            </ToggleGroupItem>
+          )}
         </ToggleGroup>
 
         <Button
@@ -826,6 +844,8 @@ export function ReaderLookupSidebar({
           annotationsContent
         ) : activeTab === "review" ? (
           reviewContent
+        ) : activeTab === "catchup" ? (
+          catchUpContent
         ) : null}
       </div>
     </aside>
