@@ -101,13 +101,25 @@ export interface UseAiResult extends AiState {
 
 export interface AiController extends UseAiResult {
   getState(): AiState;
+  dispose(): void;
 }
 
 function createRequestId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
-  return "00000000-0000-4000-8000-000000000000";
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function buildSnippetPreview(text: string): {
@@ -241,6 +253,8 @@ export function createAiController(
   let activeGeneration = 0;
   let activeAbortController: AbortController | null = null;
 
+  let disposed = false;
+
   function abortInFlight(): void {
     activeGeneration += 1;
     if (activeAbortController !== null) {
@@ -255,7 +269,9 @@ export function createAiController(
 
   function update(patch: Partial<AiState>): void {
     state = { ...state, ...patch };
-    onStateChange?.(state);
+    if (!disposed) {
+      onStateChange?.(state);
+    }
   }
 
   async function tryReadLocalCache(
@@ -535,6 +551,10 @@ export function createAiController(
       return state.acceptedConsentVersion;
     },
     getState: () => state,
+    dispose: () => {
+      disposed = true;
+      abortInFlight();
+    },
     requestWithConsent,
     confirmConsentAndSend,
     cancelConsent,
@@ -554,6 +574,12 @@ export function useAi(options: UseAiOptions = {}): UseAiResult {
   const { apiClient, localCache, autoLoadCapabilities = false, storage, accountId } = options;
   const scope = normalizeSwrScope(accountId);
   const controllerRef = useRef<AiController | null>(null);
+  const depsRef = useRef<{
+    apiClient: AiApiClient | undefined;
+    localCache: LocalAiCache | undefined;
+    storage: Storage | null | undefined;
+    scope: string | null;
+  }>({ apiClient, localCache, storage, scope });
   const [state, setState] = useState<AiState>(() => buildInitialState(storage, scope));
 
   if (controllerRef.current === null) {
@@ -567,6 +593,36 @@ export function useAi(options: UseAiOptions = {}): UseAiResult {
       setState,
     );
   }
+
+  useEffect(() => {
+    const prev = depsRef.current;
+    const changed =
+      prev.apiClient !== apiClient ||
+      prev.localCache !== localCache ||
+      prev.storage !== storage ||
+      prev.scope !== scope;
+    if (changed) {
+      controllerRef.current?.dispose();
+      depsRef.current = { apiClient, localCache, storage, scope };
+      const nextController = createAiController(
+        {
+          ...(apiClient !== undefined ? { apiClient } : {}),
+          ...(localCache !== undefined ? { localCache } : {}),
+          ...(storage !== undefined ? { storage } : {}),
+          ...(scope !== null ? { accountId: scope } : {}),
+        },
+        setState,
+      );
+      controllerRef.current = nextController;
+      setState(nextController.getState());
+    }
+  }, [apiClient, localCache, scope, storage]);
+
+  useEffect(() => {
+    return () => {
+      controllerRef.current?.dispose();
+    };
+  }, []);
 
   useEffect(() => {
     if (!autoLoadCapabilities) {

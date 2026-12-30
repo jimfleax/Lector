@@ -37,15 +37,36 @@ export function formatShortDate(isoDate: string): string {
   return `${parts[1]}/${parts[2]}`;
 }
 
-export function formatReadableDateKey(dateKey: string, now: Date = new Date()): string {
+const dateTimeFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getCachedDateTimeFormatter(
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = `${locale}|${options.timeZone ?? ""}|${options.month ?? ""}|${options.day ?? ""}|${options.year ?? ""}|${options.hour ?? ""}|${options.minute ?? ""}|${String(options.hour12 ?? "")}`;
+  const existing = dateTimeFormatterCache.get(key);
+  if (existing) {
+    return existing;
+  }
+  const formatter = new Intl.DateTimeFormat(locale, options);
+  dateTimeFormatterCache.set(key, formatter);
+  return formatter;
+}
+
+export function formatReadableDateKey(
+  dateKey: string,
+  timeZone?: string,
+  now: Date = new Date(),
+): string {
   const parts = dateKey.split("-").map(Number);
   if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
     return dateKey;
   }
   const [year, month, day] = parts as [number, number, number];
-  const todayKey = formatDateKeyInTimeZone(now, "UTC");
+  const tz = timeZone && timeZone.trim().length > 0 ? resolveSafeTimeZone(timeZone) : "UTC";
+  const todayKey = formatDateKeyInTimeZone(now, tz);
   const yesterdayDate = new Date(now.getTime() - 86_400_000);
-  const yesterdayKey = formatDateKeyInTimeZone(yesterdayDate, "UTC");
+  const yesterdayKey = formatDateKeyInTimeZone(yesterdayDate, tz);
 
   if (dateKey === todayKey) {
     return "Today";
@@ -56,7 +77,7 @@ export function formatReadableDateKey(dateKey: string, now: Date = new Date()): 
   const dateObj = new Date(Date.UTC(year, month - 1, day));
   const sameYear = year === now.getUTCFullYear();
   try {
-    return new Intl.DateTimeFormat("en-US", {
+    return getCachedDateTimeFormatter("en-US", {
       month: "short",
       day: "numeric",
       ...(sameYear ? {} : { year: "numeric" }),
@@ -88,7 +109,7 @@ export function formatHumanDayLabel(
   }
   try {
     const sameYear = parsed.getUTCFullYear() === now.getUTCFullYear();
-    return new Intl.DateTimeFormat("en-US", {
+    return getCachedDateTimeFormatter("en-US", {
       month: "short",
       day: "numeric",
       ...(sameYear ? {} : { year: "numeric" }),
@@ -101,9 +122,10 @@ export function formatHumanDayLabel(
 
 export function resolveSafeTimeZone(timeZone?: string): string {
   if (timeZone && timeZone.trim().length > 0) {
+    const trimmed = timeZone.trim();
     try {
-      Intl.DateTimeFormat("en-US", { timeZone: timeZone.trim() });
-      return timeZone.trim();
+      getCachedDateTimeFormatter("en-US", { timeZone: trimmed });
+      return trimmed;
     } catch {
       return "UTC";
     }
@@ -119,18 +141,17 @@ export function resolveSafeTimeZone(timeZone?: string): string {
   return "UTC";
 }
 
-function formatClockTime(isoTimestamp: string, timeZone?: string): string | null {
+function formatClockTime(isoTimestamp: string, resolvedTimeZone: string): string | null {
   const parsed = new Date(isoTimestamp);
   if (Number.isNaN(parsed.getTime())) {
     return null;
   }
-  const tz = resolveSafeTimeZone(timeZone);
   try {
-    return new Intl.DateTimeFormat("en-US", {
+    return getCachedDateTimeFormatter("en-US", {
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
-      timeZone: tz,
+      timeZone: resolvedTimeZone,
     }).format(parsed);
   } catch {
     return null;
@@ -142,14 +163,15 @@ export function formatTimeRange(
   endedAt?: string | null,
   timeZone?: string,
 ): string {
-  const startLabel = formatClockTime(startedAt, timeZone);
+  const tz = resolveSafeTimeZone(timeZone);
+  const startLabel = formatClockTime(startedAt, tz);
   if (!startLabel) {
     return "";
   }
   if (!endedAt) {
     return startLabel;
   }
-  const endLabel = formatClockTime(endedAt, timeZone);
+  const endLabel = formatClockTime(endedAt, tz);
   if (!endLabel || endLabel === startLabel) {
     return startLabel;
   }
@@ -380,11 +402,11 @@ export function resolveVisibleSittings(
 export function groupSittingsByDay(
   sittings: readonly ResolvedSitting[],
 ): readonly GroupedSittings[] {
-  const groups: GroupedSittings[] = [];
+  const groups: Array<{ dayLabel: string; dateKey: string; items: ResolvedSitting[] }> = [];
   for (const sitting of sittings) {
     const last = groups[groups.length - 1];
     if (last && last.dateKey === sitting.dateKey) {
-      (last.items as ResolvedSitting[]).push(sitting);
+      last.items.push(sitting);
     } else {
       groups.push({
         dateKey: sitting.dateKey,

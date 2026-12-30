@@ -11,6 +11,36 @@ import {
 } from "@lector/contracts";
 import { ApiError, createHttpTransport } from "../lib/http.js";
 
+function parseStreamChunk(value: unknown): string | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const delta = (value as Record<string, unknown>).delta;
+  return typeof delta === "string" && delta.length > 0 ? delta : null;
+}
+
+function parseStreamError(value: unknown): {
+  status: number;
+  code: string;
+  message: string;
+  requestId?: string;
+  retryAfterSeconds?: number;
+} {
+  const obj = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+  return {
+    status: typeof obj.status === "number" && Number.isFinite(obj.status) ? obj.status : 502,
+    code: typeof obj.code === "string" && obj.code.length > 0 ? obj.code : "AI_PROVIDER_ERROR",
+    message:
+      typeof obj.message === "string" && obj.message.length > 0
+        ? obj.message
+        : "Couldn't finish this AI answer. Please try again.",
+    ...(typeof obj.requestId === "string" ? { requestId: obj.requestId } : {}),
+    ...(typeof obj.retryAfterSeconds === "number" && Number.isFinite(obj.retryAfterSeconds)
+      ? { retryAfterSeconds: obj.retryAfterSeconds }
+      : {}),
+  };
+}
+
 export interface AiStructuredError {
   readonly code: string;
   readonly message: string;
@@ -95,7 +125,8 @@ export function toAiStructuredError(error: unknown): AiStructuredError {
   }
   return {
     code: "NETWORK_ERROR",
-    message: "Couldn't reach AI lookup right now. Check your connection and try again, or keep reading.",
+    message:
+      "Couldn't reach AI lookup right now. Check your connection and try again, or keep reading.",
     status: 0,
   };
 }
@@ -199,8 +230,8 @@ export function createAiApiClient(options: CreateAiApiClientOptions = {}): AiApi
           return;
         }
         if (eventName === "chunk") {
-          const delta = (parsed as { delta?: unknown })?.delta;
-          if (typeof delta === "string" && delta.length > 0) {
+          const delta = parseStreamChunk(parsed);
+          if (delta !== null) {
             reqOptions.onChunk(delta);
           }
           return;
@@ -213,26 +244,13 @@ export function createAiApiClient(options: CreateAiApiClientOptions = {}): AiApi
           return;
         }
         if (eventName === "error") {
-          const errObj = parsed as {
-            code?: unknown;
-            message?: unknown;
-            status?: unknown;
-            requestId?: unknown;
-            retryAfterSeconds?: unknown;
-          };
-          streamError = new AiApiError(
-            typeof errObj.status === "number" ? errObj.status : 502,
-            typeof errObj.code === "string" ? errObj.code : "AI_PROVIDER_ERROR",
-            typeof errObj.message === "string"
-              ? errObj.message
-              : "Couldn't finish this AI answer. Please try again.",
-            {
-              ...(typeof errObj.requestId === "string" ? { requestId: errObj.requestId } : {}),
-              ...(typeof errObj.retryAfterSeconds === "number"
-                ? { retryAfterSeconds: errObj.retryAfterSeconds }
-                : {}),
-            },
-          );
+          const errObj = parseStreamError(parsed);
+          streamError = new AiApiError(errObj.status, errObj.code, errObj.message, {
+            ...(errObj.requestId !== undefined ? { requestId: errObj.requestId } : {}),
+            ...(errObj.retryAfterSeconds !== undefined
+              ? { retryAfterSeconds: errObj.retryAfterSeconds }
+              : {}),
+          });
         }
       };
 

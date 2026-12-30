@@ -56,9 +56,7 @@ function isNodeHiddenOrIgnored(node: Node): boolean {
   return false;
 }
 
-function findActiveEpubIframeDoc(
-  host: ParentNode,
-): { doc: Document; root: HTMLElement } | null {
+function findActiveEpubIframeDoc(host: ParentNode): { doc: Document; root: HTMLElement } | null {
   const candidates: Array<{ doc: Document; root: HTMLElement; score: number }> = [];
   const hostRect = host instanceof Element ? host.getBoundingClientRect() : null;
 
@@ -248,7 +246,8 @@ function findFirstVisibleSentenceIndex(
     if (rect.width <= 0 && rect.height <= 0) {
       continue;
     }
-    const verticallyVisible = rect.bottom >= viewportBounds.top + 4 && rect.top <= viewportBounds.bottom - 4;
+    const verticallyVisible =
+      rect.bottom >= viewportBounds.top + 4 && rect.top <= viewportBounds.bottom - 4;
     const horizontallyVisible =
       rect.right >= viewportBounds.left + 4 && rect.left <= viewportBounds.right - 4;
     if (verticallyVisible && horizontallyVisible) {
@@ -276,7 +275,7 @@ function findSentenceIndexAtVisibleRange(
   //   Range.END_TO_START (3): a.start vs b.end
   // We want the FIRST sentence whose END is strictly after `visible.start`,
   // i.e. `visible.compareBoundaryPoints(Range.END_TO_START, sentenceRange) < 0`.
-  const END_TO_START = 3;
+  const END_TO_START = typeof Range !== "undefined" ? Range.END_TO_START : 3;
   for (let i = 0; i < sentences.length; i += 1) {
     const seg = sentences[i];
     if (!seg) continue;
@@ -404,7 +403,12 @@ export function extractActiveReaderSurface(
     if (hostRect.width > 0 && hostRect.height > 0) {
       return {
         ...extracted,
-        startSentenceIndex: findFirstVisibleSentenceIndex(doc, extracted.nodeSpans, extracted.sentences, hostRect),
+        startSentenceIndex: findFirstVisibleSentenceIndex(
+          doc,
+          extracted.nodeSpans,
+          extracted.sentences,
+          hostRect,
+        ),
       };
     }
   }

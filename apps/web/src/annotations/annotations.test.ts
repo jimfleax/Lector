@@ -320,6 +320,8 @@ describe("SelectionPopover", () => {
     expect(html).toContain('aria-label="More selection actions"');
     expect(html).not.toContain('aria-label="Dismiss selection"');
     expect(html).toContain('role="tablist"');
+    expect(html).toContain('role="tabpanel"');
+    expect(html).toContain('aria-controls="');
     expect(html).toContain("Define");
     expect(html).toContain("Explain");
     expect(html).toContain("Translate");
@@ -499,6 +501,7 @@ describe("AnnotationPanel", () => {
     expect(html).toContain("My thought");
     expect(html).toContain("Save note");
     expect(html).toContain("Cancel");
+    expect(html).not.toContain("autofocus");
   });
 });
 
@@ -602,5 +605,61 @@ describe("AnnotationsReviewView", () => {
     expect(html).toContain("No matching annotations.");
     expect(html).toContain('id="review-filter-book"');
     expect(html).not.toContain("Load more");
+  });
+
+  it("shows Clear filters when filtered empty and suppresses empty state on load error", () => {
+    const filteredEmpty = renderToStaticMarkup(
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(AnnotationsReviewView, {
+          annotations: {
+            items: [],
+            filters: { bookId: undefined, type: "note", q: "missing", anchorState: undefined },
+            nextCursor: null,
+            loading: false,
+            loadingMore: false,
+            busy: false,
+            errorMessage: null,
+            setFilters: () => {},
+            clearError: () => {},
+            load: async () => {},
+            loadMore: async () => {},
+            createAnnotation: async () => null,
+            updateAnnotation: async () => null,
+            deleteAnnotation: async () => false,
+          },
+        }),
+      ),
+    );
+    expect(filteredEmpty).toContain("Clear filters");
+
+    const errorEmpty = renderToStaticMarkup(
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(AnnotationsReviewView, {
+          annotations: {
+            items: [],
+            filters: { bookId: undefined, type: undefined, q: "", anchorState: undefined },
+            nextCursor: null,
+            loading: false,
+            loadingMore: false,
+            busy: false,
+            errorMessage: "Failed to load",
+            setFilters: () => {},
+            clearError: () => {},
+            load: async () => {},
+            loadMore: async () => {},
+            createAnnotation: async () => null,
+            updateAnnotation: async () => null,
+            deleteAnnotation: async () => false,
+          },
+        }),
+      ),
+    );
+    expect(errorEmpty).toContain("Failed to load");
+    expect(errorEmpty).toContain("Try again");
+    expect(errorEmpty).not.toContain("No matching annotations.");
   });
 });

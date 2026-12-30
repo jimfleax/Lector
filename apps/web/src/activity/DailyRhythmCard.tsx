@@ -1,6 +1,6 @@
 import type { ActivityStatsSummary } from "@lector/contracts";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { Button } from "../components/ui/button.js";
 import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
 import { cn } from "../lib/utils.js";
 import {
   type ConsistencyCell,
@@ -124,6 +125,7 @@ export function DailyRhythmCard({
   timeZone,
 }: DailyRhythmCardProps) {
   const reducedMotion = useReducedMotion();
+  const metricPillId = useId();
   const [isClient, setIsClient] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
@@ -230,23 +232,25 @@ export function DailyRhythmCard({
           </p>
         </div>
 
-        <fieldset
+        <ToggleGroup
+          type="single"
           aria-label="Daily rhythm metric"
-          data-slot="toggle-group"
-          className="m-0 inline-flex w-fit items-center gap-0.5 rounded-[12px] border-0 bg-[var(--background)] p-1"
+          value={metric}
+          onValueChange={(value) => {
+            if (value === "minutes" || value === "pages" || value === "progress") {
+              onMetricChange(value);
+            }
+          }}
+          className="inline-flex w-fit items-center gap-0.5 rounded-[12px] bg-[var(--background)] p-1"
         >
           {METRIC_OPTIONS.map((option) => {
             const active = metric === option.id;
             return (
-              <button
+              <ToggleGroupItem
                 key={option.id}
-                type="button"
-                aria-pressed={active}
-                data-state={active ? "on" : "off"}
-                onClick={() => onMetricChange(option.id)}
+                value={option.id}
                 className={cn(
-                  "touch-hit relative inline-flex cursor-pointer appearance-none items-center justify-center rounded-[8px] border-0 bg-transparent px-3 py-1 font-sans text-[0.75rem] font-medium transition-colors duration-150",
-                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
+                  "relative h-7 rounded-[8px] px-3 py-1 font-sans text-[0.75rem] font-medium data-[state=on]:bg-transparent data-[state=on]:text-[var(--sidebar-active-fg)]",
                   active
                     ? "text-[var(--sidebar-active-fg)]"
                     : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
@@ -254,7 +258,7 @@ export function DailyRhythmCard({
               >
                 {active && (
                   <motion.span
-                    layoutId="daily-rhythm-metric-pill"
+                    layoutId={metricPillId}
                     transition={
                       reducedMotion ? { duration: 0 } : { duration: 0.24, ease: NEO_SWISS_EASE }
                     }
@@ -262,10 +266,10 @@ export function DailyRhythmCard({
                   />
                 )}
                 <span className="relative z-10">{option.label}</span>
-              </button>
+              </ToggleGroupItem>
             );
           })}
-        </fieldset>
+        </ToggleGroup>
       </div>
 
       {isClient ? (
@@ -417,7 +421,7 @@ export function DailyRhythmCard({
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                 <span className="font-medium text-[var(--foreground)]">
-                  {formatReadableDateKey(selectedBucket.date)}
+                  {formatReadableDateKey(selectedBucket.date, timeZone)}
                 </span>
                 <span className="text-[0.75rem] text-[var(--muted-foreground)]">
                   {selectedBucket.date}

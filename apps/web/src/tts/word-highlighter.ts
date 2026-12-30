@@ -20,9 +20,8 @@ function getHighlightApi(doc: Document): {
   registry: CssHighlightRegistryLike;
   HighlightCtor: new (...ranges: Range[]) => unknown;
 } | null {
-  const win = (doc.defaultView ?? (typeof window !== "undefined" ? window : null)) as
-    | HighlightGlobalLike
-    | null;
+  const win = (doc.defaultView ??
+    (typeof window !== "undefined" ? window : null)) as HighlightGlobalLike | null;
   if (win?.CSS?.highlights && typeof win.Highlight === "function") {
     return { registry: win.CSS.highlights, HighlightCtor: win.Highlight };
   }
@@ -51,11 +50,7 @@ function hexToRgba(hex: string, alpha: number): string {
  * Ensures theme-matched `::highlight(...)` and fallback `<mark>` styles exist
  * inside the target document (host document or EPUB chapter iframe).
  */
-export function syncTtsHighlightStyles(
-  doc: Document,
-  accentHex: string,
-  isDark: boolean,
-): void {
+export function syncTtsHighlightStyles(doc: Document, accentHex: string, isDark: boolean): void {
   if (!doc.head) {
     return;
   }

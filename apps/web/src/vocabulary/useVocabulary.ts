@@ -206,6 +206,8 @@ export function useVocabulary(
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
   const lastEntriesSigRef = useRef<string | null>(initialCached?.sig ?? null);
+  const requestGenRef = useRef(0);
+  const selfInvalidatingRef = useRef(false);
 
   useEffect(() => {
     if (cacheScope === null) {
@@ -252,6 +254,8 @@ export function useVocabulary(
           setNextCursor(cached.data.nextCursor);
         }
       }
+      requestGenRef.current += 1;
+      const requestGen = requestGenRef.current;
       const hasVisibleEntries = hasLoadedRef.current || entriesRef.current.length > 0;
       const isInitialLoad = !hasVisibleEntries;
       if (isInitialLoad) {
@@ -267,6 +271,9 @@ export function useVocabulary(
         const page = await api.listVocabulary(
           buildVocabularyListQuery(filters, limit !== undefined ? { limit } : {}),
         );
+        if (requestGen !== requestGenRef.current) {
+          return;
+        }
         hasLoadedRef.current = true;
         const filtered = page.items.filter((entry) => entry.deletedAt == null);
         const payload: CachedVocabularyPayload = { items: filtered, nextCursor: page.nextCursor };
@@ -280,12 +287,17 @@ export function useVocabulary(
           writeSwrCache(cacheScope, targetKey, payload, { sig: nextSig });
         }
       } catch (error) {
+        if (requestGen !== requestGenRef.current) {
+          return;
+        }
         recordError(error);
       } finally {
-        if (isInitialLoad) {
-          setLoading(false);
-        } else {
-          setRefreshing(false);
+        if (requestGen === requestGenRef.current) {
+          if (isInitialLoad) {
+            setLoading(false);
+          } else {
+            setRefreshing(false);
+          }
         }
       }
     },
@@ -304,14 +316,30 @@ export function useVocabulary(
       return;
     }
     return subscribeSwrInvalidation(cacheScope, "vocabulary:", () => {
+      if (selfInvalidatingRef.current) {
+        return;
+      }
       void refresh();
     });
   }, [cacheScope, refresh]);
+
+  const invalidateFromSelf = useCallback(() => {
+    if (cacheScope === null) {
+      return;
+    }
+    selfInvalidatingRef.current = true;
+    try {
+      invalidateSwrCache(cacheScope, "vocabulary:");
+    } finally {
+      selfInvalidatingRef.current = false;
+    }
+  }, [cacheScope]);
 
   const loadMore = useCallback(async () => {
     if (nextCursor === null) {
       return;
     }
+    const requestGen = requestGenRef.current;
     setLoadingMore(true);
     setErrorMessage(null);
     setConflict(false);
@@ -322,12 +350,20 @@ export function useVocabulary(
           limit !== undefined ? { cursor: nextCursor, limit } : { cursor: nextCursor },
         ),
       );
+      if (requestGen !== requestGenRef.current) {
+        return;
+      }
       setEntries((prev) => mergeUniqueEntries(prev, page.items));
       setNextCursor(page.nextCursor);
     } catch (error) {
+      if (requestGen !== requestGenRef.current) {
+        return;
+      }
       recordError(error);
     } finally {
-      setLoadingMore(false);
+      if (requestGen === requestGenRef.current) {
+        setLoadingMore(false);
+      }
     }
   }, [api, bookId, limit, nextCursor, q, recordError, reviewStatus]);
 
@@ -339,9 +375,7 @@ export function useVocabulary(
       try {
         const created = await api.createVocabularyEntry(input);
         setEntries((prev) => upsertEntry(prev, created));
-        if (cacheScope !== null) {
-          invalidateSwrCache(cacheScope, "vocabulary:");
-        }
+        invalidateFromSelf();
         return created;
       } catch (error) {
         recordError(error);
@@ -350,7 +384,7 @@ export function useVocabulary(
         setBusy(false);
       }
     },
-    [api, cacheScope, recordError],
+    [api, invalidateFromSelf, recordError],
   );
 
   const updateEntry = useCallback(
@@ -361,9 +395,7 @@ export function useVocabulary(
       try {
         const updated = await api.updateVocabularyEntry(entryId, input);
         setEntries((prev) => upsertEntry(prev, updated));
-        if (cacheScope !== null) {
-          invalidateSwrCache(cacheScope, "vocabulary:");
-        }
+        invalidateFromSelf();
         return updated;
       } catch (error) {
         recordError(error);
@@ -372,7 +404,7 @@ export function useVocabulary(
         setBusy(false);
       }
     },
-    [api, cacheScope, recordError],
+    [api, invalidateFromSelf, recordError],
   );
 
   const deleteEntry = useCallback(
@@ -383,9 +415,7 @@ export function useVocabulary(
       try {
         const tombstone = await api.deleteVocabularyEntry(entryId);
         setEntries((prev) => applyTombstoneRemoval(prev, tombstone.publicId));
-        if (cacheScope !== null) {
-          invalidateSwrCache(cacheScope, "vocabulary:");
-        }
+        invalidateFromSelf();
         return true;
       } catch (error) {
         recordError(error);
@@ -394,7 +424,7 @@ export function useVocabulary(
         setBusy(false);
       }
     },
-    [api, cacheScope, recordError],
+    [api, invalidateFromSelf, recordError],
   );
 
   return {

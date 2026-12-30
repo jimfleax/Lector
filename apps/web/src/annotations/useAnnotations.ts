@@ -247,6 +247,8 @@ export function useAnnotations(
 
   const hasLoadedAnnotationsRef = useRef(initialCached !== null);
   const lastAnnotationsSigRef = useRef<string | null>(initialCached?.sig ?? null);
+  const requestGenRef = useRef(0);
+  const selfInvalidatingRef = useRef(false);
 
   useEffect(() => {
     if (cacheScope === null) {
@@ -298,6 +300,8 @@ export function useAnnotations(
           }
         }
       }
+      requestGenRef.current += 1;
+      const requestGen = requestGenRef.current;
       const hasVisibleItems = hasLoadedAnnotationsRef.current || itemsRef.current.length > 0;
       const isInitialLoad = !hasVisibleItems;
       if (isInitialLoad) {
@@ -308,6 +312,9 @@ export function useAnnotations(
         setErrorMessage(null);
       }
       const result = await performFetchAnnotations(api, targetFilters);
+      if (requestGen !== requestGenRef.current) {
+        return;
+      }
       if (result.ok) {
         hasLoadedAnnotationsRef.current = true;
         const payload: CachedAnnotationsPayload = {
@@ -340,9 +347,13 @@ export function useAnnotations(
     if (cursor === null || cursor === "") {
       return;
     }
+    const requestGen = requestGenRef.current;
     setLoadingMore(true);
     setErrorMessage(null);
     const result = await performFetchAnnotations(api, filtersRef.current, cursor);
+    if (requestGen !== requestGenRef.current) {
+      return;
+    }
     if (result.ok) {
       setItems((prev) => {
         const seen = new Set(prev.map((item) => item.publicId));
@@ -367,9 +378,24 @@ export function useAnnotations(
       return;
     }
     return subscribeSwrInvalidation(cacheScope, "annotations:", () => {
+      if (selfInvalidatingRef.current) {
+        return;
+      }
       void load();
     });
   }, [cacheScope, load]);
+
+  const invalidateFromSelf = useCallback(() => {
+    if (cacheScope === null) {
+      return;
+    }
+    selfInvalidatingRef.current = true;
+    try {
+      invalidateSwrCache(cacheScope, "annotations:");
+    } finally {
+      selfInvalidatingRef.current = false;
+    }
+  }, [cacheScope]);
 
   const createAnnotation = useCallback(
     async (input: CreateAnnotationRequest): Promise<AnnotationRecord | null> => {
@@ -385,12 +411,10 @@ export function useAnnotations(
         result.item,
         ...prev.filter((item) => item.publicId !== result.item.publicId),
       ]);
-      if (cacheScope !== null) {
-        invalidateSwrCache(cacheScope, "annotations:");
-      }
+      invalidateFromSelf();
       return result.item;
     },
-    [api, cacheScope],
+    [api, invalidateFromSelf],
   );
 
   const updateAnnotation = useCallback(
@@ -409,12 +433,10 @@ export function useAnnotations(
       setItems((prev) =>
         prev.map((item) => (item.publicId === result.item.publicId ? result.item : item)),
       );
-      if (cacheScope !== null) {
-        invalidateSwrCache(cacheScope, "annotations:");
-      }
+      invalidateFromSelf();
       return result.item;
     },
-    [api, cacheScope],
+    [api, invalidateFromSelf],
   );
 
   const deleteAnnotation = useCallback(
@@ -429,12 +451,10 @@ export function useAnnotations(
       }
       const includeDeleted = filtersRef.current.includeDeleted === true;
       setItems((prev) => removeTombstonedAnnotation(prev, result.tombstone, includeDeleted));
-      if (cacheScope !== null) {
-        invalidateSwrCache(cacheScope, "annotations:");
-      }
+      invalidateFromSelf();
       return true;
     },
-    [api, cacheScope],
+    [api, invalidateFromSelf],
   );
 
   return {

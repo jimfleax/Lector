@@ -1,7 +1,7 @@
 import type { ActivityStatsSummary, BookRecord, GoalProgressItem } from "@lector/contracts";
 import { SPEED_CALIBRATED_MIN_SAMPLES } from "@lector/reader-core";
 import { BarChart3, RefreshCw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
@@ -169,13 +169,23 @@ export function ActivityView(props: ActivityViewProps) {
     [books, summary?.bookBreakdown],
   );
 
+  const [localSpeedSnapshot, setLocalSpeedSnapshot] = useState<{
+    readonly globalWpm: number | null;
+    readonly books: ReturnType<typeof readAllBookReadingSpeeds>;
+  }>({ globalWpm: null, books: {} });
+
+  useEffect(() => {
+    setLocalSpeedSnapshot({
+      globalWpm: readGlobalReadingSpeedWpm(accountId),
+      books: readAllBookReadingSpeeds(accountId),
+    });
+  }, [accountId]);
+
   const { resolvedGlobalWpm, bookSpeedEntries, calibratedWpmByBookId } = useMemo(() => {
-    const localGlobal = readGlobalReadingSpeedWpm(accountId);
-    const localBooks = readAllBookReadingSpeeds(accountId);
     const entries: BookReadingSpeedEntry[] = [];
     const wpmMap = new Map<string, number>();
 
-    for (const [bookId, snapshot] of Object.entries(localBooks)) {
+    for (const [bookId, snapshot] of Object.entries(localSpeedSnapshot.books)) {
       const meta = bookMetaById.get(bookId);
       entries.push({
         bookId,
@@ -189,11 +199,11 @@ export function ActivityView(props: ActivityViewProps) {
     }
 
     return {
-      resolvedGlobalWpm: globalReadingSpeedWpm ?? localGlobal ?? null,
+      resolvedGlobalWpm: globalReadingSpeedWpm ?? localSpeedSnapshot.globalWpm ?? null,
       bookSpeedEntries: entries,
       calibratedWpmByBookId: wpmMap,
     };
-  }, [accountId, bookMetaById, globalReadingSpeedWpm]);
+  }, [bookMetaById, globalReadingSpeedWpm, localSpeedSnapshot]);
 
   const { sittings, hiddenEmptyCount, hasMultipleSources } = useMemo(
     () => resolveVisibleSittings(sessions, bookMetaById, resolvedTimeZone),
@@ -256,9 +266,18 @@ export function ActivityView(props: ActivityViewProps) {
         <div
           role="alert"
           data-selectable="true"
-          className="select-text rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+          className="flex select-text flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
         >
-          {errorMessage}
+          <span>{errorMessage}</span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={loading || activity.refreshing}
+            onClick={() => void activity.refresh()}
+          >
+            Try again
+          </Button>
         </div>
       )}
 
@@ -275,7 +294,7 @@ export function ActivityView(props: ActivityViewProps) {
           </div>
           <Skeleton className="h-[260px] w-full rounded-[20px]" />
         </div>
-      ) : !hasSessions ? (
+      ) : !hasSessions && errorMessage !== null ? null : !hasSessions ? (
         <div className="flex flex-col gap-6 sm:gap-8">
           <Reveal duration={0.36} yOffset={6}>
             <div className="flex flex-col items-start gap-5 rounded-[16px] bg-[var(--surface-soft)] p-6 sm:flex-row sm:items-center sm:gap-8 sm:rounded-[20px] sm:p-10">

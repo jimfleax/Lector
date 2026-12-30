@@ -6,7 +6,14 @@ function makeFakeDomContent(options: {
   readonly innerHeight: number;
   readonly items: ReadonlyArray<{
     readonly text: string;
-    readonly rect: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+    readonly rect: {
+      left: number;
+      top: number;
+      right: number;
+      bottom: number;
+      width: number;
+      height: number;
+    };
   }>;
 }) {
   const nodes = options.items.map((item) => ({

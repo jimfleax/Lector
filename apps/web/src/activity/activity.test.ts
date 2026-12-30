@@ -23,6 +23,7 @@ import {
   computeBookShares,
   computeFormatShares,
   formatDurationMs,
+  formatReadableDateKey,
   groupSittingsByDay,
   resolveVisibleSittings,
 } from "./progress-helpers.js";
@@ -616,6 +617,8 @@ describe("ActivityView & GoalsEditor", () => {
 
     expect(html).toContain('role="alert"');
     expect(html).toContain("Unable to load reading activity.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("No reading sessions yet.");
     expect(html).not.toContain('data-testid="daily-activity-chart"');
   });
 
@@ -635,6 +638,7 @@ describe("ActivityView & GoalsEditor", () => {
     expect(html).toContain('id="goal-dailyTargetPages"');
     expect(html).toContain('id="goal-weeklyTargetPages"');
     expect(html).toContain('id="goal-timezone"');
+    expect(html).toContain("<datalist");
     expect(html).toContain('role="alert"');
     expect(html).toContain("Invalid goal values.");
     expect(html).toContain("Save goals");
@@ -729,6 +733,13 @@ describe("progress-helpers", () => {
     expect(formatDurationMs(4_500_000)).toBe("1h 15m");
     expect(formatDurationMs(180_000)).toBe("3m");
     expect(formatDurationMs(12_000)).toBe("12s");
+    // 2026-12-27T23:30:00Z is already 2026-12-28 in Asia/Tokyo (+9).
+    expect(
+      formatReadableDateKey("2026-12-28", "Asia/Tokyo", new Date("2026-12-27T23:30:00.000Z")),
+    ).toBe("Today");
+    expect(
+      formatReadableDateKey("2026-12-27", "Asia/Tokyo", new Date("2026-12-27T23:30:00.000Z")),
+    ).toBe("Yesterday");
 
     const strip = buildConsistencyStrip(
       [

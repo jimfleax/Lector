@@ -1,5 +1,4 @@
-import type { AiResponseData, AiTask, HighlightColor } from "@lector/contracts";
-import type { SelectionViewportRect } from "@lector/reader-core";
+import type { AiResponseData, AiTask } from "@lector/contracts";
 import {
   BookmarkPlus,
   Check,
@@ -16,11 +15,20 @@ import {
   Volume2,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  AiConsentCard,
+  AiErrorCard,
+  AiLoadingSkeleton,
+  AiProseContent,
+  AiSourceIndicator,
+  LOOKUP_TASKS,
+} from "../ai/AiLookupParts.js";
 import type { AiStructuredError } from "../ai/api.js";
 import { TRANSLATE_LANGUAGE_OPTIONS, truncateSelectionQuote } from "../ai/auto-lookup.js";
 import type { PendingAiConsent } from "../ai/useAi.js";
 import { Button } from "../components/ui/button.js";
+import { copyTextToClipboard } from "../components/ui/context-menu.js";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -38,6 +46,7 @@ import {
   SelectValue,
 } from "../components/ui/select.js";
 import { Separator } from "../components/ui/separator.js";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs.js";
 import {
   Tooltip,
   TooltipContent,
@@ -45,193 +54,32 @@ import {
   TooltipTrigger,
 } from "../components/ui/tooltip.js";
 import { cn } from "../lib/utils.js";
-import {
-  AiConsentCard,
-  AiErrorCard,
-  AiLoadingSkeleton,
-  AiProseContent,
-  AiSourceIndicator,
-  LOOKUP_TASKS,
-} from "../reader/ReaderLookupSidebar.js";
-import { SpeakButton } from "../tts/SpeakButton.js";
 import type { ReaderThemeCssProperties } from "../reader/reader-themes.js";
+import { SpeakButton } from "../tts/SpeakButton.js";
+import {
+  HIGHLIGHT_COLOR_STYLES,
+  SELECTABLE_HIGHLIGHT_COLORS,
+  type SelectableHighlightColor,
+} from "./highlight-colors.js";
+import {
+  type FloatingLookupPosition,
+  type FloatingLookupPositionInput,
+  type FloatingStripPosition,
+  computeFloatingLookupPosition,
+  computeFloatingStripPosition,
+} from "./popover-positioning.js";
 import type { QuoteCardPayload } from "./quote-card-renderer.js";
 
-export type SelectableHighlightColor = Exclude<HighlightColor, "none">;
-
-export const SELECTABLE_HIGHLIGHT_COLORS: readonly SelectableHighlightColor[] = [
-  "yellow",
-  "green",
-  "blue",
-  "pink",
-  "purple",
-];
-
-export const HIGHLIGHT_COLOR_STYLES: Record<
-  SelectableHighlightColor,
-  { readonly dot: string; readonly quoteBorder: string; readonly ring: string }
-> = {
-  yellow: {
-    dot: "bg-amber-400 dark:bg-amber-300",
-    quoteBorder: "border-l-amber-400/75 dark:border-l-amber-300/65",
-    ring: "hover:ring-amber-400/40 dark:hover:ring-amber-300/40",
-  },
-  green: {
-    dot: "bg-emerald-500 dark:bg-emerald-400",
-    quoteBorder: "border-l-emerald-500/70 dark:border-l-emerald-400/65",
-    ring: "hover:ring-emerald-500/35 dark:hover:ring-emerald-400/35",
-  },
-  blue: {
-    dot: "bg-sky-500 dark:bg-sky-400",
-    quoteBorder: "border-l-sky-500/70 dark:border-l-sky-400/65",
-    ring: "hover:ring-sky-500/35 dark:hover:ring-sky-400/35",
-  },
-  pink: {
-    dot: "bg-rose-400 dark:bg-rose-300",
-    quoteBorder: "border-l-rose-400/75 dark:border-l-rose-300/65",
-    ring: "hover:ring-rose-400/40 dark:hover:ring-rose-300/40",
-  },
-  purple: {
-    dot: "bg-violet-500 dark:bg-violet-400",
-    quoteBorder: "border-l-violet-500/70 dark:border-l-violet-400/65",
-    ring: "hover:ring-violet-500/35 dark:hover:ring-violet-400/35",
-  },
+export {
+  HIGHLIGHT_COLOR_STYLES,
+  SELECTABLE_HIGHLIGHT_COLORS,
+  type SelectableHighlightColor,
+  type FloatingLookupPosition,
+  type FloatingLookupPositionInput,
+  type FloatingStripPosition,
+  computeFloatingLookupPosition,
+  computeFloatingStripPosition,
 };
-
-export interface FloatingStripPosition {
-  readonly top: number;
-  readonly left: number;
-  readonly placement: "above" | "below";
-}
-
-/**
- * Computes a viewport-clamped floating position anchored above a selection rect
- * (flipping below when close to the top edge).
- */
-export function computeFloatingStripPosition(
-  rect: SelectionViewportRect,
-  viewportWidth: number,
-  viewportHeight: number,
-  stripWidth = 440,
-  stripHeight = 46,
-  margin = 12,
-  gap = 10,
-): FloatingStripPosition {
-  const effectiveWidth = Math.min(stripWidth, Math.max(200, viewportWidth - margin * 2));
-  const centerX = rect.left + rect.width / 2;
-  const rawLeft = centerX - effectiveWidth / 2;
-  const maxLeft = Math.max(margin, viewportWidth - effectiveWidth - margin);
-  const left = Math.max(margin, Math.min(rawLeft, maxLeft));
-
-  const aboveTop = rect.top - stripHeight - gap;
-  const belowTop = rect.top + rect.height + gap;
-  const fitsAbove = aboveTop >= margin;
-  const maxTop = Math.max(margin, viewportHeight - stripHeight - margin);
-  if (fitsAbove) {
-    return { top: Math.min(aboveTop, maxTop), left, placement: "above" };
-  }
-  return { top: Math.max(margin, Math.min(belowTop, maxTop)), left, placement: "below" };
-}
-
-export interface FloatingLookupPositionInput {
-  readonly rect: SelectionViewportRect;
-  readonly viewportWidth: number;
-  readonly viewportHeight: number;
-  readonly expanded: boolean;
-  readonly measuredHeight?: number | undefined;
-  readonly lockedPlacement?: "above" | "below" | undefined;
-  readonly margin?: number | undefined;
-  readonly gap?: number | undefined;
-}
-
-export interface FloatingLookupPosition {
-  readonly top: number;
-  readonly left: number;
-  readonly placement: "above" | "below";
-  readonly arrowLeft: number;
-  readonly maxBodyHeight: number;
-  readonly effectiveWidth: number;
-}
-
-const COMPACT_CAPSULE_WIDTH = 200;
-const EXPANDED_CARD_WIDTH = 360;
-const COMPACT_FALLBACK_HEIGHT = 38;
-const EXPANDED_FALLBACK_HEIGHT = 260;
-const EXPANDED_CHROME_HEIGHT = 124;
-
-/**
- * Computes viewport-clamped position, caret offset, placement direction, and
- * safe scrollable body height for the compact/expanded Selection Lookup Popover.
- */
-export function computeFloatingLookupPosition(
-  input: FloatingLookupPositionInput,
-): FloatingLookupPosition {
-  const {
-    rect,
-    viewportWidth,
-    viewportHeight,
-    expanded,
-    measuredHeight,
-    lockedPlacement,
-    margin = 12,
-    gap = 10,
-  } = input;
-
-  const isMobile = viewportWidth < 640;
-  const desiredWidth = expanded ? EXPANDED_CARD_WIDTH : COMPACT_CAPSULE_WIDTH;
-  const effectiveWidth = Math.min(desiredWidth, Math.max(168, viewportWidth - margin * 2));
-  const targetHeight =
-    measuredHeight !== undefined && measuredHeight > 0
-      ? measuredHeight
-      : expanded
-        ? EXPANDED_FALLBACK_HEIGHT
-        : COMPACT_FALLBACK_HEIGHT;
-
-  const spaceAbove = Math.max(0, rect.top - margin - gap);
-  const spaceBelow = Math.max(0, viewportHeight - (rect.top + rect.height) - margin - gap);
-
-  let placement: "above" | "below";
-  if (lockedPlacement) {
-    placement = lockedPlacement;
-  } else if (expanded) {
-    const comfortBelow = Math.min(targetHeight, 260);
-    if (spaceBelow >= comfortBelow || spaceBelow >= spaceAbove) {
-      placement = "below";
-    } else {
-      placement = "above";
-    }
-  } else {
-    placement = spaceAbove >= targetHeight ? "above" : "below";
-  }
-
-  const availableSpace = placement === "below" ? spaceBelow : spaceAbove;
-  const desktopBodyCap = 280;
-  const mobileBodyCap = Math.max(140, Math.min(260, Math.floor(viewportHeight * 0.38)));
-  const bodyCap = isMobile ? mobileBodyCap : desktopBodyCap;
-  const maxBodyHeight = Math.max(
-    110,
-    Math.min(bodyCap, Math.floor(availableSpace - EXPANDED_CHROME_HEIGHT)),
-  );
-
-  const effectiveHeight = expanded
-    ? Math.min(targetHeight, Math.max(EXPANDED_CHROME_HEIGHT + 110, availableSpace))
-    : targetHeight;
-
-  const rawTop =
-    placement === "below" ? rect.top + rect.height + gap : rect.top - effectiveHeight - gap;
-  const maxTop = Math.max(margin, viewportHeight - effectiveHeight - margin);
-  const top = Math.max(margin, Math.min(rawTop, maxTop));
-
-  const centerX = rect.left + rect.width / 2;
-  const rawLeft = centerX - effectiveWidth / 2;
-  const maxLeft = Math.max(margin, viewportWidth - effectiveWidth - margin);
-  const left = Math.max(margin, Math.min(rawLeft, maxLeft));
-
-  const minArrow = Math.min(22, effectiveWidth / 2);
-  const arrowLeft = Math.max(minArrow, Math.min(centerX - left, effectiveWidth - minArrow));
-
-  return { top, left, placement, arrowLeft, maxBodyHeight, effectiveWidth };
-}
 
 export interface SelectionPopoverLookupProps {
   readonly expanded: boolean;
@@ -330,7 +178,17 @@ export function SelectionPopover(props: SelectionPopoverProps) {
   } = props;
 
   const taskPillId = useId();
+  const lookupPanelId = useId();
   const [copiedOutput, setCopiedOutput] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const isExpanded = Boolean(lookup?.expanded);
   const effectiveExpand = lookup?.onExpandToPanel ?? onExpandToPanel;
@@ -410,11 +268,17 @@ export function SelectionPopover(props: SelectionPopoverProps) {
     const text = lookup.result.outputText;
     if (lookup.onCopyOutput) {
       lookup.onCopyOutput(text);
-    } else if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(text).catch(() => {});
+    } else {
+      void copyTextToClipboard(text);
     }
     setCopiedOutput(true);
-    setTimeout(() => setCopiedOutput(false), 1600);
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedOutput(false);
+    }, 1600);
   };
 
   const actionBar = (
@@ -691,42 +555,54 @@ export function SelectionPopover(props: SelectionPopoverProps) {
                 : "border-b border-[var(--reader-border,var(--border))]",
             )}
           >
-            {/* Compact sliding task switcher */}
-            <div
-              role="tablist"
-              aria-label="Lookup mode"
-              className="relative flex items-center gap-0.5 rounded-[10px] bg-[var(--reader-surface,var(--surface-soft))] p-0.5"
+            {/* Compact sliding task switcher with Radix Tabs keyboard navigation */}
+            <Tabs
+              value={lookup.activeTask}
+              onValueChange={(value) => {
+                if (
+                  value === "define" ||
+                  value === "explain" ||
+                  value === "translate" ||
+                  value === "summarize"
+                ) {
+                  lookup.onSelectTask(value);
+                }
+              }}
+              className="gap-0"
             >
-              {LOOKUP_TASKS.map((task) => {
-                const active = lookup.activeTask === task.id;
-                return (
-                  <button
-                    key={task.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    disabled={lookup.loading}
-                    onClick={() => lookup.onSelectTask(task.id)}
-                    className={cn(
-                      "relative z-10 flex-1 cursor-pointer rounded-[8px] border-0 bg-transparent px-1.5 py-1 text-[0.75rem] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent,var(--ns-accent))] disabled:pointer-events-none disabled:opacity-50 pointer-coarse:min-h-9",
-                      active
-                        ? "text-[var(--reader-accent,var(--ns-accent))]"
-                        : "text-[var(--reader-muted,var(--muted-foreground))] hover:text-[var(--reader-ink,var(--popover-foreground))]",
-                    )}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId={taskPillId}
-                        transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                        className="absolute inset-0 -z-10 rounded-[8px] bg-[var(--reader-accent-soft,var(--surface-hover))]"
-                      />
-                    )}
-                    <span className="hidden sm:inline">{task.label}</span>
-                    <span className="sm:hidden">{task.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
+              <TabsList
+                aria-label="Lookup mode"
+                className="relative flex w-full items-center gap-0.5 rounded-[10px] bg-[var(--reader-surface,var(--surface-soft))] p-0.5"
+              >
+                {LOOKUP_TASKS.map((task) => {
+                  const active = lookup.activeTask === task.id;
+                  return (
+                    <TabsTrigger
+                      key={task.id}
+                      value={task.id}
+                      disabled={lookup.loading}
+                      aria-controls={lookupPanelId}
+                      className={cn(
+                        "relative z-10 flex-1 cursor-pointer rounded-[8px] border-0 bg-transparent px-1.5 py-1 text-[0.75rem] font-medium shadow-none transition-colors duration-150 data-[state=active]:bg-transparent data-[state=active]:shadow-none focus-visible:outline-2 focus-visible:outline-[var(--reader-accent,var(--ns-accent))] disabled:pointer-events-none disabled:opacity-50 pointer-coarse:min-h-9",
+                        active
+                          ? "text-[var(--reader-accent,var(--ns-accent))] data-[state=active]:text-[var(--reader-accent,var(--ns-accent))]"
+                          : "text-[var(--reader-muted,var(--muted-foreground))] hover:text-[var(--reader-ink,var(--popover-foreground))]",
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId={taskPillId}
+                          transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                          className="absolute inset-0 -z-10 rounded-[8px] bg-[var(--reader-accent-soft,var(--surface-hover))]"
+                        />
+                      )}
+                      <span className="hidden sm:inline">{task.label}</span>
+                      <span className="sm:hidden">{task.shortLabel}</span>
+                    </TabsTrigger>
+                  );
+                })}
+              </TabsList>
+            </Tabs>
 
             {/* Selected excerpt + speaker button (+ translate picker / cache badge) */}
             {(effectiveSpeak !== undefined ||
@@ -804,6 +680,9 @@ export function SelectionPopover(props: SelectionPopoverProps) {
 
             {/* Dynamic lookup state body */}
             <div
+              id={lookupPanelId}
+              role="tabpanel"
+              aria-label={`${getTaskActionLabel(lookup.activeTask)} result`}
               className="lector-lookup-scroll overflow-y-auto overscroll-contain pr-0.5"
               style={{ maxHeight: `${maxBodyHeight}px` }}
             >

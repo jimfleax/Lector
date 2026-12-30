@@ -1,13 +1,4 @@
-import {
-  Moon,
-  Pause,
-  Play,
-  RotateCcw,
-  Settings2,
-  SkipBack,
-  SkipForward,
-  X,
-} from "lucide-react";
+import { Moon, Pause, Play, RotateCcw, Settings2, SkipBack, SkipForward, X } from "lucide-react";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button.js";
 import { NEO_SWISS_EASE } from "@/components/ui/motion-primitives.js";
@@ -121,14 +112,19 @@ export function TtsMiniPlayer({
         aria-label="Read aloud controls"
         initial={{ opacity: 0, y: 10, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 8, scale: 0.97, transition: { duration: 0.14, ease: NEO_SWISS_EASE } }}
+        exit={{
+          opacity: 0,
+          y: 8,
+          scale: 0.97,
+          transition: { duration: 0.14, ease: NEO_SWISS_EASE },
+        }}
         transition={{ type: "spring", stiffness: 460, damping: 34, mass: 0.85 }}
-        className="lector-lookup-popover pointer-events-auto flex max-w-[calc(100vw-24px)] flex-col gap-1.5 rounded-full border border-[var(--reader-border,var(--border))] bg-[var(--reader-canvas,var(--popover))] px-2 py-1 font-sans text-[var(--reader-ink,var(--popover-foreground))] backdrop-blur-md"
+        className="pointer-events-auto flex max-w-[calc(100vw-24px)] flex-col items-center gap-2 font-sans text-[var(--reader-ink,var(--popover-foreground))]"
       >
         {error !== null && (
           <div
             role="alert"
-            className="flex items-center justify-between gap-2 rounded-full bg-[var(--destructive-soft)] px-3 py-1 text-[0.75rem] text-[var(--destructive)]"
+            className="flex max-w-full items-center justify-between gap-2 rounded-full border border-[var(--destructive)]/25 bg-[var(--destructive-soft)] px-3.5 py-1.5 text-[0.75rem] text-[var(--destructive)] backdrop-blur-md"
           >
             <span className="truncate">{error.message}</span>
             {onRetry && (
@@ -144,7 +140,7 @@ export function TtsMiniPlayer({
           </div>
         )}
 
-        <div className="flex items-center gap-0.5 sm:gap-1">
+        <div className="lector-lookup-popover flex max-w-full items-center gap-0.5 rounded-full border border-[var(--reader-border,var(--border))] bg-[var(--reader-canvas,var(--popover))] px-2 py-1 backdrop-blur-md sm:gap-1">
           {/* Playback transport */}
           <Tooltip>
             <TooltipTrigger asChild>
@@ -163,21 +159,26 @@ export function TtsMiniPlayer({
             <TooltipContent side="top">Previous sentence</TooltipContent>
           </Tooltip>
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={isSpeaking ? "Pause read aloud" : "Play read aloud"}
-            aria-pressed={isSpeaking}
-            onClick={onPlayPause}
-            className="size-8 rounded-full bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] hover:bg-[var(--reader-accent-soft)]/80 pointer-coarse:size-10"
-          >
-            {isSpeaking ? (
-              <Pause className="size-3.5 fill-current" strokeWidth={1.8} />
-            ) : (
-              <Play className="size-3.5 translate-x-[0.5px] fill-current" strokeWidth={1.8} />
-            )}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={isSpeaking ? "Pause read aloud" : "Play read aloud"}
+                aria-pressed={isSpeaking}
+                onClick={onPlayPause}
+                className="size-8 rounded-full bg-[var(--reader-accent-soft)] text-[var(--reader-accent)] hover:bg-[var(--reader-accent-soft)]/80 pointer-coarse:size-10"
+              >
+                {isSpeaking ? (
+                  <Pause className="size-3.5 fill-current" strokeWidth={1.8} />
+                ) : (
+                  <Play className="size-3.5 translate-x-[0.5px] fill-current" strokeWidth={1.8} />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">{isSpeaking ? "Pause" : "Play"}</TooltipContent>
+          </Tooltip>
 
           <Tooltip>
             <TooltipTrigger asChild>
@@ -361,7 +362,7 @@ export function TtsMiniPlayer({
                       id="tts-provider-select"
                       className="h-8 rounded-[9px] border-[var(--reader-border)] bg-[var(--reader-surface)] text-[0.8125rem] text-[var(--reader-ink)]"
                     >
-                      <SelectValue />
+                      <SelectValue placeholder="Default" />
                     </SelectTrigger>
                     <SelectContent
                       style={themeVars}

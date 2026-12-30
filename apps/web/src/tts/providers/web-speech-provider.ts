@@ -1,4 +1,11 @@
-import type { TtsCapabilities, TtsError, TtsProvider, TtsSpeakOptions, TtsVoice } from "../types.js";
+import { clampTtsPitch, clampTtsRate } from "../tts-prefs.js";
+import type {
+  TtsCapabilities,
+  TtsError,
+  TtsProvider,
+  TtsSpeakOptions,
+  TtsVoice,
+} from "../types.js";
 
 export const WEB_SPEECH_PROVIDER_ID = "web-speech";
 
@@ -58,16 +65,13 @@ function isCancelErrorCode(errorCode: string | undefined): boolean {
   return errorCode === "canceled" || errorCode === "interrupted";
 }
 
-function clamp(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) {
-    return min;
-  }
-  return Math.max(min, Math.min(max, value));
-}
-
 function getDefaultBrowserLang(): string {
   try {
-    if (typeof navigator !== "undefined" && typeof navigator.language === "string" && navigator.language.trim() !== "") {
+    if (
+      typeof navigator !== "undefined" &&
+      typeof navigator.language === "string" &&
+      navigator.language.trim() !== ""
+    ) {
       return navigator.language.trim();
     }
   } catch {
@@ -262,13 +266,7 @@ export function createWebSpeechTtsProvider(
         resolve();
       };
 
-      activeCleanup = () => {
-        clearTimers();
-        if (abortListener && speakOptions.signal) {
-          speakOptions.signal.removeEventListener("abort", abortListener);
-        }
-        finish();
-      };
+      activeCleanup = finish;
 
       if (speakOptions.signal) {
         abortListener = () => {
@@ -301,10 +299,10 @@ export function createWebSpeechTtsProvider(
           utterance.lang = speakOptions.lang?.trim() || getDefaultBrowserLang();
         }
         if (speakOptions.rate !== undefined) {
-          utterance.rate = clamp(speakOptions.rate, 0.5, 2.5);
+          utterance.rate = clampTtsRate(speakOptions.rate);
         }
         if (speakOptions.pitch !== undefined) {
-          utterance.pitch = clamp(speakOptions.pitch, 0.5, 1.5);
+          utterance.pitch = clampTtsPitch(speakOptions.pitch);
         }
 
         utterance.onstart = () => {
@@ -352,7 +350,9 @@ export function createWebSpeechTtsProvider(
           }
           const noVoices = readNativeVoices(synth).length === 0;
           const error: TtsError =
-            noVoices || event.error === "voice-unavailable" || event.error === "synthesis-unavailable"
+            noVoices ||
+            event.error === "voice-unavailable" ||
+            event.error === "synthesis-unavailable"
               ? {
                   code: "NO_VOICES",
                   message:
@@ -361,9 +361,7 @@ export function createWebSpeechTtsProvider(
                 }
               : {
                   code: "SYNTHESIS_FAILED",
-                  message: event.error
-                    ? "Read aloud ran into a problem. Please try again."
-                    : "Read aloud couldn't play this passage. Please try again.",
+                  message: "Read aloud couldn't play this passage. Please try again.",
                   recoverable: true,
                 };
           speakOptions.onError?.(error);
