@@ -9,6 +9,7 @@ import type {
 import {
   DEFAULT_SELECTION_CONTEXT_CHARS,
   type ProgressDisplayMetric,
+  type ReaderAnchor,
   type ReaderDecoration,
   type ReadingSpeedSnapshot,
   type SelectionViewportRect,
@@ -59,6 +60,7 @@ import {
 } from "../ai/auto-lookup.js";
 import type { AiDraftRequest, RequestAiOptions, UseAiResult } from "../ai/useAi.js";
 import { AnnotationPanel } from "../annotations/AnnotationPanel.js";
+import type { QuoteCardPayload } from "../annotations/quote-card-renderer.js";
 import {
   HIGHLIGHT_COLOR_STYLES,
   type SelectableHighlightColor,
@@ -97,9 +99,22 @@ import { TtsMiniPlayer } from "../tts/TtsMiniPlayer.js";
 import { useTts } from "../tts/useTts.js";
 import type { VocabularyApiClient } from "../vocabulary/api.js";
 import { type UseVocabularyResult, useVocabulary } from "../vocabulary/useVocabulary.js";
+import { CatchUpPanel } from "./CatchUpPanel.js";
 import { FontPickerPopover } from "./FontPickerPopover.js";
 import { FootnotePopover } from "./FootnotePopover.js";
 import { ReaderBottomBar } from "./ReaderBottomBar.js";
+import { CloudSyncConflictBanner } from "./ReturnPositionPill.js";
+import {
+  type JumpDot,
+  type ReturnAnchorState,
+  type ReturnJumpSource,
+  commitStayHere,
+  declineCloudSync,
+  loadReturnState,
+  recordTemporaryJump,
+  resolveReturnToOrigin,
+} from "./return-anchor-store.js";
+import type { SearchableSegment } from "./spoiler-free-search.js";
 import {
   fromBookTheme,
   fromContractReadingSpeed,
@@ -356,6 +371,8 @@ export interface ReaderShellProps {
         readonly readingSpeedWpm?: number;
       }) => void)
     | undefined;
+  /** Optional handler to open the shareable quote card modal. */
+  readonly onShareQuote?: ((payload: QuoteCardPayload) => void) | undefined;
 }
 
 export interface OutsidePointerDismissInput {
@@ -478,6 +495,7 @@ export function ReaderShell(props: ReaderShellProps) {
     remoteProgressMetric,
     remoteReadingSpeedWpm,
     onSyncUserReadingPreferences,
+    onShareQuote,
   } = props;
 
   const readerRootRef = useRef<HTMLElement | null>(null);
@@ -738,6 +756,16 @@ export function ReaderShell(props: ReaderShellProps) {
     };
   }, []);
 
+  const [returnState, setReturnState] = useState<ReturnAnchorState>(() =>
+    loadReturnState(book.publicId),
+  );
+  const activeReturnAnchorRef = useRef(returnState.active);
+  activeReturnAnchorRef.current = returnState.active;
+
+  useEffect(() => {
+    setReturnState(loadReturnState(book.publicId));
+  }, [book.publicId]);
+
   const internalController = useReaderController({
     book,
     accountId,
@@ -750,6 +778,7 @@ export function ReaderShell(props: ReaderShellProps) {
     remoteGlobalReadingSpeedWpm: remoteReadingSpeedWpm,
     onReadingSpeedUpdated: handleReadingSpeedUpdated,
     onReadingSpeedReset: handleReadingSpeedReset,
+    getReturnAnchor: () => activeReturnAnchorRef.current,
     ...(onDownloadFromDrive !== undefined ? { onDownloadFromDrive } : {}),
     ...(onBookOpened !== undefined ? { onBookOpened } : {}),
     ...(onFileAttached !== undefined ? { onFileAttached } : {}),
@@ -1830,19 +1859,6 @@ export function ReaderShell(props: ReaderShellProps) {
   const firstTocItem = hasToc ? controller.toc[0] : undefined;
   const lastTocItem = hasToc ? controller.toc[controller.toc.length - 1] : undefined;
 
-  const handleSeekProgress = useMemo(() => {
-    if (controller.locator?.native.kind !== "epub") {
-      return undefined;
-    }
-    return (progression: number) => {
-      void controller.goTo({
-        format: "epub",
-        version: 1,
-        payload: { kind: "epub", progression },
-      });
-    };
-  }, [controller]);
-
   const currentChapterLabel = useMemo(() => {
     if (controller.toc.length === 0) {
       return undefined;
@@ -1861,6 +1877,79 @@ export function ReaderShell(props: ReaderShellProps) {
     }
     return controller.toc[0]?.label;
   }, [controller.locator, controller.toc]);
+
+  const resolveSerializedCurrentLocator = useCallback((): string | undefined => {
+    if (!controller.locator) {
+      return undefined;
+    }
+    try {
+      return JSON.stringify(toContractAnchor(controller.locator.native));
+    } catch {
+      return undefined;
+    }
+  }, [controller.locator]);
+
+  const parseStoredAnchor = useCallback((serialized: string | undefined): ReaderAnchor | null => {
+    if (!serialized) {
+      return null;
+    }
+    try {
+      return fromContractAnchor(JSON.parse(serialized) as Parameters<typeof fromContractAnchor>[0]);
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const recordJumpAndGoTo = useCallback(
+    (
+      destinationAnchor: ReaderAnchor,
+      destinationProgress: number,
+      source: ReturnJumpSource,
+      destinationLabel?: string,
+    ) => {
+      const originLocator = resolveSerializedCurrentLocator();
+      let destinationLocator: string | undefined;
+      try {
+        destinationLocator = JSON.stringify(toContractAnchor(destinationAnchor.payload));
+      } catch {
+        destinationLocator = undefined;
+      }
+      const nextState = recordTemporaryJump(book.publicId, {
+        origin: {
+          progress: controller.progress,
+          locator: originLocator,
+          chapterLabel: currentChapterLabel,
+          pageNumber: controller.positionMetrics?.page,
+        },
+        destination: {
+          progress: destinationProgress,
+          locator: destinationLocator,
+          label: destinationLabel,
+        },
+        source,
+      });
+      setReturnState(nextState);
+      void controller.goTo(destinationAnchor);
+    },
+    [book.publicId, controller, currentChapterLabel, resolveSerializedCurrentLocator],
+  );
+
+  const handleSeekProgress = useMemo(() => {
+    if (controller.locator?.native.kind !== "epub") {
+      return undefined;
+    }
+    return (progression: number) => {
+      recordJumpAndGoTo(
+        {
+          format: "epub",
+          version: 1,
+          payload: { kind: "epub", progression },
+        },
+        progression,
+        "scrub",
+      );
+    };
+  }, [controller.locator?.native.kind, recordJumpAndGoTo]);
 
   const availableProgressMetrics = useMemo<readonly ProgressDisplayMetric[]>(() => {
     const metrics: ProgressDisplayMetric[] = ["percentage"];
@@ -2608,6 +2697,150 @@ export function ReaderShell(props: ReaderShellProps) {
     vocabularyEnabled,
   ]);
 
+  const handleShareQuoteWithBook = useMemo(() => {
+    if (!onShareQuote) {
+      return undefined;
+    }
+    return (payload: QuoteCardPayload) => {
+      onShareQuote({
+        text: payload.text,
+        bookTitle: payload.bookTitle ?? book.title,
+        author: payload.author ?? book.authors[0],
+      });
+    };
+  }, [book.authors, book.title, onShareQuote]);
+
+  const catchUpSegments = useMemo<SearchableSegment[]>(() => {
+    const segments: SearchableSegment[] = [];
+    const totalToc = controller.toc.length;
+    for (let i = 0; i < totalToc; i += 1) {
+      const item = controller.toc[i];
+      if (!item) continue;
+      const estimatedProgress = totalToc > 1 ? i / (totalToc - 1) : 0;
+      let serializedAnchor: string | undefined;
+      try {
+        serializedAnchor = JSON.stringify(toContractAnchor(item.anchor.payload));
+      } catch {
+        serializedAnchor = undefined;
+      }
+      segments.push({
+        id: `toc-${item.id}`,
+        label: item.label,
+        text: item.label,
+        progress: estimatedProgress,
+        anchor: serializedAnchor,
+      });
+    }
+    for (const annotation of annotations.items) {
+      if (annotation.deletedAt) continue;
+      const parts = [annotation.selectedText, annotation.note].filter(
+        (value): value is string => typeof value === "string" && value.trim().length > 0,
+      );
+      if (parts.length === 0) continue;
+      const prog =
+        annotation.location.kind === "epub" && typeof annotation.location.progression === "number"
+          ? annotation.location.progression
+          : controller.progress;
+      let serializedAnchor: string | undefined;
+      if (annotation.location.kind !== "normalized") {
+        try {
+          serializedAnchor = JSON.stringify(annotation.location);
+        } catch {
+          serializedAnchor = undefined;
+        }
+      }
+      segments.push({
+        id: `ann-${annotation.publicId}`,
+        label: annotation.type === "note" ? "Note" : "Highlight",
+        text: parts.join(" — "),
+        progress: prog,
+        anchor: serializedAnchor,
+      });
+    }
+    return segments;
+  }, [annotations.items, controller.progress, controller.toc]);
+
+  const catchUpPanelNode = (
+    <CatchUpPanel
+      bookId={book.publicId}
+      currentProgress={controller.progress}
+      segments={catchUpSegments}
+      onJumpToMatch={(match) => {
+        const parsed = parseStoredAnchor(match.anchor);
+        if (parsed) {
+          recordJumpAndGoTo(parsed, match.progress, "catch-up", match.label);
+        } else if (controller.locator?.native.kind === "epub") {
+          recordJumpAndGoTo(
+            {
+              format: "epub",
+              version: 1,
+              payload: { kind: "epub", progression: match.progress },
+            },
+            match.progress,
+            "catch-up",
+            match.label,
+          );
+        }
+        if (!isDesktopViewport) {
+          setSidebarOpen(false);
+        }
+      }}
+    />
+  );
+
+  const handleReturnToPrevious = useCallback(() => {
+    const result = resolveReturnToOrigin(book.publicId);
+    setReturnState(result.state);
+    if (!result.anchor) {
+      return;
+    }
+    const parsed = parseStoredAnchor(result.anchor.locator);
+    if (parsed) {
+      void controller.goTo(parsed);
+    } else if (controller.locator?.native.kind === "epub") {
+      void controller.goTo({
+        format: "epub",
+        version: 1,
+        payload: { kind: "epub", progression: result.anchor.progress },
+      });
+    }
+  }, [book.publicId, controller, parseStoredAnchor]);
+
+  const handleStayHere = useCallback(() => {
+    const result = commitStayHere(book.publicId, returnState.active);
+    setReturnState(result.state);
+    if (result.mutateCloud && controller.locator && typeof api.upsertProgress === "function") {
+      void api
+        .upsertProgress(book.publicId, {
+          progress: controller.progress,
+          anchor: toContractAnchor(controller.locator.native),
+          clientTimestamp: new Date().toISOString(),
+        })
+        .catch(() => {});
+    }
+  }, [api, book.publicId, controller.locator, controller.progress, returnState.active]);
+
+  const handleJumpToDot = useCallback(
+    (dot: JumpDot) => {
+      const parsed = parseStoredAnchor(dot.locator);
+      if (parsed) {
+        recordJumpAndGoTo(parsed, dot.progress, "dot", dot.label);
+      } else if (controller.locator?.native.kind === "epub") {
+        recordJumpAndGoTo(
+          {
+            format: "epub",
+            version: 1,
+            payload: { kind: "epub", progression: dot.progress },
+          },
+          dot.progress,
+          "dot",
+          dot.label,
+        );
+      }
+    },
+    [controller.locator?.native.kind, parseStoredAnchor, recordJumpAndGoTo],
+  );
+
   const annotationsPanelNode = annotationsEnabled ? (
     <AnnotationPanel
       items={annotations.items}
@@ -2644,6 +2877,7 @@ export function ReaderShell(props: ReaderShellProps) {
         annotations.updateAnnotation(annotationId, { note, baseRevision })
       }
       onDelete={(annotationId) => annotations.deleteAnnotation(annotationId)}
+      onShareQuote={handleShareQuoteWithBook}
     />
   ) : null;
 
@@ -3179,6 +3413,7 @@ export function ReaderShell(props: ReaderShellProps) {
                     onDelete={isEditingHighlight ? handleDeleteActiveHighlight : undefined}
                     onAddNote={handleStartNote}
                     onSaveWord={handleStartSaveWord}
+                    onShareQuote={handleShareQuoteWithBook}
                     onSpeak={
                       tts.supported && stripText
                         ? () => tts.toggleSnippet(stripText)
@@ -3290,9 +3525,11 @@ export function ReaderShell(props: ReaderShellProps) {
                 showLookupTab={ai !== undefined}
                 showAnnotationsTab={annotationsEnabled}
                 showReviewTab={onSaveReview !== undefined}
+                showCatchUpTab={true}
                 lookup={lookupSidebarState}
                 annotationsContent={annotationsPanelNode}
                 reviewContent={reviewPanelNode}
+                catchUpContent={catchUpPanelNode}
                 themeVars={themeVars}
               />
             </motion.div>
@@ -3302,6 +3539,32 @@ export function ReaderShell(props: ReaderShellProps) {
 
       {showBottomBar ? (
         <div className="sticky bottom-0 z-20 shrink-0 pb-[env(safe-area-inset-bottom)]">
+          {controller.cloudSyncConflict && (
+            <CloudSyncConflictBanner
+              conflict={controller.cloudSyncConflict}
+              onMoveToSynced={() => {
+                const conflict = controller.cloudSyncConflict;
+                controller.clearCloudSyncConflict?.();
+                if (!conflict) return;
+                const parsed = parseStoredAnchor(conflict.cloud.locator);
+                if (parsed) {
+                  void controller.goTo(parsed);
+                } else if (controller.locator?.native.kind === "epub") {
+                  void controller.goTo({
+                    format: "epub",
+                    version: 1,
+                    payload: { kind: "epub", progression: conflict.cloud.progress },
+                  });
+                }
+              }}
+              onStayHere={() => {
+                const conflict = controller.cloudSyncConflict;
+                controller.clearCloudSyncConflict?.();
+                if (!conflict) return;
+                setReturnState(declineCloudSync(book.publicId, conflict.cloud));
+              }}
+            />
+          )}
           <ReaderBottomBar
             progress={controller.progress}
             chapterLabel={currentChapterLabel}
@@ -3329,6 +3592,11 @@ export function ReaderShell(props: ReaderShellProps) {
             canNext={controller.progress < 1}
             onSeekProgress={handleSeekProgress}
             onOpenShortcuts={() => setShortcutsOpen(true)}
+            returnAnchor={returnState.active}
+            recentJumpDots={returnState.recentDots}
+            onReturnToPrevious={handleReturnToPrevious}
+            onStayHere={handleStayHere}
+            onJumpToDot={handleJumpToDot}
           />
         </div>
       ) : (
@@ -3363,7 +3631,10 @@ export function ReaderShell(props: ReaderShellProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      void controller.goTo(item.anchor);
+                      const total = controller.toc.length;
+                      const idx = controller.toc.indexOf(item);
+                      const est = total > 1 && idx >= 0 ? idx / (total - 1) : controller.progress;
+                      recordJumpAndGoTo(item.anchor, est, "toc", item.label);
                       setTocOpen(false);
                     }}
                     className="w-full cursor-pointer rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left font-sans text-[0.875rem] text-[var(--reader-ink)] transition-colors hover:bg-[var(--reader-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-accent)] sm:px-3"
@@ -3406,9 +3677,11 @@ export function ReaderShell(props: ReaderShellProps) {
                 showLookupTab={ai !== undefined}
                 showAnnotationsTab={annotationsEnabled}
                 showReviewTab={onSaveReview !== undefined}
+                showCatchUpTab={true}
                 lookup={lookupSidebarState}
                 annotationsContent={annotationsPanelNode}
                 reviewContent={reviewPanelNode}
+                catchUpContent={catchUpPanelNode}
                 themeVars={themeVars}
               />
             </SheetContent>
@@ -3437,14 +3710,24 @@ export function ReaderShell(props: ReaderShellProps) {
         metricsIndex={controller.metricsIndex}
         currentLocation={controller.positionMetrics?.location}
         currentPage={controller.positionMetrics?.page}
-        onJump={(anchor) => void controller.goTo(anchor)}
+        onJump={(anchor) => {
+          const est =
+            anchor.payload.kind === "epub" && typeof anchor.payload.progression === "number"
+              ? anchor.payload.progression
+              : controller.progress;
+          recordJumpAndGoTo(anchor, est, "jump-dialog");
+        }}
         themeVars={themeVars}
       />
       {controller.activeReference && (
         <FootnotePopover
           reference={controller.activeReference}
           onGoTo={(anchor) => {
-            void controller.goTo(anchor);
+            const est =
+              anchor.payload.kind === "epub" && typeof anchor.payload.progression === "number"
+                ? anchor.payload.progression
+                : controller.progress;
+            recordJumpAndGoTo(anchor, est, "footnote", controller.activeReference?.label);
             controller.clearActiveReference?.();
           }}
           onClose={() => controller.clearActiveReference?.()}

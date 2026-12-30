@@ -44,6 +44,8 @@ import { useActivity } from "./activity/useActivity.js";
 import { type AiApiClient, createAiApiClient } from "./ai/api.js";
 import { type UseAiResult, useAi } from "./ai/useAi.js";
 import { AnnotationsReviewView } from "./annotations/AnnotationsReviewView.js";
+import { QuoteCardModal } from "./annotations/QuoteCardModal.js";
+import type { QuoteCardPayload } from "./annotations/quote-card-renderer.js";
 import type { AnnotationsApiClient } from "./annotations/api.js";
 import { useAnnotations } from "./annotations/useAnnotations.js";
 import { AuthPanel, type AuthView } from "./auth/AuthPanel.js";
@@ -499,6 +501,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     pendingBookId,
   ]);
   const annotations = useAnnotations(annotationsApi, { autoLoad: autoLoadAnnotations });
+  const [activeQuoteCard, setActiveQuoteCard] = useState<QuoteCardPayload | null>(null);
+  const homeHighlights = useMemo(
+    () => annotations.items.filter((item) => item.type === "highlight" && !item.deletedAt),
+    [annotations.items],
+  );
   const activity = useActivity(activityApi, { autoLoad: autoLoadActivity });
   const homeVocab = useVocabulary(vocabularyApi, {
     autoLoad: autoLoadVocabulary,
@@ -548,6 +555,22 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   }, [activeBook, readerModeActive]);
 
   const homeBooks = library.books.length > 0 ? library.books : (initialBooks ?? []);
+  const bookTitlesById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const book of homeBooks) {
+      map[book.publicId] = book.title;
+    }
+    return map;
+  }, [homeBooks]);
+  const bookAuthorsById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const book of homeBooks) {
+      if (book.authors[0]) {
+        map[book.publicId] = book.authors[0];
+      }
+    }
+    return map;
+  }, [homeBooks]);
   const libraryComplete =
     (autoLoadLibrary
       ? libraryLoadStartedRef.current && !library.loading
@@ -1211,6 +1234,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         remoteProgressMetric={user?.preferences.progressMetric}
                         remoteReadingSpeedWpm={user?.preferences.readingSpeedWpm}
                         onSyncUserReadingPreferences={onSyncUserReadingPreferences}
+                        onShareQuote={setActiveQuoteCard}
                       />
                     ) : missingBookId ? (
                       <BookNotFoundView
@@ -1237,6 +1261,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         goals={activity.goals}
                         vocabEntries={homeVocab.entries}
                         vocabHasMore={homeVocab.nextCursor !== null}
+                        highlights={homeHighlights}
+                        bookTitlesById={bookTitlesById}
+                        bookAuthorsById={bookAuthorsById}
                         suggestions={suggestions}
                         catalogSuggestions={catalogSuggestions}
                         loadingBooks={autoLoadLibrary && library.loading}
@@ -1251,6 +1278,19 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         quoteAutoLoad={autoLoadLibrary}
                         onOpenBook={onOpenBook}
                         onNavigate={onSelectTab}
+                        onOpenHighlight={(annotation) => {
+                          const target = homeBooks.find((b) => b.publicId === annotation.bookId);
+                          if (target) {
+                            onOpenBook(target);
+                          } else {
+                            navigateToRouteState({
+                              kind: "app",
+                              tab: "library",
+                              bookId: annotation.bookId,
+                            });
+                          }
+                        }}
+                        onShareQuote={setActiveQuoteCard}
                         onAddCatalogBook={(book, preferredFormat) => {
                           void catalog.addToLibrary(book, preferredFormat);
                         }}
@@ -1281,6 +1321,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                         <AnnotationsReviewView
                           annotations={annotations}
                           books={homeBooks}
+                          onShareQuote={setActiveQuoteCard}
                           onJumpToAnchor={(annotation) => {
                             const target = homeBooks.find((b) => b.publicId === annotation.bookId);
                             if (target) {
@@ -1414,6 +1455,15 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             </main>
           </div>
         </div>
+        <QuoteCardModal
+          open={activeQuoteCard !== null}
+          payload={activeQuoteCard}
+          onOpenChange={(open) => {
+            if (!open) {
+              setActiveQuoteCard(null);
+            }
+          }}
+        />
       </TooltipProvider>
     </ContextMenuProvider>
   );
