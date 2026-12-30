@@ -9,7 +9,11 @@ import {
   findTextQuoteOffset,
   normalizeLineEndings,
 } from "./encoding.js";
-import { HtmlReaderEngine } from "./html-engine.js";
+import {
+  HtmlReaderEngine,
+  detectHtmlReferenceLink,
+  extractHtmlAnchorSnippet,
+} from "./html-engine.js";
 import { textCapabilities } from "./index.js";
 import {
   HTML_CSP_CONTENT,
@@ -733,7 +737,10 @@ describe("audit regression fixes", () => {
   it("HtmlReaderEngine.getReadableContent returns plain text starting at current offset even for opaque-origin iframe", async () => {
     const engine = new HtmlReaderEngine();
     await engine.open(
-      makeSource("story.html", new TextEncoder().encode("<p>First sentence.</p><p>Second sentence.</p>")),
+      makeSource(
+        "story.html",
+        new TextEncoder().encode("<p>First sentence.</p><p>Second sentence.</p>"),
+      ),
     );
     const full = await (
       engine as unknown as {
@@ -756,7 +763,12 @@ describe("audit regression fixes", () => {
     await headless.open(makeSource("h.txt", new TextEncoder().encode("Headless book text.")));
     const headlessContent = await (
       headless as unknown as {
-        getReadableContent(): Promise<{ kind: string; text?: string; doc?: unknown; root?: unknown } | null>;
+        getReadableContent(): Promise<{
+          kind: string;
+          text?: string;
+          doc?: unknown;
+          root?: unknown;
+        } | null>;
       }
     ).getReadableContent();
     expect(headlessContent).toEqual({ kind: "text", text: "Headless book text." });
@@ -782,5 +794,49 @@ describe("audit regression fixes", () => {
     ).getReadableContent();
     expect(mountedContent).toEqual({ kind: "dom", doc: fakeDoc, root: container });
     await mounted.close();
+  });
+
+  it("detects internal footnote anchors and emits referenceclick with sanitized snippet", async () => {
+    const html = `<html><body><p>Body text<sup id="ref1"><a href="#fn1" role="doc-noteref">1</a></sup>.</p><aside id="fn1"><strong>Note:</strong> <em>Sanitized</em> text <script>alert(1)</script>for footnote one.</aside></body></html>`;
+    const onLinkClick = vi.fn();
+    const engine = new HtmlReaderEngine({ onLinkClick });
+    await engine.open(makeSource("notes.html", new TextEncoder().encode(html), "text/html"));
+
+    const events: Array<{ type: string; reference?: unknown }> = [];
+    engine.subscribe((e) => events.push(e as { type: string; reference?: unknown }));
+
+    const handled = engine.handleLinkClick(
+      "#fn1",
+      { role: "doc-noteref", text: "1" },
+      {
+        top: 100,
+        left: 200,
+        width: 12,
+        height: 16,
+      },
+    );
+    expect(handled).toBe(true);
+    expect(onLinkClick).not.toHaveBeenCalled();
+    const refEvent = events.find((e) => e.type === "referenceclick") as
+      | {
+          type: "referenceclick";
+          reference: { label: string; snippet: string; kind?: string; targetHref?: string };
+        }
+      | undefined;
+    expect(refEvent?.reference.label).toBe("1");
+    expect(refEvent?.reference.kind).toBe("footnote");
+    expect(refEvent?.reference.targetHref).toBe("#fn1");
+    expect(refEvent?.reference.snippet).toContain("Note:");
+    expect(refEvent?.reference.snippet).not.toMatch(/<script/i);
+
+    // Non-footnote internal link falls through to onLinkClick
+    expect(engine.handleLinkClick("#chapter-2", { text: "Chapter 2" })).toBe(true);
+    expect(onLinkClick).toHaveBeenCalledWith("#chapter-2");
+
+    expect(detectHtmlReferenceLink("#bib2", { className: "citation" }).kind).toBe("citation");
+    expect(extractHtmlAnchorSnippet('<div id="n1">Hello <b>world</b></div>', "n1")).toBe(
+      "Hello world",
+    );
+    await engine.close();
   });
 });

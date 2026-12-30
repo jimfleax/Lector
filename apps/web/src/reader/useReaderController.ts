@@ -14,6 +14,7 @@ import {
   type ReaderEngine,
   type ReaderLocator,
   type ReaderPresentationSettings,
+  type ReaderReferencePreview,
   type ReaderSelection,
   type ReadingSpeedEstimator,
   type ReadingSpeedSnapshot,
@@ -124,6 +125,7 @@ export interface BindReaderEngineEventsOptions {
   readonly onProgressChange: (progress: number) => void;
   readonly onSelectionChange: (selection: ReaderSelection | null) => void;
   readonly onDecorationClick?: ((click: ReaderDecorationClick | null) => void) | undefined;
+  readonly onReferenceClick?: ((reference: ReaderReferencePreview | null) => void) | undefined;
   readonly onError: (message: string) => void;
   readonly onActivityEvent?: (event: ReaderActivityEvent) => void;
   readonly onMetricsChange?: ((metrics: PositionMetrics | null) => void) | undefined;
@@ -163,6 +165,7 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
     onProgressChange,
     onSelectionChange,
     onDecorationClick,
+    onReferenceClick,
     onError,
     onActivityEvent,
     onMetricsChange,
@@ -220,6 +223,7 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
         onSelectionChange(event.selection);
         if (event.selection !== null) {
           onDecorationClick?.(null);
+          onReferenceClick?.(null);
         }
         onActivityEvent?.({
           type: "selectionchange",
@@ -233,6 +237,10 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
           decorationId: event.decorationId,
           ...(event.rect !== undefined ? { rect: event.rect } : {}),
         });
+        break;
+      }
+      case "referenceclick": {
+        onReferenceClick?.(event.reference);
         break;
       }
       case "error":
@@ -400,6 +408,7 @@ export interface UseReaderControllerResult {
   readonly toc: readonly TocItem[];
   readonly selection: ReaderSelection | null;
   readonly activeDecorationClick?: ReaderDecorationClick | null | undefined;
+  readonly activeReference?: ReaderReferencePreview | null | undefined;
   readonly presentation: ReaderPresentationSettings;
   readonly zoom: PdfZoomMode;
   readonly errorMessage: string | null;
@@ -414,6 +423,7 @@ export interface UseReaderControllerResult {
   stepPage(delta: -1 | 1): Promise<void>;
   clearSelection(): void;
   clearActiveDecorationClick?(): void;
+  clearActiveReference?(): void;
   applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void>;
   registerFontFace?(
     family: string,
@@ -535,6 +545,7 @@ export function useReaderController(
   const [activeDecorationClick, setActiveDecorationClick] = useState<ReaderDecorationClick | null>(
     null,
   );
+  const [activeReference, setActiveReference] = useState<ReaderReferencePreview | null>(null);
   const [presentation, setPresentation] = useState<ReaderPresentationSettings>(() => {
     const stored = readStoredPresentation();
     const storedCols = stored.columnCount ?? readStoredColumnCount();
@@ -709,6 +720,7 @@ export function useReaderController(
       onProgressChange: setProgress,
       onSelectionChange: setSelection,
       onDecorationClick: setActiveDecorationClick,
+      onReferenceClick: setActiveReference,
       onError: setErrorMessage,
       onMetricsChange: setPositionMetrics,
       onReadingSpeedPosition: (metrics, timestampMs) => {
@@ -1064,6 +1076,10 @@ export function useReaderController(
     setActiveDecorationClick(null);
   }, []);
 
+  const clearActiveReference = useCallback(() => {
+    setActiveReference(null);
+  }, []);
+
   const applyDecorations = useCallback(async (decorations: readonly ReaderDecoration[]) => {
     try {
       await applyEngineDecorations(engineRef.current, decorations);
@@ -1174,6 +1190,7 @@ export function useReaderController(
     toc,
     selection,
     activeDecorationClick,
+    activeReference,
     presentation,
     zoom,
     errorMessage,
@@ -1188,6 +1205,7 @@ export function useReaderController(
     stepPage,
     clearSelection,
     clearActiveDecorationClick,
+    clearActiveReference,
     applyDecorations,
     registerFontFace,
     getReadableContent,

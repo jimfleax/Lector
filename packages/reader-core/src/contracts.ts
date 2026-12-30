@@ -159,6 +159,18 @@ export interface ReaderDecorationClick {
   readonly rect?: SelectionViewportRect | undefined;
 }
 
+export type ReaderReferenceKind = "footnote" | "endnote" | "citation" | "backlink" | "reference";
+
+export interface ReaderReferencePreview {
+  readonly id: string;
+  readonly label: string;
+  readonly snippet: string;
+  readonly targetHref?: string | undefined;
+  readonly targetAnchor?: ReaderAnchor | undefined;
+  readonly kind?: ReaderReferenceKind | undefined;
+  readonly rect?: SelectionViewportRect | undefined;
+}
+
 export type ReaderEvent =
   | { readonly type: "ready"; readonly capabilities: ReaderCapabilities }
   | { readonly type: "locationchange"; readonly locator: ReaderLocator }
@@ -167,6 +179,10 @@ export type ReaderEvent =
       readonly type: "decorationclick";
       readonly decorationId: string;
       readonly rect?: SelectionViewportRect | undefined;
+    }
+  | {
+      readonly type: "referenceclick";
+      readonly reference: ReaderReferencePreview;
     }
   | { readonly type: "capabilitieschange"; readonly capabilities: ReaderCapabilities }
   | { readonly type: "error"; readonly error: Error };

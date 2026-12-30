@@ -24,6 +24,8 @@ import {
   type ReaderEvent,
   type ReaderLocator,
   type ReaderPresentationSettings,
+  type ReaderReferenceKind,
+  type ReaderReferencePreview,
   type ReaderSelection,
   type SelectableReaderEngine,
   type SelectionViewportRect,
@@ -79,12 +81,24 @@ export interface PdfCanvasLike {
   getContext(contextId: "2d"): unknown;
 }
 
+export interface PdfLinkAnnotationLike {
+  readonly id?: string | undefined;
+  readonly subtype?: string | undefined;
+  readonly dest?: unknown;
+  readonly url?: string | undefined;
+  readonly title?: string | undefined;
+  readonly contents?: string | undefined;
+  readonly contentsObj?: { readonly str?: string | undefined } | undefined;
+  readonly rect?: readonly [number, number, number, number] | undefined;
+}
+
 export interface PdfPageLike {
   readonly pageNumber?: number | undefined;
   readonly rotate?: number | undefined;
   readonly view?: readonly [number, number, number, number] | undefined;
   getViewport(params: { scale: number; rotation?: number | undefined }): PdfViewportLike;
   getTextContent(): Promise<PdfTextContentLike>;
+  getAnnotations?(): Promise<readonly PdfLinkAnnotationLike[]>;
   render?(params: Record<string, unknown>): PdfRenderTaskLike;
   cleanup?(): void;
 }
@@ -256,6 +270,61 @@ function isRenderingCancelledError(error: unknown): boolean {
     error !== null &&
     (error as { name?: unknown }).name === "RenderingCancelledException"
   );
+}
+
+const PDF_MAX_SNIPPET_LENGTH = 480;
+const PDF_DEST_REF_RE =
+  /(?:footnote|endnote|noteref|fnref|cite|biblio|bibref|note|fn|en|edn|ftn|ref)[-_.:]?\d+/i;
+const PDF_SHORT_TEXT_REF_RE = /^\[?(?:\d{1,4}|[a-z]{1,2}|[ivxlcdm]{1,5}|[*†‡§¶#]+)\]?$/i;
+
+export function detectPdfReferenceAnnotation(input: {
+  readonly dest?: unknown;
+  readonly url?: string | undefined;
+  readonly linkText?: string | undefined;
+  readonly rect?: readonly [number, number, number, number] | undefined;
+}): { readonly isReference: boolean; readonly kind: ReaderReferenceKind } {
+  const destStr = typeof input.dest === "string" ? input.dest.trim() : "";
+  const urlStr = typeof input.url === "string" ? input.url.trim() : "";
+  const linkText = (input.linkText ?? "").trim();
+  const isInternalUrl = urlStr.startsWith("#") && urlStr.length > 1;
+  const candidate = destStr || (isInternalUrl ? urlStr.slice(1) : "");
+
+  if (candidate && /backlink|reverse/i.test(candidate)) {
+    return { isReference: true, kind: "backlink" };
+  }
+  if (candidate && /(?:bib|cite)/i.test(candidate)) {
+    return { isReference: true, kind: "citation" };
+  }
+  if (candidate && /(?:endnote|edn|en[-_.]?\d)/i.test(candidate)) {
+    return { isReference: true, kind: "endnote" };
+  }
+  if (candidate && PDF_DEST_REF_RE.test(candidate)) {
+    return { isReference: true, kind: "footnote" };
+  }
+  if (input.dest || isInternalUrl) {
+    if (linkText.length > 0 && linkText.length <= 8 && PDF_SHORT_TEXT_REF_RE.test(linkText)) {
+      return { isReference: true, kind: "footnote" };
+    }
+    if (input.rect && input.rect.length >= 4) {
+      const w = Math.abs(input.rect[2] - input.rect[0]);
+      const h = Math.abs(input.rect[3] - input.rect[1]);
+      if (w > 0 && h > 0 && w <= 24 && h <= 16) {
+        return { isReference: true, kind: "footnote" };
+      }
+    }
+  }
+  return { isReference: false, kind: "reference" };
+}
+
+function truncatePdfSnippet(raw: string, maxLength = PDF_MAX_SNIPPET_LENGTH): string {
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+  const sliced = normalized.slice(0, maxLength - 1);
+  const lastSpace = sliced.lastIndexOf(" ");
+  const cut = lastSpace > maxLength * 0.6 ? sliced.slice(0, lastSpace) : sliced;
+  return `${cut.trimEnd()}…`;
 }
 
 function clampPage(page: number, numPages: number): number {
@@ -600,6 +669,84 @@ export class PdfReaderEngine
       return null;
     }
     return { kind: "text", text };
+  }
+
+  async resolveReferenceLink(
+    pageNumber: number,
+    annotation: PdfLinkAnnotationLike,
+    viewportRect?: SelectionViewportRect,
+  ): Promise<ReaderReferencePreview | null> {
+    const doc = this.requireDoc();
+    if (annotation.subtype && annotation.subtype !== "Link") {
+      return null;
+    }
+    const linkText = (
+      annotation.contentsObj?.str ??
+      annotation.contents ??
+      annotation.title ??
+      ""
+    ).trim();
+    const detection = detectPdfReferenceAnnotation({
+      dest: annotation.dest,
+      url: annotation.url,
+      linkText,
+      rect: annotation.rect,
+    });
+    if (!detection.isReference) {
+      return null;
+    }
+    const targetPage = await this.resolveDestToPageNumber(doc, annotation.dest);
+    const snippet =
+      targetPage !== null
+        ? truncatePdfSnippet(await this.getPageText(targetPage))
+        : truncatePdfSnippet(linkText);
+    const destLabel =
+      typeof annotation.dest === "string"
+        ? annotation.dest.replace(/[-_]+/g, " ").trim()
+        : targetPage !== null
+          ? `Page ${targetPage}`
+          : "";
+    const label = linkText || destLabel || detection.kind;
+    const id =
+      annotation.id ??
+      `pdf-ref-${pageNumber}-${typeof annotation.dest === "string" ? annotation.dest : (targetPage ?? "note")}`;
+    return {
+      id,
+      label,
+      snippet,
+      ...(typeof annotation.dest === "string"
+        ? { targetHref: `#${annotation.dest}` }
+        : annotation.url?.startsWith("#")
+          ? { targetHref: annotation.url }
+          : {}),
+      ...(targetPage !== null
+        ? {
+            targetAnchor: {
+              format: "pdf" as const,
+              version: 1,
+              payload: {
+                kind: "pdf" as const,
+                page: targetPage,
+              },
+            },
+          }
+        : {}),
+      kind: detection.kind,
+      ...(viewportRect !== undefined ? { rect: viewportRect } : {}),
+    };
+  }
+
+  async handleReferenceLinkClick(
+    pageNumber: number,
+    annotation: PdfLinkAnnotationLike,
+    viewportRect?: SelectionViewportRect,
+  ): Promise<boolean> {
+    const preview = await this.resolveReferenceLink(pageNumber, annotation, viewportRect);
+    if (!preview) {
+      return false;
+    }
+    this.emit({ type: "referenceclick", reference: preview });
+    return true;
   }
 
   cancelRender(): void {
