@@ -9,7 +9,7 @@ import {
   type LucideIcon,
   Settings,
 } from "lucide-react";
-import { useContextMenu } from "@/components/ui/context-menu.js";
+import { AppLink } from "@/AppLink.js";
 import { cn } from "@/lib/utils.js";
 import type { AppTab } from "@/router.js";
 
@@ -53,28 +53,25 @@ function SidebarButton({
   readonly onClick: () => void;
 }) {
   const Icon = item.icon;
-  const { openContextMenu } = useContextMenu();
   return (
-    <button
-      type="button"
+    <AppLink
+      to={{ kind: "app", tab: item.id, bookId: null }}
       aria-current={active ? "page" : undefined}
-      onClick={onClick}
-      onContextMenu={(event) => {
-        openContextMenu(event, {
-          label: item.label,
-          items: [
-            {
-              kind: "action",
-              id: `open-tab-${item.id}`,
-              label: `Open ${item.label}`,
-              icon: <Icon className="size-4" strokeWidth={1.75} />,
-              onSelect: onClick,
-            },
-          ],
-        });
+      onClick={(event) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return;
+        }
+        onClick();
       }}
       className={cn(
-        "flex w-full cursor-pointer appearance-none items-center gap-2.5 rounded-[10px] border-0 px-2.5 py-2 pointer-coarse:min-h-11 text-left font-sans text-[0.875rem] leading-tight transition-colors duration-150",
+        "flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 py-2 pointer-coarse:min-h-11 text-left font-sans text-[0.875rem] leading-tight no-underline transition-colors duration-150 select-none",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]",
         active
           ? "bg-[var(--sidebar-active)] font-medium text-[var(--sidebar-active-fg)]"
@@ -83,7 +80,7 @@ function SidebarButton({
     >
       <Icon className="size-[17px] shrink-0" strokeWidth={active ? 2 : 1.75} aria-hidden="true" />
       <span className="truncate">{item.label}</span>
-    </button>
+    </AppLink>
   );
 }
 
@@ -140,7 +137,7 @@ export function WorkspaceSidebar(props: Omit<SidebarNavContentProps, "onNavigate
   return (
     <aside
       aria-label="Workspace navigation"
-      className="hidden shrink-0 lg:flex lg:w-[236px] lg:flex-col sticky top-16 h-[calc(var(--app-viewport-h,100dvh)-4rem)] box-border bg-[var(--sidebar)] px-3 py-5"
+      className="hidden shrink-0 lg:flex lg:w-[236px] lg:flex-col sticky top-[var(--workspace-header-h)] h-[calc(var(--app-viewport-h,100dvh)-var(--workspace-header-h))] box-border bg-[var(--sidebar)] px-3 py-5"
     >
       <SidebarNavContent {...props} />
     </aside>

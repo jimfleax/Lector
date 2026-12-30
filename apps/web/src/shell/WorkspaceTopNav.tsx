@@ -1,4 +1,10 @@
-import type { BookRecord, ThemePreference, UserProfile } from "@lector/contracts";
+import type {
+  AnnotationRecord,
+  BookRecord,
+  ThemePreference,
+  UserProfile,
+  VocabularyEntry,
+} from "@lector/contracts";
 import { Menu } from "lucide-react";
 import type { AnnotationsApiClient } from "@/annotations/api.js";
 import type { LibraryApiClient } from "@/library/api.js";
@@ -18,6 +24,8 @@ export interface WorkspaceTopNavProps {
   readonly onOpenMobileNav: () => void;
   readonly onSelectTab: (tab: AppTab) => void;
   readonly onOpenBook: (book: BookRecord) => void;
+  readonly onOpenVocabularyEntry?: (entry: VocabularyEntry) => void;
+  readonly onOpenAnnotation?: (annotation: AnnotationRecord) => void;
   readonly onThemeChange: (theme: ThemePreference) => void;
   readonly onSignOut: () => void;
 }
@@ -33,16 +41,13 @@ export function WorkspaceTopNav({
   onOpenMobileNav,
   onSelectTab,
   onOpenBook,
+  onOpenVocabularyEntry,
+  onOpenAnnotation,
   onThemeChange,
   onSignOut,
 }: WorkspaceTopNavProps) {
   return (
-    <header
-      className="pt-safe sticky top-0 z-40 flex min-h-[calc(3.25rem+env(safe-area-inset-top))] w-full items-center justify-between gap-2 box-border bg-[var(--background)]/92 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] backdrop-blur-md sm:min-h-[calc(4rem+env(safe-area-inset-top))] sm:gap-4 sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] lg:pr-[max(52px,env(safe-area-inset-right))] lg:pl-[max(52px,env(safe-area-inset-left))]"
-      style={{
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
+    <header className="pt-safe sticky top-0 z-40 flex min-h-[var(--workspace-header-h)] w-full items-center justify-between gap-2 box-border border-b border-[var(--border)] bg-[var(--background)]/92 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] backdrop-blur-md sm:gap-4 sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] lg:pr-[max(52px,env(safe-area-inset-right))] lg:pl-[max(52px,env(safe-area-inset-left))]">
       <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
         <button
           type="button"
@@ -59,7 +64,7 @@ export function WorkspaceTopNav({
           aria-label="Go to Lector home"
           className="lector-app-wordmark min-w-0 shrink cursor-pointer appearance-none border-0 bg-transparent p-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ring)]"
         >
-          <h1>Lector</h1>
+          <span className="lector-app-wordmark-text">Lector</span>
         </button>
       </div>
 
@@ -70,6 +75,8 @@ export function WorkspaceTopNav({
           annotationsApi={annotationsApi}
           onOpenBook={onOpenBook}
           onSelectTab={onSelectTab}
+          {...(onOpenVocabularyEntry ? { onOpenVocabularyEntry } : {})}
+          {...(onOpenAnnotation ? { onOpenAnnotation } : {})}
         />
         <UserAvatarMenu
           user={user}

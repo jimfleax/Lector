@@ -16,10 +16,10 @@ import {
 } from "./SplashScreen.js";
 
 describe("SplashScreen timing and gating", () => {
-  it("uses Lector brand text, #395fa2 color, EB Garamond font, and 1.3s post-typing delay", () => {
+  it("uses Lector brand text, theme color/font tokens, and 1.3s post-typing delay", () => {
     expect(SPLASH_TEXT).toBe("Lector");
-    expect(SPLASH_COLOR).toBe("#395fa2");
-    expect(SPLASH_FONT_FAMILY).toContain("EB Garamond");
+    expect(SPLASH_COLOR).toBe("var(--ns-accent)");
+    expect(SPLASH_FONT_FAMILY).toBe("var(--font-display)");
     expect(SPLASH_POST_TYPE_DELAY_MS).toBe(1300);
   });
 
@@ -69,7 +69,7 @@ describe("SplashScreen timing and gating", () => {
     }
   });
 
-  it("renders accessible EB Garamond splash markup without duplicating h1 or role=status", () => {
+  it("renders accessible token-themed splash markup without duplicating h1 or role=status", () => {
     const html = renderToStaticMarkup(
       createElement(SplashScreen, {
         isAppReady: false,
@@ -79,11 +79,15 @@ describe("SplashScreen timing and gating", () => {
     );
 
     expect(html).toContain('aria-label="Loading Lector"');
-    expect(html).toContain("Lector");
-    expect(html).toContain("#395fa2");
-    expect(html).toContain("EB Garamond");
-    expect(html).not.toContain("<h1");
     expect(html).not.toContain('role="status"');
+    expect(html).toContain('class="sr-only"');
+    expect(html).toContain("Lector");
+    expect(html).toContain("var(--background)");
+    expect(html).toContain("var(--ns-accent)");
+    expect(html).toContain("var(--font-display)");
+    expect(html).not.toContain("#ffffff");
+    expect(html).not.toContain("#395fa2");
+    expect(html).not.toContain("<h1");
     expect(html).not.toContain("Verifying session…");
   });
 });

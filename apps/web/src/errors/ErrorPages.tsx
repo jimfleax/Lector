@@ -11,8 +11,14 @@ import {
   Wifi,
 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
-import { type AppTab, type ErrorRouteCode, navigateBack, navigateToRouteState } from "@/router.js";
-import { ErrorPageLayout, type ErrorRecoveryLink } from "./ErrorPageLayout.js";
+import { type AppTab, type ErrorRouteCode, navigateToRouteState } from "@/router.js";
+import {
+  ErrorPageLayout,
+  type ErrorPageLayoutProps,
+  type ErrorRecoveryLink,
+  defaultErrorBack,
+  defaultErrorReload,
+} from "./ErrorPageLayout.js";
 import { getErrorPageMeta } from "./error-catalog.js";
 
 export interface BaseErrorPageProps {
@@ -53,18 +59,32 @@ function defaultGoHome(): void {
   navigateToRouteState({ kind: "app", tab: "home", bookId: null });
 }
 
-function defaultBack(): void {
-  navigateBack({ kind: "app", tab: "home", bookId: null });
-}
-
-function defaultRetry(): void {
-  if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
-    window.location.reload();
-  }
-}
-
 function defaultNavigate(tab: AppTab): void {
   navigateToRouteState({ kind: "app", tab, bookId: null });
+}
+
+function buildMetaLayoutProps(
+  code: ErrorRouteCode,
+  variant: "standalone" | "embedded",
+  onBack: () => void,
+  onGoHome: () => void,
+  onNavigate?: (tab: AppTab) => void,
+  onRetry?: () => void,
+): Omit<ErrorPageLayoutProps, "actions" | "role" | "recoveryTitle" | "recoveryLinks"> {
+  const meta = getErrorPageMeta(code);
+  return {
+    displayCode: meta.displayCode,
+    documentTitle: meta.documentTitle,
+    heading: meta.heading,
+    description: meta.description,
+    ...(meta.note !== undefined ? { note: meta.note } : {}),
+    tone: meta.tone,
+    variant,
+    onBack,
+    onGoHome,
+    ...(onRetry ? { onRetry } : {}),
+    ...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {}),
+  };
 }
 
 function buildNotFoundLinks(
@@ -141,36 +161,24 @@ export function NotFoundPage({
   isAuthenticated = false,
   requestedPath,
   onGoHome = defaultGoHome,
-  onBack = defaultBack,
+  onBack = defaultErrorBack,
   onNavigate,
 }: NotFoundPageProps) {
-  const meta = getErrorPageMeta("404");
+  const size = variant === "standalone" ? "lg" : "default";
 
   return (
     <ErrorPageLayout
-      displayCode={meta.displayCode}
-      documentTitle={meta.documentTitle}
-      heading={meta.heading}
-      description={meta.description}
-      tone={meta.tone}
-      variant={variant}
+      {...buildMetaLayoutProps("404", variant, onBack, onGoHome, onNavigate)}
       {...(requestedPath !== undefined
         ? { detailLabel: "Requested", detailValue: requestedPath }
         : {})}
-      onBack={onBack}
-      onGoHome={onGoHome}
-      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
-          <Button size={variant === "standalone" ? "lg" : "default"} onClick={onGoHome}>
+          <Button size={size} onClick={onGoHome}>
             <Home aria-hidden="true" />
             Go home
           </Button>
-          <Button
-            variant="secondary"
-            size={variant === "standalone" ? "lg" : "default"}
-            onClick={onBack}
-          >
+          <Button variant="secondary" size={size} onClick={onBack}>
             <ArrowLeft aria-hidden="true" />
             Go back
           </Button>
@@ -189,38 +197,24 @@ export function NotFoundPage({
 export function UnauthorizedPage({
   variant = "standalone",
   onGoHome = defaultGoHome,
-  onBack = defaultBack,
+  onBack = defaultErrorBack,
   onNavigate,
   onRetry,
   onSignIn,
 }: UnauthorizedPageProps) {
-  const meta = getErrorPageMeta("401");
   const handleSignIn = onSignIn ?? onGoHome;
+  const size = variant === "standalone" ? "lg" : "default";
 
   return (
     <ErrorPageLayout
-      displayCode={meta.displayCode}
-      documentTitle={meta.documentTitle}
-      heading={meta.heading}
-      description={meta.description}
-      {...(meta.note !== undefined ? { note: meta.note } : {})}
-      tone={meta.tone}
-      variant={variant}
+      {...buildMetaLayoutProps("401", variant, onBack, onGoHome, onNavigate, onRetry)}
       role="alert"
-      onBack={onBack}
-      onGoHome={onGoHome}
-      {...(onRetry ? { onRetry } : {})}
-      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
-          <Button size={variant === "standalone" ? "lg" : "default"} onClick={handleSignIn}>
+          <Button size={size} onClick={handleSignIn}>
             Sign in
           </Button>
-          <Button
-            variant="secondary"
-            size={variant === "standalone" ? "lg" : "default"}
-            onClick={onBack}
-          >
+          <Button variant="secondary" size={size} onClick={onBack}>
             <ArrowLeft aria-hidden="true" />
             Go back
           </Button>
@@ -234,46 +228,29 @@ export function ForbiddenPage({
   variant = "standalone",
   isAuthenticated = false,
   onGoHome = defaultGoHome,
-  onBack = defaultBack,
+  onBack = defaultErrorBack,
   onNavigate,
   onRetry,
   onSignOut,
 }: ForbiddenPageProps) {
-  const meta = getErrorPageMeta("403");
+  const size = variant === "standalone" ? "lg" : "default";
 
   return (
     <ErrorPageLayout
-      displayCode={meta.displayCode}
-      documentTitle={meta.documentTitle}
-      heading={meta.heading}
-      description={meta.description}
-      tone={meta.tone}
-      variant={variant}
+      {...buildMetaLayoutProps("403", variant, onBack, onGoHome, onNavigate, onRetry)}
       role="alert"
-      onBack={onBack}
-      onGoHome={onGoHome}
-      {...(onRetry ? { onRetry } : {})}
-      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
-          <Button size={variant === "standalone" ? "lg" : "default"} onClick={onGoHome}>
+          <Button size={size} onClick={onGoHome}>
             <Home aria-hidden="true" />
             Go home
           </Button>
-          <Button
-            variant="secondary"
-            size={variant === "standalone" ? "lg" : "default"}
-            onClick={onBack}
-          >
+          <Button variant="secondary" size={size} onClick={onBack}>
             <ArrowLeft aria-hidden="true" />
             Go back
           </Button>
           {isAuthenticated && onSignOut && (
-            <Button
-              variant="ghost"
-              size={variant === "standalone" ? "lg" : "default"}
-              onClick={onSignOut}
-            >
+            <Button variant="ghost" size={size} onClick={onSignOut}>
               Sign out
             </Button>
           )}
@@ -286,37 +263,23 @@ export function ForbiddenPage({
 export function ServerErrorPage({
   variant = "standalone",
   onGoHome = defaultGoHome,
-  onBack = defaultBack,
+  onBack = defaultErrorBack,
   onNavigate,
-  onRetry = defaultRetry,
+  onRetry = defaultErrorReload,
 }: BaseErrorPageProps) {
-  const meta = getErrorPageMeta("500");
+  const size = variant === "standalone" ? "lg" : "default";
 
   return (
     <ErrorPageLayout
-      displayCode={meta.displayCode}
-      documentTitle={meta.documentTitle}
-      heading={meta.heading}
-      description={meta.description}
-      {...(meta.note !== undefined ? { note: meta.note } : {})}
-      tone={meta.tone}
-      variant={variant}
+      {...buildMetaLayoutProps("500", variant, onBack, onGoHome, onNavigate, onRetry)}
       role="alert"
-      onBack={onBack}
-      onGoHome={onGoHome}
-      onRetry={onRetry}
-      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
-          <Button size={variant === "standalone" ? "lg" : "default"} onClick={onRetry}>
+          <Button size={size} onClick={onRetry}>
             <RefreshCw aria-hidden="true" />
             Try again
           </Button>
-          <Button
-            variant="secondary"
-            size={variant === "standalone" ? "lg" : "default"}
-            onClick={onGoHome}
-          >
+          <Button variant="secondary" size={size} onClick={onGoHome}>
             <Home aria-hidden="true" />
             Go home
           </Button>
@@ -330,48 +293,30 @@ export function ServiceUnavailablePage({
   variant = "standalone",
   isAuthenticated = false,
   onGoHome = defaultGoHome,
-  onBack = defaultBack,
+  onBack = defaultErrorBack,
   onNavigate,
-  onRetry = defaultRetry,
+  onRetry = defaultErrorReload,
 }: BaseErrorPageProps) {
-  const meta = getErrorPageMeta("503");
   const selectTab = onNavigate ?? defaultNavigate;
+  const size = variant === "standalone" ? "lg" : "default";
 
   return (
     <ErrorPageLayout
-      displayCode={meta.displayCode}
-      documentTitle={meta.documentTitle}
-      heading={meta.heading}
-      description={meta.description}
-      {...(meta.note !== undefined ? { note: meta.note } : {})}
-      tone={meta.tone}
-      variant={variant}
+      {...buildMetaLayoutProps("503", variant, onBack, onGoHome, onNavigate, onRetry)}
       role="alert"
-      onBack={onBack}
-      onGoHome={onGoHome}
-      onRetry={onRetry}
-      {...(onNavigate ? { onOpenLibrary: () => onNavigate("library") } : {})}
       actions={
         <>
-          <Button size={variant === "standalone" ? "lg" : "default"} onClick={onRetry}>
+          <Button size={size} onClick={onRetry}>
             <RefreshCw aria-hidden="true" />
             Try again
           </Button>
           {isAuthenticated ? (
-            <Button
-              variant="secondary"
-              size={variant === "standalone" ? "lg" : "default"}
-              onClick={() => selectTab("library")}
-            >
+            <Button variant="secondary" size={size} onClick={() => selectTab("library")}>
               <Library aria-hidden="true" />
               Open library
             </Button>
           ) : (
-            <Button
-              variant="secondary"
-              size={variant === "standalone" ? "lg" : "default"}
-              onClick={onGoHome}
-            >
+            <Button variant="secondary" size={size} onClick={onGoHome}>
               <Home aria-hidden="true" />
               Go home
             </Button>
@@ -386,48 +331,30 @@ export function OfflinePage({
   variant = "standalone",
   isAuthenticated = false,
   onGoHome = defaultGoHome,
-  onBack = defaultBack,
+  onBack = defaultErrorBack,
   onNavigate,
-  onRetry = defaultRetry,
+  onRetry = defaultErrorReload,
 }: BaseErrorPageProps) {
-  const meta = getErrorPageMeta("offline");
   const selectTab = onNavigate ?? defaultNavigate;
+  const size = variant === "standalone" ? "lg" : "default";
 
   return (
     <ErrorPageLayout
-      displayCode={meta.displayCode}
-      documentTitle={meta.documentTitle}
-      heading={meta.heading}
-      description={meta.description}
-      {...(meta.note !== undefined ? { note: meta.note } : {})}
-      tone={meta.tone}
-      variant={variant}
+      {...buildMetaLayoutProps("offline", variant, onBack, onGoHome, selectTab, onRetry)}
       role="status"
-      onBack={onBack}
-      onGoHome={onGoHome}
-      onRetry={onRetry}
-      onOpenLibrary={() => selectTab("library")}
       actions={
         <>
-          <Button size={variant === "standalone" ? "lg" : "default"} onClick={onRetry}>
+          <Button size={size} onClick={onRetry}>
             <Wifi aria-hidden="true" />
             Check connection
           </Button>
           {isAuthenticated ? (
-            <Button
-              variant="secondary"
-              size={variant === "standalone" ? "lg" : "default"}
-              onClick={() => selectTab("library")}
-            >
+            <Button variant="secondary" size={size} onClick={() => selectTab("library")}>
               <Library aria-hidden="true" />
               Open library
             </Button>
           ) : (
-            <Button
-              variant="secondary"
-              size={variant === "standalone" ? "lg" : "default"}
-              onClick={onGoHome}
-            >
+            <Button variant="secondary" size={size} onClick={onGoHome}>
               <Home aria-hidden="true" />
               Go home
             </Button>

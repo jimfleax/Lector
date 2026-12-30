@@ -7,10 +7,12 @@ export interface ErrorBoundaryProps {
   readonly children: ReactNode;
   readonly resetKey?: string | number | null;
   readonly variant?: "standalone" | "embedded";
+  readonly displayCode?: string;
   readonly title?: string;
   readonly description?: string;
   readonly onGoHome?: () => void;
   readonly onRetry?: () => void;
+  readonly onError?: (error: Error, info: ErrorInfo) => void;
 }
 
 interface ErrorBoundaryState {
@@ -29,8 +31,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return { hasError: true };
   }
 
-  override componentDidCatch(_error: Error, _info: ErrorInfo): void {
-    // Error details are intentionally suppressed from user-facing DOM.
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error("[ErrorBoundary] Uncaught render error:", error, info);
+    this.props.onError?.(error, info);
   }
 
   override componentDidUpdate(prevProps: ErrorBoundaryProps): void {
@@ -55,10 +58,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       this.props.description ??
       "This page ran into a problem. Nothing in your library was lost — try again or go home.";
 
+    const displayCode = this.props.displayCode ?? (variant === "standalone" ? "500" : undefined);
+
     return (
       <ErrorPageLayout
         variant={variant}
-        displayCode="500"
+        {...(displayCode !== undefined ? { displayCode } : {})}
         heading={title}
         description={description}
         tone="destructive"

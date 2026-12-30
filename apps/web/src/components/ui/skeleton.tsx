@@ -2,8 +2,12 @@ import type * as React from "react";
 import { useLoaderWakeLock } from "@/lib/useLoaderWakeLock.js";
 import { cn } from "@/lib/utils.js";
 
-function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
-  useLoaderWakeLock(true);
+export interface SkeletonProps extends React.ComponentProps<"div"> {
+  readonly wakeLock?: boolean;
+}
+
+function Skeleton({ className, wakeLock = false, ...props }: SkeletonProps) {
+  useLoaderWakeLock(wakeLock);
   return (
     <div
       data-slot="skeleton"

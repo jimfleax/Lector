@@ -175,6 +175,7 @@ describe("getWebEnv", () => {
     const env = getWebEnv();
     expect(env.apiBaseUrl).toBe("/api/v1");
     expect(env.autoLoadSession).toBe(true);
+    expect(getWebEnv()).toBe(env);
   });
 });
 

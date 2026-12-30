@@ -26,7 +26,7 @@ function DropdownMenuContent({
         sideOffset={sideOffset}
         align={align}
         className={cn(
-          "lector-popover-surface z-50 min-w-[min(14rem,calc(100vw-1.5rem))] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-[14px] p-1 sm:p-1.5 font-sans text-[var(--popover-foreground)]",
+          "lector-popover-surface z-50 min-w-[min(14rem,calc(100vw-1.5rem))] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-[14px] p-1.5 font-sans text-[var(--popover-foreground)]",
           "data-[state=open]:animate-in data-[state=closed]:animate-out",
           "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
           "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
@@ -46,7 +46,7 @@ function DropdownMenuItem({
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       className={cn(
-        "relative flex cursor-pointer items-center gap-2 sm:gap-2.5 rounded-[9px] px-2 sm:px-2.5 py-1.5 sm:py-2 pointer-coarse:py-2.5 text-[0.8125rem] sm:text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
+        "relative flex cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 py-2 pointer-coarse:py-2.5 text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
         "data-[highlighted]:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
@@ -64,7 +64,7 @@ function DropdownMenuCheckboxItem({
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
       className={cn(
-        "relative flex cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2 sm:px-2.5 py-1.5 sm:py-2 pointer-coarse:py-2.5 text-[0.8125rem] sm:text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
+        "relative flex cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2.5 py-2 pointer-coarse:py-2.5 text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
         "data-[highlighted]:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
@@ -72,7 +72,10 @@ function DropdownMenuCheckboxItem({
     >
       <span className="flex items-center gap-2 sm:gap-2.5">{children}</span>
       <DropdownMenuPrimitive.ItemIndicator>
-        <Check className="size-3.5 text-[var(--reader-accent,var(--ns-accent))]" strokeWidth={2.25} />
+        <Check
+          className="size-3.5 text-[var(--reader-accent,var(--ns-accent))]"
+          strokeWidth={2.25}
+        />
       </DropdownMenuPrimitive.ItemIndicator>
     </DropdownMenuPrimitive.CheckboxItem>
   );
@@ -93,7 +96,7 @@ function DropdownMenuRadioItem({
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
       className={cn(
-        "relative flex cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2 sm:px-2.5 py-1.5 pointer-coarse:py-2.5 text-[0.8125rem] sm:text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
+        "relative flex cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2.5 py-1.5 pointer-coarse:py-2.5 text-[0.84rem] text-[var(--popover-foreground)] outline-none select-none transition-colors",
         "data-[highlighted]:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
@@ -114,7 +117,7 @@ function DropdownMenuLabel({
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
-      className={cn("px-2 sm:px-2.5 py-1 sm:py-1.5 text-[0.75rem] text-[var(--muted-foreground)]", className)}
+      className={cn("px-2.5 py-1.5 text-[0.75rem] text-[var(--muted-foreground)]", className)}
       {...props}
     />
   );

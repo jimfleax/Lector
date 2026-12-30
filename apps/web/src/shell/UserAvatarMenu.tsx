@@ -2,7 +2,7 @@ import type { ThemePreference, UserProfile } from "@lector/contracts";
 import { Cloud, LogOut, Monitor, Moon, Settings, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar.js";
-import { useContextMenu } from "@/components/ui/context-menu.js";
+import { useContextMenuActions } from "@/components/ui/context-menu.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,15 +48,12 @@ export function UserAvatarMenu({
   const email = user?.email;
   const avatarUrl = user?.avatarUrl;
   const initials = getUserInitials(user);
-  const { openContextMenu } = useContextMenu();
+  const { openContextMenu } = useContextMenuActions();
   const [ringLinger, setRingLinger] = useState(false);
 
   useEffect(() => {
     if (syncing) {
       setRingLinger(true);
-      return;
-    }
-    if (!ringLinger) {
       return;
     }
     const timer = window.setTimeout(() => {
@@ -65,7 +62,7 @@ export function UserAvatarMenu({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [syncing, ringLinger]);
+  }, [syncing]);
 
   const showSyncRing = syncing || ringLinger;
 
@@ -196,7 +193,7 @@ export function UserAvatarMenu({
         </DropdownMenuTrigger>
 
         <DropdownMenuContent align="end" className="w-60 max-w-[calc(100vw-1.5rem)]">
-          <DropdownMenuLabel className="flex flex-col gap-0.5 py-2">
+          <div className="flex flex-col gap-0.5 px-2.5 py-2">
             <span className="truncate text-[0.86rem] font-medium text-[var(--foreground)]">
               {displayName}
             </span>
@@ -205,7 +202,7 @@ export function UserAvatarMenu({
                 {email}
               </span>
             )}
-          </DropdownMenuLabel>
+          </div>
 
           <DropdownMenuSeparator />
 
@@ -246,7 +243,7 @@ export function UserAvatarMenu({
           <DropdownMenuItem
             disabled={busy}
             onSelect={onSignOut}
-            className="text-[#b91c1c] dark:text-[#fca5a5]"
+            className="text-[var(--destructive)]"
           >
             <LogOut className="size-4" strokeWidth={1.75} />
             <span>Sign out</span>

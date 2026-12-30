@@ -15,8 +15,11 @@ function Progress({
   ...props
 }: ProgressProps) {
   const safeMax = Number.isFinite(max) && max > 0 ? max : 100;
+  const isIndeterminate = value === null;
   const safeValue =
-    typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(safeMax, value)) : 0;
+    !isIndeterminate && typeof value === "number" && Number.isFinite(value)
+      ? Math.max(0, Math.min(safeMax, value))
+      : 0;
   const percent = (safeValue / safeMax) * 100;
 
   return (
@@ -25,7 +28,7 @@ function Progress({
       role="progressbar"
       aria-valuemin={0}
       aria-valuemax={safeMax}
-      aria-valuenow={Math.round(safeValue)}
+      aria-valuenow={isIndeterminate ? undefined : Math.round(safeValue)}
       className={cn(
         "relative h-2 w-full overflow-hidden rounded-full bg-[var(--dot-inactive)]",
         className,

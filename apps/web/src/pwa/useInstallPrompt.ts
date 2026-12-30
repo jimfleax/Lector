@@ -15,13 +15,20 @@ interface NavigatorWithStandalone extends Navigator {
   readonly standalone?: boolean;
 }
 
-export function isStandaloneDisplayMode(): boolean {
+function getStandaloneMediaQuery(): MediaQueryList | null {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return null;
+  }
+  return window.matchMedia("(display-mode: standalone)");
+}
+
+export function isStandaloneDisplayMode(
+  mediaQuery: MediaQueryList | null = getStandaloneMediaQuery(),
+): boolean {
   if (typeof window === "undefined") {
     return false;
   }
-  const matchesStandalone =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(display-mode: standalone)").matches;
+  const matchesStandalone = mediaQuery?.matches === true;
   const iosStandalone =
     (window.navigator as NavigatorWithStandalone | undefined)?.standalone === true;
   return matchesStandalone || iosStandalone;
@@ -76,10 +83,10 @@ export function useInstallPrompt(enabled = true): UseInstallPromptResult {
       setDeferredPrompt(null);
     };
 
-    const mediaQuery =
-      typeof window.matchMedia === "function"
-        ? window.matchMedia("(display-mode: standalone)")
-        : null;
+    const mediaQuery = getStandaloneMediaQuery();
+    if (isStandaloneDisplayMode(mediaQuery)) {
+      setIsInstalled(true);
+    }
     const handleDisplayModeChange = (event: MediaQueryListEvent) => {
       if (event.matches) {
         setIsInstalled(true);

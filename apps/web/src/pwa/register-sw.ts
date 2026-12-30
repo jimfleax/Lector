@@ -46,17 +46,20 @@ export function registerServiceWorker(options: RegisterServiceWorkerOptions = {}
     }
   };
 
+  const trackInstalling = (worker: ServiceWorker | null) => {
+    if (!worker) {
+      return;
+    }
+    installingWorker?.removeEventListener("statechange", handleStateChange);
+    installingWorker = worker;
+    installingWorker.addEventListener("statechange", handleStateChange);
+  };
+
   const handleUpdateFound = () => {
     if (!activeRegistration) {
       return;
     }
-    const nextWorker = activeRegistration.installing;
-    if (!nextWorker) {
-      return;
-    }
-    installingWorker?.removeEventListener("statechange", handleStateChange);
-    installingWorker = nextWorker;
-    installingWorker.addEventListener("statechange", handleStateChange);
+    trackInstalling(activeRegistration.installing);
   };
 
   void navigator.serviceWorker
@@ -69,12 +72,18 @@ export function registerServiceWorker(options: RegisterServiceWorkerOptions = {}
 
       if (registration.waiting) {
         notifyUpdate(registration);
+      } else if (registration.installing) {
+        trackInstalling(registration.installing);
       }
 
       registration.addEventListener("updatefound", handleUpdateFound);
 
       intervalId = setInterval(() => {
-        void registration.update().catch(() => {});
+        void registration.update().catch((err) => {
+          if (import.meta.env.DEV) {
+            console.warn("[pwa] Service worker update check failed:", err);
+          }
+        });
       }, updateIntervalMs);
     })
     .catch(() => {
@@ -97,11 +106,15 @@ export interface SwUpdateContainer {
   removeEventListener(type: "controllerchange", listener: () => void): void;
 }
 
+const DEFAULT_SW_ACTIVATE_TIMEOUT_MS = 10_000;
+
 export function applySwUpdate(
   registration: Pick<ServiceWorkerRegistration, "waiting">,
   options: {
     readonly serviceWorker?: SwUpdateContainer;
     readonly reload?: () => void;
+    readonly timeoutMs?: number;
+    readonly onCleanup?: (cleanup: () => void) => void;
   } = {},
 ): boolean {
   const waiting = registration.waiting;
@@ -114,18 +127,42 @@ export function applySwUpdate(
     (typeof navigator !== "undefined" ? navigator.serviceWorker : undefined);
   const reload =
     options.reload ?? (typeof window !== "undefined" ? () => window.location.reload() : () => {});
+  const timeoutMs = options.timeoutMs ?? DEFAULT_SW_ACTIVATE_TIMEOUT_MS;
 
-  let reloaded = false;
+  let finished = false;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+  const cleanup = () => {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+    swContainer?.removeEventListener("controllerchange", onControllerChange);
+  };
+
   const onControllerChange = () => {
-    if (reloaded) {
+    if (finished) {
       return;
     }
-    reloaded = true;
-    swContainer?.removeEventListener("controllerchange", onControllerChange);
+    finished = true;
+    cleanup();
     reload();
   };
 
   swContainer?.addEventListener("controllerchange", onControllerChange);
+  if (timeoutMs > 0) {
+    timeoutId = setTimeout(() => {
+      if (!finished) {
+        finished = true;
+        cleanup();
+      }
+    }, timeoutMs);
+  }
+  options.onCleanup?.(() => {
+    finished = true;
+    cleanup();
+  });
+
   waiting.postMessage({ type: "SKIP_WAITING" });
   return true;
 }
