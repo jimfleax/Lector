@@ -97,12 +97,12 @@ export function SyncStatusBar(props: SyncStatusBarProps) {
 
         {pendingCount > 0 && (
           <span className="font-medium text-[var(--foreground)] tabular-nums">
-            {pendingCount} pending
+            {pendingCount} waiting to sync
           </span>
         )}
         {conflictCount > 0 && (
           <span className="font-medium text-[var(--warning)] tabular-nums">
-            {conflictCount} {conflictCount === 1 ? "conflict" : "conflicts"}
+            {conflictCount} {conflictCount === 1 ? "item needs your choice" : "items need your choice"}
           </span>
         )}
         {lastSyncAt && (

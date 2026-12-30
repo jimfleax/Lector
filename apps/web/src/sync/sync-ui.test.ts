@@ -384,12 +384,12 @@ describe("Sync UI components", () => {
     expect(html).toContain('aria-live="polite"');
     expect(html).toContain('data-status="conflicts"');
     expect(html).toContain("tabular-nums");
-    expect(html).toContain("3 pending");
-    expect(html).toContain("1 conflict");
+    expect(html).toContain("3 waiting to sync");
+    expect(html).toContain("1 item needs your choice");
     expect(html).toContain("Sync now");
   });
 
-  it("renders ConflictResolutionPanel side-by-side with Keep server, Keep this device, and Save merged text", () => {
+  it("renders ConflictResolutionPanel side-by-side with Keep online copy, Keep this device, and Save combined text", () => {
     const conflict = makeConflict();
     expect(extractConflictText(conflict.serverSnapshot)).toBe("Server note text");
     expect(extractConflictText(conflict.clientPayload)).toBe("Device note text");
@@ -402,17 +402,17 @@ describe("Sync UI components", () => {
       }),
     );
 
-    expect(html).toContain('aria-label="Sync conflicts"');
-    expect(html).toContain('aria-label="Server version"');
+    expect(html).toContain('aria-label="Changes to review"');
+    expect(html).toContain('aria-label="Online version"');
     expect(html).toContain('aria-label="This device"');
     expect(html).toContain(`id="merge-${CONFLICT_ID}"`);
-    expect(html).toContain("Server version");
+    expect(html).toContain("Online version");
     expect(html).toContain("Server note text");
     expect(html).toContain("This device");
     expect(html).toContain("Device note text");
-    expect(html).toContain("Keep server");
+    expect(html).toContain("Keep online copy");
     expect(html).toContain("Keep this device");
-    expect(html).toContain("Save merged text");
+    expect(html).toContain("Save combined text");
   });
 
   it("renders OfflineStoragePanel with quota, persisted status, evicted/re-select badges, and Clear cached file note", () => {
@@ -446,10 +446,10 @@ describe("Sync UI components", () => {
     expect(html).toContain('role="progressbar"');
     expect(html).toContain("10%");
     expect(html).toContain("tabular-nums");
-    expect(html).toContain("Request persistent storage");
-    expect(html).toContain("Evicted");
-    expect(html).toContain("Re-select file");
-    expect(html).toContain("Clear cached file");
+    expect(html).toContain("Keep files saved offline");
+    expect(html).toContain("Removed");
+    expect(html).toContain("Choose file again");
+    expect(html).toContain("Remove from device");
     expect(html).toContain("notes");
     expect(html).toContain("progress");
   });

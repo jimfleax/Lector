@@ -53,11 +53,11 @@ export function deriveSyncStatusLabel(status: SyncUiStatus): string {
     case "offline":
       return "Offline";
     case "auth_expired":
-      return "Sign in required";
+      return "Sign in to sync";
     case "conflicts":
-      return "Conflicts need review";
+      return "Choose which version to keep";
     case "error":
-      return "Sync error";
+      return "Couldn't sync";
   }
 }
 
@@ -379,7 +379,11 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
         setPausedReason("auth_expired");
         return;
       }
-      setErrorMessage(err instanceof Error ? err.message : "Failed to load conflicts.");
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Couldn't check for items with two versions. Please try again.",
+      );
     }
   }, [api]);
 
@@ -399,9 +403,11 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
       setPendingCount(await store.countPendingOutbox());
 
       if (result.status === "paused") {
-        setErrorMessage("Your session expired. Sign in again to resume syncing.");
+        setErrorMessage("You were signed out. Sign in again to continue syncing.");
       } else if (result.status === "retry_scheduled") {
-        setErrorMessage("Sync could not complete right now. Will retry when online.");
+        setErrorMessage(
+          "Couldn't sync right now. We'll try again automatically when you're back online.",
+        );
       } else if (result.status === "ok") {
         await refreshConflicts();
       }
@@ -433,7 +439,9 @@ export function useSync(options: UseSyncOptions): UseSyncResult {
           coordinatorRef.current?.pause("auth_expired");
           setPausedReason("auth_expired");
         } else {
-          setErrorMessage(err instanceof Error ? err.message : "Failed to resolve conflict.");
+          setErrorMessage(
+            err instanceof Error ? err.message : "Couldn't save your choice. Please try again.",
+          );
         }
         return false;
       } finally {

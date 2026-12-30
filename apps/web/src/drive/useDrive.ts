@@ -23,27 +23,27 @@ import { readDriveAccessHint, writeDriveAccessHint } from "./drive-access-hint.j
 import { type DrivePickerLoader, DrivePickerError } from "./picker-loader.js";
 
 export const REVOCATION_PENDING_MESSAGE =
-  "Google Drive was disconnected locally, but remote revocation is pending. Retry revocation when back online.";
+  "Google Drive is disconnected here, but we couldn't finish removing access with Google. Try again when you're back online.";
 
 export function formatDriveStatusMessage(status: DriveStatusData | null): string {
   if (!status) {
-    return "Google Drive status not loaded.";
+    return "We haven't checked your Google Drive connection yet.";
   }
   if (status.status === "revocation_pending" || status.revocationPending) {
     return REVOCATION_PENDING_MESSAGE;
   }
   switch (status.status) {
     case "connected":
-      return "Google Drive connected.";
+      return "Google Drive is connected.";
     case "disconnected":
-      return "Google Drive not connected.";
+      return "Google Drive isn't connected.";
     case "error":
-      return "Google Drive connection encountered an error. Please reconnect.";
+      return "We couldn't reach your Google Drive connection. Please reconnect.";
   }
 }
 
 export const DRIVE_UNAVAILABLE_MESSAGE =
-  "Google Drive is currently unavailable. You can keep reading and managing local books.";
+  "Google Drive isn't available right now. You can keep reading books on this device.";
 
 function isConfigUnavailableError(err: unknown): boolean {
   return err instanceof DriveApiError && err.code === "CONFIG_UNAVAILABLE";
@@ -53,23 +53,23 @@ export function toSafeDriveErrorMessage(error: unknown): string {
   if (error instanceof DrivePickerError) {
     switch (error.code) {
       case "PICKER_NOT_CONFIGURED":
-        return "Google Picker is not configured for this environment.";
+        return "Choosing files directly from Google Drive isn't set up right now.";
       case "PICKER_LOAD_FAILED":
-        return "Unable to load Google Picker right now. Please try again.";
+        return "Couldn't open the Google Drive file chooser right now. Please try again.";
       case "PICKER_INVALID_SELECTION":
-        return "Selected Drive file metadata was invalid.";
+        return "We couldn't read the details of that Google Drive file. Please try choosing it again.";
     }
   }
   if (error instanceof DriveDownloadError) {
     switch (error.code) {
       case "DOWNLOAD_CANCELLED":
-        return "Download cancelled. Your previous local copy was kept.";
+        return "Download cancelled. Your existing copy on this device was kept.";
       case "DOWNLOAD_TOO_LARGE":
-        return "This file exceeds the maximum allowed download size.";
+        return "This book is too large to download. Try a smaller file.";
       case "LENGTH_MISMATCH":
       case "HASH_MISMATCH":
       case "VALIDATION_FAILED":
-        return "Downloaded file failed verification. Your previous local copy was kept.";
+        return "The downloaded file couldn't be verified, so we kept your previous copy. Please try again.";
     }
   }
   if (error instanceof DriveApiError) {
@@ -77,21 +77,21 @@ export function toSafeDriveErrorMessage(error: unknown): string {
       case "CSRF_REJECTED":
         return "Security check failed. Please refresh the page and try again.";
       case "UNAUTHENTICATED":
-        return "Your session expired. Please sign in again.";
+        return "You were signed out. Please sign in again.";
       case "DRIVE_NOT_CONNECTED":
-        return "Connect Google Drive before performing this action.";
+        return "Connect Google Drive first to do this.";
       case "DRIVE_REVOCATION_PENDING":
         return REVOCATION_PENDING_MESSAGE;
       case "DRIVE_FILE_NOT_MANAGED":
-        return "Only Lector-managed Drive files can be deleted.";
+        return "Only books that Lector saved to Google Drive can be deleted here.";
       case "CONFIG_UNAVAILABLE":
         return DRIVE_UNAVAILABLE_MESSAGE;
       default:
-        return "Unable to complete the Google Drive request. Please try again.";
+        return "Couldn't finish that Google Drive action. Please try again.";
     }
   }
   if (error instanceof TypeError) {
-    return "Unable to reach Google Drive right now. Local reading still works normally.";
+    return "Couldn't reach Google Drive right now. Books on this device still work normally.";
   }
   return "Something went wrong with Google Drive. Please try again.";
 }
@@ -183,7 +183,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
       return false;
     }
     if (status?.status !== "connected" || !status.hasRequiredScope) {
-      setError("Connect Google Drive before performing this action.");
+      setError("Connect Google Drive first to do this.");
       return false;
     }
     return true;
@@ -333,7 +333,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
         return null;
       }
       if (!pickerLoader) {
-        setError("Google Picker is not configured for this environment.");
+        setError("Choosing files directly from Google Drive isn't set up right now.");
         return null;
       }
       setIsBusy(true);
@@ -378,7 +378,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
         return null;
       }
       if (!fileStore) {
-        setError("Offline storage is unavailable.");
+        setError("Offline storage isn't available on this device right now.");
         return null;
       }
       downloadAbortRef.current?.abort();
@@ -521,7 +521,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
         return null;
       }
       if (!deleteOptions.confirmed) {
-        setError("Explicit confirmation is required before deleting a Lector-managed Drive file.");
+        setError("Please check the box to confirm before deleting this copy from Google Drive.");
         return null;
       }
       setIsBusy(true);

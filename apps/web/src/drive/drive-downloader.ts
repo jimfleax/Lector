@@ -76,7 +76,7 @@ export async function downloadDriveBook(
   if (ticket.expectedSizeBytes !== undefined && ticket.expectedSizeBytes > maxBytes) {
     throw new DriveDownloadError(
       "DOWNLOAD_TOO_LARGE",
-      `Book exceeds maximum allowed download size (${maxBytes} bytes)`,
+      `This book is too large to download (max ${Math.round(maxBytes / (1024 * 1024))} MB).`,
     );
   }
 
@@ -90,7 +90,7 @@ export async function downloadDriveBook(
   if (streamResult.contentLength !== undefined && streamResult.contentLength > maxBytes) {
     throw new DriveDownloadError(
       "DOWNLOAD_TOO_LARGE",
-      `Download content length exceeds limit (${maxBytes} bytes)`,
+      `This book is too large to download (max ${Math.round(maxBytes / (1024 * 1024))} MB).`,
     );
   }
 
@@ -110,7 +110,7 @@ export async function downloadDriveBook(
         await reader.cancel("Download exceeded max allowed bytes").catch(() => {});
         throw new DriveDownloadError(
           "DOWNLOAD_TOO_LARGE",
-          `Download exceeded maximum allowed size (${maxBytes} bytes)`,
+          `This book is too large to download (max ${Math.round(maxBytes / (1024 * 1024))} MB).`,
         );
       }
       chunks.push(value);
@@ -140,13 +140,13 @@ export async function downloadDriveBook(
   if (ticket.expectedSizeBytes !== undefined && loadedBytes !== ticket.expectedSizeBytes) {
     throw new DriveDownloadError(
       "LENGTH_MISMATCH",
-      `Downloaded size ${loadedBytes} does not match expected ${ticket.expectedSizeBytes}`,
+      "The download was incomplete. Please try again.",
     );
   }
   if (streamResult.contentLength !== undefined && loadedBytes !== streamResult.contentLength) {
     throw new DriveDownloadError(
       "LENGTH_MISMATCH",
-      `Downloaded size ${loadedBytes} does not match Content-Length ${streamResult.contentLength}`,
+      "The download was incomplete. Please try again.",
     );
   }
 
@@ -157,7 +157,10 @@ export async function downloadDriveBook(
     options.expectedSha256 !== undefined &&
     sha256.toLowerCase() !== options.expectedSha256.toLowerCase()
   ) {
-    throw new DriveDownloadError("HASH_MISMATCH", "Downloaded file SHA-256 verification failed");
+    throw new DriveDownloadError(
+      "HASH_MISMATCH",
+      "The downloaded file couldn't be verified. Please try again.",
+    );
   }
 
   assertNotAborted(signal);
@@ -175,7 +178,9 @@ export async function downloadDriveBook(
   } catch (err) {
     throw new DriveDownloadError(
       "VALIDATION_FAILED",
-      err instanceof Error ? err.message : "Downloaded file failed validation",
+      err instanceof Error
+        ? err.message
+        : "The downloaded file couldn't be opened or verified. Please try again.",
       { cause: err },
     );
   }
