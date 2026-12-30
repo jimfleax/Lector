@@ -62,7 +62,7 @@ export function ReaderBottomBar({
       <footer
         data-slot="reader-bottom-bar"
         className={cn(
-          "flex h-10 [@media(pointer:coarse)]:h-11 w-full items-center gap-3 border-t border-[var(--reader-border)] bg-[var(--reader-canvas)]/88 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] font-sans text-[0.75rem] text-[var(--reader-muted)] backdrop-blur-md sm:px-4",
+          "flex h-9 w-full items-center gap-1.5 border-t border-[var(--reader-border)] bg-[var(--reader-canvas)]/88 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] font-sans text-[0.75rem] text-[var(--reader-muted)] backdrop-blur-md [@media(pointer:coarse)]:h-10 sm:gap-3 sm:px-4 md:h-10 md:[@media(pointer:coarse)]:h-11",
           className,
         )}
       >
@@ -93,7 +93,7 @@ export function ReaderBottomBar({
           </div>
         ) : null}
 
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
           {chapterLabel ? (
             <span
               title={chapterLabel}
@@ -103,7 +103,7 @@ export function ReaderBottomBar({
             </span>
           ) : null}
 
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
             {onSeekProgress ? (
               <div className="flex min-w-0 flex-1 items-center [@media(pointer:coarse)]:py-2.5">
                 <Slider

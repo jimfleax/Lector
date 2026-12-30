@@ -87,7 +87,7 @@ const INACTIVE_SEGMENT_CLASS =
   "text-[var(--reader-muted)] hover:bg-[var(--reader-canvas)]/60 hover:text-[var(--reader-ink)]";
 
 const TAB_TRIGGER_CLASS =
-  "flex-1 rounded-[8px] px-2.5 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10";
+  "flex-1 rounded-[8px] px-1.5 py-1.5 text-[0.75rem] text-[var(--reader-muted)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=active]:bg-[var(--reader-accent-soft)] data-[state=active]:text-[var(--reader-accent)] data-[state=active]:shadow-none dark:data-[state=active]:bg-[var(--reader-accent-soft)] dark:data-[state=active]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 sm:px-2.5";
 
 const ZOOM_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
   { value: "fit-width", label: "Fit width" },
@@ -217,7 +217,7 @@ export function ReaderDisplayPanelBody({
                   onChangeTheme(value as ReaderThemeId);
                 }
               }}
-              className="grid w-full grid-cols-2 gap-1.5 bg-transparent p-0"
+              className="grid w-full grid-cols-1 gap-1.5 bg-transparent p-0 min-[360px]:grid-cols-2"
             >
               {READER_THEME_IDS.map((themeId) => {
                 const palette = READER_THEMES[themeId];
@@ -427,7 +427,7 @@ export function ReaderDisplayPanelBody({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-3 min-[360px]:grid-cols-2 min-[360px]:gap-y-3.5">
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-1">
                   <span className="truncate text-[0.75rem] text-[var(--reader-muted)]">
@@ -563,7 +563,7 @@ export function ReaderDisplayPanelBody({
                   onChangeProgressMetric(value as ProgressDisplayMetric);
                 }
               }}
-              className="grid w-full grid-cols-2 gap-1.5 bg-transparent p-0"
+              className="grid w-full grid-cols-1 gap-1.5 bg-transparent p-0 min-[360px]:grid-cols-2"
             >
               {availableProgressMetrics.map((metric) => (
                 <ToggleGroupItem
@@ -694,7 +694,7 @@ export function ReaderDisplayPopover({
         sideOffset={8}
         data-reader-theme={activePalette.id}
         style={themeVars}
-        className="w-[336px] max-w-[calc(100vw-2rem)] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas)] p-4 text-[var(--reader-ink)] shadow-lg"
+        className="w-[336px] max-w-[calc(100vw-1rem)] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas)] p-2.5 text-[var(--reader-ink)] shadow-lg sm:p-4"
       >
         <ReaderDisplayPanelBody {...bodyProps} />
       </PopoverContent>

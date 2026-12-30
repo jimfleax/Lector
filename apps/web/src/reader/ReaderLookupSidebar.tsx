@@ -628,7 +628,7 @@ export function ReaderLookupSidebar({
         className,
       )}
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--reader-border)] px-3 py-2.5">
+      <header className="flex shrink-0 items-center justify-between gap-1.5 border-b border-[var(--reader-border)] px-2.5 py-2 sm:gap-2 sm:px-3 sm:py-2.5">
         <ToggleGroup
           type="single"
           aria-label="Sidebar panels"
@@ -643,7 +643,7 @@ export function ReaderLookupSidebar({
           {showLookupTab && (
             <ToggleGroupItem
               value="lookup"
-              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10"
+              className="h-8 rounded-[9px] px-2 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 sm:px-2.5"
             >
               <Sparkles className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Lookup</span>
@@ -652,7 +652,7 @@ export function ReaderLookupSidebar({
           {showAnnotationsTab && (
             <ToggleGroupItem
               value="annotations"
-              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10"
+              className="h-8 rounded-[9px] px-2 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 sm:px-2.5"
             >
               <Highlighter className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Notes</span>
@@ -661,7 +661,7 @@ export function ReaderLookupSidebar({
           {showReviewTab && (
             <ToggleGroupItem
               value="review"
-              className="h-8 rounded-[9px] px-2.5 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10"
+              className="h-8 rounded-[9px] px-2 text-[0.75rem] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] data-[state=on]:bg-[var(--reader-accent-soft)] data-[state=on]:text-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 sm:px-2.5"
             >
               <Star className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Review</span>
@@ -681,7 +681,7 @@ export function ReaderLookupSidebar({
         </Button>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
         {activeTab === "lookup" && lookup ? (
           <ReaderLookupPanelBody lookup={lookup} themeVars={themeVars} />
         ) : activeTab === "annotations" ? (

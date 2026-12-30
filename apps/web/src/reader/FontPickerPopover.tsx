@@ -109,7 +109,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
                 fonts.setCategory(value as FontCategoryFilter);
               }
             }}
-            className="gap-1 bg-transparent p-0"
+            className="flex-wrap gap-1 bg-transparent p-0"
           >
             {CATEGORY_OPTIONS.map((option) => (
               <ToggleGroupItem
@@ -143,7 +143,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
           <div
             role="listbox"
             aria-label="Font families"
-            className="flex max-h-[260px] min-h-[160px] flex-col gap-1 overflow-y-auto pr-1"
+            className="flex max-h-[220px] min-h-[160px] flex-col gap-1 overflow-y-auto pr-1 sm:max-h-[260px]"
           >
             {fonts.catalogLoading && fonts.filteredFonts.length <= 1 ? (
               <div className="flex items-center justify-center gap-2 py-8 text-[0.8125rem] text-[var(--muted-foreground)]">
@@ -212,7 +212,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
         <Separator orientation="horizontal" className="md:hidden" />
 
         {/* Right pane: live prose preview + controls */}
-        <div className="flex min-w-0 flex-col justify-between gap-3 rounded-[14px] bg-[var(--reader-surface,var(--surface-soft))] p-3.5">
+        <div className="flex min-w-0 flex-col justify-between gap-3 rounded-[14px] bg-[var(--reader-surface,var(--surface-soft))] p-2.5 sm:p-3.5">
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -272,7 +272,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
             </div>
 
             <div
-              className="rounded-[12px] bg-[var(--reader-canvas,var(--background))] p-3.5 text-[var(--foreground)]"
+              className="rounded-[12px] bg-[var(--reader-canvas,var(--background))] p-2.5 text-[var(--foreground)] sm:p-3.5"
               style={{
                 fontFamily: previewFontCss,
                 fontSize: `${previewSize}px`,
@@ -408,7 +408,7 @@ export function FontPickerPopover({
       <PopoverContent
         align={align}
         style={themeVars}
-        className="w-[min(640px,92vw)] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas,var(--popover))] p-4 text-[var(--reader-ink,var(--popover-foreground))]"
+        className="w-[min(640px,calc(100vw-1rem))] max-h-[min(75dvh,560px)] overflow-y-auto border-[var(--reader-border)] bg-[var(--reader-canvas,var(--popover))] p-2.5 text-[var(--reader-ink,var(--popover-foreground))] sm:w-[min(640px,92vw)] sm:p-4"
       >
         <FontPickerPanel fonts={fonts} onApplied={() => setIsOpen(false)} />
       </PopoverContent>
