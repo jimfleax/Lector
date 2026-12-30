@@ -1943,10 +1943,24 @@ export function ReaderShell(props: ReaderShellProps) {
     accentHex: themePalette.accent,
     isDark: themePalette.isDark,
     getReadableContent: controller.getReadableContent,
+    revealReadableRange: controller.revealReadableRange,
     onAdvancePage: controller.controls.showPagination
       ? () => controller.stepPage(1)
       : undefined,
   });
+
+  // Surface snippet TTS errors (e.g., zero voices in Chromium Linux) as a calm toast.
+  const lastSnippetErrorRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (tts.channel === "snippet" && tts.status === "error" && tts.error) {
+      if (lastSnippetErrorRef.current !== tts.error.message) {
+        lastSnippetErrorRef.current = tts.error.message;
+        showVocabNotice("error", tts.error.message);
+      }
+    } else if (tts.status !== "error") {
+      lastSnippetErrorRef.current = null;
+    }
+  }, [showVocabNotice, tts.channel, tts.error, tts.status]);
 
   useEffect(() => {
     if (tts.channel !== "book" || tts.status !== "speaking" || !tts.prefs.keepScreenAwake) {

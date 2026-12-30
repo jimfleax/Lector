@@ -841,6 +841,7 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
       kind: "dom",
       doc: chapterDoc,
       root: chapterBody,
+      isPaginated: true,
     });
 
     await engine.close();
