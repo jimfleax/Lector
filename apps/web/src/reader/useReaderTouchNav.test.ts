@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { classifyTouchNavGesture, isTouchNavInteractiveTarget } from "./useReaderTouchNav.js";
+import {
+  DEFAULT_VERTICAL_ZONE_RATIO,
+  classifyTouchNavGesture,
+  isTouchNavInteractiveTarget,
+} from "./useReaderTouchNav.js";
 
 describe("classifyTouchNavGesture", () => {
   it("turns page on left and right edge taps (~18%)", () => {
@@ -98,6 +102,74 @@ describe("classifyTouchNavGesture", () => {
         containerWidth: 0,
       }),
     ).toBeNull();
+  });
+
+  it("classifies top 25% and bottom 25% taps when containerHeight is provided", () => {
+    expect(DEFAULT_VERTICAL_ZONE_RATIO).toBe(0.25);
+
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 200, y: 100 },
+        end: { x: 202, y: 102 },
+        containerWidth: 400,
+        containerHeight: 800,
+      }),
+    ).toBe("top-tap");
+
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 10, y: 200 },
+        end: { x: 10, y: 200 },
+        containerWidth: 400,
+        containerHeight: 800,
+      }),
+    ).toBe("top-tap");
+
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 200, y: 600 },
+        end: { x: 200, y: 600 },
+        containerWidth: 400,
+        containerHeight: 800,
+      }),
+    ).toBe("bottom-tap");
+
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 390, y: 780 },
+        end: { x: 390, y: 780 },
+        containerWidth: 400,
+        containerHeight: 800,
+      }),
+    ).toBe("bottom-tap");
+
+    // Middle 50% still supports edge page turns and center tap
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 20, y: 400 },
+        end: { x: 20, y: 400 },
+        containerWidth: 400,
+        containerHeight: 800,
+      }),
+    ).toBe("prev-page");
+
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 380, y: 400 },
+        end: { x: 380, y: 400 },
+        containerWidth: 400,
+        containerHeight: 800,
+      }),
+    ).toBe("next-page");
+
+    expect(
+      classifyTouchNavGesture({
+        start: { x: 200, y: 400 },
+        end: { x: 200, y: 400 },
+        containerWidth: 400,
+        containerHeight: 800,
+      }),
+    ).toBe("center-tap");
   });
 });
 

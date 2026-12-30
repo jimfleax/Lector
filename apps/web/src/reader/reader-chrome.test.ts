@@ -245,6 +245,59 @@ describe("reader chrome SSR rendering", () => {
     expect(htmlUnsupported).not.toContain('aria-label="Fullscreen"');
   });
 
+  it("renders ReaderTopBar compactMode with back, TOC, personalization, and exit button only", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReaderTopBar, {
+        title: "The Discovery of India",
+        onBack: vi.fn(),
+        showToc: true,
+        tocOpen: false,
+        onToggleToc: vi.fn(),
+        displayPopover: createElement("button", { type: "button" }, "Aa"),
+        fontPopover: createElement("button", { type: "button" }, "Font"),
+        onToggleLookup: vi.fn(),
+        onToggleAnnotations: vi.fn(),
+        onToggleReadAloud: vi.fn(),
+        onBookmark: vi.fn(),
+        readerMode: true,
+        compactMode: true,
+        onExitReaderMode: vi.fn(),
+        fullscreenSupported: true,
+        onToggleFullscreen: vi.fn(),
+        moreMenu: createElement("button", { type: "button" }, "More"),
+      }),
+    );
+
+    expect(html).toContain('data-compact="true"');
+    expect(html).toContain('aria-label="Back to library"');
+    expect(html).toContain('aria-label="Table of contents"');
+    expect(html).toContain("Aa");
+    expect(html).toContain("Font");
+    expect(html).toContain('aria-label="Exit Reader Mode"');
+    expect(html).not.toContain('aria-label="Lookup"');
+    expect(html).not.toContain('aria-label="Annotations"');
+    expect(html).not.toContain('aria-label="Read aloud"');
+    expect(html).not.toContain('aria-label="Bookmark"');
+    expect(html).not.toContain('aria-label="Fullscreen"');
+    expect(html).not.toContain("More");
+  });
+
+  it("renders ReaderBottomBar Exit Reader Mode button and icon-only screen awake indicator", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReaderBottomBar, {
+        progress: 0.5,
+        screenAwakeNotice: "low-battery",
+        onOpenScreenSettings: vi.fn(),
+        onExitReaderMode: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('aria-label="Exit Reader Mode"');
+    expect(html).toContain('data-slot="reader-screen-awake-indicator"');
+    expect(html).not.toContain(">Battery saver<");
+    expect(html).toContain("Battery saver:");
+  });
+
   it("renders ReaderBottomBar with pagination, live percentage, and shortcuts button", () => {
     const html = renderToStaticMarkup(
       createElement(ReaderBottomBar, {

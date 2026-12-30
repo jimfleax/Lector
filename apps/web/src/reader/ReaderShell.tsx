@@ -150,7 +150,11 @@ import {
 import { useReaderFonts } from "./useReaderFonts.js";
 import { useReaderPreferences } from "./useReaderPreferences.js";
 import { useReaderShortcuts } from "./useReaderShortcuts.js";
-import { useReaderTouchNav } from "./useReaderTouchNav.js";
+import {
+  DEFAULT_VERTICAL_ZONE_RATIO,
+  isTouchNavInteractiveTarget,
+  useReaderTouchNav,
+} from "./useReaderTouchNav.js";
 
 const NOOP_ANNOTATIONS_API: AnnotationsApiClient = {
   listAnnotations: async () => ({ items: [], nextCursor: null }),
@@ -511,8 +515,16 @@ export function ReaderShell(props: ReaderShellProps) {
     [prefs.prefersDark, prefs.theme],
   );
 
+  const [topBarRevealed, setTopBarRevealed] = useState(false);
+  const [bottomBarRevealed, setBottomBarRevealed] = useState(false);
+  const lastTouchZoneAtRef = useRef(0);
+
   useEffect(() => {
     onReaderModeChange?.(prefs.readerMode);
+    if (!prefs.readerMode) {
+      setTopBarRevealed(false);
+      setBottomBarRevealed(false);
+    }
   }, [onReaderModeChange, prefs.readerMode]);
 
   const annotationsEnabled = externalAnnotations !== undefined || annotationsApi !== undefined;
@@ -1840,11 +1852,17 @@ export function ReaderShell(props: ReaderShellProps) {
       setTocOpen(false);
       return;
     }
+    if (prefs.readerMode && (topBarRevealed || bottomBarRevealed)) {
+      setTopBarRevealed(false);
+      setBottomBarRevealed(false);
+      return;
+    }
     if (prefs.readerMode) {
       prefs.setReaderMode(false);
     }
   }, [
     activeHighlight,
+    bottomBarRevealed,
     cancelPendingAutoLookup,
     controller.clearActiveDecorationClick,
     noteDraft,
@@ -1853,6 +1871,7 @@ export function ReaderShell(props: ReaderShellProps) {
     shortcutsOpen,
     sidebarOpen,
     tocOpen,
+    topBarRevealed,
   ]);
 
   const hasToc = controller.controls.showToc && controller.toc.length > 0;
@@ -1998,8 +2017,11 @@ export function ReaderShell(props: ReaderShellProps) {
     handleSelectProgressMetric(next);
   }, [availableProgressMetrics, handleSelectProgressMetric, prefs.progressMetric]);
 
-  const showTopBar = !prefs.readerMode || prefs.pinPrefs.pinTopBar;
-  const showBottomBar = !prefs.readerMode || prefs.pinPrefs.pinBottomBar;
+  const isTopBarOverlay = prefs.readerMode && !prefs.pinPrefs.pinTopBar;
+  const isBottomBarOverlay = prefs.readerMode && !prefs.pinPrefs.pinBottomBar;
+  const showTopBar = !isTopBarOverlay || topBarRevealed;
+  const showBottomBar = !isBottomBarOverlay || bottomBarRevealed;
+  const hasReaderModeZoneBars = isTopBarOverlay || isBottomBarOverlay;
   const showEdgeNav =
     controller.controls.showPagination &&
     (controller.presentation.layout ?? "paginated") === "paginated" &&
@@ -2016,6 +2038,7 @@ export function ReaderShell(props: ReaderShellProps) {
     noteDraft !== null;
 
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const handleSurfaceRef = useCallback(
     (element: HTMLDivElement | null) => {
       surfaceRef.current = element;
@@ -2082,10 +2105,95 @@ export function ReaderShell(props: ReaderShellProps) {
     onEscape: handleEscape,
   });
 
+  const handleTopZoneToggle = useCallback(() => {
+    if (!isTopBarOverlay) {
+      return;
+    }
+    lastTouchZoneAtRef.current = Date.now();
+    setTopBarRevealed((prev) => !prev);
+  }, [isTopBarOverlay]);
+
+  const handleBottomZoneToggle = useCallback(() => {
+    if (!isBottomBarOverlay) {
+      return;
+    }
+    lastTouchZoneAtRef.current = Date.now();
+    setBottomBarRevealed((prev) => !prev);
+  }, [isBottomBarOverlay]);
+
+  const handleCenterZoneDismiss = useCallback(() => {
+    if (!hasReaderModeZoneBars) {
+      return;
+    }
+    lastTouchZoneAtRef.current = Date.now();
+    setTopBarRevealed(false);
+    setBottomBarRevealed(false);
+  }, [hasReaderModeZoneBars]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !hasReaderModeZoneBars || hasOpenOverlay) {
+      return undefined;
+    }
+    const handleViewportClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || Date.now() - lastTouchZoneAtRef.current < 450) {
+        return;
+      }
+      if (isTouchNavInteractiveTarget(event.target)) {
+        return;
+      }
+      const targetEl = event.target as HTMLElement | null;
+      if (
+        targetEl?.closest?.(
+          '[data-slot="reader-top-bar"], [data-slot="reader-bottom-bar"], [data-slot="reader-bottom-bar-container"]',
+        )
+      ) {
+        return;
+      }
+      const selection = typeof window !== "undefined" ? window.getSelection?.() : null;
+      if (selection && selection.toString().trim().length > 0) {
+        return;
+      }
+      const rect = viewport.getBoundingClientRect();
+      if (rect.height <= 0) {
+        return;
+      }
+      const y = event.clientY - rect.top;
+      const zonePx = rect.height * DEFAULT_VERTICAL_ZONE_RATIO;
+      if (y <= zonePx) {
+        handleTopZoneToggle();
+      } else if (y >= rect.height - zonePx) {
+        handleBottomZoneToggle();
+      } else if (topBarRevealed || bottomBarRevealed) {
+        setTopBarRevealed(false);
+        setBottomBarRevealed(false);
+      }
+    };
+    viewport.addEventListener("click", handleViewportClick);
+    return () => {
+      viewport.removeEventListener("click", handleViewportClick);
+    };
+  }, [
+    bottomBarRevealed,
+    handleBottomZoneToggle,
+    handleTopZoneToggle,
+    hasOpenOverlay,
+    hasReaderModeZoneBars,
+    topBarRevealed,
+  ]);
+
   useReaderTouchNav(surfaceRef, {
-    enabled: showEdgeNav && !hasOpenOverlay,
-    onPrevPage: () => void controller.stepPage(-1),
-    onNextPage: () => void controller.stepPage(1),
+    enabled: (showEdgeNav || hasReaderModeZoneBars) && !hasOpenOverlay,
+    enableVerticalZones: hasReaderModeZoneBars,
+    verticalZoneRatio: DEFAULT_VERTICAL_ZONE_RATIO,
+    onPrevPage: showEdgeNav ? () => void controller.stepPage(-1) : undefined,
+    onNextPage: showEdgeNav ? () => void controller.stepPage(1) : undefined,
+    onTopTap: isTopBarOverlay ? handleTopZoneToggle : undefined,
+    onBottomTap: isBottomBarOverlay ? handleBottomZoneToggle : undefined,
+    onCenterTap:
+      hasReaderModeZoneBars && (topBarRevealed || bottomBarRevealed)
+        ? handleCenterZoneDismiss
+        : undefined,
   });
 
   const showSelectionPopover =
@@ -3102,60 +3210,68 @@ export function ReaderShell(props: ReaderShellProps) {
         Skip to content
       </a>
 
-      {showTopBar ? (
-        <div className="sticky top-0 z-20 shrink-0">
-          <ReaderTopBar
-            title={book.title}
-            coverUrl={coverUrl}
-            onBack={handleBack}
-            showToc={hasToc}
-            tocOpen={tocOpen}
-            onToggleToc={handleToggleToc}
-            displayPopover={displayPopover}
-            fontPopover={fontPopover}
-            lookupOpen={sidebarOpen && sidebarTab === "lookup"}
-            onToggleLookup={
-              ai !== undefined
-                ? () => {
-                    setSidebarOpen((prevOpen) => {
-                      const opening = !(prevOpen && sidebarTab === "lookup");
-                      if (opening) {
-                        setSidebarTab("lookup");
-                      }
-                      return opening;
-                    });
-                  }
-                : undefined
+      <AnimatePresence initial={false}>
+        {showTopBar ? (
+          <motion.div
+            key="reader-top-bar"
+            data-slot="reader-top-bar-wrapper"
+            initial={isTopBarOverlay ? { y: "-100%", opacity: 0 } : false}
+            animate={{ y: 0, opacity: 1 }}
+            {...(isTopBarOverlay ? { exit: { y: "-100%", opacity: 0 } } : {})}
+            transition={{ duration: 0.22, ease: NEO_SWISS_EASE }}
+            className={
+              isTopBarOverlay
+                ? "fixed inset-x-0 top-0 z-30 shrink-0"
+                : "sticky top-0 z-20 shrink-0"
             }
-            annotationsOpen={showAnnotations}
-            onToggleAnnotations={annotationsEnabled ? handleToggleAnnotations : undefined}
-            ttsActive={tts.channel === "book" && (tts.status === "speaking" || tts.status === "paused")}
-            onToggleReadAloud={
-              tts.supported && !controller.missingFile ? tts.toggleBookReadAloud : undefined
-            }
-            bookmarked={bookmarked}
-            onBookmark={annotationsEnabled ? handleBookmark : undefined}
-            readerMode={prefs.readerMode}
-            onToggleReaderMode={prefs.toggleReaderMode}
-            isFullscreen={fullscreen.isFullscreen}
-            fullscreenSupported={fullscreen.isSupported}
-            onToggleFullscreen={() => void fullscreen.toggleFullscreen()}
-            moreMenu={moreMenu}
-            mobileMenuExtras={mobileMenuExtras}
-            themeVars={themeVars}
-          />
-        </div>
-      ) : (
-        <button
-          type="button"
-          aria-label="Exit Reader Mode"
-          onClick={() => prefs.setReaderMode(false)}
-          className="fixed top-3 right-3 z-30 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--reader-border)] bg-[var(--reader-surface)]/90 px-3 font-sans text-[0.75rem] font-medium text-[var(--reader-ink)] opacity-35 backdrop-blur-md transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-accent)]"
-        >
-          <Minimize2 className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-          <span>Exit Reader Mode</span>
-        </button>
-      )}
+          >
+            <ReaderTopBar
+              title={book.title}
+              coverUrl={coverUrl}
+              onBack={handleBack}
+              showToc={hasToc}
+              tocOpen={tocOpen}
+              onToggleToc={handleToggleToc}
+              displayPopover={displayPopover}
+              fontPopover={fontPopover}
+              lookupOpen={sidebarOpen && sidebarTab === "lookup"}
+              onToggleLookup={
+                ai !== undefined
+                  ? () => {
+                      setSidebarOpen((prevOpen) => {
+                        const opening = !(prevOpen && sidebarTab === "lookup");
+                        if (opening) {
+                          setSidebarTab("lookup");
+                        }
+                        return opening;
+                      });
+                    }
+                  : undefined
+              }
+              annotationsOpen={showAnnotations}
+              onToggleAnnotations={annotationsEnabled ? handleToggleAnnotations : undefined}
+              ttsActive={
+                tts.channel === "book" && (tts.status === "speaking" || tts.status === "paused")
+              }
+              onToggleReadAloud={
+                tts.supported && !controller.missingFile ? tts.toggleBookReadAloud : undefined
+              }
+              bookmarked={bookmarked}
+              onBookmark={annotationsEnabled ? handleBookmark : undefined}
+              readerMode={prefs.readerMode}
+              onToggleReaderMode={prefs.toggleReaderMode}
+              compactMode={isTopBarOverlay}
+              onExitReaderMode={() => prefs.setReaderMode(false)}
+              isFullscreen={fullscreen.isFullscreen}
+              fullscreenSupported={fullscreen.isSupported}
+              onToggleFullscreen={() => void fullscreen.toggleFullscreen()}
+              moreMenu={moreMenu}
+              mobileMenuExtras={mobileMenuExtras}
+              themeVars={themeVars}
+            />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {controller.errorMessage !== null && (
         <div
@@ -3186,6 +3302,7 @@ export function ReaderShell(props: ReaderShellProps) {
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div
+          ref={viewportRef}
           data-testid="reader-viewport"
           className="relative box-border flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-[clamp(8px,1.5vh,14px)] pl-[max(clamp(8px,2.5vw,16px),env(safe-area-inset-left))] pr-[max(clamp(8px,2.5vw,16px),env(safe-area-inset-right))] md:px-0 md:py-[clamp(20px,3vh,32px)]"
         >
@@ -3537,80 +3654,97 @@ export function ReaderShell(props: ReaderShellProps) {
         </AnimatePresence>
       </div>
 
-      {showBottomBar ? (
-        <div className="sticky bottom-0 z-20 shrink-0 pb-[env(safe-area-inset-bottom)]">
-          {controller.cloudSyncConflict && (
-            <CloudSyncConflictBanner
-              conflict={controller.cloudSyncConflict}
-              onMoveToSynced={() => {
-                const conflict = controller.cloudSyncConflict;
-                controller.clearCloudSyncConflict?.();
-                if (!conflict) return;
-                const parsed = parseStoredAnchor(conflict.cloud.locator);
-                if (parsed) {
-                  void controller.goTo(parsed);
-                } else if (controller.locator?.native.kind === "epub") {
-                  void controller.goTo({
-                    format: "epub",
-                    version: 1,
-                    payload: { kind: "epub", progression: conflict.cloud.progress },
-                  });
-                }
-              }}
-              onStayHere={() => {
-                const conflict = controller.cloudSyncConflict;
-                controller.clearCloudSyncConflict?.();
-                if (!conflict) return;
-                setReturnState(declineCloudSync(book.publicId, conflict.cloud));
-              }}
-            />
-          )}
-          <ReaderBottomBar
-            progress={controller.progress}
-            chapterLabel={currentChapterLabel}
-            displayLabel={formattedProgressMetric.label}
-            displayTitle={
-              availableProgressMetrics.length > 1
-                ? formattedProgressMetric.detail
-                  ? `${formattedProgressMetric.detail} · Click to switch progress display`
-                  : "Click to switch progress display"
-                : formattedProgressMetric.detail
+      <AnimatePresence initial={false}>
+        {showBottomBar ? (
+          <motion.div
+            key="reader-bottom-bar"
+            data-slot="reader-bottom-bar-wrapper"
+            initial={isBottomBarOverlay ? { y: "100%", opacity: 0 } : false}
+            animate={{ y: 0, opacity: 1 }}
+            {...(isBottomBarOverlay ? { exit: { y: "100%", opacity: 0 } } : {})}
+            transition={{ duration: 0.22, ease: NEO_SWISS_EASE }}
+            className={
+              isBottomBarOverlay
+                ? "fixed inset-x-0 bottom-0 z-30 shrink-0 pb-[env(safe-area-inset-bottom)]"
+                : "sticky bottom-0 z-20 shrink-0 pb-[env(safe-area-inset-bottom)]"
             }
-            onCycleMetric={
-              availableProgressMetrics.length > 1 ? handleCycleProgressMetric : undefined
-            }
-            pausedForIdle={timerPausedForIdle}
-            screenAwakeNotice={screenAwakeNotice}
-            onOpenScreenSettings={() => {
-              setDisplayPopoverDefaultTab("controls");
-              setDisplayPopoverOpen(true);
-            }}
-            showPagination={controller.controls.showPagination && !controller.missingFile}
-            onPrevPage={() => void controller.stepPage(-1)}
-            onNextPage={() => void controller.stepPage(1)}
-            canPrev={controller.progress > 0}
-            canNext={controller.progress < 1}
-            onSeekProgress={handleSeekProgress}
-            onOpenShortcuts={() => setShortcutsOpen(true)}
-            returnAnchor={returnState.active}
-            recentJumpDots={returnState.recentDots}
-            onReturnToPrevious={handleReturnToPrevious}
-            onStayHere={handleStayHere}
-            onJumpToDot={handleJumpToDot}
-          />
-        </div>
-      ) : (
-        !controller.missingFile && (
-          <span
-            data-slot="reader-mode-progress"
-            aria-live="polite"
-            title={formattedProgressMetric.detail}
-            className="pointer-events-none fixed right-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-20 select-none font-sans text-[0.6875rem] leading-none tracking-[0.01em] text-[var(--reader-muted)]/75 tabular-nums"
           >
-            {formattedProgressMetric.label}
-          </span>
-        )
-      )}
+            {controller.cloudSyncConflict && (
+              <CloudSyncConflictBanner
+                conflict={controller.cloudSyncConflict}
+                onMoveToSynced={() => {
+                  const conflict = controller.cloudSyncConflict;
+                  controller.clearCloudSyncConflict?.();
+                  if (!conflict) return;
+                  const parsed = parseStoredAnchor(conflict.cloud.locator);
+                  if (parsed) {
+                    void controller.goTo(parsed);
+                  } else if (controller.locator?.native.kind === "epub") {
+                    void controller.goTo({
+                      format: "epub",
+                      version: 1,
+                      payload: { kind: "epub", progression: conflict.cloud.progress },
+                    });
+                  }
+                }}
+                onStayHere={() => {
+                  const conflict = controller.cloudSyncConflict;
+                  controller.clearCloudSyncConflict?.();
+                  if (!conflict) return;
+                  setReturnState(declineCloudSync(book.publicId, conflict.cloud));
+                }}
+              />
+            )}
+            <ReaderBottomBar
+              progress={controller.progress}
+              chapterLabel={currentChapterLabel}
+              displayLabel={formattedProgressMetric.label}
+              displayTitle={
+                availableProgressMetrics.length > 1
+                  ? formattedProgressMetric.detail
+                    ? `${formattedProgressMetric.detail} · Click to switch progress display`
+                    : "Click to switch progress display"
+                  : formattedProgressMetric.detail
+              }
+              onCycleMetric={
+                availableProgressMetrics.length > 1 ? handleCycleProgressMetric : undefined
+              }
+              pausedForIdle={timerPausedForIdle}
+              screenAwakeNotice={screenAwakeNotice}
+              onOpenScreenSettings={() => {
+                setDisplayPopoverDefaultTab("controls");
+                setDisplayPopoverOpen(true);
+              }}
+              showPagination={controller.controls.showPagination && !controller.missingFile}
+              onPrevPage={() => void controller.stepPage(-1)}
+              onNextPage={() => void controller.stepPage(1)}
+              canPrev={controller.progress > 0}
+              canNext={controller.progress < 1}
+              onSeekProgress={handleSeekProgress}
+              onOpenShortcuts={() => setShortcutsOpen(true)}
+              returnAnchor={returnState.active}
+              recentJumpDots={returnState.recentDots}
+              onReturnToPrevious={handleReturnToPrevious}
+              onStayHere={handleStayHere}
+              onJumpToDot={handleJumpToDot}
+              onExitReaderMode={
+                prefs.readerMode ? () => prefs.setReaderMode(false) : undefined
+              }
+            />
+          </motion.div>
+        ) : (
+          !controller.missingFile && (
+            <span
+              data-slot="reader-mode-progress"
+              aria-live="polite"
+              title={formattedProgressMetric.detail}
+              className="pointer-events-none fixed right-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-20 select-none font-sans text-[0.6875rem] leading-none tracking-[0.01em] text-[var(--reader-muted)]/75 tabular-nums"
+            >
+              {formattedProgressMetric.label}
+            </span>
+          )
+        )}
+      </AnimatePresence>
 
       {/* Overlay Sheet: Table of contents */}
       <Sheet open={tocOpen && hasToc} onOpenChange={setTocOpen}>
