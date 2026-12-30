@@ -409,15 +409,20 @@ export function FontPickerPopover({
     <button
       type="button"
       aria-label="Choose font"
+      title={displayLabel}
       className={cn(
-        "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2.5 [@media(pointer:coarse)]:min-h-10",
-        "font-sans text-[0.8125rem] font-medium text-[var(--foreground)] transition-colors",
+        "inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2 md:px-2.5 [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10",
+        "font-sans text-[0.75rem] font-medium leading-none text-[var(--foreground)] transition-colors",
         "hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
         triggerClassName,
       )}
     >
-      <Type className="size-3.5 shrink-0 text-[var(--muted-foreground)]" strokeWidth={1.75} />
-      <span className="max-w-[132px] truncate">{displayLabel}</span>
+      <Type
+        className="size-3.5 shrink-0 text-[var(--muted-foreground)]"
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
+      <span className="hidden max-w-[120px] truncate md:inline">{displayLabel}</span>
     </button>
   );
 

@@ -213,6 +213,9 @@ describe("FontPickerPopover SSR", () => {
       }),
     );
     expect(html).toContain('aria-label="Choose font"');
+    expect(html).toContain('title="EB Garamond"');
+    expect(html).toContain("text-[0.75rem]");
+    expect(html).toContain("hidden max-w-[120px] truncate md:inline");
     expect(html).toContain("EB Garamond");
     expect(html).not.toContain("<img");
   });
