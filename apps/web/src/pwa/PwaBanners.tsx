@@ -37,7 +37,7 @@ export function PwaBanners() {
   }
 
   return (
-    <div className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 flex justify-center sm:inset-x-auto sm:right-4 sm:justify-end">
+    <div className="pointer-events-none fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 flex justify-center sm:inset-x-auto sm:right-4 sm:bottom-[calc(1rem+env(safe-area-inset-bottom))] sm:justify-end">
       {updateReg ? (
         <div
           role="alert"
@@ -65,10 +65,10 @@ export function PwaBanners() {
               ],
             });
           }}
-          className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--popover)] px-4 py-3 text-[var(--foreground)] shadow-lg"
+          className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--popover)] px-3 py-2.5 text-[var(--foreground)] shadow-lg sm:gap-3 sm:px-4 sm:py-3"
         >
-          <span className="text-[0.875rem] font-medium">Update available</span>
-          <div className="flex shrink-0 items-center gap-2">
+          <span className="min-w-0 text-[0.875rem] font-medium">Update available</span>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <Button
               variant="ghost"
               size="sm"
@@ -115,10 +115,10 @@ export function PwaBanners() {
               ],
             });
           }}
-          className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--popover)] px-4 py-3 text-[var(--foreground)] shadow-lg"
+          className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--popover)] px-3 py-2.5 text-[var(--foreground)] shadow-lg sm:gap-3 sm:px-4 sm:py-3"
         >
-          <span className="text-[0.875rem] font-medium">Install Lector</span>
-          <div className="flex shrink-0 items-center gap-2">
+          <span className="min-w-0 text-[0.875rem] font-medium">Install Lector</span>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <Button
               variant="ghost"
               size="sm"
