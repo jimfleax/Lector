@@ -27,7 +27,93 @@ export const DYSLEXIA_FRIENDLY_FONT_IDS = new Set([
   "opendyslexic",
 ]);
 
+/**
+ * Curated Google Fonts / Fontsource IDs ordered for reading quality across
+ * styles and reader preferences:
+ * - Literary & book serifs: EB Garamond, Literata, Source Serif 4, Newsreader,
+ *   Lora, Merriweather, Crimson Pro, Spectral, Alegreya, Libre Baskerville
+ * - Slab serif: Bitter
+ * - Modern & humanist sans-serifs: Inter, Source Sans 3, Open Sans, IBM Plex Sans
+ * - Accessibility, dyslexia & low-vision: Atkinson Hyperlegible Next, Lexend, Andika
+ * - Monospace for prose & technical books: IBM Plex Mono, Atkinson Hyperlegible Mono
+ */
+export const RECOMMENDED_FONT_IDS: readonly string[] = [
+  "eb-garamond",
+  "literata",
+  "source-serif-4",
+  "newsreader",
+  "lora",
+  "merriweather",
+  "crimson-pro",
+  "spectral",
+  "alegreya",
+  "libre-baskerville",
+  "bitter",
+  "inter",
+  "source-sans-3",
+  "open-sans",
+  "ibm-plex-sans",
+  "atkinson-hyperlegible-next",
+  "lexend",
+  "andika",
+  "ibm-plex-mono",
+  "atkinson-hyperlegible-mono",
+];
+
+const RECOMMENDED_FONT_ORDER = new Map<string, number>(
+  RECOMMENDED_FONT_IDS.map((id, index) => [id, index]),
+);
+
 const MAX_VISIBLE_FONTS = 120;
+
+export function partitionReaderFonts(
+  entries: readonly FontCatalogEntry[],
+  options: {
+    readonly category: FontCategoryFilter;
+    readonly query: string;
+    readonly cachedFontIds: ReadonlySet<string>;
+  },
+): {
+  readonly recommendedFonts: FontCatalogEntry[];
+  readonly otherFonts: FontCatalogEntry[];
+} {
+  const normalizedQuery = options.query.trim().toLowerCase();
+  const recommendedFonts: FontCatalogEntry[] = [];
+  const otherFonts: FontCatalogEntry[] = [];
+
+  for (const entry of entries) {
+    if (options.category === "downloaded" && !options.cachedFontIds.has(entry.id)) {
+      continue;
+    }
+    if (
+      options.category !== "all" &&
+      options.category !== "downloaded" &&
+      entry.category !== options.category
+    ) {
+      continue;
+    }
+    if (normalizedQuery.length > 0) {
+      const hay = `${entry.family} ${entry.category}`.toLowerCase();
+      if (!hay.includes(normalizedQuery)) {
+        continue;
+      }
+    }
+
+    if (RECOMMENDED_FONT_ORDER.has(entry.id)) {
+      recommendedFonts.push(entry);
+    } else if (otherFonts.length < MAX_VISIBLE_FONTS) {
+      otherFonts.push(entry);
+    }
+  }
+
+  recommendedFonts.sort(
+    (a, b) =>
+      (RECOMMENDED_FONT_ORDER.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+      (RECOMMENDED_FONT_ORDER.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+  );
+
+  return { recommendedFonts, otherFonts };
+}
 
 export interface UseReaderFontsOptions {
   readonly onApplyFont?: (family: string | undefined) => void;
@@ -35,6 +121,8 @@ export interface UseReaderFontsOptions {
 
 export interface UseReaderFontsResult {
   readonly catalog: readonly FontCatalogEntry[];
+  readonly recommendedFonts: readonly FontCatalogEntry[];
+  readonly otherFonts: readonly FontCatalogEntry[];
   readonly filteredFonts: readonly FontCatalogEntry[];
   readonly dyslexiaSuggestions: readonly FontCatalogEntry[];
   readonly catalogLoading: boolean;
@@ -358,7 +446,7 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
     return catalog.filter((entry) => DYSLEXIA_FRIENDLY_FONT_IDS.has(entry.id)).slice(0, 3);
   }, [catalog]);
 
-  const filteredFonts = useMemo(() => {
+  const { recommendedFonts, otherFonts, filteredFonts } = useMemo(() => {
     const merged: FontCatalogEntry[] = [];
     const seen = new Set<string>();
 
@@ -375,25 +463,23 @@ export function useReaderFonts(options: UseReaderFontsOptions = {}): UseReaderFo
       }
     }
 
-    return merged
-      .filter((entry) => {
-        if (category === "downloaded" && !cachedFontIds.has(entry.id)) {
-          return false;
-        }
-        if (category !== "all" && category !== "downloaded" && entry.category !== category) {
-          return false;
-        }
-        if (debouncedQuery.length > 0) {
-          const hay = `${entry.family} ${entry.category}`.toLowerCase();
-          return hay.includes(debouncedQuery);
-        }
-        return true;
-      })
-      .slice(0, MAX_VISIBLE_FONTS);
+    const partitioned = partitionReaderFonts(merged, {
+      category,
+      query: debouncedQuery,
+      cachedFontIds,
+    });
+
+    return {
+      recommendedFonts: partitioned.recommendedFonts,
+      otherFonts: partitioned.otherFonts,
+      filteredFonts: [...partitioned.recommendedFonts, ...partitioned.otherFonts],
+    };
   }, [cachedFontIds, cachedMeta, catalog, category, debouncedQuery]);
 
   return {
     catalog,
+    recommendedFonts,
+    otherFonts,
     filteredFonts,
     dyslexiaSuggestions,
     catalogLoading,

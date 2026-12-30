@@ -13,7 +13,11 @@ import {
   registerFontFaceInDocument,
   saveSelectedFont,
 } from "./font-catalog-service.js";
-import type { UseReaderFontsResult } from "./useReaderFonts.js";
+import {
+  RECOMMENDED_FONT_IDS,
+  type UseReaderFontsResult,
+  partitionReaderFonts,
+} from "./useReaderFonts.js";
 
 function makeEntry(overrides: Partial<FontCatalogEntry> = {}): FontCatalogEntry {
   return {
@@ -56,9 +60,12 @@ function makeMemoryStorage(): Storage {
 function makeMockFontsState(overrides: Partial<UseReaderFontsResult> = {}): UseReaderFontsResult {
   const literata = makeEntry();
   const lexend = makeEntry({ id: "lexend", family: "Lexend", category: "sans-serif" });
+  const abeezee = makeEntry({ id: "abeezee", family: "ABeeZee", category: "sans-serif" });
   return {
-    catalog: [BUNDLED_DEFAULT_FONT, literata, lexend],
-    filteredFonts: [BUNDLED_DEFAULT_FONT, literata, lexend],
+    catalog: [BUNDLED_DEFAULT_FONT, literata, lexend, abeezee],
+    recommendedFonts: [BUNDLED_DEFAULT_FONT, literata, lexend],
+    otherFonts: [abeezee],
+    filteredFonts: [BUNDLED_DEFAULT_FONT, literata, lexend, abeezee],
     dyslexiaSuggestions: [lexend],
     catalogLoading: false,
     query: "",
@@ -226,7 +233,113 @@ describe("FontPickerPopover SSR", () => {
     expect(html).toContain("Italic");
     expect(html).toContain("Reset default");
     expect(html).toContain("Apply &amp; Save");
+    expect(html).toContain("Recommended");
+    expect(html).toContain("Other fonts");
+    expect(html).toContain("<fieldset");
+    expect(html).toContain("ABeeZee");
+    expect(html.indexOf("Recommended")).toBeLessThan(html.indexOf("Literata"));
+    expect(html.indexOf("Literata")).toBeLessThan(html.indexOf("Other fonts"));
+    expect(html.indexOf("Other fonts")).toBeLessThan(html.indexOf("ABeeZee"));
     expect(html).toContain("Lexend");
     expect(html).not.toContain("<img");
+  });
+
+  it("hides Other fonts heading when only recommended fonts match", () => {
+    const literata = makeEntry();
+    const html = renderToStaticMarkup(
+      createElement(FontPickerPanel, {
+        fonts: makeMockFontsState({
+          recommendedFonts: [literata],
+          otherFonts: [],
+          filteredFonts: [literata],
+        }),
+      }),
+    );
+    expect(html).toContain("Recommended");
+    expect(html).not.toContain("Other fonts");
+  });
+
+  it("omits Recommended heading when only non-recommended fonts match", () => {
+    const abeezee = makeEntry({ id: "abeezee", family: "ABeeZee", category: "display" });
+    const html = renderToStaticMarkup(
+      createElement(FontPickerPanel, {
+        fonts: makeMockFontsState({
+          recommendedFonts: [],
+          otherFonts: [abeezee],
+          filteredFonts: [abeezee],
+        }),
+      }),
+    );
+    expect(html).not.toContain("Recommended");
+    expect(html).not.toContain("Other fonts");
+    expect(html).toContain("ABeeZee");
+  });
+});
+
+describe("partitionReaderFonts", () => {
+  it("contains unique valid Fontsource ids in RECOMMENDED_FONT_IDS", () => {
+    expect(new Set(RECOMMENDED_FONT_IDS).size).toBe(RECOMMENDED_FONT_IDS.length);
+    for (const id of RECOMMENDED_FONT_IDS) {
+      expect(id).toMatch(/^[a-z0-9-]+$/);
+    }
+  });
+
+  it("keeps recommended fonts at the top in curated order even when >120 other fonts precede them", () => {
+    const filler = Array.from({ length: 150 }, (_, index) =>
+      makeEntry({
+        id: `filler-${index}`,
+        family: `Filler ${index}`,
+        category: index % 2 === 0 ? "serif" : "sans-serif",
+      }),
+    );
+    const sourceSerif = makeEntry({
+      id: "source-serif-4",
+      family: "Source Serif 4",
+      category: "serif",
+    });
+    const literata = makeEntry({ id: "literata", family: "Literata", category: "serif" });
+    const mono = makeEntry({
+      id: "ibm-plex-mono",
+      family: "IBM Plex Mono",
+      category: "monospace",
+    });
+
+    const result = partitionReaderFonts([...filler, mono, sourceSerif, literata], {
+      category: "all",
+      query: "",
+      cachedFontIds: new Set([BUNDLED_DEFAULT_FONT.id]),
+    });
+
+    expect(result.recommendedFonts.map((f) => f.id)).toEqual([
+      "literata",
+      "source-serif-4",
+      "ibm-plex-mono",
+    ]);
+    expect(result.otherFonts).toHaveLength(120);
+  });
+
+  it("respects category and search query filters across both groups", () => {
+    const entries = [
+      makeEntry({ id: "literata", family: "Literata", category: "serif" }),
+      makeEntry({ id: "lexend", family: "Lexend", category: "sans-serif" }),
+      makeEntry({ id: "ibm-plex-mono", family: "IBM Plex Mono", category: "monospace" }),
+      makeEntry({ id: "alpha-sans", family: "Alpha Sans", category: "sans-serif" }),
+    ];
+
+    const sansOnly = partitionReaderFonts(entries, {
+      category: "sans-serif",
+      query: "",
+      cachedFontIds: new Set([BUNDLED_DEFAULT_FONT.id]),
+    });
+    expect(sansOnly.recommendedFonts.map((f) => f.id)).toEqual(["lexend"]);
+    expect(sansOnly.otherFonts.map((f) => f.id)).toEqual(["alpha-sans"]);
+
+    const queryMatch = partitionReaderFonts(entries, {
+      category: "all",
+      query: "lex",
+      cachedFontIds: new Set([BUNDLED_DEFAULT_FONT.id]),
+    });
+    expect(queryMatch.recommendedFonts.map((f) => f.id)).toEqual(["lexend", "ibm-plex-mono"]);
+    expect(queryMatch.otherFonts).toEqual([]);
   });
 });

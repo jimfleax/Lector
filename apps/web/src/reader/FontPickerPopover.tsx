@@ -1,6 +1,6 @@
 import { sanitizeFontFamily } from "@lector/reader-core";
 import { Check, Loader2, Search, Trash2, Type, WifiOff } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
@@ -48,6 +48,8 @@ export interface FontPickerPanelProps {
 export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanelProps) {
   const [previewSize, setPreviewSize] = useState<(typeof PREVIEW_SIZES)[number]>(18);
   const [previewItalic, setPreviewItalic] = useState(false);
+  const recommendedHeadingId = useId();
+  const otherHeadingId = useId();
 
   const safePreviewFamily = sanitizeFontFamily(fonts.previewReadyFamily);
   const previewFontCss = safePreviewFamily
@@ -56,6 +58,57 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
 
   const isPreviewApplied = fonts.selectedFont.id === fonts.previewFont.id;
   const isDefaultSelected = fonts.selectedFont.id === BUNDLED_DEFAULT_FONT.id;
+
+  const renderFontRow = (entry: FontCatalogEntry) => {
+    const isSelected = fonts.previewFont.id === entry.id;
+    const isApplied = fonts.selectedFont.id === entry.id;
+    const isCached = fonts.cachedFontIds.has(entry.id);
+    const canRemove = isCached && entry.id !== BUNDLED_DEFAULT_FONT.id;
+
+    return (
+      <div
+        key={entry.id}
+        className={cn(
+          "flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 transition-colors",
+          isSelected
+            ? "bg-[var(--sidebar-active)] text-[var(--sidebar-active-fg)]"
+            : "hover:bg-[var(--surface-hover)]",
+        )}
+      >
+        <button
+          type="button"
+          role="option"
+          aria-selected={isSelected}
+          onClick={() => void fonts.selectForPreview(entry)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-inherit outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] [@media(pointer:coarse)]:min-h-10"
+        >
+          <span className="truncate text-[0.8125rem] font-medium">{entry.family}</span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            <span className="text-[0.6875rem] capitalize text-[var(--muted-foreground)]">
+              {entry.category}
+            </span>
+            {isApplied ? (
+              <Check className="size-3.5 text-[var(--ns-accent)]" strokeWidth={2} />
+            ) : isCached ? (
+              <Badge variant="neutral" className="px-1.5 py-0 text-[0.625rem]">
+                Saved
+              </Badge>
+            ) : null}
+          </span>
+        </button>
+        {canRemove && (
+          <button
+            type="button"
+            aria-label={`Remove saved font ${entry.family}`}
+            onClick={() => void fonts.removeFont(entry.id)}
+            className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[var(--muted-foreground)] transition-colors hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)] [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:min-w-9 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11"
+          >
+            <Trash2 className="size-3" strokeWidth={1.75} />
+          </button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -150,61 +203,49 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
                 <Loader2 className="size-3.5 animate-spin" />
                 <span>Loading catalog…</span>
               </div>
-            ) : fonts.filteredFonts.length === 0 ? (
+            ) : fonts.recommendedFonts.length === 0 && fonts.otherFonts.length === 0 ? (
               <p className="m-0 py-8 text-center text-[0.8125rem] text-[var(--muted-foreground)]">
                 No matching fonts.
               </p>
             ) : (
-              fonts.filteredFonts.map((entry) => {
-                const isSelected = fonts.previewFont.id === entry.id;
-                const isApplied = fonts.selectedFont.id === entry.id;
-                const isCached = fonts.cachedFontIds.has(entry.id);
-                const canRemove = isCached && entry.id !== BUNDLED_DEFAULT_FONT.id;
+              <>
+                {fonts.recommendedFonts.length > 0 && (
+                  <fieldset
+                    aria-labelledby={recommendedHeadingId}
+                    className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0"
+                  >
+                    <div
+                      id={recommendedHeadingId}
+                      role="presentation"
+                      className="px-2.5 pt-1 pb-0.5 text-[0.6875rem] font-semibold tracking-[0.04em] uppercase text-[var(--muted-foreground)]"
+                    >
+                      Recommended
+                    </div>
+                    {fonts.recommendedFonts.map(renderFontRow)}
+                  </fieldset>
+                )}
 
-                return (
-                  <div
-                    key={entry.id}
+                {fonts.otherFonts.length > 0 && (
+                  <fieldset
+                    aria-labelledby={fonts.recommendedFonts.length > 0 ? otherHeadingId : undefined}
                     className={cn(
-                      "flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 transition-colors",
-                      isSelected
-                        ? "bg-[var(--sidebar-active)] text-[var(--sidebar-active-fg)]"
-                        : "hover:bg-[var(--surface-hover)]",
+                      "m-0 flex min-w-0 flex-col gap-1 border-0 p-0",
+                      fonts.recommendedFonts.length > 0 && "mt-2",
                     )}
                   >
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => void fonts.selectForPreview(entry)}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-inherit outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] [@media(pointer:coarse)]:min-h-10"
-                    >
-                      <span className="truncate text-[0.8125rem] font-medium">{entry.family}</span>
-                      <span className="flex shrink-0 items-center gap-1.5">
-                        <span className="text-[0.6875rem] capitalize text-[var(--muted-foreground)]">
-                          {entry.category}
-                        </span>
-                        {isApplied ? (
-                          <Check className="size-3.5 text-[var(--ns-accent)]" strokeWidth={2} />
-                        ) : isCached ? (
-                          <Badge variant="neutral" className="px-1.5 py-0 text-[0.625rem]">
-                            Saved
-                          </Badge>
-                        ) : null}
-                      </span>
-                    </button>
-                    {canRemove && (
-                      <button
-                        type="button"
-                        aria-label={`Remove saved font ${entry.family}`}
-                        onClick={() => void fonts.removeFont(entry.id)}
-                        className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[var(--muted-foreground)] transition-colors hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)] [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:min-w-9 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11"
+                    {fonts.recommendedFonts.length > 0 && (
+                      <div
+                        id={otherHeadingId}
+                        role="presentation"
+                        className="px-2.5 pt-1 pb-0.5 text-[0.6875rem] font-semibold tracking-[0.04em] uppercase text-[var(--muted-foreground)]"
                       >
-                        <Trash2 className="size-3" strokeWidth={1.75} />
-                      </button>
+                        Other fonts
+                      </div>
                     )}
-                  </div>
-                );
-              })
+                    {fonts.otherFonts.map(renderFontRow)}
+                  </fieldset>
+                )}
+              </>
             )}
           </div>
         </div>
