@@ -448,7 +448,6 @@ export interface UseReaderControllerResult {
     data: Blob | ArrayBuffer,
     descriptors?: FontFaceDescriptors,
   ): Promise<void>;
-  setPageTurnAnimated?(animated: boolean): void;
   getReadableContent?(): Promise<ReadableReaderContent | null>;
   revealReadableRange?(range: unknown): Promise<void>;
 }
@@ -484,7 +483,6 @@ export function useReaderController(
   remoteGlobalWpmRef.current = remoteGlobalReadingSpeedWpm;
 
   const engineRef = useRef<ReaderEngine | null>(null);
-  const pageTurnAnimatedRef = useRef(false);
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const mountElRef = useRef<HTMLElement | null>(null);
   const schedulerRef = useRef<ProgressSyncScheduler | null>(null);
@@ -731,13 +729,6 @@ export function useReaderController(
 
     const engine = engineFactory(book.format, engineOptions);
     engineRef.current = engine;
-    if ("setPageTurnAnimated" in engine) {
-      const setAnimated = (engine as { setPageTurnAnimated?: (animated: boolean) => void })
-        .setPageTurnAnimated;
-      if (typeof setAnimated === "function") {
-        setAnimated.call(engine, pageTurnAnimatedRef.current);
-      }
-    }
 
     isRestoringProgressRef.current = true;
     unsubscribeRef.current = bindReaderEngineEvents({
@@ -1146,18 +1137,6 @@ export function useReaderController(
     }
   }, []);
 
-  const setPageTurnAnimated = useCallback((animated: boolean) => {
-    pageTurnAnimatedRef.current = animated;
-    const engine = engineRef.current;
-    if (!engine || !("setPageTurnAnimated" in engine)) {
-      return;
-    }
-    const fn = (engine as { setPageTurnAnimated?: (value: boolean) => void }).setPageTurnAnimated;
-    if (typeof fn === "function") {
-      fn.call(engine, animated);
-    }
-  }, []);
-
   const registerFontFace = useCallback(
     async (family: string, data: Blob | ArrayBuffer, descriptors?: FontFaceDescriptors) => {
       const engine = engineRef.current;
@@ -1280,7 +1259,6 @@ export function useReaderController(
     clearCloudSyncConflict: () => setCloudSyncConflict(null),
     applyDecorations,
     registerFontFace,
-    setPageTurnAnimated,
     getReadableContent,
     revealReadableRange,
   };
