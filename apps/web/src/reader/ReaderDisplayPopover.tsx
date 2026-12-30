@@ -18,7 +18,9 @@ import {
   RectangleVertical,
   ScrollText,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import {
   Select,
@@ -36,14 +38,36 @@ import { cn } from "@/lib/utils.js";
 import {
   READER_THEMES,
   READER_THEME_IDS,
+  type ReaderThemeCssProperties,
   type ReaderThemeId,
   getReaderThemeCssVars,
   resolveReaderTheme,
 } from "./reader-themes.js";
+import type { ScreenAwakePauseReason, ScreenAwakeStatus } from "./screen-awake-controller.js";
+import {
+  IDLE_TIMEOUT_PRESET_MINUTES,
+  MAX_IDLE_TIMEOUT_MINUTES,
+  MIN_IDLE_TIMEOUT_MINUTES,
+  clampIdleTimeoutMinutes,
+} from "./screen-awake-prefs.js";
 import { deriveControlVisibility } from "./useReaderController.js";
 import type { ReaderPinPrefs } from "./useReaderPreferences.js";
 
 export type ReaderDisplayTab = "theme" | "text" | "controls";
+
+export interface ReaderScreenAwakeControls {
+  readonly supported: boolean;
+  readonly enabled: boolean;
+  readonly status: ScreenAwakeStatus;
+  readonly pauseReason: ScreenAwakePauseReason;
+  readonly batteryLevel: number | null;
+  readonly autoReleaseOnIdle: boolean;
+  readonly idleTimeoutMinutes: number;
+  readonly onChangeEnabled: (enabled: boolean) => void;
+  readonly onChangeAutoReleaseOnIdle: (enabled: boolean) => void;
+  readonly onChangeIdleTimeoutMinutes: (minutes: number) => void;
+  readonly onRetry?: (() => void) | undefined;
+}
 
 export interface ReaderDisplayPopoverProps {
   readonly capabilities: ReaderCapabilities;
@@ -54,6 +78,7 @@ export interface ReaderDisplayPopoverProps {
   readonly pinPrefs: ReaderPinPrefs;
   readonly autoLookup?: boolean | undefined;
   readonly onChangeAutoLookup?: ((enabled: boolean) => void) | undefined;
+  readonly screenAwake?: ReaderScreenAwakeControls | undefined;
   readonly progressMetric?: ProgressDisplayMetric | undefined;
   readonly availableProgressMetrics?: readonly ProgressDisplayMetric[] | undefined;
   readonly onChangeProgressMetric?: ((metric: ProgressDisplayMetric) => void) | undefined;
@@ -118,6 +143,213 @@ function formatSpeedStatusSummary(speed: ReadingSpeedState): string {
   }
 }
 
+function isPresetIdleTimeout(minutes: number): boolean {
+  return IDLE_TIMEOUT_PRESET_MINUTES.some((preset) => preset === minutes);
+}
+
+function formatScreenAwakeStatus(
+  status: ScreenAwakeStatus,
+  pauseReason: ScreenAwakePauseReason,
+  batteryLevel: number | null,
+): string {
+  if (status === "active") {
+    return "Staying awake while you read";
+  }
+  switch (pauseReason) {
+    case "idle":
+      return "Paused while idle";
+    case "hidden":
+      return "Paused in background";
+    case "low-battery":
+      return batteryLevel !== null
+        ? `Paused to save battery (${Math.round(batteryLevel * 100)}%)`
+        : "Paused to save battery";
+    case "system-override":
+      return "Paused by your device’s power settings";
+    case "error":
+      return "Couldn’t keep screen on right now";
+    default:
+      return "Turning on…";
+  }
+}
+
+function ReaderScreenAwakeSection({
+  screenAwake,
+  activePaletteId,
+  themeVars,
+}: {
+  readonly screenAwake: ReaderScreenAwakeControls;
+  readonly activePaletteId: ReaderThemeId;
+  readonly themeVars: ReaderThemeCssProperties;
+}) {
+  const isPreset = isPresetIdleTimeout(screenAwake.idleTimeoutMinutes);
+  const [customMode, setCustomMode] = useState(() => !isPreset);
+  const [customDraft, setCustomDraft] = useState(() => String(screenAwake.idleTimeoutMinutes));
+
+  useEffect(() => {
+    setCustomDraft(String(screenAwake.idleTimeoutMinutes));
+  }, [screenAwake.idleTimeoutMinutes]);
+
+  const showCustomInput = customMode || !isPreset;
+  const selectValue = showCustomInput ? "custom" : String(screenAwake.idleTimeoutMinutes);
+  const showRetry =
+    (screenAwake.pauseReason === "system-override" || screenAwake.pauseReason === "error") &&
+    screenAwake.onRetry !== undefined;
+
+  return (
+    <section aria-label="Screen" className="flex flex-col gap-2.5">
+      <span className={SECTION_LABEL_CLASS}>Screen</span>
+      {!screenAwake.supported ? (
+        <p className="m-0 text-[0.75rem] leading-snug text-[var(--reader-muted)]">
+          Not available on this device or browser.
+        </p>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <label
+              htmlFor="screen-awake-enabled"
+              className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
+            >
+              Keep screen on
+            </label>
+            <Switch
+              id="screen-awake-enabled"
+              checked={screenAwake.enabled}
+              onCheckedChange={screenAwake.onChangeEnabled}
+            />
+          </div>
+
+          {screenAwake.enabled ? (
+            <>
+              <div className="flex items-center justify-between gap-2 text-[0.6875rem] text-[var(--reader-muted)]">
+                <span role="status" aria-live="polite">
+                  {formatScreenAwakeStatus(
+                    screenAwake.status,
+                    screenAwake.pauseReason,
+                    screenAwake.batteryLevel,
+                  )}
+                </span>
+                {showRetry && screenAwake.onRetry ? (
+                  <button
+                    type="button"
+                    onClick={screenAwake.onRetry}
+                    className="shrink-0 cursor-pointer rounded-[6px] px-1.5 py-0.5 font-sans text-[0.6875rem] font-medium text-[var(--reader-muted)] underline-offset-2 transition-colors hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
+                  >
+                    Try again
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-3">
+                  <label
+                    htmlFor="screen-awake-auto-release"
+                    className="cursor-pointer text-[0.8125rem] text-[var(--reader-ink)]"
+                  >
+                    Pause when idle
+                  </label>
+                  <Switch
+                    id="screen-awake-auto-release"
+                    checked={screenAwake.autoReleaseOnIdle}
+                    onCheckedChange={screenAwake.onChangeAutoReleaseOnIdle}
+                  />
+                </div>
+                <p className="m-0 text-[0.6875rem] leading-snug text-[var(--reader-muted)]">
+                  Lets your screen sleep if you step away.
+                </p>
+              </div>
+
+              {screenAwake.autoReleaseOnIdle ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[0.8125rem] text-[var(--reader-ink)]">Idle timeout</span>
+                    <Select
+                      value={selectValue}
+                      onValueChange={(value) => {
+                        if (value === "custom") {
+                          setCustomMode(true);
+                          setCustomDraft(String(screenAwake.idleTimeoutMinutes));
+                          return;
+                        }
+                        const parsed = Number(value);
+                        if (Number.isFinite(parsed)) {
+                          setCustomMode(false);
+                          setCustomDraft(String(parsed));
+                          screenAwake.onChangeIdleTimeoutMinutes(parsed);
+                        }
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label="Idle timeout"
+                        className="h-8 w-28 rounded-[10px] border-0 bg-[var(--reader-surface)] px-2.5 text-[0.75rem] tabular-nums text-[var(--reader-ink)] hover:bg-[var(--reader-surface)]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-accent)]"
+                      >
+                        <SelectValue>
+                          {showCustomInput ? "Custom…" : `${screenAwake.idleTimeoutMinutes} min`}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent
+                        data-reader-theme={activePaletteId}
+                        style={themeVars}
+                        className="border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+                      >
+                        {IDLE_TIMEOUT_PRESET_MINUTES.map((minutes) => (
+                          <SelectItem key={minutes} value={String(minutes)}>
+                            {minutes} min
+                          </SelectItem>
+                        ))}
+                        <SelectItem value="custom">Custom…</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {showCustomInput ? (
+                    <div className="flex items-center justify-end gap-2">
+                      <Input
+                        id="screen-awake-custom-timeout"
+                        aria-label="Custom idle timeout in minutes"
+                        type="number"
+                        min={MIN_IDLE_TIMEOUT_MINUTES}
+                        max={MAX_IDLE_TIMEOUT_MINUTES}
+                        step={1}
+                        value={customDraft}
+                        onChange={(event) => {
+                          const raw = event.target.value;
+                          setCustomDraft(raw);
+                          if (!/^\d+$/.test(raw.trim())) {
+                            return;
+                          }
+                          const parsed = Number(raw);
+                          if (
+                            Number.isInteger(parsed) &&
+                            parsed >= MIN_IDLE_TIMEOUT_MINUTES &&
+                            parsed <= MAX_IDLE_TIMEOUT_MINUTES
+                          ) {
+                            screenAwake.onChangeIdleTimeoutMinutes(parsed);
+                          }
+                        }}
+                        onBlur={() => {
+                          const parsed = Number(customDraft);
+                          const next = clampIdleTimeoutMinutes(parsed);
+                          setCustomDraft(String(next));
+                          if (next !== screenAwake.idleTimeoutMinutes) {
+                            screenAwake.onChangeIdleTimeoutMinutes(next);
+                          }
+                        }}
+                        className="h-8 w-20 rounded-[10px] border-[var(--reader-border)] bg-[var(--reader-surface)] px-2.5 text-right text-[0.75rem] tabular-nums text-[var(--reader-ink)] focus-visible:border-[var(--reader-accent)] focus-visible:bg-[var(--reader-canvas)] focus-visible:ring-[var(--reader-accent-ring)]"
+                      />
+                      <span className="text-[0.75rem] text-[var(--reader-muted)]">min</span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
 export type ReaderDisplayPanelBodyProps = Omit<
   ReaderDisplayPopoverProps,
   "open" | "onOpenChange" | "className"
@@ -132,6 +364,7 @@ export function ReaderDisplayPanelBody({
   pinPrefs,
   autoLookup = true,
   onChangeAutoLookup,
+  screenAwake,
   progressMetric = "percentage",
   availableProgressMetrics,
   onChangeProgressMetric,
@@ -614,7 +847,20 @@ export function ReaderDisplayPanelBody({
           </>
         ) : null}
 
-        {hasProgressControls || onChangeAutoLookup ? (
+        {screenAwake ? (
+          <>
+            {hasProgressControls || onChangeAutoLookup ? (
+              <Separator className="bg-[var(--reader-border)]" />
+            ) : null}
+            <ReaderScreenAwakeSection
+              screenAwake={screenAwake}
+              activePaletteId={activePalette.id}
+              themeVars={themeVars}
+            />
+          </>
+        ) : null}
+
+        {hasProgressControls || onChangeAutoLookup || screenAwake ? (
           <Separator className="bg-[var(--reader-border)]" />
         ) : null}
 

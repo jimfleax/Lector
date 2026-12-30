@@ -105,7 +105,7 @@ import {
   toUpdateBookPreferencesPayload,
 } from "./book-preferences-sync.js";
 import { JumpToLocationDialog } from "./JumpToLocationDialog.js";
-import { ReaderDisplayPopover } from "./ReaderDisplayPopover.js";
+import { ReaderDisplayPopover, type ReaderDisplayTab } from "./ReaderDisplayPopover.js";
 import { ReaderLookupSidebar, type ReaderSidebarTab } from "./ReaderLookupSidebar.js";
 import { readBookReadingSpeed } from "./reading-speed-store.js";
 import { ReaderShortcutsDialog } from "./ReaderShortcutsDialog.js";
@@ -116,7 +116,10 @@ import {
   getCachedFontBlob,
 } from "./font-catalog-service.js";
 import { type ReaderThemeId, getReaderThemeCssVars, resolveReaderTheme } from "./reader-themes.js";
+import { type IdleWatchdog, createIdleWatchdog } from "./screen-awake-idle.js";
+import { ScreenAwakePromptDialog } from "./ScreenAwakePromptDialog.js";
 import { useFullscreen } from "./useFullscreen.js";
+import { useScreenAwake } from "./useScreenAwake.js";
 import {
   type ReaderActivityEvent,
   type UseReaderControllerResult,
@@ -501,8 +504,13 @@ export function ReaderShell(props: ReaderShellProps) {
   const vocabulary = externalVocabulary ?? internalVocabulary;
 
   const trackerRef = useRef<ActivityTracker | null>(null);
+  const idleWatchdogRef = useRef<IdleWatchdog | null>(null);
   const lastPdfPageRef = useRef<number | null>(null);
   const [timerPausedForIdle, setTimerPausedForIdle] = useState(false);
+  const [screenAwakeIdle, setScreenAwakeIdle] = useState(false);
+  const screenAwake = useScreenAwake({ isIdle: timerPausedForIdle || screenAwakeIdle });
+  const idleTimeoutMsRef = useRef(screenAwake.idleTimeoutMs);
+  idleTimeoutMsRef.current = screenAwake.idleTimeoutMs;
   const onActivityFlushedRef = useRef(onActivityFlushed);
   onActivityFlushedRef.current = onActivityFlushed;
 
@@ -517,8 +525,15 @@ export function ReaderShell(props: ReaderShellProps) {
       api: activityApi,
       bookId: book.publicId,
       source: "web",
-      onIdleStateChange: setTimerPausedForIdle,
+      onIdleStateChange: (paused) => {
+        if (!paused) {
+          setScreenAwakeIdle(false);
+          idleWatchdogRef.current?.reset();
+        }
+        setTimerPausedForIdle(paused);
+      },
     });
+    tracker.setIdleTimeoutMs(idleTimeoutMsRef.current);
     trackerRef.current = tracker;
     lastPdfPageRef.current = null;
 
@@ -571,7 +586,79 @@ export function ReaderShell(props: ReaderShellProps) {
     };
   }, [activityApi, book.publicId]);
 
+  useEffect(() => {
+    trackerRef.current?.setIdleTimeoutMs(screenAwake.idleTimeoutMs);
+    idleWatchdogRef.current?.setTimeoutMs(screenAwake.idleTimeoutMs);
+  }, [screenAwake.idleTimeoutMs]);
+
+  const screenAwakeWatchActive = screenAwake.prefs.enabled && screenAwake.prefs.autoReleaseOnIdle;
+
+  useEffect(() => {
+    if (!screenAwakeWatchActive) {
+      idleWatchdogRef.current?.dispose();
+      idleWatchdogRef.current = null;
+      setScreenAwakeIdle(false);
+      return;
+    }
+
+    setScreenAwakeIdle(false);
+    const watchdog = createIdleWatchdog({
+      timeoutMs: idleTimeoutMsRef.current,
+      onIdleChange: setScreenAwakeIdle,
+    });
+    idleWatchdogRef.current = watchdog;
+    if (typeof document !== "undefined" && document.hidden) {
+      watchdog.setHidden(true);
+    }
+    watchdog.start();
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined") {
+        watchdog.setHidden(document.hidden);
+      }
+    };
+    let lastInteractionMs = 0;
+    const WATCHDOG_THROTTLE_MS = 5_000;
+    const handleInteraction = () => {
+      if (typeof document !== "undefined" && document.hidden) {
+        return;
+      }
+      const nowMs = Date.now();
+      if (nowMs - lastInteractionMs < WATCHDOG_THROTTLE_MS) {
+        return;
+      }
+      lastInteractionMs = nowMs;
+      watchdog.recordActivity(false);
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      document.addEventListener("scroll", handleInteraction, {
+        capture: true,
+        passive: true,
+      });
+      document.addEventListener("keydown", handleInteraction, { passive: true });
+      document.addEventListener("pointerdown", handleInteraction, { passive: true });
+    }
+
+    return () => {
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        document.removeEventListener("scroll", handleInteraction, { capture: true });
+        document.removeEventListener("keydown", handleInteraction);
+        document.removeEventListener("pointerdown", handleInteraction);
+      }
+      watchdog.dispose();
+      if (idleWatchdogRef.current === watchdog) {
+        idleWatchdogRef.current = null;
+      }
+    };
+  }, [screenAwakeWatchActive]);
+
   const handleActivityEvent = useCallback((event: ReaderActivityEvent) => {
+    if (event.type === "locationchange") {
+      idleWatchdogRef.current?.recordActivity(true);
+    }
     const tracker = trackerRef.current;
     if (!tracker) {
       return;
@@ -946,6 +1033,8 @@ export function ReaderShell(props: ReaderShellProps) {
     ai !== undefined && (ai.pendingConsent !== null || ai.result !== null || ai.error !== null);
   const [tocOpen, setTocOpen] = useState(false);
   const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
+  const [displayPopoverDefaultTab, setDisplayPopoverDefaultTab] =
+    useState<ReaderDisplayTab>("theme");
   const [fontPopoverOpen, setFontPopoverOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(defaultShowAnnotations || hasActiveAiPanelState);
@@ -2297,10 +2386,23 @@ export function ReaderShell(props: ReaderShellProps) {
       </div>
     ) : null;
 
+  const screenAwakeNotice =
+    screenAwake.prefs.enabled &&
+    (screenAwake.snapshot.pauseReason === "low-battery" ||
+      screenAwake.snapshot.pauseReason === "system-override")
+      ? screenAwake.snapshot.pauseReason
+      : null;
+
   const displayPopover = (
     <ReaderDisplayPopover
       open={displayPopoverOpen}
-      onOpenChange={setDisplayPopoverOpen}
+      onOpenChange={(open) => {
+        setDisplayPopoverOpen(open);
+        if (!open) {
+          setDisplayPopoverDefaultTab("theme");
+        }
+      }}
+      defaultTab={displayPopoverDefaultTab}
       capabilities={controller.capabilities}
       presentation={controller.presentation}
       zoom={controller.zoom}
@@ -2309,6 +2411,35 @@ export function ReaderShell(props: ReaderShellProps) {
       pinPrefs={prefs.pinPrefs}
       autoLookup={hasAiIntegration ? prefs.autoLookup : undefined}
       onChangeAutoLookup={hasAiIntegration ? prefs.setAutoLookup : undefined}
+      screenAwake={{
+        supported: screenAwake.snapshot.supported,
+        enabled: screenAwake.prefs.enabled,
+        status: screenAwake.snapshot.status,
+        pauseReason: screenAwake.snapshot.pauseReason,
+        batteryLevel: screenAwake.snapshot.batteryLevel,
+        autoReleaseOnIdle: screenAwake.prefs.autoReleaseOnIdle,
+        idleTimeoutMinutes: screenAwake.prefs.idleTimeoutMinutes,
+        onChangeEnabled: (enabled) => {
+          if (enabled) {
+            setScreenAwakeIdle(false);
+            idleWatchdogRef.current?.reset();
+          }
+          screenAwake.setEnabled(enabled);
+        },
+        onChangeAutoReleaseOnIdle: (enabled) => {
+          if (!enabled) {
+            setScreenAwakeIdle(false);
+            idleWatchdogRef.current?.reset();
+          }
+          screenAwake.setAutoReleaseOnIdle(enabled);
+        },
+        onChangeIdleTimeoutMinutes: screenAwake.setIdleTimeoutMinutes,
+        onRetry: () => {
+          setScreenAwakeIdle(false);
+          idleWatchdogRef.current?.reset();
+          void screenAwake.retry();
+        },
+      }}
       progressMetric={prefs.progressMetric}
       availableProgressMetrics={availableProgressMetrics}
       onChangeProgressMetric={handleSelectProgressMetric}
@@ -2870,6 +3001,11 @@ export function ReaderShell(props: ReaderShellProps) {
               availableProgressMetrics.length > 1 ? handleCycleProgressMetric : undefined
             }
             pausedForIdle={timerPausedForIdle}
+            screenAwakeNotice={screenAwakeNotice}
+            onOpenScreenSettings={() => {
+              setDisplayPopoverDefaultTab("controls");
+              setDisplayPopoverOpen(true);
+            }}
             showPagination={controller.controls.showPagination && !controller.missingFile}
             onPrevPage={() => void controller.stepPage(-1)}
             onNextPage={() => void controller.stepPage(1)}
@@ -2966,6 +3102,16 @@ export function ReaderShell(props: ReaderShellProps) {
       <ReaderShortcutsDialog
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}
+        themeVars={themeVars}
+      />
+      <ScreenAwakePromptDialog
+        open={
+          screenAwake.snapshot.supported &&
+          !screenAwake.prefs.hasAsked &&
+          controller.status === "ready" &&
+          !controller.missingFile
+        }
+        onRespond={screenAwake.respondToPrompt}
         themeVars={themeVars}
       />
       <JumpToLocationDialog

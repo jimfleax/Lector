@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, CircleHelp, Pause } from "lucide-react";
+import { BatteryLow, ChevronLeft, ChevronRight, CircleHelp, Moon, Pause } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { Slider } from "@/components/ui/slider.js";
@@ -17,6 +17,8 @@ export interface ReaderBottomBarProps {
   readonly displayTitle?: string | undefined;
   readonly onCycleMetric?: (() => void) | undefined;
   readonly pausedForIdle?: boolean | undefined;
+  readonly screenAwakeNotice?: "low-battery" | "system-override" | null | undefined;
+  readonly onOpenScreenSettings?: (() => void) | undefined;
   readonly showPagination?: boolean | undefined;
   readonly onPrevPage?: (() => void) | undefined;
   readonly onNextPage?: (() => void) | undefined;
@@ -44,6 +46,8 @@ export function ReaderBottomBar({
   displayTitle,
   onCycleMetric,
   pausedForIdle = false,
+  screenAwakeNotice = null,
+  onOpenScreenSettings,
   showPagination = false,
   onPrevPage,
   onNextPage,
@@ -171,6 +175,60 @@ export function ReaderBottomBar({
               </TooltipTrigger>
               <TooltipContent side="top">
                 Timer paused while idle — turn a page to resume
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
+
+          {screenAwakeNotice === "low-battery" || screenAwakeNotice === "system-override" ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                {onOpenScreenSettings ? (
+                  <button
+                    type="button"
+                    data-slot="reader-screen-awake-indicator"
+                    aria-label={
+                      screenAwakeNotice === "low-battery"
+                        ? "Battery saver: keep screen on paused to save battery. Open display settings."
+                        : "Sleep allowed: your device paused keep screen on. Open display settings to retry."
+                    }
+                    onClick={onOpenScreenSettings}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--reader-surface)] px-2 py-0.5 text-[0.6875rem] font-medium text-[var(--reader-muted)] transition-colors hover:text-[var(--reader-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
+                  >
+                    {screenAwakeNotice === "low-battery" ? (
+                      <>
+                        <BatteryLow className="size-3" strokeWidth={2} aria-hidden="true" />
+                        <span>Battery saver</span>
+                      </>
+                    ) : (
+                      <>
+                        <Moon className="size-2.5" strokeWidth={2} aria-hidden="true" />
+                        <span>Sleep allowed</span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <span
+                    data-slot="reader-screen-awake-indicator"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--reader-surface)] px-2 py-0.5 text-[0.6875rem] font-medium text-[var(--reader-muted)]"
+                  >
+                    {screenAwakeNotice === "low-battery" ? (
+                      <>
+                        <BatteryLow className="size-3" strokeWidth={2} aria-hidden="true" />
+                        <span>Battery saver</span>
+                      </>
+                    ) : (
+                      <>
+                        <Moon className="size-2.5" strokeWidth={2} aria-hidden="true" />
+                        <span>Sleep allowed</span>
+                      </>
+                    )}
+                  </span>
+                )}
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {screenAwakeNotice === "low-battery"
+                  ? "Keep screen on paused to save battery"
+                  : "Your device paused keep screen on — open display settings to retry"}
               </TooltipContent>
             </Tooltip>
           ) : null}
