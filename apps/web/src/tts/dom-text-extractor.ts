@@ -1,3 +1,4 @@
+import type { ReadableReaderContent } from "@lector/reader-core";
 import { segmentTextIntoSentences } from "./sentence-segmenter.js";
 import type { TextSentenceSegment } from "./types.js";
 
@@ -8,8 +9,8 @@ export interface ExtractedTextNodeSpan {
 }
 
 export interface ExtractedReaderSurface {
-  readonly doc: Document;
-  readonly root: HTMLElement;
+  readonly doc: Document | null;
+  readonly root: HTMLElement | null;
   readonly fullText: string;
   readonly nodeSpans: readonly ExtractedTextNodeSpan[];
   readonly sentences: readonly TextSentenceSegment[];
@@ -39,13 +40,13 @@ const BLOCK_TAGS = new Set([
 function isNodeHiddenOrIgnored(node: Node): boolean {
   let curr: Element | null = node.nodeType === 1 ? (node as Element) : node.parentElement;
   while (curr) {
-    if (SKIP_TAGS.has(curr.tagName.toUpperCase())) {
+    if (typeof curr.tagName === "string" && SKIP_TAGS.has(curr.tagName.toUpperCase())) {
       return true;
     }
     if (
-      curr.getAttribute("aria-hidden") === "true" ||
-      curr.hasAttribute("data-lector-tts-ignore") ||
-      curr.hasAttribute("hidden")
+      curr.getAttribute?.("aria-hidden") === "true" ||
+      curr.hasAttribute?.("data-lector-tts-ignore") ||
+      curr.hasAttribute?.("hidden")
     ) {
       return true;
     }
@@ -54,8 +55,10 @@ function isNodeHiddenOrIgnored(node: Node): boolean {
   return false;
 }
 
-function findActiveEpubIframeDoc(host: ParentNode): { doc: Document; root: HTMLElement; iframeRect: DOMRect } | null {
-  const candidates: Array<{ doc: Document; root: HTMLElement; iframeRect: DOMRect; score: number }> = [];
+function findActiveEpubIframeDoc(
+  host: ParentNode,
+): { doc: Document; root: HTMLElement } | null {
+  const candidates: Array<{ doc: Document; root: HTMLElement; score: number }> = [];
   const hostRect = host instanceof Element ? host.getBoundingClientRect() : null;
 
   const visit = (node: ParentNode) => {
@@ -78,12 +81,18 @@ function findActiveEpubIframeDoc(host: ParentNode): { doc: Document; root: HTMLE
       }
       let score = rect.width * rect.height;
       if (hostRect) {
-        const overlapX = Math.max(0, Math.min(rect.right, hostRect.right) - Math.max(rect.left, hostRect.left));
-        const overlapY = Math.max(0, Math.min(rect.bottom, hostRect.bottom) - Math.max(rect.top, hostRect.top));
+        const overlapX = Math.max(
+          0,
+          Math.min(rect.right, hostRect.right) - Math.max(rect.left, hostRect.left),
+        );
+        const overlapY = Math.max(
+          0,
+          Math.min(rect.bottom, hostRect.bottom) - Math.max(rect.top, hostRect.top),
+        );
         score = overlapX * overlapY;
       }
       if (score > 0) {
-        candidates.push({ doc, root: doc.body, iframeRect: rect, score });
+        candidates.push({ doc, root: doc.body, score });
       }
     }
 
@@ -104,11 +113,15 @@ function findActiveEpubIframeDoc(host: ParentNode): { doc: Document; root: HTMLE
   return candidates[0] ?? null;
 }
 
-function collectTextNodes(doc: Document, root: HTMLElement): {
+function collectTextNodes(
+  doc: Document,
+  root: HTMLElement,
+): {
   fullText: string;
   nodeSpans: ExtractedTextNodeSpan[];
 } {
-  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const showText = typeof NodeFilter !== "undefined" ? NodeFilter.SHOW_TEXT : 4;
+  const walker = doc.createTreeWalker(root, showText);
   const nodeSpans: ExtractedTextNodeSpan[] = [];
   let fullText = "";
   let lastBlock: Element | null = null;
@@ -119,7 +132,11 @@ function collectTextNodes(doc: Document, root: HTMLElement): {
     const raw = textNode.nodeValue ?? "";
     if (raw.length > 0 && !isNodeHiddenOrIgnored(textNode)) {
       let block: Element | null = textNode.parentElement;
-      while (block && block !== root && !BLOCK_TAGS.has(block.tagName.toUpperCase())) {
+      while (
+        block &&
+        block !== root &&
+        !(typeof block.tagName === "string" && BLOCK_TAGS.has(block.tagName.toUpperCase()))
+      ) {
         block = block.parentElement;
       }
       if (lastBlock !== null && block !== null && block !== lastBlock && fullText.length > 0) {
@@ -127,9 +144,8 @@ function collectTextNodes(doc: Document, root: HTMLElement): {
           fullText += "\n\n";
         }
       } else if (fullText.length > 0 && !/\s$/.test(fullText) && !/^\s/.test(raw)) {
-        // Avoid gluing adjacent PDF textLayer spans together without spaces.
         const prevEl = textNode.parentElement;
-        if (prevEl?.closest(".textLayer")) {
+        if (prevEl?.closest?.(".textLayer")) {
           fullText += " ";
         }
       }
@@ -207,31 +223,33 @@ export function buildDomRangeFromOffsets(
 }
 
 /**
- * Finds the first sentence visibly intersecting the active reader viewport so
- * read-aloud begins on the current page rather than the top of the chapter.
+ * Finds the first sentence visibly intersecting `viewportBounds`.
+ * Evaluating against the iframe's own `doc.defaultView.innerWidth / innerHeight`
+ * works cleanly across closed Shadow DOM and multi-column EPUB spreads.
  */
 function findFirstVisibleSentenceIndex(
   doc: Document,
   nodeSpans: readonly ExtractedTextNodeSpan[],
   sentences: readonly TextSentenceSegment[],
-  hostViewport: DOMRect,
-  iframeOrigin: { readonly x: number; readonly y: number },
+  viewportBounds: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  },
 ): number {
   for (let i = 0; i < sentences.length; i += 1) {
     const seg = sentences[i];
     if (!seg) continue;
     const range = buildDomRangeFromOffsets(doc, nodeSpans, seg.start, seg.end);
-    if (!range) continue;
+    if (!range || typeof range.getBoundingClientRect !== "function") continue;
     const rect = range.getBoundingClientRect();
     if (rect.width <= 0 && rect.height <= 0) {
       continue;
     }
-    const top = rect.top + iframeOrigin.y;
-    const bottom = rect.bottom + iframeOrigin.y;
-    const left = rect.left + iframeOrigin.x;
-    const right = rect.right + iframeOrigin.x;
-    const verticallyVisible = bottom >= hostViewport.top + 4 && top <= hostViewport.bottom - 4;
-    const horizontallyVisible = right >= hostViewport.left + 4 && left <= hostViewport.right - 4;
+    const verticallyVisible = rect.bottom >= viewportBounds.top + 4 && rect.top <= viewportBounds.bottom - 4;
+    const horizontallyVisible =
+      rect.right >= viewportBounds.left + 4 && rect.left <= viewportBounds.right - 4;
     if (verticallyVisible && horizontallyVisible) {
       return i;
     }
@@ -240,22 +258,42 @@ function findFirstVisibleSentenceIndex(
 }
 
 /**
- * Extracts readable prose segments and DOM offset mappings from the active
- * reader surface (EPUB shadow-DOM iframe, TXT/HTML container, or PDF textLayer).
+ * Builds an `ExtractedReaderSurface` directly from an engine-supplied
+ * `ReadableReaderContent` handle (works across EPUB closed Shadow DOM, PDF
+ * canvas pages, sandboxed HTML iframes, and TXT containers).
  */
-export function extractActiveReaderSurface(
-  surfaceElement: HTMLElement | null | undefined,
+export function buildExtractedSurfaceFromContent(
+  content: ReadableReaderContent | null | undefined,
   maxChunkChars = 240,
 ): ExtractedReaderSurface | null {
-  if (typeof document === "undefined" || !surfaceElement) {
+  if (!content) {
     return null;
   }
 
-  const hostRect = surfaceElement.getBoundingClientRect();
-  const epubTarget = findActiveEpubIframeDoc(surfaceElement);
-  const doc = epubTarget?.doc ?? document;
-  const pdfLayer = !epubTarget ? surfaceElement.querySelector<HTMLElement>(".textLayer") : null;
-  const root = epubTarget?.root ?? pdfLayer ?? surfaceElement;
+  if (content.kind === "text") {
+    const text = content.text.trim();
+    if (text === "") {
+      return null;
+    }
+    const sentences = segmentTextIntoSentences(text, maxChunkChars);
+    if (sentences.length === 0) {
+      return null;
+    }
+    return {
+      doc: null,
+      root: null,
+      fullText: text,
+      nodeSpans: [],
+      sentences,
+      startSentenceIndex: 0,
+    };
+  }
+
+  const doc = content.doc as Document | null | undefined;
+  const root = content.root as HTMLElement | null | undefined;
+  if (!doc || !root || typeof doc.createTreeWalker !== "function") {
+    return null;
+  }
 
   const { fullText, nodeSpans } = collectTextNodes(doc, root);
   if (fullText.trim() === "" || nodeSpans.length === 0) {
@@ -267,14 +305,21 @@ export function extractActiveReaderSurface(
     return null;
   }
 
-  const iframeOrigin = epubTarget
-    ? { x: epubTarget.iframeRect.left, y: epubTarget.iframeRect.top }
-    : { x: 0, y: 0 };
-
-  const startSentenceIndex =
-    hostRect.width > 0 && hostRect.height > 0
-      ? findFirstVisibleSentenceIndex(doc, nodeSpans, sentences, hostRect, iframeOrigin)
-      : 0;
+  const win = doc.defaultView;
+  let startSentenceIndex = 0;
+  if (win && win.innerWidth > 0 && win.innerHeight > 0) {
+    startSentenceIndex = findFirstVisibleSentenceIndex(doc, nodeSpans, sentences, {
+      left: 0,
+      top: 0,
+      right: win.innerWidth,
+      bottom: win.innerHeight,
+    });
+  } else if (typeof root.getBoundingClientRect === "function") {
+    const rect = root.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      startSentenceIndex = findFirstVisibleSentenceIndex(doc, nodeSpans, sentences, rect);
+    }
+  }
 
   return {
     doc,
@@ -284,4 +329,39 @@ export function extractActiveReaderSurface(
     sentences,
     startSentenceIndex,
   };
+}
+
+/**
+ * Fallback light-DOM extractor used when an engine does not implement
+ * `getReadableContent()` (e.g., standalone tests or legacy adapters).
+ */
+export function extractActiveReaderSurface(
+  surfaceElement: HTMLElement | null | undefined,
+  maxChunkChars = 240,
+): ExtractedReaderSurface | null {
+  if (typeof document === "undefined" || !surfaceElement) {
+    return null;
+  }
+
+  const epubTarget = findActiveEpubIframeDoc(surfaceElement);
+  const doc = epubTarget?.doc ?? document;
+  const pdfLayer = !epubTarget ? surfaceElement.querySelector<HTMLElement>(".textLayer") : null;
+  const root = epubTarget?.root ?? pdfLayer ?? surfaceElement;
+
+  const extracted = buildExtractedSurfaceFromContent({ kind: "dom", doc, root }, maxChunkChars);
+  if (!extracted) {
+    return null;
+  }
+
+  if (!epubTarget) {
+    const hostRect = surfaceElement.getBoundingClientRect();
+    if (hostRect.width > 0 && hostRect.height > 0) {
+      return {
+        ...extracted,
+        startSentenceIndex: findFirstVisibleSentenceIndex(doc, extracted.nodeSpans, extracted.sentences, hostRect),
+      };
+    }
+  }
+
+  return extracted;
 }

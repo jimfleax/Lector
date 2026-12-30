@@ -84,6 +84,7 @@ import {
 import { SplashLoadingBar } from "../SplashScreen.js";
 import { Input } from "../components/ui/input.js";
 import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
+import { PortalContainerProvider } from "../components/ui/portal-container.js";
 import { Progress } from "../components/ui/progress.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../components/ui/sheet.js";
 import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
@@ -121,7 +122,7 @@ import {
 import { type ReaderThemeId, getReaderThemeCssVars, resolveReaderTheme } from "./reader-themes.js";
 import { type IdleWatchdog, createIdleWatchdog } from "./screen-awake-idle.js";
 import { ScreenAwakePromptDialog } from "./ScreenAwakePromptDialog.js";
-import { useFullscreen } from "./useFullscreen.js";
+import { resolveFullscreenPortalContainer, useFullscreen } from "./useFullscreen.js";
 import { useScreenAwake } from "./useScreenAwake.js";
 import {
   type ReaderActivityEvent,
@@ -1941,6 +1942,7 @@ export function ReaderShell(props: ReaderShellProps) {
     progress: controller.progress,
     accentHex: themePalette.accent,
     isDark: themePalette.isDark,
+    getReadableContent: controller.getReadableContent,
     onAdvancePage: controller.controls.showPagination
       ? () => controller.stepPage(1)
       : undefined,
@@ -2824,6 +2826,12 @@ export function ReaderShell(props: ReaderShellProps) {
     </DropdownMenu>
   );
 
+  const portalContainer = resolveFullscreenPortalContainer(
+    fullscreen.fullscreenElement,
+    readerRootRef.current,
+    typeof document !== "undefined" ? document.documentElement : null,
+  );
+
   return (
     <section
       ref={readerRootRef}
@@ -2837,6 +2845,7 @@ export function ReaderShell(props: ReaderShellProps) {
           : "lector-reader-shell relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200 md:rounded-[18px] md:border md:border-[var(--reader-border)]"
       }
     >
+      <PortalContainerProvider container={portalContainer}>
       <a
         href="#lector-book-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[10px] focus:bg-[var(--reader-surface)] focus:px-3 focus:py-2 focus:font-sans focus:text-[0.8125rem] focus:font-medium focus:text-[var(--reader-ink)] focus:outline-2 focus:outline-[var(--reader-accent)]"
@@ -3416,6 +3425,7 @@ export function ReaderShell(props: ReaderShellProps) {
         onJump={(anchor) => void controller.goTo(anchor)}
         themeVars={themeVars}
       />
+      </PortalContainerProvider>
     </section>
   );
 }

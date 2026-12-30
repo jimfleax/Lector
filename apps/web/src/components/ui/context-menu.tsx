@@ -12,6 +12,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils.js";
+import { usePortalContainer } from "./portal-container.js";
 
 export interface ContextMenuActionItem {
   kind: "action";
@@ -416,6 +417,23 @@ export function ContextMenuProvider({
   const [submenuPosition, setSubmenuPosition] = useState<ContextMenuPosition | null>(null);
   const [rootFade, setRootFade] = useState<ScrollFadeState>({ top: false, bottom: false });
   const [submenuFade, setSubmenuFade] = useState<ScrollFadeState>({ top: false, bottom: false });
+  const contextPortalContainer = usePortalContainer();
+  const [fullscreenElement, setFullscreenElement] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return undefined;
+    }
+    const syncFullscreen = () => {
+      const el = document.fullscreenElement;
+      setFullscreenElement(el instanceof HTMLElement ? el : null);
+    };
+    syncFullscreen();
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+    };
+  }, []);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const submenuRef = useRef<HTMLDivElement | null>(null);
@@ -916,12 +934,18 @@ export function ContextMenuProvider({
     [closeContextMenu, menuState, openContextMenu, openContextMenuAt],
   );
 
-  const canPortal = typeof document !== "undefined" && Boolean(document.body);
+  const portalTarget =
+    contextPortalContainer ??
+    (typeof document !== "undefined"
+      ? fullscreenElement && fullscreenElement !== document.documentElement
+        ? fullscreenElement
+        : document.body
+      : null);
 
   return (
     <ContextMenuContext.Provider value={contextValue}>
       {children}
-      {menuState && canPortal
+      {menuState && portalTarget
         ? createPortal(
             <>
               <div
@@ -998,7 +1022,7 @@ export function ContextMenuProvider({
                 </div>
               ) : null}
             </>,
-            document.body,
+            portalTarget,
           )
         : null}
     </ContextMenuContext.Provider>

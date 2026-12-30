@@ -12,6 +12,8 @@ import {
   type NavigableReaderEngine,
   type PositionMetrics,
   type ReadableBinarySource,
+  type ReadableContentReaderEngine,
+  type ReadableReaderContent,
   type ReaderAnchor,
   type ReaderCapabilities,
   type ReaderColumnCount,
@@ -400,7 +402,8 @@ export class FoliateEpubEngine
     SelectableReaderEngine,
     NavigableReaderEngine,
     DecoratableReaderEngine,
-    MetricsCapableReaderEngine
+    MetricsCapableReaderEngine,
+    ReadableContentReaderEngine
 {
   readonly format = "epub" as const;
 
@@ -1314,6 +1317,43 @@ export class FoliateEpubEngine
   async applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void> {
     this.decorations = [...decorations];
     this.syncDecorationsToOpenDocs();
+  }
+
+  async getReadableContent(): Promise<ReadableReaderContent | null> {
+    if (!this.foliateView) {
+      return null;
+    }
+    const targetIndex = this.resolveCurrentSpineIndex();
+    const contents = this.foliateView.getContents?.();
+    if (contents && contents.length > 0) {
+      const entries = contents as ReadonlyArray<{
+        readonly doc?: { readonly body?: { readonly textContent?: string | null } | null } | null;
+        readonly index?: number;
+      }>;
+      const ordered = [
+        ...entries.filter((e) => e?.index === targetIndex),
+        ...entries.filter((e) => e?.index !== targetIndex),
+      ];
+      for (const entry of ordered) {
+        const body = entry?.doc?.body;
+        if (body && (body.textContent ?? "").trim() !== "") {
+          return { kind: "dom", doc: entry.doc, root: body };
+        }
+      }
+    }
+    const iframes = this.foliateView.shadowRoot?.querySelectorAll("iframe");
+    if (iframes) {
+      for (let i = 0; i < iframes.length; i += 1) {
+        const doc = iframes[i]?.contentDocument as
+          | { readonly body?: { readonly textContent?: string | null } | null }
+          | null
+          | undefined;
+        if (doc?.body && (doc.body.textContent ?? "").trim() !== "") {
+          return { kind: "dom", doc, root: doc.body };
+        }
+      }
+    }
+    return null;
   }
 
   private async registerStoredFontsInDoc(doc: FontCapableDocumentLike): Promise<boolean> {

@@ -218,3 +218,20 @@ export interface MetricsCapableReaderEngine extends ReaderEngine {
   getMetricsIndex(): BookMetricsIndex | null;
   getPositionMetrics?(locator: ReaderLocator): PositionMetrics | null;
 }
+
+/** Platform-safe handle to the currently rendered readable prose for TTS. */
+export type ReadableReaderContent =
+  | {
+      readonly kind: "dom";
+      readonly doc: unknown;
+      readonly root: unknown;
+    }
+  | {
+      readonly kind: "text";
+      readonly text: string;
+    };
+
+/** Optional capability exposing current page/chapter readable text for TTS. */
+export interface ReadableContentReaderEngine extends ReaderEngine {
+  getReadableContent(): Promise<ReadableReaderContent | null>;
+}

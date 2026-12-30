@@ -13,6 +13,8 @@ import {
   type MetricsCapableReaderEngine,
   type PositionMetrics,
   type ReadableBinarySource,
+  type ReadableContentReaderEngine,
+  type ReadableReaderContent,
   type ReaderAnchor,
   type ReaderCapabilities,
   type ReaderDecoration,
@@ -244,7 +246,11 @@ function themeColors(theme: ReaderPresentationSettings["theme"]): { bg: string; 
 }
 
 export class TxtReaderEngine
-  implements SelectableReaderEngine, DecoratableReaderEngine, MetricsCapableReaderEngine
+  implements
+    SelectableReaderEngine,
+    DecoratableReaderEngine,
+    MetricsCapableReaderEngine,
+    ReadableContentReaderEngine
 {
   readonly format = "txt" as const;
   readonly capabilities: ReaderCapabilities = TXT_CAPABILITIES;
@@ -572,6 +578,21 @@ export class TxtReaderEngine
   async applyDecorations(decorations: readonly ReaderDecoration[]): Promise<void> {
     this.decorations = [...decorations];
     this.syncDecorations();
+  }
+
+  async getReadableContent(): Promise<ReadableReaderContent | null> {
+    if (this.text === null) {
+      return null;
+    }
+    const doc = (this.container as { ownerDocument?: unknown } | null)?.ownerDocument;
+    if (this.container && doc && (this.container.textContent ?? "").trim() !== "") {
+      return { kind: "dom", doc, root: this.container };
+    }
+    const text = this.text.slice(this.lastWindowStart).trim();
+    if (text === "") {
+      return null;
+    }
+    return { kind: "text", text };
   }
 
   private syncDecorations(): void {

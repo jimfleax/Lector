@@ -12,6 +12,8 @@ import {
   type MetricsCapableReaderEngine,
   type PositionMetrics,
   type ReadableBinarySource,
+  type ReadableContentReaderEngine,
+  type ReadableReaderContent,
   type ReaderAnchor,
   type ReaderCapabilities,
   type ReaderEvent,
@@ -130,7 +132,9 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
   ].join(" ");
 }
 
-export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableReaderEngine {
+export class HtmlReaderEngine
+  implements SelectableReaderEngine, MetricsCapableReaderEngine, ReadableContentReaderEngine
+{
   readonly format = "html" as const;
   readonly capabilities: ReaderCapabilities = HTML_CAPABILITIES;
 
@@ -257,6 +261,17 @@ export class HtmlReaderEngine implements SelectableReaderEngine, MetricsCapableR
       return 0;
     }
     return Math.max(0, Math.min(1, this.currentStart / this.plainText.length));
+  }
+
+  async getReadableContent(): Promise<ReadableReaderContent | null> {
+    if (this.plainText === null) {
+      return null;
+    }
+    const text = this.plainText.slice(this.currentStart).trim();
+    if (text === "") {
+      return null;
+    }
+    return { kind: "text", text };
   }
 
   async getSelection(): Promise<ReaderSelection | null> {

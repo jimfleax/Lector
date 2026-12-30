@@ -6,6 +6,7 @@ import {
   type NavigableReaderEngine,
   type PdfZoomMode,
   type PositionMetrics,
+  type ReadableReaderContent,
   type ReaderAnchor,
   type ReaderCapabilities,
   type ReaderDecoration,
@@ -419,6 +420,7 @@ export interface UseReaderControllerResult {
     data: Blob | ArrayBuffer,
     descriptors?: FontFaceDescriptors,
   ): Promise<void>;
+  getReadableContent?(): Promise<ReadableReaderContent | null>;
 }
 
 export function useReaderController(
@@ -1091,6 +1093,26 @@ export function useReaderController(
     [],
   );
 
+  const getReadableContent = useCallback(async (): Promise<ReadableReaderContent | null> => {
+    const engine = engineRef.current;
+    if (!engine || !("getReadableContent" in engine)) {
+      return null;
+    }
+    const fn = (
+      engine as {
+        getReadableContent?: () => Promise<ReadableReaderContent | null>;
+      }
+    ).getReadableContent;
+    if (typeof fn !== "function") {
+      return null;
+    }
+    try {
+      return await fn.call(engine);
+    } catch {
+      return null;
+    }
+  }, []);
+
   const resetReadingSpeed = useCallback(() => {
     clearBookReadingSpeed(book.publicId, accountId);
     const estimator = speedEstimatorRef.current;
@@ -1148,5 +1170,6 @@ export function useReaderController(
     clearActiveDecorationClick,
     applyDecorations,
     registerFontFace,
+    getReadableContent,
   };
 }

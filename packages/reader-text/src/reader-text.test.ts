@@ -729,4 +729,58 @@ describe("audit regression fixes", () => {
     expect(firstScrollArg?.top ?? 0).toBeGreaterThan(0);
     await engine.close();
   });
+
+  it("HtmlReaderEngine.getReadableContent returns plain text starting at current offset even for opaque-origin iframe", async () => {
+    const engine = new HtmlReaderEngine();
+    await engine.open(
+      makeSource("story.html", new TextEncoder().encode("<p>First sentence.</p><p>Second sentence.</p>")),
+    );
+    const full = await (
+      engine as unknown as {
+        getReadableContent(): Promise<{ kind: string; text?: string } | null>;
+      }
+    ).getReadableContent();
+    expect(full?.kind).toBe("text");
+    expect(full?.text).toContain("First sentence.");
+    expect(full?.text).toContain("Second sentence.");
+
+    await engine.close();
+    const afterClose = await (
+      engine as unknown as { getReadableContent(): Promise<unknown> }
+    ).getReadableContent();
+    expect(afterClose).toBeNull();
+  });
+
+  it("TxtReaderEngine.getReadableContent returns dom handle when mounted and text fallback when headless", async () => {
+    const headless = new TxtReaderEngine();
+    await headless.open(makeSource("h.txt", new TextEncoder().encode("Headless book text.")));
+    const headlessContent = await (
+      headless as unknown as {
+        getReadableContent(): Promise<{ kind: string; text?: string; doc?: unknown; root?: unknown } | null>;
+      }
+    ).getReadableContent();
+    expect(headlessContent).toEqual({ kind: "text", text: "Headless book text." });
+    await headless.close();
+
+    const fakeDoc = { createRange: () => ({}) };
+    const container = {
+      ownerDocument: fakeDoc,
+      innerHTML: "",
+      textContent: "Mounted book text.",
+      appendChild: vi.fn(),
+    };
+    const mounted = new TxtReaderEngine({
+      container: container as unknown as NonNullable<
+        NonNullable<ConstructorParameters<typeof TxtReaderEngine>[0]>["container"]
+      >,
+    });
+    await mounted.open(makeSource("m.txt", new TextEncoder().encode("Mounted book text.")));
+    const mountedContent = await (
+      mounted as unknown as {
+        getReadableContent(): Promise<{ kind: string; doc?: unknown; root?: unknown } | null>;
+      }
+    ).getReadableContent();
+    expect(mountedContent).toEqual({ kind: "dom", doc: fakeDoc, root: container });
+    await mounted.close();
+  });
 });

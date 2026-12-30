@@ -2,6 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type * as React from "react";
 import { cn } from "@/lib/utils.js";
+import { usePortalContainer } from "./portal-container.js";
 
 function Sheet(props: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="sheet" {...props} />;
@@ -41,8 +42,9 @@ function SheetContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   readonly side?: "left" | "right";
 }) {
+  const portalContainer = usePortalContainer();
   return (
-    <DialogPrimitive.Portal>
+    <DialogPrimitive.Portal container={portalContainer}>
       <SheetOverlay />
       <DialogPrimitive.Content
         data-slot="sheet-content"

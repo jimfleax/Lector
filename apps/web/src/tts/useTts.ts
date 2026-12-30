@@ -1,5 +1,7 @@
+import type { ReadableReaderContent } from "@lector/reader-core";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  buildExtractedSurfaceFromContent,
   extractActiveReaderSurface,
   type ExtractedReaderSurface,
 } from "./dom-text-extractor.js";
@@ -34,6 +36,7 @@ export interface UseTtsOptions {
   readonly accentHex: string;
   readonly isDark: boolean;
   readonly bookLang?: string | undefined;
+  readonly getReadableContent?: (() => Promise<ReadableReaderContent | null>) | undefined;
   readonly onAdvancePage?: (() => Promise<void> | void) | undefined;
 }
 
@@ -103,6 +106,7 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
     accentHex,
     isDark,
     bookLang,
+    getReadableContent,
     onAdvancePage,
   } = options;
 
@@ -144,6 +148,23 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
   progressRef.current = progress;
   const onAdvancePageRef = useRef(onAdvancePage);
   onAdvancePageRef.current = onAdvancePage;
+  const getReadableContentRef = useRef(getReadableContent);
+  getReadableContentRef.current = getReadableContent;
+
+  const resolveSurface = useCallback(async (): Promise<ExtractedReaderSurface | null> => {
+    if (getReadableContentRef.current) {
+      try {
+        const content = await getReadableContentRef.current();
+        const extracted = buildExtractedSurfaceFromContent(content);
+        if (extracted) {
+          return extracted;
+        }
+      } catch {
+        // Fall through to DOM fallback.
+      }
+    }
+    return extractActiveReaderSurface(surfaceRef.current);
+  }, [surfaceRef]);
 
   const surfaceDataRef = useRef<ExtractedReaderSurface | null>(null);
   const activeHighlightDocRef = useRef<Document | null>(null);
@@ -273,13 +294,13 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
             if (token !== sessionTokenRef.current) {
               return;
             }
-            let refreshed = extractActiveReaderSurface(surfaceRef.current);
+            let refreshed = await resolveSurface();
             if (!refreshed || refreshed.fullText === prevText) {
               await new Promise((r) => setTimeout(r, 180));
               if (token !== sessionTokenRef.current) {
                 return;
               }
-              refreshed = extractActiveReaderSurface(surfaceRef.current);
+              refreshed = await resolveSurface();
             }
             if (!refreshed || refreshed.sentences.length === 0) {
               setChannel("idle");
@@ -305,16 +326,18 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
           setCurrentSentenceText(segment.text);
           setStatus("speaking");
 
-          applyTtsHighlight({
-            doc: activeSurface.doc,
-            nodeSpans: activeSurface.nodeSpans,
-            mode: prefsRef.current.highlightMode,
-            sentenceStart: segment.start,
-            sentenceEnd: segment.end,
-            accentHex: accentHexRef.current,
-            isDark: isDarkRef.current,
-            autoScroll: true,
-          });
+          if (activeSurface.doc) {
+            applyTtsHighlight({
+              doc: activeSurface.doc,
+              nodeSpans: activeSurface.nodeSpans,
+              mode: prefsRef.current.highlightMode,
+              sentenceStart: segment.start,
+              sentenceEnd: segment.end,
+              accentHex: accentHexRef.current,
+              isDark: isDarkRef.current,
+              autoScroll: true,
+            });
+          }
 
           let failed = false;
           await provider.speak({
@@ -324,7 +347,7 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
             rate: prefsRef.current.rate,
             pitch: prefsRef.current.pitch,
             onWordBoundary: (evt) => {
-              if (token !== sessionTokenRef.current) {
+              if (token !== sessionTokenRef.current || !activeSurface.doc) {
                 return;
               }
               const wordRange = resolveWordRangeAtOffset(segment.text, evt.charIndex, evt.charLength);
@@ -360,27 +383,28 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
 
       void runQueue(startIndex);
     },
-    [bookLang, clearCurrentHighlight, surfaceRef],
+    [bookLang, clearCurrentHighlight, resolveSurface, surfaceRef],
   );
 
   const startBookReadAloud = useCallback(() => {
     if (!isReady) {
       return;
     }
-    const surface = extractActiveReaderSurface(surfaceRef.current);
-    if (!surface) {
-      setError({
-        code: "SYNTHESIS_FAILED",
-        message: "No readable text found on this page.",
-        recoverable: true,
-      });
-      setStatus("error");
-      setChannel("book");
-      return;
-    }
-    initialChapterKeyRef.current = chapterKey;
-    speakBookFromIndex(surface.startSentenceIndex, surface);
-  }, [chapterKey, isReady, speakBookFromIndex, surfaceRef]);
+    void resolveSurface().then((surface) => {
+      if (!surface) {
+        setError({
+          code: "SYNTHESIS_FAILED",
+          message: "No readable text found on this page.",
+          recoverable: true,
+        });
+        setStatus("error");
+        setChannel("book");
+        return;
+      }
+      initialChapterKeyRef.current = chapterKey;
+      speakBookFromIndex(surface.startSentenceIndex, surface);
+    });
+  }, [chapterKey, isReady, resolveSurface, speakBookFromIndex]);
 
   const pauseBook = useCallback(() => {
     if (channel !== "book" || status !== "speaking") {

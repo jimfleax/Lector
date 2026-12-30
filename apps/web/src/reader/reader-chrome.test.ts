@@ -3,10 +3,12 @@ import { pdfCapabilities } from "@lector/reader-pdf";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { PortalContainerProvider, usePortalContainer } from "../components/ui/portal-container.js";
 import { ReaderBottomBar } from "./ReaderBottomBar.js";
 import { ReaderDisplayPanelBody, ReaderDisplayPopover } from "./ReaderDisplayPopover.js";
 import { ReaderShortcutsDialog, ReaderShortcutsList } from "./ReaderShortcutsDialog.js";
 import { ReaderTopBar } from "./ReaderTopBar.js";
+import { resolveFullscreenPortalContainer } from "./useFullscreen.js";
 import {
   READER_THEMES,
   READER_THEME_IDS,
@@ -499,5 +501,55 @@ describe("reader chrome SSR rendering", () => {
     for (const spec of READER_SHORTCUT_SPECS) {
       expect(listHtml).toContain(spec.label);
     }
+  });
+});
+
+function PortalContainerProbe({
+  onObserved,
+}: {
+  readonly onObserved: (container: HTMLElement | undefined) => void;
+}) {
+  onObserved(usePortalContainer());
+  return null;
+}
+
+describe("fullscreen portal container", () => {
+  it("resolves the fullscreen element only when it contains the reader target and is not documentElement", () => {
+    const docElement = {} as unknown as HTMLElement;
+    const readerRoot = {
+      contains: (node: unknown) => node === readerRoot,
+    } as unknown as HTMLElement;
+    const ancestor = {
+      contains: (node: unknown) => node === readerRoot || node === ancestor,
+    } as unknown as HTMLElement;
+    const unrelated = {
+      contains: () => false,
+    } as unknown as HTMLElement;
+
+    expect(resolveFullscreenPortalContainer(null, readerRoot, docElement)).toBeUndefined();
+    expect(resolveFullscreenPortalContainer(readerRoot, null, docElement)).toBeUndefined();
+    expect(resolveFullscreenPortalContainer(docElement, readerRoot, docElement)).toBeUndefined();
+    expect(resolveFullscreenPortalContainer(unrelated, readerRoot, docElement)).toBeUndefined();
+    expect(resolveFullscreenPortalContainer(readerRoot, readerRoot, docElement)).toBe(readerRoot);
+    expect(resolveFullscreenPortalContainer(ancestor, readerRoot, docElement)).toBe(ancestor);
+  });
+
+  it("provides portal container override via PortalContainerProvider and defaults to undefined", () => {
+    const observed: Array<HTMLElement | undefined> = [];
+    const onObserved = (container: HTMLElement | undefined) => {
+      observed.push(container);
+    };
+
+    renderToStaticMarkup(createElement(PortalContainerProbe, { onObserved }));
+    const fakeContainer = { tagName: "SECTION" } as unknown as HTMLElement;
+    renderToStaticMarkup(
+      createElement(
+        PortalContainerProvider,
+        { container: fakeContainer },
+        createElement(PortalContainerProbe, { onObserved }),
+      ),
+    );
+
+    expect(observed).toEqual([undefined, fakeContainer]);
   });
 });

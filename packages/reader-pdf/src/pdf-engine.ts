@@ -16,6 +16,8 @@ import {
   type PdfZoomMode,
   type PositionMetrics,
   type ReadableBinarySource,
+  type ReadableContentReaderEngine,
+  type ReadableReaderContent,
   type ReaderAnchor,
   type ReaderCapabilities,
   type ReaderEngine,
@@ -270,7 +272,8 @@ export class PdfReaderEngine
     SelectableReaderEngine,
     NavigableReaderEngine,
     ZoomableReaderEngine,
-    MetricsCapableReaderEngine
+    MetricsCapableReaderEngine,
+    ReadableContentReaderEngine
 {
   readonly format = "pdf" as const;
 
@@ -586,6 +589,17 @@ export class PdfReaderEngine
   async pageHasTextLayer(pageNumber = this.currentPage): Promise<boolean> {
     const doc = this.requireDoc();
     return this.inspectPageHasText(doc, clampPage(pageNumber, this.numPages));
+  }
+
+  async getReadableContent(): Promise<ReadableReaderContent | null> {
+    if (!this.doc) {
+      return null;
+    }
+    const text = await this.getPageText(this.currentPage);
+    if (text.trim() === "") {
+      return null;
+    }
+    return { kind: "text", text };
   }
 
   cancelRender(): void {

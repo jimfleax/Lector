@@ -814,4 +814,39 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
 
     await engine.close();
   });
+
+  it("getReadableContent reads chapter doc via foliateView.getContents() even when shadowRoot is closed (null)", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub2-minimal.epub"));
+
+    const chapterBody = { textContent: "Chapter one prose begins here." };
+    const chapterDoc = { body: chapterBody };
+    const internal = engine as unknown as {
+      foliateView: {
+        shadowRoot?: null;
+        getContents: () => Array<{ doc: typeof chapterDoc; index: number }>;
+      } | null;
+    };
+    internal.foliateView = {
+      shadowRoot: null,
+      getContents: () => [{ doc: chapterDoc, index: 0 }],
+    };
+
+    const content = await (
+      engine as unknown as {
+        getReadableContent(): Promise<{ kind: string; doc?: unknown; root?: unknown } | null>;
+      }
+    ).getReadableContent();
+    expect(content).toEqual({
+      kind: "dom",
+      doc: chapterDoc,
+      root: chapterBody,
+    });
+
+    await engine.close();
+    const afterClose = await (
+      engine as unknown as { getReadableContent(): Promise<unknown> }
+    ).getReadableContent();
+    expect(afterClose).toBeNull();
+  });
 });

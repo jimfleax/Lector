@@ -822,4 +822,27 @@ describe("PdfReaderEngine render hardening & lifecycle guards", () => {
     expect(events.filter((e) => e === "ready")).toHaveLength(1);
     await engine.close();
   });
+
+  it("getReadableContent extracts current page text for TTS and returns null for blank/closed PDF", async () => {
+    const source = await loadCorpusSource("pdf-text-layer.pdf");
+    const engine = new PdfReaderEngine({
+      workerSrc: NODE_WORKER_SRC,
+      pdfjsLoader: nodePdfjsLoader,
+    });
+    await engine.open(source);
+
+    const content = await (
+      engine as unknown as {
+        getReadableContent(): Promise<{ kind: string; text?: string } | null>;
+      }
+    ).getReadableContent();
+    expect(content?.kind).toBe("text");
+    expect((content?.text ?? "").length).toBeGreaterThan(0);
+
+    await engine.close();
+    const afterClose = await (
+      engine as unknown as { getReadableContent(): Promise<unknown> }
+    ).getReadableContent();
+    expect(afterClose).toBeNull();
+  });
 });
