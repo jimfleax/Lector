@@ -40,6 +40,13 @@ collectionSchema.index(
   { ownerId: 1, publicId: 1 },
   { unique: true, name: "uniq_collections_owner_public_id" },
 );
+collectionSchema.index(
+  { deletedAt: 1 },
+  {
+    name: "idx_collections_deleted_at_partial",
+    partialFilterExpression: { deletedAt: { $type: "date" } },
+  },
+);
 
 export const CollectionModel: Model<CollectionDoc> =
   (mongoose.models.Collection as Model<CollectionDoc> | undefined) ??

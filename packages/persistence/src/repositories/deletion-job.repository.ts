@@ -183,36 +183,46 @@ export class MongoDeletionJobRepository {
       return null;
     }
 
-    const updated = await DeletionJobModel.findOneAndUpdate(
+    const update = {
+      $set: {
+        "steps.$.status": "in_progress",
+        state: "in_progress",
+        updatedAt: now,
+      },
+      $inc: { "steps.$.attempts": 1 },
+      $unset: { "steps.$.lastErrorCode": 1 },
+    };
+    const options = {
+      returnDocument: "after" as const,
+      runValidators: true,
+    };
+
+    const claimed = await DeletionJobModel.findOneAndUpdate(
       {
         publicId,
-        $or: [
-          {
-            steps: { $elemMatch: { name: stepName, status: { $in: [...fromStatuses] } } },
-          },
-          {
-            updatedAt: { $lte: staleBefore },
-            steps: { $elemMatch: { name: stepName, status: "in_progress" } },
-          },
-        ],
+        steps: { $elemMatch: { name: stepName, status: { $in: [...fromStatuses] } } },
       },
-      {
-        $set: {
-          "steps.$.status": "in_progress",
-          state: "in_progress",
-          updatedAt: now,
-        },
-        $inc: { "steps.$.attempts": 1 },
-        $unset: { "steps.$.lastErrorCode": 1 },
-      },
-      {
-        returnDocument: "after",
-        runValidators: true,
-      },
+      update,
+      options,
     )
       .lean<DeletionJobDoc>()
       .exec();
-    return updated === null ? null : toDeletionJobRecord(updated);
+    if (claimed !== null) {
+      return toDeletionJobRecord(claimed);
+    }
+
+    const reclaimed = await DeletionJobModel.findOneAndUpdate(
+      {
+        publicId,
+        updatedAt: { $lte: staleBefore },
+        steps: { $elemMatch: { name: stepName, status: "in_progress" } },
+      },
+      update,
+      options,
+    )
+      .lean<DeletionJobDoc>()
+      .exec();
+    return reclaimed === null ? null : toDeletionJobRecord(reclaimed);
   }
 
   async findLatestByAccount(accountId: PublicId): Promise<DeletionJobRecord | null> {
