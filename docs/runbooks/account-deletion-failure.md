@@ -11,9 +11,9 @@
 1. `sessions`
 2. `ai_private_cache`
 3. `sync_state`
-4. `user_data`
+4. `drive_managed_files` (**skipped unless `confirmDeleteManagedDriveFiles: true`**)
 5. `drive_revoke`
-6. `drive_managed_files` (**skipped unless `confirmDeleteManagedDriveFiles: true`**)
+6. `user_data`
 7. `identity_and_user`
 
 Once started, `users.status = "deleting"` blocks normal writes, AI, and sync. Partial failures **must never** silently restore normal user access.

@@ -10,9 +10,9 @@ export const DELETION_STEPS = [
   "sessions",
   "ai_private_cache",
   "sync_state",
-  "user_data",
-  "drive_revoke",
   "drive_managed_files",
+  "drive_revoke",
+  "user_data",
   "identity_and_user",
 ] as const;
 

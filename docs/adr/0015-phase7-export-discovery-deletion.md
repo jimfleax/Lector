@@ -39,9 +39,9 @@ Phase 7 completes Lector's core product vertical slices:
   1. `sessions`
   2. `ai_private_cache`
   3. `sync_state`
-  4. `user_data`
+  4. `drive_managed_files` (**SKIPPED unless explicit separate `confirmDeleteManagedDriveFiles: true` is provided**; runs before `drive_revoke` and `user_data` so Drive credentials and managed book file IDs are still available)
   5. `drive_revoke`
-  6. `drive_managed_files` (**SKIPPED unless explicit separate `confirmDeleteManagedDriveFiles: true` is provided**)
+  6. `user_data`
   7. `identity_and_user`
 - Starting deletion (`DELETE /api/v1/users/me`) immediately marks `users.status = "deleting"` to block normal writes, AI, and sync.
 - Each step transitions `pending → in_progress → completed | failed | skipped` and tracks `{ attempts, lastErrorCode, completedAt }` so failed steps are safely retryable.
