@@ -3,6 +3,7 @@ import type { Context } from "hono";
 
 export const PRIVATE_NO_STORE = "private, no-store";
 export const PRIVATE_REVALIDATE = "private, max-age=0, must-revalidate";
+export const PRIVATE_CATALOG_CACHE = "private, max-age=60, stale-while-revalidate=300";
 export const PUBLIC_CATALOG_CACHE = "public, max-age=60, stale-while-revalidate=300";
 export const PUBLIC_OPENAPI_CACHE = "public, max-age=3600, stale-while-revalidate=86400";
 
@@ -65,6 +66,12 @@ export function respondWithJsonEtag(c: Context, body: unknown, cacheControl: str
 
   c.header("ETag", etag);
   c.header("Cache-Control", cacheControl);
+  const isPublic = cacheControl
+    .split(",")
+    .some((directive) => directive.trim().toLowerCase() === "public");
+  if (!isPublic) {
+    appendVary(c, "Cookie");
+  }
 
   if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) {
     return c.body(null, 304);

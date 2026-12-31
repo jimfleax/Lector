@@ -550,8 +550,22 @@ describe("Open Catalog API routes", () => {
     });
 
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe(
+      "private, max-age=60, stale-while-revalidate=300",
+    );
+    expect(res.headers.get("Vary")).toContain("Cookie");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(providerSpy).not.toHaveBeenCalled();
+
+    const etag = res.headers.get("ETag") ?? "";
+    const notModified = await app.request("/api/v1/catalog/suggestions?limit=10", {
+      headers: { ...authHeaders("sess-1"), "If-None-Match": etag },
+    });
+    expect(notModified.status).toBe(304);
+    expect(notModified.headers.get("Cache-Control")).toBe(
+      "private, max-age=60, stale-while-revalidate=300",
+    );
+    expect(notModified.headers.get("Vary")).toContain("Cookie");
 
     const rawJson = await res.json();
     const parsed = CatalogSuggestionsEnvelopeSchema.parse(rawJson);
@@ -582,6 +596,10 @@ describe("Open Catalog API routes", () => {
     });
 
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe(
+      "private, max-age=60, stale-while-revalidate=300",
+    );
+    expect(res.headers.get("Vary")).toContain("Cookie");
     const parsed = CatalogSearchEnvelopeSchema.parse(await res.json());
     expect(parsed.data.items).toHaveLength(1);
     const bySource = new Map<CatalogSource, string>(

@@ -791,6 +791,9 @@ describe("Google Drive API routes", () => {
     expect(okRes.headers.get("location")).toBe(
       "http://localhost:5173/drive?drive_code=auth-code-1&drive_state=signed-state-1",
     );
+    expect(okRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(okRes.headers.get("pragma")).toBe("no-cache");
+    expect(okRes.headers.get("vary")).toContain("Cookie");
 
     const deniedRes = await app.request(
       "/api/v1/integrations/google-drive/callback?error=access_denied",
@@ -800,6 +803,9 @@ describe("Google Drive API routes", () => {
     expect(deniedRes.headers.get("location")).toBe(
       "http://localhost:5173/drive?drive_error=access_denied",
     );
+    expect(deniedRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(deniedRes.headers.get("pragma")).toBe("no-cache");
+    expect(deniedRes.headers.get("vary")).toContain("Cookie");
 
     const missingRes = await app.request("/api/v1/integrations/google-drive/callback", {
       method: "GET",
@@ -809,6 +815,9 @@ describe("Google Drive API routes", () => {
     expect(missingRes.headers.get("location")).toBe(
       "http://localhost:5173/drive?drive_error=missing_code",
     );
+    expect(missingRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(missingRes.headers.get("pragma")).toBe("no-cache");
+    expect(missingRes.headers.get("vary")).toContain("Cookie");
   });
 
   it("rejects oversized Drive uploads pre-buffer with 413 PAYLOAD_TOO_LARGE ErrorEnvelope", async () => {
