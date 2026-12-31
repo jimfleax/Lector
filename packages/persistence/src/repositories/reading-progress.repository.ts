@@ -4,6 +4,8 @@ import { ReadingProgressModel, type ReadingProgressDoc } from "../models/index.j
 import { isDuplicateKeyError } from "./errors.js";
 import { toReadingProgressRecord } from "./library-mappers.js";
 
+const MAX_UPSERT_RETRIES = 5;
+
 export class MongoReadingProgressRepository implements ReadingProgressRepository {
   async findByBook(ownerId: PublicId, bookId: PublicId): Promise<ReadingProgressRecord | null> {
     const doc = await ReadingProgressModel.findOne({ ownerId, bookId })
@@ -13,20 +15,7 @@ export class MongoReadingProgressRepository implements ReadingProgressRepository
   }
 
   async upsert(record: ReadingProgressRecord): Promise<ReadingProgressRecord> {
-    const filter = { ownerId: record.ownerId, bookId: record.bookId };
-    const existing = await ReadingProgressModel.findOne(filter).lean<ReadingProgressDoc>().exec();
-
-    if (
-      existing !== null &&
-      !shouldAdvanceProgress(
-        existing,
-        { revision: record.revision, lastReadAt: record.lastReadAt },
-        record.updatedAt,
-      )
-    ) {
-      return toReadingProgressRecord(existing);
-    }
-
+    const baseFilter = { ownerId: record.ownerId, bookId: record.bookId };
     const setFields: Record<string, unknown> = {
       format: record.format,
       progress: record.progress,
@@ -42,47 +31,56 @@ export class MongoReadingProgressRepository implements ReadingProgressRepository
       setFields.sourceDeviceId = record.sourceDeviceId;
     }
 
-    try {
-      const updated = await ReadingProgressModel.findOneAndUpdate(
-        filter,
-        {
-          $set: setFields,
-          $setOnInsert: { ownerId: record.ownerId, bookId: record.bookId },
-        },
-        { upsert: true, returnDocument: "after", runValidators: true },
-      )
+    for (let attempt = 0; attempt < MAX_UPSERT_RETRIES; attempt += 1) {
+      const existing = await ReadingProgressModel.findOne(baseFilter)
         .lean<ReadingProgressDoc>()
         .exec();
-      if (updated === null) {
-        throw new Error("Failed to upsert reading progress");
+
+      if (existing === null) {
+        try {
+          const inserted = await ReadingProgressModel.create({
+            ...baseFilter,
+            ...setFields,
+          });
+          return toReadingProgressRecord(inserted.toObject());
+        } catch (error) {
+          if (isDuplicateKeyError(error)) {
+            continue;
+          }
+          throw error;
+        }
       }
-      return toReadingProgressRecord(updated);
-    } catch (error) {
-      if (!isDuplicateKeyError(error)) {
-        throw error;
-      }
-      const raced = await ReadingProgressModel.findOne(filter).lean<ReadingProgressDoc>().exec();
-      if (raced === null) {
-        throw error;
-      }
+
       if (
         !shouldAdvanceProgress(
-          raced,
+          existing,
           { revision: record.revision, lastReadAt: record.lastReadAt },
           record.updatedAt,
         )
       ) {
-        return toReadingProgressRecord(raced);
+        return toReadingProgressRecord(existing);
       }
-      const retried = await ReadingProgressModel.findOneAndUpdate(
-        filter,
+
+      const casFilter = {
+        ...baseFilter,
+        revision: existing.revision,
+        updatedAt: existing.updatedAt,
+      };
+      const updated = await ReadingProgressModel.findOneAndUpdate(
+        casFilter,
         { $set: setFields },
         { returnDocument: "after", runValidators: true },
       )
         .lean<ReadingProgressDoc>()
         .exec();
-      return retried === null ? toReadingProgressRecord(raced) : toReadingProgressRecord(retried);
+
+      if (updated !== null) {
+        return toReadingProgressRecord(updated);
+      }
+      // Concurrent write changed revision/updatedAt (or deleted the document); re-read and retry.
     }
+
+    throw new Error("Failed to upsert reading progress after concurrent retries");
   }
 
   async deleteByBook(ownerId: PublicId, bookId: PublicId): Promise<boolean> {

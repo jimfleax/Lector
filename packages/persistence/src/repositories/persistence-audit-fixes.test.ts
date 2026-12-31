@@ -5,19 +5,30 @@ import type { MongoDb } from "../migrations/types.js";
 import {
   AiUsageModel,
   BookModel,
+  bookPreferencesSchema,
   CatalogImportReceiptModel,
   catalogImportReceiptSchema,
+  collectionMembershipSchema,
   DeletionJobModel,
   DriveCredentialModel,
+  ReadingProgressModel,
+  ReadingSessionModel,
+  ReviewModel,
+  CollectionMembershipModel,
+  SyncReceiptModel,
+  syncReceiptSchema,
   UserModel,
+  vocabularyEntrySchema,
 } from "../models/index.js";
 import { MongoAiUsageRepository } from "./ai-usage.repository.js";
 import { MongoBookRepository } from "./book.repository.js";
-import {
-  DELETION_STEP_LEASE_MS,
-  MongoDeletionJobRepository,
-} from "./deletion-job.repository.js";
+import { MongoCollectionMembershipRepository } from "./collection-membership.repository.js";
+import { DELETION_STEP_LEASE_MS, MongoDeletionJobRepository } from "./deletion-job.repository.js";
 import { MongoDriveCredentialRepository } from "./drive-credential.repository.js";
+import { MongoReadingProgressRepository } from "./reading-progress.repository.js";
+import { MongoReadingSessionRepository } from "./reading-session.repository.js";
+import { MongoReviewRepository } from "./review.repository.js";
+import { MongoSyncReceiptRepository } from "./sync-receipt.repository.js";
 import { MongoUserRepository } from "./user.repository.js";
 
 describe("persistence audit fixes", () => {
@@ -464,5 +475,181 @@ describe("persistence audit fixes", () => {
 
     await expect(repo.delete("u1")).resolves.toBe(true);
     expect(deleteSpy).toHaveBeenCalledWith({ publicId: "u1" });
+  });
+
+  it("guards MongoReadingProgressRepository.upsert with CAS filter and retries E11000 without clobbering newer progress (C2C-03)", async () => {
+    const t0 = new Date("2026-12-31T00:00:00.000Z");
+    const t1 = new Date("2026-12-31T00:05:00.000Z");
+    const t2 = new Date("2026-12-31T00:06:00.000Z");
+    const repo = new MongoReadingProgressRepository();
+
+    // Case 1: Concurrent update advances revision 2 -> 10 before rev 5 executes CAS write.
+    const existingRev2 = {
+      ownerId: "u1",
+      bookId: "b1",
+      format: "epub" as const,
+      progress: 0.2,
+      lastReadAt: t0,
+      revision: 2,
+      updatedAt: t0,
+      schemaVersion: 1,
+    };
+    const winningRev10 = {
+      ...existingRev2,
+      progress: 0.9,
+      lastReadAt: t1,
+      revision: 10,
+      updatedAt: t2,
+    };
+
+    const findSpy = vi
+      .spyOn(ReadingProgressModel, "findOne")
+      .mockReturnValueOnce({ lean: () => ({ exec: async () => existingRev2 }) } as never)
+      .mockReturnValueOnce({ lean: () => ({ exec: async () => winningRev10 }) } as never);
+    const updateSpy = vi
+      .spyOn(ReadingProgressModel, "findOneAndUpdate")
+      .mockReturnValueOnce({ lean: () => ({ exec: async () => null }) } as never);
+
+    const res = await repo.upsert({
+      ownerId: "u1",
+      bookId: "b1",
+      format: "epub",
+      progress: 0.5,
+      lastReadAt: t1,
+      revision: 5,
+      updatedAt: t1,
+      schemaVersion: 1,
+    });
+
+    expect(res.revision).toBe(10);
+    expect(res.progress).toBe(0.9);
+    expect(findSpy).toHaveBeenCalledTimes(2);
+    expect(updateSpy).toHaveBeenCalledWith(
+      { ownerId: "u1", bookId: "b1", revision: 2, updatedAt: t0 },
+      {
+        $set: {
+          format: "epub",
+          progress: 0.5,
+          lastReadAt: t1,
+          revision: 5,
+          updatedAt: t1,
+          schemaVersion: 1,
+        },
+      },
+      { returnDocument: "after", runValidators: true },
+    );
+
+    // Case 2: Cold-start E11000 race — loser retries, reads winner rev 5, does not overwrite with rev 3.
+    vi.restoreAllMocks();
+    const winnerRev5 = {
+      ownerId: "u1",
+      bookId: "b2",
+      format: "epub" as const,
+      progress: 0.5,
+      lastReadAt: t1,
+      revision: 5,
+      updatedAt: t1,
+      schemaVersion: 1,
+    };
+    vi.spyOn(ReadingProgressModel, "findOne")
+      .mockReturnValueOnce({ lean: () => ({ exec: async () => null }) } as never)
+      .mockReturnValueOnce({ lean: () => ({ exec: async () => winnerRev5 }) } as never);
+    const createSpy = vi
+      .spyOn(ReadingProgressModel, "create")
+      .mockRejectedValueOnce({ code: 11000 } as never);
+    const updateAfterRaceSpy = vi.spyOn(ReadingProgressModel, "findOneAndUpdate");
+
+    const raced = await repo.upsert({
+      ownerId: "u1",
+      bookId: "b2",
+      format: "epub",
+      progress: 0.3,
+      lastReadAt: t0,
+      revision: 3,
+      updatedAt: t1,
+      schemaVersion: 1,
+    });
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(updateAfterRaceSpy).not.toHaveBeenCalled();
+    expect(raced.revision).toBe(5);
+    expect(raced.progress).toBe(0.5);
+  });
+
+  it("declares C2C-07 and C2C-08 query-supporting indexes on Mongoose schemas", () => {
+    expect(collectionMembershipSchema.indexes()).toContainEqual([
+      { ownerId: 1, addedAt: 1 },
+      expect.objectContaining({ name: "idx_memberships_owner_added" }),
+    ]);
+    expect(syncReceiptSchema.indexes()).toContainEqual([
+      { ownerId: 1, status: 1, appliedAt: -1 },
+      expect.objectContaining({ name: "idx_sync_receipts_owner_status_applied" }),
+    ]);
+    expect(vocabularyEntrySchema.indexes()).toContainEqual([
+      { ownerId: 1, updatedAt: 1, publicId: 1 },
+      expect.objectContaining({ name: "idx_vocab_owner_updated_public_asc" }),
+    ]);
+    expect(bookPreferencesSchema.indexes()).toContainEqual([
+      { ownerId: 1, updatedAt: 1, bookId: 1 },
+      expect.objectContaining({ name: "idx_book_prefs_owner_updated_book_asc" }),
+    ]);
+  });
+
+  it("applies safe default and max limits in ReadingSession, Review, and CollectionMembership repos (C2C-09)", async () => {
+    const makeFindSpy = () => {
+      const limit = vi.fn(() => ({ lean: () => ({ exec: async () => [] }) }));
+      const sort = vi.fn(() => ({ limit }));
+      return { chain: { sort }, limit };
+    };
+
+    const sessMock = makeFindSpy();
+    vi.spyOn(ReadingSessionModel, "find").mockReturnValue(sessMock.chain as never);
+    const sessRepo = new MongoReadingSessionRepository();
+    await sessRepo.listByOwner("u1");
+    expect(sessMock.limit).toHaveBeenCalledWith(5000);
+    await sessRepo.listByOwner("u1", { limit: 999 });
+    expect(sessMock.limit).toHaveBeenLastCalledWith(100);
+
+    const revMock = makeFindSpy();
+    vi.spyOn(ReviewModel, "find").mockReturnValue(revMock.chain as never);
+    const revRepo = new MongoReviewRepository();
+    await revRepo.listByOwner("u1");
+    expect(revMock.limit).toHaveBeenCalledWith(500);
+    await revRepo.listByOwner("u1", 5000);
+    expect(revMock.limit).toHaveBeenLastCalledWith(1000);
+
+    const memMock = makeFindSpy();
+    vi.spyOn(CollectionMembershipModel, "find").mockReturnValue(memMock.chain as never);
+    const memRepo = new MongoCollectionMembershipRepository();
+    await memRepo.listBookIdsByCollection("u1", "c1");
+    expect(memMock.limit).toHaveBeenCalledWith(1000);
+    await memRepo.listBookIdsByCollection("u1", "c1", 9999);
+    expect(memMock.limit).toHaveBeenLastCalledWith(5000);
+  });
+
+  it("uses returnDocument: 'after' instead of deprecated new: true in DriveCredential and SyncReceipt repos (C2C-14)", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const driveSpy = vi.spyOn(DriveCredentialModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: async () => null }),
+    } as never);
+    const driveRepo = new MongoDriveCredentialRepository();
+    await driveRepo.updateStatus("u1", DRIVE_PROVIDER_GOOGLE, {
+      status: "disconnected",
+      updatedAt: now,
+    });
+    expect(driveSpy.mock.calls[0]?.[2]).toEqual({ returnDocument: "after", runValidators: true });
+
+    const receiptSpy = vi.spyOn(SyncReceiptModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: async () => null }),
+    } as never);
+    const receiptRepo = new MongoSyncReceiptRepository();
+    await receiptRepo.finalize({
+      ownerId: "u1",
+      operationId: "op1",
+      status: "applied",
+      appliedAt: now,
+    });
+    expect(receiptSpy.mock.calls[0]?.[2]).toEqual({ returnDocument: "after" });
+    await receiptRepo.reclaimStalePending("u1", "op1", now, now, now);
+    expect(receiptSpy.mock.calls[1]?.[2]).toEqual({ returnDocument: "after" });
   });
 });

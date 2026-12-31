@@ -64,6 +64,10 @@ syncReceiptSchema.index(
   { unique: true, name: "uniq_sync_receipts_owner_operation_id" },
 );
 syncReceiptSchema.index(
+  { ownerId: 1, status: 1, appliedAt: -1 },
+  { name: "idx_sync_receipts_owner_status_applied" },
+);
+syncReceiptSchema.index(
   { expiresAt: 1 },
   { expireAfterSeconds: 0, name: "ttl_sync_receipts_expires_at" },
 );

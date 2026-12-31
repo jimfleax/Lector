@@ -2,6 +2,16 @@ import type { BookReviewRecord, PublicId } from "@lector/domain";
 import { ReviewModel, type ReviewDoc } from "../models/index.js";
 import { translatePersistenceError } from "./errors.js";
 
+const DEFAULT_REVIEW_LIST_LIMIT = 500;
+const MAX_REVIEW_LIST_LIMIT = 1000;
+
+function normalizeReviewLimit(limit: number | undefined): number {
+  if (limit === undefined || !Number.isFinite(limit)) {
+    return DEFAULT_REVIEW_LIST_LIMIT;
+  }
+  return Math.min(Math.max(Math.trunc(limit), 1), MAX_REVIEW_LIST_LIMIT);
+}
+
 export function toReviewRecord(
   doc: Omit<ReviewDoc, "_id"> & { _id?: unknown; __v?: unknown },
 ): BookReviewRecord {
@@ -80,9 +90,10 @@ export class MongoReviewRepository {
     }
   }
 
-  async listByOwner(ownerId: PublicId): Promise<readonly BookReviewRecord[]> {
+  async listByOwner(ownerId: PublicId, limit?: number): Promise<readonly BookReviewRecord[]> {
     const docs = await ReviewModel.find({ ownerId })
       .sort({ updatedAt: -1 })
+      .limit(normalizeReviewLimit(limit))
       .lean<ReviewDoc[]>()
       .exec();
     return docs.map((doc) => toReviewRecord(doc));

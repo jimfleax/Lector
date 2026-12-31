@@ -201,7 +201,7 @@ export class MongoSyncReceiptRepository {
           expiresAt,
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     )
       .lean<SyncReceiptDoc>()
       .exec();
@@ -225,7 +225,7 @@ export class MongoSyncReceiptRepository {
           expiresAt,
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     )
       .lean<SyncReceiptDoc>()
       .exec();
