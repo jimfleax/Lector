@@ -19,6 +19,7 @@ import type {
 import {
   getReadingActivity,
   getReadingGoals,
+  type ReadingGoalUpsertOptions,
   startReadingSession,
   updateReadingSession,
   upsertReadingGoals,
@@ -367,10 +368,15 @@ class InMemoryReadingSessionRepository implements ReadingSessionRepository {
 
 class InMemoryReadingGoalRepository implements ReadingGoalRepository {
   readonly records = new Map<PublicId, ReadingGoalRecord>();
+  lastOptions: ReadingGoalUpsertOptions | undefined;
   async findByOwner(ownerId: PublicId): Promise<ReadingGoalRecord | null> {
     return this.records.get(ownerId) ?? null;
   }
-  async upsert(goal: ReadingGoalRecord): Promise<ReadingGoalRecord> {
+  async upsert(
+    goal: ReadingGoalRecord,
+    options?: ReadingGoalUpsertOptions,
+  ): Promise<ReadingGoalRecord> {
+    this.lastOptions = options;
     this.records.set(goal.ownerId, goal);
     return goal;
   }
@@ -866,10 +872,12 @@ describe("Phase 3 application use cases", () => {
         actor: alice,
         dailyTargetMinutes: 30,
         weeklyTargetMinutes: 180,
-        timezone: "UTC",
+        weeklyTargetPages: 150,
+        timezone: "America/New_York",
       });
       expect(first.revision).toBe(1);
       expect(first.dailyTargetMinutes).toBe(30);
+      expect(ctx.goals.lastOptions).toBeUndefined();
 
       const second = await upsertReadingGoals(ctx, {
         actor: alice,
@@ -878,9 +886,13 @@ describe("Phase 3 application use cases", () => {
       });
       expect(second.revision).toBe(2);
       expect(second.dailyTargetMinutes).toBe(45);
+      expect(second.weeklyTargetMinutes).toBe(180);
       expect(second.dailyTargetPages).toBe(20);
+      expect(second.weeklyTargetPages).toBe(150);
+      expect(second.timezone).toBe("America/New_York");
+      expect(ctx.goals.lastOptions).toBeUndefined();
 
-      // C2C-15: expectedRevision mismatch throws ConflictError; null clears target field.
+      // C2C-15 / C2V-01: expectedRevision mismatch throws ConflictError; null clears ONLY that field.
       await expect(
         upsertReadingGoals(ctx, {
           actor: alice,
@@ -905,7 +917,14 @@ describe("Phase 3 application use cases", () => {
       });
       expect(cleared.revision).toBe(3);
       expect(cleared.dailyTargetMinutes).toBe(60);
+      expect(cleared.weeklyTargetMinutes).toBe(180);
       expect(cleared.dailyTargetPages).toBeUndefined();
+      expect(cleared.weeklyTargetPages).toBe(150);
+      expect(cleared.timezone).toBe("America/New_York");
+      expect(ctx.goals.lastOptions).toEqual({
+        expectedRevision: 2,
+        clearFields: ["dailyTargetPages"],
+      });
     });
 
     it("aggregates real-event stats and streaks within bounded <=366-day window", async () => {

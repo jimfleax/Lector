@@ -504,8 +504,16 @@ export interface UpsertReadingGoalsDeps {
   readonly logger: LoggerPort;
 }
 
+export type ReadingGoalOptionalField =
+  | "dailyTargetMinutes"
+  | "weeklyTargetMinutes"
+  | "dailyTargetPages"
+  | "weeklyTargetPages"
+  | "timezone";
+
 export interface ReadingGoalUpsertOptions {
   readonly expectedRevision?: number | undefined;
+  readonly clearFields?: readonly ReadingGoalOptionalField[] | undefined;
 }
 
 type ReadingGoalRepositoryWithOcc = ReadingGoalRepository & {
@@ -577,13 +585,28 @@ export async function upsertReadingGoals(
     throw new ConflictError("Reading goals were updated elsewhere. Please reload and try again.");
   }
 
+  const clearFields: ReadingGoalOptionalField[] = [];
+  if (input.dailyTargetMinutes === null) clearFields.push("dailyTargetMinutes");
+  if (input.weeklyTargetMinutes === null) clearFields.push("weeklyTargetMinutes");
+  if (input.dailyTargetPages === null) clearFields.push("dailyTargetPages");
+  if (input.weeklyTargetPages === null) clearFields.push("weeklyTargetPages");
+
   const dailyTargetMinutes =
-    input.dailyTargetMinutes === null ? undefined : input.dailyTargetMinutes;
+    input.dailyTargetMinutes === null
+      ? undefined
+      : (input.dailyTargetMinutes ?? existing?.dailyTargetMinutes);
   const weeklyTargetMinutes =
-    input.weeklyTargetMinutes === null ? undefined : input.weeklyTargetMinutes;
-  const dailyTargetPages = input.dailyTargetPages === null ? undefined : input.dailyTargetPages;
+    input.weeklyTargetMinutes === null
+      ? undefined
+      : (input.weeklyTargetMinutes ?? existing?.weeklyTargetMinutes);
+  const dailyTargetPages =
+    input.dailyTargetPages === null
+      ? undefined
+      : (input.dailyTargetPages ?? existing?.dailyTargetPages);
   const weeklyTargetPages =
-    input.weeklyTargetPages === null ? undefined : input.weeklyTargetPages;
+    input.weeklyTargetPages === null
+      ? undefined
+      : (input.weeklyTargetPages ?? existing?.weeklyTargetPages);
 
   const record: ReadingGoalRecord = {
     ownerId: input.actor.userId,
@@ -598,10 +621,15 @@ export async function upsertReadingGoals(
   };
 
   const goalsRepo = deps.goals as ReadingGoalRepositoryWithOcc;
-  const saved =
-    input.expectedRevision !== undefined
-      ? await goalsRepo.upsert(record, { expectedRevision: input.expectedRevision })
-      : await deps.goals.upsert(record);
+  const upsertOptions: ReadingGoalUpsertOptions = {
+    ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
+    ...(clearFields.length > 0 ? { clearFields } : {}),
+  };
+  const hasOptions =
+    upsertOptions.expectedRevision !== undefined || upsertOptions.clearFields !== undefined;
+  const saved = hasOptions
+    ? await goalsRepo.upsert(record, upsertOptions)
+    : await deps.goals.upsert(record);
   deps.logger.info("reading_goals.upserted", { revision: saved.revision });
   return saved;
 }

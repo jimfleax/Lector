@@ -63,6 +63,10 @@ import type {
   ReadingSessionRepository,
   ReadingSessionUpdatePatch,
 } from "./activity-ports.js";
+import type {
+  ReadingGoalOptionalField,
+  ReadingGoalUpsertOptions,
+} from "./activity-use-cases.js";
 import type { AnnotationRepository, AnnotationUpdatePatch } from "./annotation-ports.js";
 import { type Actor, authorize } from "./authz.js";
 import { ConflictError, DuplicateBookError, NotFoundError, ValidationError } from "./errors.js";
@@ -1244,18 +1248,50 @@ async function applyReadingGoalOp(
   const existing = await deps.goals.findByOwner(ownerId);
   const nextRev = existing ? nextRevision(existing.revision) : 1;
 
+  const clearFields: ReadingGoalOptionalField[] = [];
+  if (op.payload.dailyTargetMinutes === null) clearFields.push("dailyTargetMinutes");
+  if (op.payload.weeklyTargetMinutes === null) clearFields.push("weeklyTargetMinutes");
+  if (op.payload.dailyTargetPages === null) clearFields.push("dailyTargetPages");
+  if (op.payload.weeklyTargetPages === null) clearFields.push("weeklyTargetPages");
+  if (op.payload.timezone === null) clearFields.push("timezone");
+
+  const dailyTargetMinutes =
+    op.payload.dailyTargetMinutes === null
+      ? undefined
+      : (dailyMinRes.value ?? existing?.dailyTargetMinutes);
+  const weeklyTargetMinutes =
+    op.payload.weeklyTargetMinutes === null
+      ? undefined
+      : (weeklyMinRes.value ?? existing?.weeklyTargetMinutes);
+  const dailyTargetPages =
+    op.payload.dailyTargetPages === null
+      ? undefined
+      : (dailyPagesRes.value ?? existing?.dailyTargetPages);
+  const weeklyTargetPages =
+    op.payload.weeklyTargetPages === null
+      ? undefined
+      : (weeklyPagesRes.value ?? existing?.weeklyTargetPages);
+  const nextTimezone =
+    op.payload.timezone === null ? undefined : (timezone ?? existing?.timezone);
+
   const goal: ReadingGoalRecord = {
     ownerId,
-    ...(dailyMinRes.value !== undefined ? { dailyTargetMinutes: dailyMinRes.value } : {}),
-    ...(weeklyMinRes.value !== undefined ? { weeklyTargetMinutes: weeklyMinRes.value } : {}),
-    ...(dailyPagesRes.value !== undefined ? { dailyTargetPages: dailyPagesRes.value } : {}),
-    ...(weeklyPagesRes.value !== undefined ? { weeklyTargetPages: weeklyPagesRes.value } : {}),
-    ...(timezone !== undefined ? { timezone } : {}),
+    ...(dailyTargetMinutes !== undefined ? { dailyTargetMinutes } : {}),
+    ...(weeklyTargetMinutes !== undefined ? { weeklyTargetMinutes } : {}),
+    ...(dailyTargetPages !== undefined ? { dailyTargetPages } : {}),
+    ...(weeklyTargetPages !== undefined ? { weeklyTargetPages } : {}),
+    ...(nextTimezone !== undefined ? { timezone: nextTimezone } : {}),
     updatedAt: now,
     revision: nextRev,
     schemaVersion: READING_GOAL_SCHEMA_VERSION,
   };
-  const saved = await deps.goals.upsert(goal);
+  const goalsRepo = deps.goals as ReadingGoalRepository & {
+    upsert(goal: ReadingGoalRecord, options?: ReadingGoalUpsertOptions): Promise<ReadingGoalRecord>;
+  };
+  const saved =
+    clearFields.length > 0
+      ? await goalsRepo.upsert(goal, { clearFields })
+      : await deps.goals.upsert(goal);
   return { status: "applied", serverRevision: saved.revision };
 }
 
