@@ -230,6 +230,7 @@ describe("Open Catalog schemas & indexes", () => {
       "0009_book_content_fingerprint_index",
       "0010_reading_metrics_preferences",
       "0011_desktop_auth_handoff_indexes",
+      "0012_catalog_receipts_and_tombstone_indexes",
     ]);
   });
 });

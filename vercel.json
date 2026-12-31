@@ -74,5 +74,11 @@
         { "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }
       ]
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/v1/internal/maintenance/purge-tombstones",
+      "schedule": "0 3 * * *"
+    }
   ]
 }
