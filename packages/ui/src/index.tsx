@@ -9,5 +9,5 @@ export interface SurfaceProps {
 }
 
 export function AppShell({ children }: SurfaceProps) {
-  return <div style={{ minHeight: "100vh", fontFamily: "system-ui, sans-serif" }}>{children}</div>;
+  return <div className="min-h-[var(--app-viewport-h,100dvh)] font-sans">{children}</div>;
 }

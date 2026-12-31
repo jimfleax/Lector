@@ -1,3 +1,5 @@
+import { getSafeLocalStorage } from "./storage.js";
+
 export interface SwrCacheEntry<T> {
   data: T;
   sig: string;
@@ -9,10 +11,21 @@ export const PUBLIC_SWR_SCOPE = "public";
 const STORAGE_PREFIX = "lector:swr:v1:";
 const CHANNEL_NAME = "lector-swr-v1";
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_MEMORY_CACHE_ENTRIES = 200;
+const UPDATED_AT_REFRESH_THRESHOLD_MS = 60 * 1000;
+
+export function normalizeSwrScope(accountId?: string | null): string | null {
+  if (typeof accountId !== "string") {
+    return null;
+  }
+  const trimmed = accountId.trim();
+  return trimmed === "" ? null : trimmed;
+}
 
 interface InvalidationSubscription {
   scope: string;
   keyPrefix: string;
+  sourceId?: string | undefined;
   listener: () => void;
 }
 
@@ -36,15 +49,22 @@ function buildStorageKey(scope: string, key: string): string {
   return `${buildScopePrefix(scope)}${key}`;
 }
 
-function getStorage(): Storage | null {
-  try {
-    if (typeof globalThis.localStorage === "undefined") {
-      return null;
-    }
-    return globalThis.localStorage;
-  } catch {
-    return null;
+function setMemoryEntry(storageKey: string, entry: SwrCacheEntry<unknown>): void {
+  if (memoryCache.has(storageKey)) {
+    memoryCache.delete(storageKey);
   }
+  memoryCache.set(storageKey, entry);
+  while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    memoryCache.delete(oldestKey);
+  }
+}
+
+function getStorage(): Storage | null {
+  return getSafeLocalStorage();
 }
 
 function readRawFromStorage(storageKey: string): SwrCacheEntry<unknown> | null {
@@ -120,11 +140,15 @@ function prefixMatches(subscribedPrefix: string, targetPrefix: string): boolean 
   return targetPrefix.startsWith(subscribedPrefix) || subscribedPrefix.startsWith(targetPrefix);
 }
 
-function notifyLocalListeners(scope: string, keyPrefix: string): void {
-  for (const sub of listeners) {
-    if (sub.scope === scope && prefixMatches(sub.keyPrefix, keyPrefix)) {
-      sub.listener();
+function notifyLocalListeners(scope: string, keyPrefix: string, sourceId?: string): void {
+  for (const sub of [...listeners]) {
+    if (sub.scope !== scope || !prefixMatches(sub.keyPrefix, keyPrefix)) {
+      continue;
     }
+    if (sourceId !== undefined && sub.sourceId !== undefined && sub.sourceId === sourceId) {
+      continue;
+    }
+    sub.listener();
   }
 }
 
@@ -255,8 +279,11 @@ export function readSwrCache<T>(
     const fromStorage = readRawFromStorage(storageKey);
     if (fromStorage) {
       entry = fromStorage;
-      memoryCache.set(storageKey, fromStorage);
+      setMemoryEntry(storageKey, fromStorage);
     }
+  } else {
+    // Refresh recency order for LRU eviction.
+    setMemoryEntry(storageKey, entry);
   }
 
   if (!entry) return null;
@@ -287,10 +314,14 @@ export function writeSwrCache<T>(
   const now = opts?.now ?? Date.now();
 
   const existing = memoryCache.get(storageKey) ?? readRawFromStorage(storageKey);
-  const entry: SwrCacheEntry<T> = { data, sig, updatedAt: now };
-  memoryCache.set(storageKey, entry);
+  const signatureChanged = !existing || existing.sig !== sig;
+  const shouldRefreshTimestamp =
+    signatureChanged || now - existing.updatedAt >= UPDATED_AT_REFRESH_THRESHOLD_MS;
+  const effectiveUpdatedAt = shouldRefreshTimestamp ? now : existing.updatedAt;
+  const entry: SwrCacheEntry<T> = { data, sig, updatedAt: effectiveUpdatedAt };
+  setMemoryEntry(storageKey, entry);
 
-  if (!existing || existing.sig !== sig) {
+  if (shouldRefreshTimestamp) {
     writeRawToStorage(storageKey, entry);
   }
 
@@ -307,12 +338,12 @@ export function writeSwrCache<T>(
 export function invalidateSwrCache(
   scope: string,
   keyPrefix: string,
-  opts?: { broadcast?: boolean },
+  opts?: { broadcast?: boolean; sourceId?: string },
 ): void {
   const fullPrefix = `${buildScopePrefix(scope)}${keyPrefix}`;
   removePrefixFromMemory(fullPrefix);
   removePrefixFromStorage(fullPrefix);
-  notifyLocalListeners(scope, keyPrefix);
+  notifyLocalListeners(scope, keyPrefix, opts?.sourceId);
   if (opts?.broadcast !== false) {
     postInvalidation(scope, keyPrefix);
   }
@@ -320,14 +351,21 @@ export function invalidateSwrCache(
 
 /**
  * Subscribes to invalidations matching `scope` and exact or prefix overlap with `keyPrefix`.
+ * When both publisher and subscriber supply matching `sourceId`, self-invalidation is skipped.
  * Returns an unsubscribe callback.
  */
 export function subscribeSwrInvalidation(
   scope: string,
   keyPrefix: string,
   listener: () => void,
+  opts?: { sourceId?: string },
 ): () => void {
-  const sub: InvalidationSubscription = { scope, keyPrefix, listener };
+  const sub: InvalidationSubscription = {
+    scope,
+    keyPrefix,
+    ...(opts?.sourceId !== undefined ? { sourceId: opts.sourceId } : {}),
+    listener,
+  };
   listeners.add(sub);
   // Ensure BroadcastChannel listener is attached when available.
   getBroadcastChannel();

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import {
   DEFAULT_LOADER_LOW_BATTERY_THRESHOLD,
+  DEFAULT_SCREEN_AWAKE_LOADER_PREFS,
   type ScreenAwakeLoaderPrefs,
-  readStoredScreenAwakeLoaderPrefs,
+  getScreenAwakeLoaderPrefsSnapshot,
   subscribeScreenAwakeLoaderPrefs,
   updateStoredScreenAwakeLoaderPrefs,
 } from "./screen-awake-loader-prefs.js";
@@ -14,34 +15,34 @@ export interface UseScreenAwakeLoaderPrefsResult {
   readonly snapshot: WakeLockManagerSnapshot;
 }
 
+const getServerPrefsSnapshot = (): ScreenAwakeLoaderPrefs => DEFAULT_SCREEN_AWAKE_LOADER_PREFS;
+
+function subscribeWakeLockSnapshot(listener: () => void): () => void {
+  return getSharedWakeLockManager().subscribe(listener);
+}
+
+function getWakeLockSnapshot(): WakeLockManagerSnapshot {
+  return getSharedWakeLockManager().getSnapshot();
+}
+
 export function useScreenAwakeLoaderPrefs(): UseScreenAwakeLoaderPrefsResult {
-  const [prefs, setPrefs] = useState<ScreenAwakeLoaderPrefs>(() =>
-    readStoredScreenAwakeLoaderPrefs(),
+  const prefs = useSyncExternalStore(
+    subscribeScreenAwakeLoaderPrefs,
+    getScreenAwakeLoaderPrefsSnapshot,
+    getServerPrefsSnapshot,
   );
-  const [snapshot, setSnapshot] = useState<WakeLockManagerSnapshot>(() =>
-    getSharedWakeLockManager().getSnapshot(),
+  const snapshot = useSyncExternalStore(
+    subscribeWakeLockSnapshot,
+    getWakeLockSnapshot,
+    getWakeLockSnapshot,
   );
 
   useEffect(() => {
-    const manager = getSharedWakeLockManager();
-    const unsubscribePrefs = subscribeScreenAwakeLoaderPrefs(setPrefs);
-    const unsubscribeSnapshot = manager.subscribe(setSnapshot);
-    manager.observeBattery();
-    setSnapshot(manager.getSnapshot());
-    setPrefs((prev) => {
-      const next = readStoredScreenAwakeLoaderPrefs();
-      return prev.keepAwakeWhileLoading === next.keepAwakeWhileLoading ? prev : next;
-    });
-
-    return () => {
-      unsubscribePrefs();
-      unsubscribeSnapshot();
-    };
+    getSharedWakeLockManager().observeBattery();
   }, []);
 
   const setKeepAwakeWhileLoading = useCallback((enabled: boolean) => {
-    const next = updateStoredScreenAwakeLoaderPrefs({ keepAwakeWhileLoading: enabled });
-    setPrefs(next);
+    updateStoredScreenAwakeLoaderPrefs({ keepAwakeWhileLoading: enabled });
   }, []);
 
   return {
@@ -52,18 +53,11 @@ export function useScreenAwakeLoaderPrefs(): UseScreenAwakeLoaderPrefsResult {
 }
 
 export function useLoaderWakeLock(active = true): void {
-  const [prefs, setPrefs] = useState<ScreenAwakeLoaderPrefs>(() =>
-    readStoredScreenAwakeLoaderPrefs(),
+  const prefs = useSyncExternalStore(
+    subscribeScreenAwakeLoaderPrefs,
+    getScreenAwakeLoaderPrefsSnapshot,
+    getServerPrefsSnapshot,
   );
-
-  useEffect(() => {
-    const unsubscribe = subscribeScreenAwakeLoaderPrefs(setPrefs);
-    setPrefs((prev) => {
-      const next = readStoredScreenAwakeLoaderPrefs();
-      return prev.keepAwakeWhileLoading === next.keepAwakeWhileLoading ? prev : next;
-    });
-    return unsubscribe;
-  }, []);
 
   useEffect(() => {
     if (!active || !prefs.keepAwakeWhileLoading) {

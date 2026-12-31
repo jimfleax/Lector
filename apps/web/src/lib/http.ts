@@ -3,6 +3,7 @@ import { ErrorEnvelopeSchema, PublicIdSchema } from "@lector/contracts";
 export const CSRF_COOKIE_SECURE = "__Host-lector_csrf";
 export const CSRF_COOKIE_INSECURE = "lector_csrf";
 export const CSRF_COOKIE_NAMES = [CSRF_COOKIE_SECURE, CSRF_COOKIE_INSECURE] as const;
+/** @deprecated Prefer `CSRF_COOKIE_INSECURE` or `CSRF_COOKIE_NAMES`. */
 export const CSRF_COOKIE_NAME = CSRF_COOKIE_INSECURE;
 export const CSRF_HEADER_NAME = "X-CSRF-Token";
 export const CSRF_PROTECTION_HEADER_NAME = "X-CSRF-Protection";
@@ -116,6 +117,15 @@ export function buildQueryString(
   }
   const qs = search.toString();
   return qs === "" ? "" : `?${qs}`;
+}
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name: unknown }).name === "AbortError"
+  );
 }
 
 export async function parseJsonSafe(response: Response): Promise<unknown> {
@@ -262,7 +272,24 @@ export function createHttpTransport<TError extends Error = ApiError>(
 
   const requestJson = async (path: string, init?: HttpRequestInit): Promise<unknown> => {
     const response = await requestRaw(path, init);
-    return parseJsonSafe(response);
+    if (response.status === 204) {
+      return null;
+    }
+    const text = await response.text();
+    if (text.trim() === "") {
+      return null;
+    }
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      const requestId = response.headers.get("x-request-id") ?? undefined;
+      throw new ApiError(
+        response.status,
+        "INVALID_JSON_RESPONSE",
+        "Received an invalid JSON response from the server.",
+        requestId !== undefined ? { requestId } : undefined,
+      );
+    }
   };
 
   const requestVoid = async (path: string, init?: HttpRequestInit): Promise<void> => {

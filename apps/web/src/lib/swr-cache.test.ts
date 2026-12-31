@@ -1,30 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryStorage as createBaseMemoryStorage } from "../test/memory-storage.js";
 import {
   PUBLIC_SWR_SCOPE,
   clearAccountSwrCache,
   computeSwrSignature,
   invalidateSwrCache,
+  normalizeSwrScope,
   readSwrCache,
   subscribeSwrInvalidation,
   writeSwrCache,
 } from "./swr-cache.js";
 
 function createMemoryStorage() {
-  const store = new Map<string, string>();
+  const base = createBaseMemoryStorage();
   return {
     get length() {
-      return store.size;
+      return base.length;
     },
-    clear: vi.fn(() => store.clear()),
-    getItem: vi.fn((key: string) => store.get(key) ?? null),
-    key: vi.fn((index: number) => Array.from(store.keys())[index] ?? null),
-    removeItem: vi.fn((key: string) => {
-      store.delete(key);
-    }),
-    setItem: vi.fn((key: string, value: string) => {
-      store.set(key, value);
-    }),
-    _dump: () => Object.fromEntries(store.entries()),
+    clear: vi.fn(() => base.clear()),
+    getItem: vi.fn((key: string) => base.getItem(key)),
+    key: vi.fn((index: number) => base.key(index)),
+    removeItem: vi.fn((key: string) => base.removeItem(key)),
+    setItem: vi.fn((key: string, value: string) => base.setItem(key, value)),
   };
 }
 
@@ -226,5 +223,79 @@ describe("swr-cache", () => {
     );
     expect(() => invalidateSwrCache("acct-a", "private-mode")).not.toThrow();
     expect(() => clearAccountSwrCache("acct-a")).not.toThrow();
+  });
+
+  it("normalizes SWR scopes cleanly", () => {
+    expect(normalizeSwrScope("  acct-1  ")).toBe("acct-1");
+    expect(normalizeSwrScope("")).toBeNull();
+    expect(normalizeSwrScope("   ")).toBeNull();
+    expect(normalizeSwrScope(null)).toBeNull();
+    expect(normalizeSwrScope(undefined)).toBeNull();
+  });
+
+  it("skips self-triggered invalidation when publisher and subscriber share sourceId", () => {
+    const selfListener = vi.fn();
+    const peerListener = vi.fn();
+    const unsubSelf = subscribeSwrInvalidation("acct-a", "notes:", selfListener, {
+      sourceId: "hook-1",
+    });
+    const unsubPeer = subscribeSwrInvalidation("acct-a", "notes:", peerListener, {
+      sourceId: "hook-2",
+    });
+
+    invalidateSwrCache("acct-a", "notes:", { sourceId: "hook-1", broadcast: false });
+
+    expect(selfListener).not.toHaveBeenCalled();
+    expect(peerListener).toHaveBeenCalledTimes(1);
+
+    unsubSelf();
+    unsubPeer();
+  });
+
+  it("keeps memory and localStorage updatedAt aligned and refreshes after threshold", () => {
+    writeSwrCache("acct-a", "align", { v: 1 }, { now: 1_000 });
+    expect(mockStorage.setItem).toHaveBeenCalledTimes(1);
+
+    // Within 60s refresh threshold: memory keeps the persisted updatedAt (1_000).
+    writeSwrCache("acct-a", "align", { v: 1 }, { now: 10_000 });
+    expect(mockStorage.setItem).toHaveBeenCalledTimes(1);
+    expect(readSwrCache("acct-a", "align", { now: 10_000 })?.updatedAt).toBe(1_000);
+
+    // Past 60s refresh threshold: both memory and localStorage advance updatedAt.
+    writeSwrCache("acct-a", "align", { v: 1 }, { now: 61_000 });
+    expect(mockStorage.setItem).toHaveBeenCalledTimes(2);
+    expect(readSwrCache("acct-a", "align", { now: 61_000 })?.updatedAt).toBe(61_000);
+  });
+
+  it("snapshots listeners before notifying so unsubscribe during notify is safe", () => {
+    let unsubSecond: (() => void) | null = null;
+    const second = vi.fn();
+    const first = vi.fn(() => {
+      unsubSecond?.();
+    });
+    const unsubFirst = subscribeSwrInvalidation("acct-a", "snap:", first);
+    unsubSecond = subscribeSwrInvalidation("acct-a", "snap:", second);
+
+    invalidateSwrCache("acct-a", "snap:", { broadcast: false });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    unsubFirst();
+    unsubSecond();
+  });
+
+  it("caps in-memory cache with LRU eviction while preserving localStorage fallback", () => {
+    for (let i = 0; i < 205; i += 1) {
+      writeSwrCache("acct-a", `lru:${i}`, { i }, { now: 1_000 });
+    }
+    mockStorage.getItem.mockClear();
+
+    // Most recent entry is still served from memory.
+    expect(readSwrCache("acct-a", "lru:204", { now: 1_000 })?.data).toEqual({ i: 204 });
+    expect(mockStorage.getItem).not.toHaveBeenCalled();
+
+    // Oldest entry was evicted from memory and falls back to localStorage.
+    expect(readSwrCache("acct-a", "lru:0", { now: 1_000 })?.data).toEqual({ i: 0 });
+    expect(mockStorage.getItem).toHaveBeenCalledWith("lector:swr:v1:acct-a:lru:0");
   });
 });
