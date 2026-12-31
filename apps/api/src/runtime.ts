@@ -166,7 +166,7 @@ import {
 } from "./discovery/reading-quote-service.js";
 import { GoogleDriveClientError, createGoogleDriveClient } from "./drive/google-drive-client.js";
 import { createFflateZipAdapter } from "./export/fflate-zip-adapter.js";
-import { type MaintenancePurgeTombstonesFn } from "./maintenance-routes.js";
+import type { MaintenancePurgeTombstonesFn } from "./maintenance-routes.js";
 import {
   type DesktopCodeExchanger,
   exchangeGoogleDesktopAuthCode,
@@ -199,6 +199,7 @@ export interface AppConfig {
   readonly googleDriveRedirectUri?: string | undefined;
   readonly driveTokenEncryptionKey?: string | undefined;
   readonly driveTokenKeyVersion?: number | undefined;
+  readonly driveTokenKeyVersionPrev?: number | undefined;
   readonly driveTokenEncryptionKeyPrev?: string | undefined;
   readonly geminiApiKey?: string | undefined;
   readonly mistralApiKey?: string | undefined;
@@ -647,7 +648,14 @@ function createMongoDeletionExecutor(
           );
           const { accessToken } = await driveDeps.driveProvider.refreshAccessToken(refreshToken);
           for (const fileId of managedFileIds) {
-            await driveDeps.driveProvider.deleteFile(accessToken, fileId);
+            try {
+              await driveDeps.driveProvider.deleteFile(accessToken, fileId);
+            } catch (err) {
+              if (err instanceof GoogleDriveClientError && err.status === 404) {
+                continue;
+              }
+              throw err;
+            }
           }
           return;
         }
@@ -1205,10 +1213,17 @@ function createDriveTokenCipherAdapter(config: {
   primaryKeyBase64: string;
   primaryKeyVersion: number;
   previousKeyBase64?: string | undefined;
+  previousKeyVersion?: number | undefined;
 }): DriveTokenCipher {
-  const prevVersion = Math.max(1, config.primaryKeyVersion - 1);
+  const prevVersion =
+    config.previousKeyVersion ??
+    (config.primaryKeyVersion > 1 ? config.primaryKeyVersion - 1 : undefined);
   const previousKeys =
-    config.previousKeyBase64 !== undefined && prevVersion !== config.primaryKeyVersion
+    config.previousKeyBase64 !== undefined &&
+    prevVersion !== undefined &&
+    Number.isSafeInteger(prevVersion) &&
+    prevVersion >= 1 &&
+    prevVersion !== config.primaryKeyVersion
       ? { [String(prevVersion)]: config.previousKeyBase64 }
       : undefined;
   const inner = createDriveTokenCipher({
@@ -1903,7 +1918,12 @@ export function createMongoSyncPullAdapter(_repo?: MongoSyncPullRepository): Syn
             .lean<Array<Record<string, unknown>>>()
             .exec();
           return docs.map((doc) =>
-            toSingleEntityPullChange("reading_goal", String(doc.ownerId), doc.updatedAt as Date, doc),
+            toSingleEntityPullChange(
+              "reading_goal",
+              String(doc.ownerId),
+              doc.updatedAt as Date,
+              doc,
+            ),
           );
         }
         case "reading_session": {
@@ -1952,6 +1972,23 @@ function nonEmpty(value: string | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+const warnedInvalidEnvValues = new Set<string>();
+
+function warnInvalidEnvOnce(envName: string, rawValue: string, message: string): void {
+  const key = `${envName}:${rawValue}`;
+  if (warnedInvalidEnvValues.has(key)) {
+    return;
+  }
+  warnedInvalidEnvValues.add(key);
+  console.warn(message);
+}
+
+const MONGO_URI_RE = /mongodb(?:\+srv)?:\/\/[^\s"'<>]+/gi;
+
+function scrubMongoUris(message: string): string {
+  return message.replace(MONGO_URI_RE, "[REDACTED_MONGODB_URI]");
+}
+
 /**
  * Resolves runtime configuration lazily from injected overrides and process.env.
  * Never throws on missing phase-gated secrets during module import.
@@ -1983,11 +2020,28 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     rawDriveTokenKeyVersion !== undefined &&
     parsedDriveTokenKeyVersion === undefined
   ) {
-    console.warn(
+    warnInvalidEnvOnce(
+      "DRIVE_TOKEN_KEY_VERSION",
+      rawDriveTokenKeyVersion,
       "[lector/api] Invalid DRIVE_TOKEN_KEY_VERSION configuration; expected a positive integer or v<N>.",
     );
   }
   const driveTokenKeyVersion = overrides?.driveTokenKeyVersion ?? parsedDriveTokenKeyVersion;
+  const rawDriveTokenKeyVersionPrev = nonEmpty(process.env.DRIVE_TOKEN_KEY_VERSION_PREV);
+  const parsedDriveTokenKeyVersionPrev = parsePositiveInt(rawDriveTokenKeyVersionPrev);
+  if (
+    overrides?.driveTokenKeyVersionPrev === undefined &&
+    rawDriveTokenKeyVersionPrev !== undefined &&
+    parsedDriveTokenKeyVersionPrev === undefined
+  ) {
+    warnInvalidEnvOnce(
+      "DRIVE_TOKEN_KEY_VERSION_PREV",
+      rawDriveTokenKeyVersionPrev,
+      "[lector/api] Invalid DRIVE_TOKEN_KEY_VERSION_PREV configuration; expected a positive integer or v<N>.",
+    );
+  }
+  const driveTokenKeyVersionPrev =
+    overrides?.driveTokenKeyVersionPrev ?? parsedDriveTokenKeyVersionPrev;
   const driveTokenEncryptionKeyPrev =
     overrides?.driveTokenEncryptionKeyPrev ?? nonEmpty(process.env.DRIVE_TOKEN_ENCRYPTION_KEY_PREV);
   const geminiApiKey = overrides?.geminiApiKey ?? nonEmpty(process.env.GEMINI_API_KEY);
@@ -2015,6 +2069,7 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     googleDriveRedirectUri,
     driveTokenEncryptionKey,
     driveTokenKeyVersion,
+    driveTokenKeyVersionPrev,
     driveTokenEncryptionKeyPrev,
     geminiApiKey,
     mistralApiKey,
@@ -2156,11 +2211,13 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
   const idGenerator: IdGenerator = deps.idGenerator ?? { generate: () => randomUUID() };
   const logger: LoggerPort = deps.logger ?? createDefaultLogger();
   const dbLogger = {
-    info: (message: string) => logger.info("mongodb_connection", { message }),
-    warn: (message: string) => logger.warn("mongodb_connection", { message }),
+    info: (message: string) =>
+      logger.info("mongodb_connection", { message: scrubMongoUris(message) }),
+    warn: (message: string) =>
+      logger.warn("mongodb_connection", { message: scrubMongoUris(message) }),
     error: (message: string | Error) =>
       logger.error("mongodb_connection", {
-        message: message instanceof Error ? message.message : message,
+        message: scrubMongoUris(message instanceof Error ? message.message : message),
       }),
   };
   const ensureDbConnected =
@@ -2199,6 +2256,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     | { secret: string; service: DriveDownloadTicketService }
     | undefined;
   let cachedDriveProvider: { cacheKey: string; provider: GoogleDriveProvider } | undefined;
+  let cachedAiAllowlist: { cacheKey: string; allowlist: AiAllowlist } | undefined;
   let cachedMongoAiCacheRepo: AiCacheRepository | undefined;
   let cachedMongoAiUsageRepo: AiUsageRepository | undefined;
   let cachedDiscoveryCatalogPort: DiscoveryCatalogPort | undefined;
@@ -2698,7 +2756,20 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
         });
         return null;
       }
-      const cacheKey = `${keyVersion}:${config.driveTokenEncryptionKey}:${config.driveTokenEncryptionKeyPrev ?? ""}`;
+      const rawDriveTokenKeyVersionPrev = nonEmpty(process.env.DRIVE_TOKEN_KEY_VERSION_PREV);
+      if (
+        config.driveTokenEncryptionKeyPrev !== undefined &&
+        deps.config?.driveTokenKeyVersionPrev === undefined &&
+        rawDriveTokenKeyVersionPrev !== undefined &&
+        config.driveTokenKeyVersionPrev === undefined
+      ) {
+        logger.error("drive_token_key_version_prev_invalid", {
+          message:
+            "DRIVE_TOKEN_KEY_VERSION_PREV must be a positive integer or v<N>; refusing to guess previous key version.",
+        });
+        return null;
+      }
+      const cacheKey = `${keyVersion}:${config.driveTokenEncryptionKey}:${config.driveTokenKeyVersionPrev ?? ""}:${config.driveTokenEncryptionKeyPrev ?? ""}`;
       if (cachedDriveTokenCipher?.cacheKey !== cacheKey) {
         try {
           cachedDriveTokenCipher = {
@@ -2707,6 +2778,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
               primaryKeyBase64: config.driveTokenEncryptionKey,
               primaryKeyVersion: keyVersion,
               previousKeyBase64: config.driveTokenEncryptionKeyPrev,
+              previousKeyVersion: config.driveTokenKeyVersionPrev,
             }),
           };
         } catch {
@@ -2797,14 +2869,26 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
 
   const resolveAiDeps = async (): Promise<ResolvedAiDeps> => {
     const config = getConfig();
+    const now = clock.now();
+    const allowlistCacheKey = `${config.aiAllowlistPath ?? "__bundled__"}:${now.toISOString().slice(0, 10)}`;
     let allowlist: AiAllowlist;
-    try {
-      allowlist =
-        config.aiAllowlistPath !== undefined
-          ? loadAiAllowlistFromFile(config.aiAllowlistPath, clock.now())
-          : loadDefaultAiAllowlist(clock.now());
-    } catch {
-      allowlist = createDisabledAiAllowlist();
+    if (cachedAiAllowlist?.cacheKey === allowlistCacheKey) {
+      allowlist = cachedAiAllowlist.allowlist;
+    } else {
+      try {
+        allowlist =
+          config.aiAllowlistPath !== undefined
+            ? loadAiAllowlistFromFile(config.aiAllowlistPath, now)
+            : loadDefaultAiAllowlist(now);
+        cachedAiAllowlist = { cacheKey: allowlistCacheKey, allowlist };
+      } catch (err) {
+        logger.warn("ai_allowlist_load_failed", {
+          source: config.aiAllowlistPath !== undefined ? "file" : "bundled",
+          errorName: err instanceof Error ? err.name : "UnknownError",
+          reason: err instanceof Error ? err.message : String(err),
+        });
+        allowlist = createDisabledAiAllowlist();
+      }
     }
 
     const allowlistProvider =

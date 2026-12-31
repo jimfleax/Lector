@@ -165,4 +165,75 @@ describe("createGoogleDriveClient", () => {
     expect(caught).toBeInstanceOf(GoogleDriveClientError);
     expect(caught?.message).not.toContain(FAKE_ACCESS_TOKEN);
   });
+
+  it("C2A-04: rejects CRLF/control chars and unsupported MIME types, normalizes allowed MIME types, and uses CSPRNG boundaries", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(
+        async () =>
+          new Response(
+            JSON.stringify({ id: "uploaded-2", name: "book.pdf", mimeType: "application/pdf" }),
+            { status: 200 },
+          ),
+      );
+    const client = createTestClient(fetchMock);
+
+    await expect(
+      client.uploadFile({
+        accessToken: FAKE_ACCESS_TOKEN,
+        name: "evil.epub",
+        mimeType: "application/epub+zip\r\nX-Injected: true",
+        data: new Uint8Array([1, 2]),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+
+    await expect(
+      client.uploadFile({
+        accessToken: FAKE_ACCESS_TOKEN,
+        name: "evil.pdf",
+        mimeType: "application/pdf\u0000",
+        data: new Uint8Array([1, 2]),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+
+    await expect(
+      client.uploadFile({
+        accessToken: FAKE_ACCESS_TOKEN,
+        name: "evil.svg",
+        mimeType: "image/svg+xml",
+        data: new Uint8Array([1, 2]),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const randomSpy = vi.spyOn(Math, "random");
+    await client.uploadFile({
+      accessToken: FAKE_ACCESS_TOKEN,
+      name: "book-a.pdf",
+      mimeType: "APPLICATION/PDF; charset=binary",
+      data: new Uint8Array([1, 2, 3]),
+    });
+    await client.uploadFile({
+      accessToken: FAKE_ACCESS_TOKEN,
+      name: "book-b.pdf",
+      mimeType: "application/pdf",
+      data: new Uint8Array([4, 5, 6]),
+    });
+    expect(randomSpy).not.toHaveBeenCalled();
+    randomSpy.mockRestore();
+
+    const ct1 = new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("content-type") ?? "";
+    const ct2 = new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("content-type") ?? "";
+    const b1 = ct1.split("boundary=")[1] ?? "";
+    const b2 = ct2.split("boundary=")[1] ?? "";
+    expect(b1).toMatch(/^lector_drive_[0-9a-f]{32}$/);
+    expect(b2).toMatch(/^lector_drive_[0-9a-f]{32}$/);
+    expect(b1).not.toBe(b2);
+
+    const body1 = Buffer.from(fetchMock.mock.calls[0]?.[1]?.body as Uint8Array).toString("utf8");
+    expect(body1).toContain('"mimeType":"application/pdf"');
+    expect(body1).toContain("Content-Type: application/pdf\r\n\r\n");
+    expect(body1).not.toContain("charset=binary");
+  });
 });
