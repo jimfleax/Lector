@@ -51,6 +51,7 @@ import {
   pullSyncChanges,
   pushSyncOperations,
   resolveSyncConflict,
+  STALE_PENDING_RECEIPT_MS,
   SYNC_PUSH_MAX_OPERATIONS,
   SYNC_RECEIPT_PENDING_REASON,
   type SyncOperationInput,
@@ -1241,6 +1242,21 @@ describe("sync-use-cases", () => {
         this.pending.delete(key);
         return this.items.delete(key);
       }
+
+      reclaimCalls: Array<{ operationId: PublicId; staleBefore: Date }> = [];
+      async reclaimStalePending(
+        receipt: SyncReceiptRecord,
+        staleBefore: Date,
+      ): Promise<SyncReceiptRecord | null> {
+        const key = this.k(receipt.ownerId, receipt.operationId);
+        this.reclaimCalls.push({ operationId: receipt.operationId, staleBefore });
+        const existing = this.items.get(key);
+        if (!existing || !this.pending.has(key)) return null;
+        if (existing.completedAt.getTime() > staleBefore.getTime()) return null;
+        this.events.push(`reclaim:${receipt.operationId}`);
+        this.items.set(key, receipt);
+        return receipt;
+      }
     }
 
     it("reserves receipt before mutating and prevents double-apply on concurrent duplicate ops", async () => {
@@ -1401,6 +1417,191 @@ describe("sync-use-cases", () => {
           (e) => e.level === "error" && e.event === "sync.receipt_finalize_failed",
         ),
       ).toBe(true);
+    });
+
+    it("reclaims a stale pending receipt after lease expiry and applies once (R2-02)", async () => {
+      const harness = createHarness();
+      const reservable = new ReservableInMemoryReceiptRepo();
+      const deps: SyncUseCaseDeps = { ...harness.deps, receipts: reservable };
+      const actor = makeActor("user-a");
+      await seedBook(harness.books, "user-a", "book-1");
+
+      const staleStartedAt = harness.clock.now();
+      await reservable.reserve({
+        ownerId: "user-a",
+        operationId: "op-stale",
+        deviceId: "dev-1",
+        sequence: 1,
+        entityType: "annotation",
+        entityPublicId: "ann-stale",
+        operationType: "create",
+        status: "duplicate",
+        errorCode: SYNC_RECEIPT_PENDING_REASON,
+        completedAt: staleStartedAt,
+        expiresAt: new Date(staleStartedAt.getTime() + 90 * 86_400_000),
+      });
+
+      harness.clock.advanceMs(STALE_PENDING_RECEIPT_MS);
+      const res = await pushSyncOperations(deps, {
+        actor,
+        operations: [
+          {
+            operationId: "op-stale",
+            deviceId: "dev-1",
+            sequence: 1,
+            entityType: "annotation",
+            entityPublicId: "ann-stale",
+            operationType: "create",
+            payload: { bookId: "book-1", type: "note", note: "Recovered", location: { p: 1 } },
+            createdAt: staleStartedAt.toISOString(),
+          },
+        ],
+      });
+
+      expect(res.results).toEqual([
+        { operationId: "op-stale", status: "applied", serverRevision: 1 },
+      ]);
+      expect(reservable.reclaimCalls).toHaveLength(1);
+      expect(reservable.reclaimCalls[0]?.staleBefore.getTime()).toBe(staleStartedAt.getTime());
+      expect(reservable.pending.size).toBe(0);
+      expect(reservable.items.get("user-a:op-stale")?.status).toBe("applied");
+      expect(harness.annotations.items.size).toBe(1);
+    });
+
+    it("rejects fresh pending receipt without calling reclaimStalePending or applying (R2-02)", async () => {
+      const harness = createHarness();
+      const reservable = new ReservableInMemoryReceiptRepo();
+      const deps: SyncUseCaseDeps = { ...harness.deps, receipts: reservable };
+      const actor = makeActor("user-a");
+      await seedBook(harness.books, "user-a", "book-1");
+
+      const startedAt = harness.clock.now();
+      await reservable.reserve({
+        ownerId: "user-a",
+        operationId: "op-fresh",
+        deviceId: "dev-1",
+        sequence: 1,
+        entityType: "annotation",
+        entityPublicId: "ann-fresh",
+        operationType: "create",
+        status: "duplicate",
+        errorCode: SYNC_RECEIPT_PENDING_REASON,
+        completedAt: startedAt,
+        expiresAt: new Date(startedAt.getTime() + 90 * 86_400_000),
+      });
+
+      harness.clock.advanceMs(STALE_PENDING_RECEIPT_MS - 1);
+      const res = await pushSyncOperations(deps, {
+        actor,
+        operations: [
+          {
+            operationId: "op-fresh",
+            deviceId: "dev-1",
+            sequence: 1,
+            entityType: "annotation",
+            entityPublicId: "ann-fresh",
+            operationType: "create",
+            payload: { bookId: "book-1", type: "note", note: "Still fresh", location: { p: 1 } },
+            createdAt: startedAt.toISOString(),
+          },
+        ],
+      });
+
+      expect(res.results).toEqual([
+        { operationId: "op-fresh", status: "duplicate", reason: SYNC_RECEIPT_PENDING_REASON },
+      ]);
+      expect(reservable.reclaimCalls).toHaveLength(0);
+      expect(reservable.pending.size).toBe(1);
+      expect(harness.annotations.items.size).toBe(0);
+    });
+
+    it("attempts reclaimStalePending when reserve throws ConflictError and handles win/loss cleanly (R2-02)", async () => {
+      const harness = createHarness();
+      const reservable = new ReservableInMemoryReceiptRepo();
+      const deps: SyncUseCaseDeps = { ...harness.deps, receipts: reservable };
+      const actor = makeActor("user-a");
+      await seedBook(harness.books, "user-a", "book-1");
+
+      const staleStartedAt = harness.clock.now();
+      const origFind = reservable.findByOwnerOperation.bind(reservable);
+      reservable.findByOwnerOperation = async () => null;
+      await reservable.reserve({
+        ownerId: "user-a",
+        operationId: "op-race-stale",
+        deviceId: "dev-1",
+        sequence: 1,
+        entityType: "annotation",
+        entityPublicId: "ann-race-stale",
+        operationType: "create",
+        status: "duplicate",
+        errorCode: SYNC_RECEIPT_PENDING_REASON,
+        completedAt: staleStartedAt,
+        expiresAt: new Date(staleStartedAt.getTime() + 90 * 86_400_000),
+      });
+
+      harness.clock.advanceMs(STALE_PENDING_RECEIPT_MS + 1000);
+      const op: SyncOperationInput = {
+        operationId: "op-race-stale",
+        deviceId: "dev-1",
+        sequence: 1,
+        entityType: "annotation",
+        entityPublicId: "ann-race-stale",
+        operationType: "create",
+        payload: { bookId: "book-1", type: "note", note: "Race recovered", location: { p: 1 } },
+        createdAt: staleStartedAt.toISOString(),
+      };
+      const winRes = await pushSyncOperations(deps, { actor, operations: [op] });
+      expect(winRes.results).toEqual([
+        { operationId: "op-race-stale", status: "applied", serverRevision: 1 },
+      ]);
+      expect(reservable.reclaimCalls).toHaveLength(1);
+      expect(harness.annotations.items.size).toBe(1);
+
+      // Now simulate losing the reclaim race against a fresh pending receipt.
+      const freshStartedAt = harness.clock.now();
+      await reservable.reserve({
+        ownerId: "user-a",
+        operationId: "op-race-fresh",
+        deviceId: "dev-1",
+        sequence: 2,
+        entityType: "annotation",
+        entityPublicId: "ann-race-fresh",
+        operationType: "create",
+        status: "duplicate",
+        errorCode: SYNC_RECEIPT_PENDING_REASON,
+        completedAt: freshStartedAt,
+        expiresAt: new Date(freshStartedAt.getTime() + 90 * 86_400_000),
+      });
+      reservable.findByOwnerOperation = origFind;
+      const origFindAgain = reservable.findByOwnerOperation.bind(reservable);
+      let firstCall = true;
+      reservable.findByOwnerOperation = async (ownerId, opId) => {
+        if (firstCall && opId === "op-race-fresh") {
+          firstCall = false;
+          return null;
+        }
+        return origFindAgain(ownerId, opId);
+      };
+
+      const lossRes = await pushSyncOperations(deps, {
+        actor,
+        operations: [
+          {
+            operationId: "op-race-fresh",
+            deviceId: "dev-1",
+            sequence: 2,
+            entityType: "annotation",
+            entityPublicId: "ann-race-fresh",
+            operationType: "create",
+            payload: { bookId: "book-1", type: "note", note: "Should not apply", location: { p: 2 } },
+            createdAt: freshStartedAt.toISOString(),
+          },
+        ],
+      });
+      expect(lossRes.results).toEqual([
+        { operationId: "op-race-fresh", status: "duplicate", reason: SYNC_RECEIPT_PENDING_REASON },
+      ]);
+      expect(harness.annotations.items.size).toBe(1);
     });
   });
 

@@ -129,7 +129,7 @@ export class MongoCollectionRepository implements CollectionRepository {
 
     const updated = await CollectionModel.findOneAndUpdate(
       { ownerId, publicId: collectionId, ...NOT_DELETED_FILTER },
-      { $set: setFields },
+      { $set: setFields, $inc: { revision: 1 } },
       { returnDocument: "after", runValidators: true },
     )
       .lean<CollectionDoc>()

@@ -613,19 +613,36 @@ describe("library & annotation/vocab persistence safeguards (F-02, F-08, F-15a)"
     });
   });
 
-  it("MongoCollectionRepository.update guards against soft-deleted docs (F-15a)", async () => {
+  it("MongoBookRepository.update increments revision atomically and guards soft-deleted docs (R2-05)", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const spy = vi.spyOn(BookModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve(null) }),
+    } as never);
+
+    const repo = new MongoBookRepository();
+    await repo.update("u1", "b1", { title: "Updated Title", updatedAt: now });
+
+    expect(spy).toHaveBeenCalledWith(
+      { ownerId: "u1", publicId: "b1", ...notDeletedFilter },
+      { $set: { title: "Updated Title", updatedAt: now }, $inc: { revision: 1 } },
+      { returnDocument: "after", runValidators: true },
+    );
+  });
+
+  it("MongoCollectionRepository.update guards against soft-deleted docs (F-15a) and increments revision (R2-05)", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
     const spy = vi.spyOn(CollectionModel, "findOneAndUpdate").mockReturnValue({
       lean: () => ({ exec: () => Promise.resolve(null) }),
     } as never);
 
     const repo = new MongoCollectionRepository();
-    await repo.update("u1", "c1", { name: "Renamed", updatedAt: new Date() });
+    await repo.update("u1", "c1", { name: "Renamed", updatedAt: now });
 
-    expect(spy.mock.calls[0]?.[0]).toEqual({
-      ownerId: "u1",
-      publicId: "c1",
-      ...notDeletedFilter,
-    });
+    expect(spy).toHaveBeenCalledWith(
+      { ownerId: "u1", publicId: "c1", ...notDeletedFilter },
+      { $set: { name: "Renamed", updatedAt: now }, $inc: { revision: 1 } },
+      { returnDocument: "after", runValidators: true },
+    );
   });
 
   it("MongoCollectionRepository.delete soft-deletes parent and purges expired tombstones safely", async () => {

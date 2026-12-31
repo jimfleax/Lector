@@ -282,7 +282,7 @@ export class MongoBookRepository implements BookRepository {
 
     const updated = await BookModel.findOneAndUpdate(
       { ownerId, publicId: bookId, ...NOT_DELETED_FILTER },
-      { $set: setFields },
+      { $set: setFields, $inc: { revision: 1 } },
       { returnDocument: "after", runValidators: true },
     )
       .lean<BookDoc>()
