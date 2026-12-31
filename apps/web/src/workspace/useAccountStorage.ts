@@ -45,7 +45,12 @@ export function useAccountStorage(
 
     const getStore = (): Promise<IdbStore> => {
       if (storePromise === null) {
-        const created = openIdbStore({ accountId });
+        const created = openIdbStore({ accountId }).catch((err) => {
+          if (storePromise === created) {
+            storePromise = null;
+          }
+          throw err;
+        });
         storePromise = created;
         return created;
       }
@@ -54,7 +59,15 @@ export function useAccountStorage(
 
     const getAiCache = (): Promise<LocalAiCache> => {
       if (aiCachePromise === null) {
-        aiCachePromise = getStore().then((store) => createLocalAiCache(store));
+        const created = getStore()
+          .then((store) => createLocalAiCache(store))
+          .catch((err) => {
+            if (aiCachePromise === created) {
+              aiCachePromise = null;
+            }
+            throw err;
+          });
+        aiCachePromise = created;
       }
       return aiCachePromise;
     };
@@ -98,7 +111,11 @@ export function useAccountStorage(
         closed = true;
         aiCachePromise = null;
         if (storePromise) {
-          void storePromise.then((db) => db.close()).catch(() => {});
+          void storePromise
+            .then((db) => db.close())
+            .catch((err) => {
+              console.warn("[account-storage] Failed to close IndexedDB store:", err);
+            });
           storePromise = null;
         }
       },
@@ -120,14 +137,19 @@ export function useAccountStorage(
       return;
     }
     accountFileStore.close();
-    void deleteAccountDatabase(accountId).catch(() => {});
+    void deleteAccountDatabase(accountId).catch((err) => {
+      console.warn("[account-storage] Failed to delete account database:", err);
+    });
   }, [accountFileStore, accountId, onClearExtra]);
 
-  return {
-    fileStore: accountFileStore.store,
-    localAiCache: accountFileStore.localAiCache,
-    getIdbStore: accountFileStore.getIdbStore,
-    close: accountFileStore.close,
-    clearLocalData,
-  };
+  return useMemo(
+    () => ({
+      fileStore: accountFileStore.store,
+      localAiCache: accountFileStore.localAiCache,
+      getIdbStore: accountFileStore.getIdbStore,
+      close: accountFileStore.close,
+      clearLocalData,
+    }),
+    [accountFileStore, clearLocalData],
+  );
 }

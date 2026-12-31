@@ -40,17 +40,27 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
   const [quota, setQuota] = useState<StorageQuotaInfo | null>(null);
   const [persisted, setPersisted] = useState<boolean | "unsupported" | null>(null);
   const [binaryMetaList, setBinaryMetaList] = useState<readonly BinaryMetaRecord[]>([]);
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   const refreshStorageState = useCallback(async () => {
     if (!isPersistentFileStore(fileStore)) {
-      return;
+      return null;
     }
-    const [nextQuota, nextMeta] = await Promise.all([
-      fileStore.getStorageQuota(),
-      fileStore.listBinaryMeta(),
-    ]);
-    setQuota(nextQuota);
-    setBinaryMetaList(nextMeta);
+    try {
+      const [nextQuota, nextMeta] = await Promise.all([
+        fileStore.getStorageQuota(),
+        fileStore.listBinaryMeta(),
+      ]);
+      setQuota(nextQuota);
+      setBinaryMetaList(nextMeta);
+      setStorageError(null);
+      return { quota: nextQuota, metaRecords: nextMeta };
+    } catch (err) {
+      setStorageError(
+        err instanceof Error ? err.message : "Couldn't read offline storage details.",
+      );
+      return null;
+    }
   }, [fileStore]);
 
   const binaryMetaById = useMemo(() => {
@@ -62,53 +72,79 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
   }, [binaryMetaList]);
 
   const booksRef = useRef(books);
-  booksRef.current = books;
   const activeBookRef = useRef(activeBook);
-  activeBookRef.current = activeBook;
   const activeTransferIdsRef = useRef(activeTransferIds);
-  activeTransferIdsRef.current = activeTransferIds;
   const retentionDaysRef = useRef(retentionDays);
-  retentionDaysRef.current = retentionDays;
+  useEffect(() => {
+    booksRef.current = books;
+    activeBookRef.current = activeBook;
+    activeTransferIdsRef.current = activeTransferIds;
+    retentionDaysRef.current = retentionDays;
+  }, [activeBook, activeTransferIds, books, retentionDays]);
 
+  const cleanupInFlightRef = useRef<Promise<void> | null>(null);
   const runOfflineRetentionCleanup = useCallback(
     async (requiredBytes = 0) => {
       if (!isPersistentFileStore(fileStore)) {
         return;
       }
-      const [metaRecords, quotaInfo] = await Promise.all([
-        fileStore.listBinaryMeta(),
-        fileStore.getStorageQuota(),
-      ]);
-      const booksById = new Map(
-        booksRef.current.map((book) => [
-          book.publicId,
-          {
-            publicId: book.publicId,
-            status: book.status,
-            hasCloudBackup: hasGoogleDriveSource(book),
-          },
-        ]),
-      );
-      const protectedBookIds = new Set<string>(activeTransferIdsRef.current);
-      if (activeBookRef.current) {
-        protectedBookIds.add(activeBookRef.current.publicId);
+      if (cleanupInFlightRef.current !== null && requiredBytes === 0) {
+        return cleanupInFlightRef.current;
       }
-      const plan = planOfflineEvictions({
-        metaRecords,
-        booksById,
-        retentionDays: retentionDaysRef.current,
-        nowMs: Date.now(),
-        protectedBookIds,
-        requiredBytes,
-        availableBytes: quotaInfo.supported ? quotaInfo.available : null,
-        protectLocalOnlyFromAgeEviction: true,
-      });
-      if (plan.evictions.length > 0) {
-        for (const candidate of plan.evictions) {
-          await fileStore.evictFile(candidate.publicId, candidate.reason);
+      const task = (async () => {
+        try {
+          const [metaRecords, quotaInfo] = await Promise.all([
+            fileStore.listBinaryMeta(),
+            fileStore.getStorageQuota(),
+          ]);
+          const booksById = new Map(
+            booksRef.current.map((book) => [
+              book.publicId,
+              {
+                publicId: book.publicId,
+                status: book.status,
+                hasCloudBackup: hasGoogleDriveSource(book),
+              },
+            ]),
+          );
+          const protectedBookIds = new Set<string>(activeTransferIdsRef.current);
+          if (activeBookRef.current) {
+            protectedBookIds.add(activeBookRef.current.publicId);
+          }
+          const plan = planOfflineEvictions({
+            metaRecords,
+            booksById,
+            retentionDays: retentionDaysRef.current,
+            nowMs: Date.now(),
+            protectedBookIds,
+            requiredBytes,
+            availableBytes: quotaInfo.supported ? quotaInfo.available : null,
+            protectLocalOnlyFromAgeEviction: true,
+          });
+          if (plan.evictions.length > 0) {
+            for (const candidate of plan.evictions) {
+              await fileStore.evictFile(candidate.publicId, candidate.reason);
+            }
+            await refreshStorageState();
+          } else {
+            // Reuse already-fetched records instead of doubling IDB/quota calls.
+            setQuota(quotaInfo);
+            setBinaryMetaList(metaRecords);
+            setStorageError(null);
+          }
+        } catch (err) {
+          setStorageError(
+            err instanceof Error ? err.message : "Couldn't clean up offline storage.",
+          );
         }
+      })();
+      if (requiredBytes === 0) {
+        cleanupInFlightRef.current = task.finally(() => {
+          cleanupInFlightRef.current = null;
+        });
+        return cleanupInFlightRef.current;
       }
-      await refreshStorageState();
+      return task;
     },
     [fileStore, refreshStorageState],
   );
@@ -124,8 +160,8 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
     };
   }, [fileStore, runOfflineRetentionCleanup]);
 
-  // Reconcile evictions and hydrate offline metadata once on mount / book load.
-  const initialCleanupDoneRef = useRef(false);
+  // Reconcile evictions and hydrate offline metadata once per fileStore instance.
+  const cleanedStoresRef = useRef<WeakSet<object>>(new WeakSet());
   useEffect(() => {
     if (!isPersistentFileStore(fileStore)) {
       return;
@@ -136,13 +172,15 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
     if (autoLoadLibrary && !libraryReady) {
       return;
     }
-    if (initialCleanupDoneRef.current) {
+    if (cleanedStoresRef.current.has(fileStore)) {
       return;
     }
-    initialCleanupDoneRef.current = true;
+    cleanedStoresRef.current.add(fileStore);
     void fileStore
       .reconcileEvictions()
-      .catch(() => {})
+      .catch((err) => {
+        console.warn("[offline-retention] reconcileEvictions failed:", err);
+      })
       .then(() => runOfflineRetentionCleanup());
   }, [autoLoadLibrary, autoLoadSync, fileStore, libraryReady, runOfflineRetentionCleanup]);
 
@@ -153,8 +191,11 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
       return;
     }
     prevRetentionDaysRef.current = retentionDays;
+    if (!autoLoadLibrary && !autoLoadSync) {
+      return;
+    }
     void runOfflineRetentionCleanup();
-  }, [retentionDays, runOfflineRetentionCleanup]);
+  }, [autoLoadLibrary, autoLoadSync, retentionDays, runOfflineRetentionCleanup]);
 
   // Throttled foreground cleanup on tab visibility return (ADR 0012).
   const lastVisibilityCleanupRef = useRef(0);
@@ -208,9 +249,17 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
       setPersisted("unsupported");
       return;
     }
-    void fileStore.requestPersistentStorage().then((result) => {
-      setPersisted(result);
-    });
+    void fileStore
+      .requestPersistentStorage()
+      .then((result) => {
+        setPersisted(result);
+        setStorageError(null);
+      })
+      .catch((err) => {
+        setStorageError(
+          err instanceof Error ? err.message : "Couldn't request persistent offline storage.",
+        );
+      });
   }, [fileStore]);
 
   const handleClearCachedFile = useCallback(
@@ -219,7 +268,14 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
         fileStore.delete(publicId);
         return;
       }
-      void fileStore.clearCachedFile(publicId).then(() => refreshStorageState());
+      void fileStore
+        .clearCachedFile(publicId)
+        .then(() => refreshStorageState())
+        .catch((err) => {
+          setStorageError(
+            err instanceof Error ? err.message : "Couldn't remove this offline book copy.",
+          );
+        });
     },
     [fileStore, refreshStorageState],
   );
@@ -230,7 +286,14 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
         onAttachFileForBook(publicId, file);
         return;
       }
-      void fileStore.saveFile(publicId, file).then(() => refreshStorageState());
+      void fileStore
+        .saveFile(publicId, file)
+        .then(() => refreshStorageState())
+        .catch((err) => {
+          setStorageError(
+            err instanceof Error ? err.message : "Couldn't save this file for offline reading.",
+          );
+        });
     },
     [fileStore, onAttachFileForBook, refreshStorageState],
   );
@@ -240,6 +303,7 @@ export function useOfflineRetention(options: UseOfflineRetentionOptions) {
     persisted,
     binaryMetaById,
     storageEntries,
+    storageError,
     refreshStorageState,
     runOfflineRetentionCleanup,
     handleRequestPersist,

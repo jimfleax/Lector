@@ -1,5 +1,5 @@
 import type { DesktopAppInfo, DesktopAuthStorageStatus } from "@lector/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type DesktopSessionStatus,
   type LectorDesktopBridge,
@@ -16,8 +16,11 @@ export function useDesktopBridge(onSessionChanged?: (status: DesktopSessionStatu
   const [storageStatus, setStorageStatus] = useState<DesktopAuthStorageStatus | null>(null);
   const [oauthBusy, setOauthBusy] = useState(false);
   const [oauthMessage, setOauthMessage] = useState<string | null>(null);
+  const oauthBusyRef = useRef(false);
   const onSessionChangedRef = useRef(onSessionChanged);
-  onSessionChangedRef.current = onSessionChanged;
+  useEffect(() => {
+    onSessionChangedRef.current = onSessionChanged;
+  }, [onSessionChanged]);
 
   useEffect(() => {
     if (!bridge) {
@@ -58,9 +61,10 @@ export function useDesktopBridge(onSessionChanged?: (status: DesktopSessionStatu
   }, [bridge]);
 
   const startDesktopSignIn = useCallback(() => {
-    if (!bridge || oauthBusy) {
+    if (!bridge || oauthBusyRef.current) {
       return;
     }
+    oauthBusyRef.current = true;
     setOauthBusy(true);
     setOauthMessage(null);
     void bridge
@@ -84,16 +88,20 @@ export function useDesktopBridge(onSessionChanged?: (status: DesktopSessionStatu
         setOauthMessage("Couldn't sign in on desktop. Please try again.");
       })
       .finally(() => {
+        oauthBusyRef.current = false;
         setOauthBusy(false);
       });
-  }, [bridge, oauthBusy]);
+  }, [bridge]);
 
-  return {
-    bridge,
-    appInfo,
-    storageStatus,
-    oauthBusy,
-    oauthMessage,
-    startDesktopSignIn,
-  };
+  return useMemo(
+    () => ({
+      bridge,
+      appInfo,
+      storageStatus,
+      oauthBusy,
+      oauthMessage,
+      startDesktopSignIn,
+    }),
+    [appInfo, bridge, oauthBusy, oauthMessage, startDesktopSignIn, storageStatus],
+  );
 }

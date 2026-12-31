@@ -61,7 +61,13 @@ export function useDriveOAuthCallback(options: UseDriveOAuthCallbackOptions) {
       setDriveCallbackError(null);
       onClearTabOverride?.();
       navigateToRouteState({ kind: "app", tab: "drive", bookId: null }, { replace: true });
-      void drive.completeConnect({ code, state });
+      void drive.completeConnect({ code, state }).catch((err) => {
+        setDriveCallbackError(
+          err instanceof Error
+            ? err.message
+            : "Couldn't finish connecting Google Drive. Please try again.",
+        );
+      });
     }
   }, [authReady, drive, onClearTabOverride]);
 
