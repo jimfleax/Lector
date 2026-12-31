@@ -1018,4 +1018,55 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     expect(css).toMatch(/body p[^{]*\{[^}]*line-height:\s*1\.85\s*!important/);
     await engine.close();
   });
+
+  it("cancels and suppresses foliate-js setStyles rAF callbacks after close() to prevent docBackground crash", async () => {
+    const rafCallbacks = new Map<number, (time: number) => void>();
+    let nextId = 1;
+    const g = globalThis as {
+      requestAnimationFrame?: ((cb: (time: number) => void) => number) | undefined;
+      cancelAnimationFrame?: ((id: number) => void) | undefined;
+    };
+    const prevRaf = g.requestAnimationFrame;
+    const prevCancel = g.cancelAnimationFrame;
+    g.requestAnimationFrame = (cb) => {
+      const id = nextId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    };
+    g.cancelAnimationFrame = (id) => {
+      rafCallbacks.delete(id);
+    };
+
+    try {
+      const engine = new FoliateEpubEngine();
+      await engine.open(loadFixtureSource("epub3-reflow-nested-toc.epub"));
+      let view: { docBackground: string } | null = { docBackground: "#fff" };
+      const paginator = {
+        setStyles: () => {
+          g.requestAnimationFrame?.(() => {
+            if (!view) {
+              throw new TypeError("Cannot read properties of null (reading 'docBackground')");
+            }
+            void view.docBackground;
+          });
+        },
+        destroy: () => {
+          view = null;
+        },
+      };
+      (engine as unknown as { foliateView: typeof paginator }).foliateView = paginator;
+
+      await engine.applyPresentation({ theme: "matte-charcoal" });
+      await engine.close();
+
+      // Even if a frame callback had already been dequeued by the browser, it must not throw.
+      expect(rafCallbacks.size).toBe(0);
+      for (const cb of rafCallbacks.values()) {
+        expect(() => cb(16)).not.toThrow();
+      }
+    } finally {
+      g.requestAnimationFrame = prevRaf;
+      g.cancelAnimationFrame = prevCancel;
+    }
+  });
 });

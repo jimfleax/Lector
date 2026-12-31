@@ -611,6 +611,8 @@ export class FoliateEpubEngine
   private loadListener: ((event: Event) => void) | null = null;
   private readonly iframeDocCleanups = new Map<IframeDocLike, () => void>();
   private reflowRafId: number | null = null;
+  private readonly pendingStyleRafIds = new Set<number>();
+  private paginatorDisposed = false;
   private readonly registeredFonts = new Map<
     string,
     {
@@ -772,6 +774,7 @@ export class FoliateEpubEngine
         return;
       }
       this.archive = archive;
+      this.paginatorDisposed = false;
       this.metricsIndex = this.buildMetricsIndexFromArchive(archive);
       this.currentSpineIndex = 0;
       this.currentLocalProgression = 0;
@@ -1234,16 +1237,19 @@ export class FoliateEpubEngine
         paginator.addEventListener?.("load", handleLoad);
         this.relocateListener = handleRelocate;
         this.loadListener = handleLoad;
+        this.paginatorDisposed = false;
 
         if (typeof paginator.setStyles === "function") {
           const css = buildPresentationCss(this.presentation);
-          if (css) paginator.setStyles(css);
+          if (css) this.callPaginatorSetStyles(paginator, css);
         }
         this.container.appendChild(paginator);
         this.suppressRelocate = true;
         try {
           await paginator.open(book);
           if (gen !== this.openGeneration) {
+            this.paginatorDisposed = true;
+            this.cancelPendingStyleRafs();
             try {
               paginator.destroy?.();
             } catch {
@@ -1282,6 +1288,54 @@ export class FoliateEpubEngine
       const error = err instanceof Error ? err : new Error(String(err));
       this.emit({ type: "error", error });
       throw error;
+    }
+  }
+
+  private cancelPendingStyleRafs(): void {
+    const g = globalThis as { cancelAnimationFrame?: (id: number) => void };
+    if (typeof g.cancelAnimationFrame === "function") {
+      for (const id of this.pendingStyleRafIds) {
+        g.cancelAnimationFrame(id);
+      }
+    }
+    this.pendingStyleRafIds.clear();
+  }
+
+  /**
+   * foliate-js@1.0.1 `Paginator.setStyles()` queues an unguarded `requestAnimationFrame`
+   * that reads `this.#view.docBackground` without cancelling it in `destroy()`.
+   * Intercept rAF IDs only for the synchronous `setStyles()` call so teardown cancels
+   * and suppresses stale callbacks before they can throw on a null `#view`.
+   */
+  private callPaginatorSetStyles(paginator: PaginatorRuntimeLike, css: string): void {
+    if (this.paginatorDisposed || !css || typeof paginator.setStyles !== "function") {
+      return;
+    }
+    const g = globalThis as {
+      requestAnimationFrame?: ((cb: (time: number) => void) => number) | undefined;
+    };
+    const origRaf = g.requestAnimationFrame;
+    if (typeof origRaf !== "function") {
+      paginator.setStyles(css);
+      return;
+    }
+    const gen = this.openGeneration;
+    g.requestAnimationFrame = (cb: (time: number) => void) => {
+      let id = 0;
+      id = origRaf.call(globalThis, (time: number) => {
+        this.pendingStyleRafIds.delete(id);
+        if (this.paginatorDisposed || gen !== this.openGeneration) {
+          return;
+        }
+        cb(time);
+      });
+      this.pendingStyleRafIds.add(id);
+      return id;
+    };
+    try {
+      paginator.setStyles(css);
+    } finally {
+      g.requestAnimationFrame = origRaf;
     }
   }
 
@@ -1443,7 +1497,9 @@ export class FoliateEpubEngine
 
   async close(): Promise<void> {
     this.openGeneration += 1;
+    this.paginatorDisposed = true;
     this.lastVisibleRange = null;
+    this.cancelPendingStyleRafs();
     this.cancelReflowProgressSync();
     for (const cleanup of this.iframeDocCleanups.values()) {
       cleanup();
@@ -1666,7 +1722,7 @@ export class FoliateEpubEngine
     // measures the updated typography immediately instead of stale metrics.
     if (this.foliateView?.setStyles) {
       const css = buildPresentationCss(this.presentation);
-      if (css) this.foliateView.setStyles(css);
+      if (css) this.callPaginatorSetStyles(this.foliateView, css);
     }
     this.syncPaginatorAttrs();
     if (reflowChanged || prev.theme !== this.presentation.theme) {

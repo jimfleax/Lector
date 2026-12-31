@@ -39,6 +39,7 @@ interface HookHarness {
 
 function createHookHarness(): HookHarness {
   const states: unknown[] = [];
+  const setters: Array<(val: unknown) => void> = [];
   const refs: Array<{ current: unknown }> = [];
   const callbacks: Array<{ fn: unknown; deps: readonly unknown[] | undefined }> = [];
   const effects: Array<{
@@ -69,12 +70,12 @@ function createHookHarness(): HookHarness {
         const idx = stateIdx++;
         if (idx >= states.length) {
           states[idx] = typeof initial === "function" ? (initial as () => unknown)() : initial;
+          setters[idx] = (val: unknown) => {
+            states[idx] =
+              typeof val === "function" ? (val as (p: unknown) => unknown)(states[idx]) : val;
+          };
         }
-        const setter = (val: unknown) => {
-          states[idx] =
-            typeof val === "function" ? (val as (p: unknown) => unknown)(states[idx]) : val;
-        };
-        return [states[idx], setter];
+        return [states[idx], setters[idx]];
       },
       useRef: (initial: unknown) => {
         const idx = refIdx++;
@@ -451,5 +452,46 @@ describe("registerFontFaceInDocument", () => {
       URL.revokeObjectURL = prevRevoke;
       (globalThis as Record<string, unknown>).FontFace = prevFontFace;
     }
+  });
+});
+
+describe("useReaderFileResolver & lifecycle stability", () => {
+  it("keeps fileResolver, open, and close stable across re-renders so engine is never torn down mid-read", async () => {
+    const harness = createHookHarness();
+    const { useReaderController } = await import("./useReaderController.js");
+
+    const fileStore = createSessionFileStore();
+    fileStore.set(BOOK_A_ID, new File(["hello"], "book.txt", { type: "text/plain" }));
+    const book = makeBook();
+    const closeSpy = vi.fn().mockResolvedValue(undefined);
+    const engineFactory = vi.fn(() => ({
+      format: "txt" as const,
+      capabilities: textCapabilities,
+      open: vi.fn().mockResolvedValue(undefined),
+      close: closeSpy,
+      goTo: vi.fn().mockResolvedValue(undefined),
+      getCurrentLocation: vi.fn().mockResolvedValue(null),
+      getProgress: vi.fn().mockResolvedValue(null),
+      applyPresentation: vi.fn().mockResolvedValue(undefined),
+      subscribe: () => () => {},
+    }));
+    const api = {
+      getProgress: vi.fn().mockResolvedValue(null),
+      upsertProgress: vi.fn().mockResolvedValue({}),
+    };
+    const opts = { book, api, fileStore, engineFactory };
+
+    const ctrl1 = harness.render(() => useReaderController(opts));
+    harness.runEffects();
+    const ctrl2 = harness.render(() => useReaderController(opts));
+    harness.runEffects();
+
+    expect(ctrl2.open).toBe(ctrl1.open);
+    expect(ctrl2.close).toBe(ctrl1.close);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(engineFactory).toHaveBeenCalledTimes(1);
+    expect(closeSpy).not.toHaveBeenCalled();
   });
 });

@@ -5,7 +5,7 @@ import {
   type ReadingSpeedState,
   createReadingSpeedEstimator,
 } from "@lector/reader-core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   clearBookReadingSpeed,
   readBookReadingSpeed,
@@ -156,15 +156,27 @@ export function useReaderReadingSpeed({
     estimatorRef.current.notifyReflow();
   }, []);
 
-  return {
-    readingSpeed,
-    estimatorRef,
-    recordPosition,
-    seedInitialPosition,
-    resetReadingSpeed,
-    applyReadingSpeedSnapshot,
-    pauseEstimator,
-    notifyJump,
-    notifyReflow,
-  };
+  return useMemo(
+    () => ({
+      readingSpeed,
+      estimatorRef,
+      recordPosition,
+      seedInitialPosition,
+      resetReadingSpeed,
+      applyReadingSpeedSnapshot,
+      pauseEstimator,
+      notifyJump,
+      notifyReflow,
+    }),
+    [
+      applyReadingSpeedSnapshot,
+      notifyJump,
+      notifyReflow,
+      pauseEstimator,
+      readingSpeed,
+      recordPosition,
+      resetReadingSpeed,
+      seedInitialPosition,
+    ],
+  );
 }

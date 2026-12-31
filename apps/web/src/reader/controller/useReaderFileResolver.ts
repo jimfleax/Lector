@@ -1,5 +1,5 @@
 import type { BookRecord } from "@lector/contracts";
-import { useCallback, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import type { DriveDownloadProgress } from "../../drive/drive-downloader.js";
 import type { PersistentFileStore } from "../../library/persistent-file-store.js";
 import type { SessionFileStore } from "../../library/session-file-store.js";
@@ -141,11 +141,14 @@ export function useReaderFileResolver(): UseReaderFileResolverResult {
     [],
   );
 
-  return {
-    downloadAbortRef,
-    hasResolvedLocalFileRef,
-    cancelDownload,
-    abortDownload,
-    resolveFile,
-  };
+  return useMemo(
+    () => ({
+      downloadAbortRef,
+      hasResolvedLocalFileRef,
+      cancelDownload,
+      abortDownload,
+      resolveFile,
+    }),
+    [abortDownload, cancelDownload, resolveFile],
+  );
 }
