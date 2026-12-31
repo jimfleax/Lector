@@ -69,17 +69,16 @@ describe("LandingPage and LandingPreviewSection", () => {
       expect(html).toContain(GITANJALI_HIGHLIGHT_LINE);
       expect(html).toContain('role="progressbar"');
       expect(html).toContain("One calm desk, built for each format.");
-      expect(html).toContain("Reflowable text");
-      expect(html).toContain("Fixed page layout");
-      expect(html).toContain("DRM-protected files and scanned-PDF OCR are not supported.");
+      expect(html).toContain("The Art of Noticing");
+      expect(html).toContain("DRM-protected files and scanned-PDF OCR");
     expect(html).toContain("Your books live with you, not on our servers.");
     expect(html).toContain("My Drive / Lector / Books /");
-    expect(html).toContain("Reading data saved locally");
+    expect(html).toContain("Reading data stays in sync");
     expect(html).toContain("Clear the book copy. Keep the annotation.");
-    expect(html).toContain("Help when you ask. Blindfolded when you don’t.");
+    expect(html).toContain("Help when you ask. Stay in control.");
     expect(html).toContain("Nothing is sent by default");
-    expect(html).toContain("Verified no-training policy");
-    expect(html).toContain("No surprise charges");
+    expect(html).toContain("Provider terms stay visible");
+    expect(html).toContain("Reading comes first");
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = originalFetch;
@@ -115,9 +114,12 @@ describe("LandingPage and LandingPreviewSection", () => {
   it("renders honest EPUB/PDF previews with shared tools and format boundaries", () => {
     const html = renderToStaticMarkup(createElement(LandingFormatsSection));
 
-    expect(html).toContain('aria-label="Lector reader format showcase"');
-    expect(html).toContain('aria-label="Format showcase progress"');
-    expect(html).toContain('aria-label="Showcase slide 1"');
+    expect(html).toContain('role="img" aria-label="EPUB reader preview for The Art of Noticing on Warm Paper"');
+    expect(html).toContain('aria-label="Reader surfaces"');
+    expect(html).toContain(">EPUB<");
+    expect(html).toContain(">PDF<");
+    expect(html).toContain(">TXT<");
+    expect(html).toContain(">HTML<");
     expect(html).toContain('data-slot="reader-top-bar"');
     expect(html).toContain('data-slot="reader-bottom-bar"');
     expect(html).toContain("Warm Paper");
@@ -139,7 +141,7 @@ describe("LandingPage and LandingPreviewSection", () => {
 
     expect(html).toContain('aria-label="Selection actions"');
     expect(html).toContain("Define");
-    expect(html).toContain("This is the real reader popover");
+    expect(html).toContain("Static example");
     expect(html).toContain("Review the exact context");
   });
 

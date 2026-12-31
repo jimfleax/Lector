@@ -49,7 +49,7 @@ export function LandingLibrarySection() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.2 }}
               transition={reducedMotion ? { duration: 0 } : { duration: 0.34, delay: index * 0.05, ease: NEO_SWISS_EASE }}
-              className="flex min-h-[360px] flex-col gap-6 border-b border-[var(--border)] py-7 md:border-b-0 md:px-7 md:first:pl-0 md:last:pr-0 lg:min-h-[390px]"
+              className="flex min-h-0 flex-col gap-6 border-b border-[var(--border)] py-7 md:min-h-[360px] md:border-b-0 md:px-7 md:first:pl-0 md:last:pr-0 lg:min-h-[390px]"
             >
               <span className="flex size-10 items-center justify-center rounded-[10px] bg-[var(--surface-soft)] text-[var(--ns-accent)]">
                 {point.id === "organization" && <Layers3 className="size-5" strokeWidth={1.6} />}

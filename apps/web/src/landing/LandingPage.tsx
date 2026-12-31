@@ -28,6 +28,7 @@ export function LandingPage({ isRevealed = true }: LandingPageProps) {
 
   const bookY = useTransform(scrollYProgress, [0, 1], [0, -34]);
   const bookOpacity = useTransform(scrollYProgress, [0, 0.9], [1, 0.25]);
+  const bookScale = useTransform(scrollYProgress, [0, 1], [1, 0.96]);
 
   return (
     <LazyMotion features={domAnimation}>
@@ -37,7 +38,7 @@ export function LandingPage({ isRevealed = true }: LandingPageProps) {
           <div ref={heroContainerRef} className="relative">
             <LandingHero
               isRevealed={isRevealed}
-              {...(reducedMotion ? {} : { bookScrollStyle: { y: bookY, opacity: bookOpacity } })}
+              {...(reducedMotion ? {} : { bookScrollStyle: { y: bookY, opacity: bookOpacity, scale: bookScale } })}
             />
           </div>
 

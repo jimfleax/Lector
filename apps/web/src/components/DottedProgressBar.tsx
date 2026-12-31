@@ -1,4 +1,5 @@
 import type { BookFormat } from "@lector/contracts";
+import { motion, useReducedMotion } from "motion/react";
 import { type ShelfLengthScale, computeProgressDotCount } from "../home/home-helpers.js";
 
 export interface DottedProgressBarProps {
@@ -9,6 +10,7 @@ export interface DottedProgressBarProps {
   /** True word/page count when persisted; overrides file-size heuristic automatically. */
   readonly lengthUnits?: number | undefined;
   readonly shelfScale?: ShelfLengthScale | null | undefined;
+  readonly animateFill?: boolean | undefined;
 }
 
 export function DottedProgressBar({
@@ -18,7 +20,9 @@ export function DottedProgressBar({
   format,
   lengthUnits,
   shelfScale,
+  animateFill = false,
 }: DottedProgressBarProps) {
+  const reducedMotion = useReducedMotion() === true;
   const safeProgress =
     progress !== null && progress !== undefined && Number.isFinite(progress)
       ? Math.min(1, Math.max(0, progress))
@@ -51,7 +55,7 @@ export function DottedProgressBar({
         {Array.from({ length: dotCount }, (_, index) => {
           const filled = index < filledDots;
           return (
-            <span
+            <motion.span
               // biome-ignore lint/suspicious/noArrayIndexKey: static positional progress dots
               key={index}
               aria-hidden="true"
@@ -59,6 +63,13 @@ export function DottedProgressBar({
               style={{
                 backgroundColor: filled ? "var(--ns-accent)" : "var(--dot-inactive)",
               }}
+              initial={animateFill && !reducedMotion ? { opacity: 0.25 } : { opacity: 1 }}
+              animate={{ opacity: 1 }}
+              transition={
+                animateFill && !reducedMotion
+                  ? { duration: 0.18, delay: index * 0.035, ease: "easeOut" }
+                  : { duration: 0 }
+              }
             />
           );
         })}

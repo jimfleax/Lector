@@ -5,6 +5,29 @@
 @custom-variant pointer-coarse (@media (pointer: coarse));
 @custom-variant hover-none (@media (hover: none));
 
+@keyframes landing-highlight-sweep {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+#landing-panel-highlight mark {
+  background-image: linear-gradient(to right, rgba(125, 168, 196, 0.42), rgba(125, 168, 196, 0.42));
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  animation: landing-highlight-sweep 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #landing-panel-highlight mark {
+    background-size: 100% 100%;
+    animation: none;
+  }
+}
+
 :root {
   --desktop-titlebar-h: 0px;
   --workspace-header-h: calc(3.25rem + env(safe-area-inset-top));
@@ -163,6 +186,13 @@
   pointer-events: none;
   transform-origin: left center;
   background: #2e5e73;
+}
+
+/* Keep the contextual-AI preview inside its column on narrow screens while
+   preserving the reader's desktop width in larger layouts. */
+.landing-ai-popover .lector-lookup-popover {
+  width: min(360px, 100%);
+  max-width: 100%;
 }
 
 @supports (animation-timeline: scroll()) {

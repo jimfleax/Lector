@@ -1,5 +1,6 @@
-import { motion, useReducedMotion } from "motion/react";
-import { Check, Cloud, FolderOpen, HardDrive, RefreshCw, StickyNote, WifiOff } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Check, Cloud, FolderOpen, HardDrive, StickyNote, WifiOff } from "lucide-react";
+import { useState } from "react";
 import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
 
 const OWNERSHIP_POINTS = [
@@ -59,7 +60,7 @@ export function LandingOwnershipSection() {
                   ? { duration: 0 }
                   : { duration: 0.34, delay: index * 0.05, ease: NEO_SWISS_EASE }
               }
-              className="flex min-h-[330px] flex-col gap-7 border-b border-[var(--border)] py-7 md:border-b-0 md:px-7 md:first:pl-0 md:last:pr-0 lg:min-h-[350px]"
+              className="flex min-h-0 flex-col gap-7 border-b border-[var(--border)] py-7 md:min-h-[330px] md:border-b-0 md:px-7 md:first:pl-0 md:last:pr-0 lg:min-h-[350px]"
             >
               <span className="flex size-10 items-center justify-center rounded-[11px] bg-[var(--surface-soft)] text-[var(--ns-accent)]">
                 {point.id === "drive" && <FolderOpen className="size-5" strokeWidth={1.6} />}
@@ -108,25 +109,7 @@ function OwnershipMicroIllustration({
   }
 
   if (id === "offline") {
-    return (
-      <div className="mt-auto flex items-center gap-3 rounded-[10px] bg-[var(--surface-soft)] px-3 py-3 font-sans text-[0.72rem] text-[var(--muted-foreground)]">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--background)] text-[var(--ns-accent)]">
-          <HardDrive className="size-4" strokeWidth={1.6} />
-        </span>
-        <span>
-          <strong className="block font-medium text-[var(--foreground)]">Reading data saved locally</strong>
-          <span className="mt-0.5 block">Reconnect later to sync changes automatically.</span>
-        </span>
-        <motion.span
-          aria-hidden="true"
-          animate={reducedMotion ? { opacity: 1 } : { opacity: [0.35, 1, 0.35] }}
-          transition={reducedMotion ? { duration: 0 } : { duration: 2.6, repeat: Number.POSITIVE_INFINITY, ease: "easeInOut" }}
-          className="ml-auto shrink-0 text-[var(--ns-accent)]"
-        >
-          <RefreshCw className="size-4" strokeWidth={1.6} />
-        </motion.span>
-      </div>
-    );
+    return <OfflineMicroDemo reducedMotion={reducedMotion} />;
   }
 
   return (
@@ -140,6 +123,23 @@ function OwnershipMicroIllustration({
         <Check className="size-3.5 text-[var(--ns-accent)]" strokeWidth={2} />
         <span>Clear the book copy. Keep the annotation.</span>
       </div>
+    </div>
+  );
+}
+
+function OfflineMicroDemo({ reducedMotion }: { reducedMotion: boolean }) {
+  const [isOffline, setIsOffline] = useState(false);
+
+  return (
+    <div className="mt-auto flex flex-col gap-2 rounded-[10px] bg-[var(--surface-soft)] px-3 py-3 font-sans text-[0.72rem] text-[var(--muted-foreground)]">
+      <div className="flex items-center gap-3">
+        <motion.span animate={reducedMotion ? { opacity: 1, scale: 1 } : { opacity: isOffline ? 0.35 : 1, scale: isOffline ? 0.94 : 1 }} transition={{ duration: reducedMotion ? 0 : 0.25 }} className="flex size-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--background)] text-[var(--ns-accent)]"><Cloud className="size-4" strokeWidth={1.6} /></motion.span>
+        <span className="min-w-0 flex-1"><strong className="block font-medium text-[var(--foreground)]">{isOffline ? "Saved locally" : "Reading data stays in sync"}</strong><span className="mt-0.5 block">{isOffline ? "Books and notes remain available offline." : "Reconnect later to sync changes automatically."}</span></span>
+        <button type="button" role="switch" aria-checked={isOffline} aria-label={isOffline ? "Go online" : "Go offline"} onClick={() => setIsOffline((value) => !value)} className="flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]"><span className={`relative block h-5 w-9 rounded-full p-0.5 transition-colors duration-200 ${isOffline ? "bg-[var(--ns-accent)]" : "bg-[var(--border)]"}`}><motion.span animate={{ x: isOffline ? 16 : 0 }} transition={{ duration: reducedMotion ? 0 : 0.2, ease: NEO_SWISS_EASE }} className="block size-4 rounded-full bg-white shadow-sm" /></span></button>
+      </div>
+      <AnimatePresence mode="wait" initial={false}>
+        {isOffline ? <motion.span key="offline" aria-live="polite" initial={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : 0.2 }} className="flex items-center gap-1.5 text-[var(--ns-accent)]"><HardDrive className="size-3.5" strokeWidth={1.6} />Saved locally</motion.span> : <motion.span key="online" aria-live="polite" initial={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : 0.2 }} className="flex items-center gap-1.5 text-[var(--ns-accent)]"><Check className="size-3.5" strokeWidth={2} />Synced and ready</motion.span>}
+      </AnimatePresence>
     </div>
   );
 }

@@ -7,11 +7,11 @@ import { PwaBannerCard } from "./PwaBannerCard.js";
 import { applySwUpdate, registerServiceWorker, shouldRegisterSw } from "./register-sw.js";
 import { useInstallPrompt } from "./useInstallPrompt.js";
 
-export function PwaBanners() {
+export function PwaBanners({ isSignedIn = false }: { isSignedIn?: boolean }) {
   const isDesktop = getDesktopBridge() !== null;
   const [updateReg, setUpdateReg] = useState<ServiceWorkerRegistration | null>(null);
   const { isInstallable, isInstalled, isDismissed, promptInstall, dismiss } = useInstallPrompt(
-    !isDesktop,
+    !isDesktop && isSignedIn,
   );
 
   useEffect(() => {
@@ -30,7 +30,8 @@ export function PwaBanners() {
     });
   }, [isDesktop]);
 
-  const showInstallBanner = isInstallable && !isInstalled && !isDismissed && updateReg === null;
+  const showInstallBanner =
+    isSignedIn && isInstallable && !isInstalled && !isDismissed && updateReg === null;
 
   return (
     <div className="pointer-events-none fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 flex justify-center sm:inset-x-auto sm:right-4 sm:bottom-[calc(1rem+env(safe-area-inset-bottom))] sm:justify-end">

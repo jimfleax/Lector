@@ -38,8 +38,8 @@ export function EditorialWordReveal({
             // biome-ignore lint/suspicious/noArrayIndexKey: static headline words never reorder
             key={`${word}-${index}`}
             className="inline-block"
-            initial={{ opacity: 0, y: 12 }}
-            animate={isRevealed ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 14 }}
+            animate={isRevealed ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }}
             transition={{
               duration: 0.56,
               delay: delayOffset + index * wordStagger,

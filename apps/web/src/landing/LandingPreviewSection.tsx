@@ -73,6 +73,7 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
   );
   const [isPaused, setIsPaused] = useState(false);
   const [isDocumentHidden, setIsDocumentHidden] = useState(false);
+  const [hasEntered, setHasEntered] = useState(false);
 
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const shelfScale = useMemo(() => computeShelfLengthScale(PREVIEW_SHELF_BOOKS), []);
@@ -92,6 +93,12 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
   }, []);
 
   const shouldAutoAdvance = !reducedMotion && isInView && !isPaused && !isDocumentHidden;
+
+  useEffect(() => {
+    if (isInView) {
+      setHasEntered(true);
+    }
+  }, [isInView]);
 
   useEffect(() => {
     if (!shouldAutoAdvance) {
@@ -178,9 +185,9 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
           <div
             role="tablist"
             aria-label="Preview Lector features"
-            className="no-scrollbar flex w-full items-center justify-center overflow-x-auto border-b border-[var(--border)]"
+            className="no-scrollbar flex w-full items-center justify-start overflow-x-auto border-b border-[var(--border)] px-1 sm:justify-center"
           >
-            <div className="flex items-center gap-5 sm:gap-10">
+            <div className="flex items-center gap-4 sm:gap-10">
               {PREVIEW_TAB_DEFS.map((tab, index) => {
                 const selected = activeTab === tab.id;
                 return (
@@ -198,7 +205,7 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
                     onClick={() => selectTab(tab.id)}
                     onKeyDown={(event) => handleTabKeyDown(event, index)}
                     className={cn(
-                      "touch-hit relative inline-flex shrink-0 cursor-pointer appearance-none items-baseline gap-1.5 border-0 bg-transparent px-1 pt-2 pb-3.5 font-sans text-[0.875rem] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ns-accent)]",
+                      "touch-hit relative inline-flex min-h-11 shrink-0 cursor-pointer appearance-none items-baseline gap-1.5 border-0 bg-transparent px-2 pt-2 pb-3.5 font-sans text-[0.875rem] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ns-accent)]",
                       selected
                         ? "font-medium text-[var(--foreground)]"
                         : "font-normal text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
@@ -252,7 +259,7 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
             id={`landing-panel-${activeTab}`}
             role="tabpanel"
             aria-labelledby={`landing-tab-${activeTab}`}
-            className="flex min-h-[420px] w-full flex-col justify-between rounded-[20px] bg-[var(--background)] p-6 sm:min-h-[448px] sm:p-10 lg:p-12"
+            className="flex min-h-[380px] w-full flex-col justify-between rounded-[20px] bg-[var(--background)] p-4 sm:min-h-[448px] sm:p-10 lg:p-12"
           >
             <AnimatePresence mode="wait" initial={false}>
               {activeTab === "read" && (
@@ -300,6 +307,7 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
                     <DottedProgressBar
                       title={GITANJALI_META.title}
                       progress={GITANJALI_META.progress}
+                      animateFill={hasEntered}
                       fileSizeBytes={GITANJALI_META.fileSizeBytes}
                       format={GITANJALI_META.format}
                     />
@@ -338,7 +346,7 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
                           <label
                             key={color}
                             className={cn(
-                              "touch-hit inline-flex size-5 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--ns-accent)]",
+                              "touch-hit inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--ns-accent)]",
                               selected
                                 ? "ring-2 ring-[var(--foreground)]/30 ring-offset-2 ring-offset-[var(--background)]"
                                 : "hover:scale-110",
@@ -437,7 +445,7 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
                               onClick={() => setActiveWordId(word.id)}
                               aria-pressed={selected}
                               className={cn(
-                                "flex w-full cursor-pointer appearance-none items-baseline justify-between gap-3 rounded-[12px] border-0 px-3.5 py-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
+                                "flex min-h-11 w-full cursor-pointer appearance-none items-baseline justify-between gap-3 rounded-[12px] border-0 px-3.5 py-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
                                 selected
                                   ? "bg-[var(--sidebar-active)] text-[var(--sidebar-active-fg)]"
                                   : "bg-transparent text-[var(--muted-foreground)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]",
@@ -509,7 +517,7 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
                             onClick={() => setActiveBookId(book.id)}
                             aria-pressed={selected}
                             className={cn(
-                              "flex w-full cursor-pointer appearance-none flex-col gap-2.5 rounded-[14px] border-0 px-3 py-3 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-4",
+                              "flex min-h-11 w-full cursor-pointer appearance-none flex-col gap-2.5 rounded-[14px] border-0 px-3 py-3 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-4",
                               selected
                                 ? "bg-[var(--surface-soft)]"
                                 : "bg-transparent hover:bg-[var(--surface-hover)]",
@@ -556,6 +564,7 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
                                 fileSizeBytes={book.fileSizeBytes}
                                 format={book.format}
                                 shelfScale={shelfScale}
+                                animateFill={hasEntered}
                               />
                             </div>
                           </button>

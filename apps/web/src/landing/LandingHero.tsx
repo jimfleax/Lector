@@ -27,7 +27,7 @@ export function LandingHero({ isRevealed = true, bookScrollStyle }: LandingHeroP
           <Button
             variant="default"
             size="default"
-            className="px-5"
+            className="min-h-11 px-5"
             onClick={() => navigateToRouteState({ kind: "signin" })}
           >
             Sign in
@@ -35,14 +35,15 @@ export function LandingHero({ isRevealed = true, bookScrollStyle }: LandingHeroP
         </div>
       </header>
 
-      <main className="relative flex min-h-0 flex-1 flex-col justify-center gap-12 pt-4 pb-12 sm:justify-between sm:gap-4 sm:pt-4 sm:pb-6 lg:gap-6 lg:pt-6 lg:pb-8">
+      <main className="relative flex min-h-0 flex-1 flex-col justify-center gap-10 pt-8 pb-8 sm:justify-between sm:gap-4 sm:pt-4 sm:pb-6 lg:gap-6 lg:pt-6 lg:pb-8">
         <section
           aria-label="Introduction"
-          className="px-safe relative z-10 mx-auto flex w-full max-w-[780px] shrink-0 flex-col items-center px-6 text-center"
+          className="px-safe relative z-10 mx-auto flex w-full max-w-[780px] shrink-0 flex-col items-center px-4 text-center sm:px-6"
         >
           <EditorialWordReveal
             text={LANDING_HEADLINE}
             isRevealed={isRevealed}
+            wordStagger={0.08}
             className="m-0 text-balance font-display text-[clamp(2.25rem,5.2vw,4.25rem)] font-normal leading-[1.06] tracking-[-0.025em] text-[var(--foreground)]"
           />
 
@@ -52,7 +53,7 @@ export function LandingHero({ isRevealed = true, bookScrollStyle }: LandingHeroP
             transition={
               reducedMotion
                 ? { duration: 0 }
-                : { duration: 0.48, delay: 0.34, ease: NEO_SWISS_EASE }
+                : { duration: 0.48, delay: 0.08, ease: NEO_SWISS_EASE }
             }
             className="m-0 mt-4 max-w-[50ch] font-sans text-[clamp(0.95rem,1.4vw,1.0625rem)] font-normal leading-[1.6] text-[var(--muted-foreground)] sm:mt-5"
           >
@@ -65,13 +66,14 @@ export function LandingHero({ isRevealed = true, bookScrollStyle }: LandingHeroP
             transition={
               reducedMotion
                 ? { duration: 0 }
-                : { duration: 0.48, delay: 0.48, ease: NEO_SWISS_EASE }
+                : { duration: 0.48, delay: 0.16, ease: NEO_SWISS_EASE }
             }
-            className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-3"
+            className="mt-6 flex w-full flex-col items-center justify-center gap-2.5 sm:w-auto sm:flex-row sm:gap-x-5 sm:gap-y-3"
           >
             <Button
               variant="default"
               size="lg"
+              className="w-full max-w-[18rem] sm:w-auto"
               onClick={() => navigateToRouteState({ kind: "signin" })}
             >
               Open your library
@@ -84,14 +86,14 @@ export function LandingHero({ isRevealed = true, bookScrollStyle }: LandingHeroP
                 event.preventDefault();
                 preview.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
               }}
-              className="touch-hit rounded-sm px-1 py-2 font-sans text-[0.875rem] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-4 transition-colors duration-150 hover:text-[var(--foreground)] hover:decoration-[var(--ns-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
+              className="touch-hit inline-flex min-h-11 items-center justify-center rounded-sm px-3 py-2 font-sans text-[0.875rem] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-4 transition-colors duration-150 hover:text-[var(--foreground)] hover:decoration-[var(--ns-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
             >
               See how it works
             </a>
           </motion.div>
         </section>
 
-        <div className="relative flex w-full shrink-0 items-end justify-center sm:min-h-0 sm:flex-1 sm:shrink sm:pt-2">
+        <div className="relative flex min-h-[clamp(220px,52vw,420px)] w-full shrink-0 items-end justify-center sm:min-h-0 sm:flex-1 sm:shrink sm:pt-2">
           <OpenBookIllustration
             isRevealed={isRevealed}
             {...(bookScrollStyle ? { scrollStyle: bookScrollStyle } : {})}

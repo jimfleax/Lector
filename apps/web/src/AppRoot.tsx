@@ -902,7 +902,7 @@ function AppInner({
                   onCancel={handleCancelLogout}
                   onConfirm={handleConfirmLogout}
                 />
-                <PwaBanners />
+                <PwaBanners isSignedIn={authView === "ready" && authUser !== null} />
               </AppShell>
             </ErrorBoundary>
           </WorkspaceContextMenuRegistrarContext.Provider>

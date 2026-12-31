@@ -41,7 +41,7 @@ export function LandingPortabilitySection() {
 }
 
 function PortabilityColumn({ icon, title, right = false, children }: { icon: React.ReactNode; title: string; right?: boolean; children: React.ReactNode }) {
-  return <article className={`flex min-h-[510px] flex-col gap-6 py-8 sm:min-h-[540px] sm:py-10 lg:px-10 lg:first:pl-0 lg:last:pr-0 ${right ? "border-t border-[var(--border)] lg:border-t-0" : ""}`}><span className="flex size-10 items-center justify-center rounded-[10px] bg-[var(--background)] text-[var(--ns-accent)]">{icon}</span><h3 className="m-0 max-w-[18ch] font-display text-[clamp(1.65rem,2.8vw,2.25rem)] font-normal leading-[1.1] tracking-[-0.02em] text-[var(--foreground)]">{title}</h3>{children}</article>;
+  return <article className={`flex min-h-0 flex-col gap-6 py-8 sm:py-10 lg:min-h-[510px] lg:px-10 lg:first:pl-0 lg:last:pr-0 ${right ? "border-t border-[var(--border)] lg:border-t-0" : ""}`}><span className="flex size-10 items-center justify-center rounded-[10px] bg-[var(--background)] text-[var(--ns-accent)]">{icon}</span><h3 className="m-0 max-w-[18ch] font-display text-[clamp(1.65rem,2.8vw,2.25rem)] font-normal leading-[1.1] tracking-[-0.02em] text-[var(--foreground)]">{title}</h3>{children}</article>;
 }
 
 function ExportPreview({ reducedMotion }: { reducedMotion: boolean }) {

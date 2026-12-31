@@ -125,7 +125,7 @@ export function InstallPromptCard({ onInstall, onDismiss }: InstallPromptCardPro
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.97 }}
       {...(reducedMotion ? {} : { whileHover: "hovered" })}
-      transition={reducedMotion ? { duration: 0 } : { duration: 0.38, ease: NEO_SWISS_EASE }}
+      transition={reducedMotion ? { duration: 0 } : { duration: 0.38, delay: 0.32, ease: NEO_SWISS_EASE }}
       onContextMenu={(event) => {
         openContextMenu(event, {
           label: "Install Lector",
