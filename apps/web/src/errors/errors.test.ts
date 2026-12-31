@@ -137,7 +137,7 @@ describe("error pages", () => {
     embedded.state = { hasError: true };
     const embeddedHtml = renderWithContext(embedded.render());
     expect(embeddedHtml).toContain('role="alert"');
-    expect(embeddedHtml).toContain("500");
+    expect(embeddedHtml).not.toContain("500");
     expect(embeddedHtml).toContain("Something went awry");
     expect(embeddedHtml).toContain("Try again");
     expect(embeddedHtml).toContain("Go home");
@@ -151,7 +151,7 @@ describe("error pages", () => {
     });
     standalone.state = { hasError: true };
     const standaloneHtml = renderWithContext(standalone.render());
-    expect(standaloneHtml).toContain("min-h-svh");
+    expect(standaloneHtml).toContain("min-h-[var(--app-viewport-h,100dvh)]");
     expect(standaloneHtml).toContain("Lector hit an unexpected error");
     expect(standaloneHtml).toContain("Lector");
   });

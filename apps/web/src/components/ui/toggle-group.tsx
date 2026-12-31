@@ -26,8 +26,8 @@ function ToggleGroupItem({
     <ToggleGroupPrimitive.Item
       data-slot="toggle-group-item"
       className={cn(
-        "touch-hit inline-flex cursor-pointer items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-[9px] border-0 px-2.5 sm:px-3 py-1",
-        "bg-transparent font-sans text-[0.75rem] sm:text-[0.8125rem] font-medium text-[var(--muted-foreground)]",
+        "touch-hit inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border-0 px-3 py-1",
+        "bg-transparent font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]",
         "transition-colors duration-150 select-none",
         "hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]",
         "data-[state=on]:bg-[var(--sidebar-active)] data-[state=on]:text-[var(--sidebar-active-fg)]",

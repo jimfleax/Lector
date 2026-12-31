@@ -133,11 +133,12 @@ function readLocationParts(target: RouterWindowLike): {
   search: string;
   hash: string;
 } {
+  const loc = target.location;
   return {
-    protocol: typeof target.location.protocol === "string" ? target.location.protocol : "",
-    pathname: typeof target.location.pathname === "string" ? target.location.pathname : "/",
-    search: typeof target.location.search === "string" ? target.location.search : "",
-    hash: typeof target.location.hash === "string" ? target.location.hash : "",
+    protocol: typeof loc?.protocol === "string" ? loc.protocol : "",
+    pathname: typeof loc?.pathname === "string" ? loc.pathname : "/",
+    search: typeof loc?.search === "string" ? loc.search : "",
+    hash: typeof loc?.hash === "string" ? loc.hash : "",
   };
 }
 
@@ -162,6 +163,22 @@ function buildNextHistoryState(target: RouterWindowLike, depth: number): Record<
   return base;
 }
 
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeRouteInput(raw: string): string {
+  const trimmed = raw.trim();
+  const withoutHash = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
+  return withoutHash.replace(/^\/+/, "").replace(/\/+$/, "");
+}
+
 function isValidBookId(value: string): boolean {
   if (value.length === 0 || value.length > MAX_BOOK_ID_LENGTH) {
     return false;
@@ -169,13 +186,7 @@ function isValidBookId(value: string): boolean {
   if (value === "." || value === ".." || value.includes("/") || value.includes("\\")) {
     return false;
   }
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return false;
-    }
-  }
-  return true;
+  return !hasControlChars(value);
 }
 
 function isAppTab(value: string): value is AppTab {
@@ -188,16 +199,6 @@ function isLegalRoute(value: string): value is LegalRoute {
 
 function isErrorRouteCode(value: string): value is ErrorRouteCode {
   return ERROR_ROUTE_SET.has(value);
-}
-
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /**
@@ -248,9 +249,7 @@ export function parseLegalRoute(hashOrPath: string | null | undefined): LegalRou
   if (typeof hashOrPath !== "string") {
     return null;
   }
-  const trimmed = hashOrPath.trim();
-  const withoutHash = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
-  const normalized = withoutHash.replace(/^\/+/, "").replace(/\/+$/, "");
+  const normalized = normalizeRouteInput(hashOrPath);
   if (normalized.length === 0) {
     return null;
   }
@@ -273,9 +272,7 @@ export function parseErrorRoute(hashOrPath: string | null | undefined): ErrorRou
   if (typeof hashOrPath !== "string") {
     return null;
   }
-  const trimmed = hashOrPath.trim();
-  const withoutHash = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
-  const normalized = withoutHash.replace(/^\/+/, "").replace(/\/+$/, "");
+  const normalized = normalizeRouteInput(hashOrPath);
   if (normalized.length === 0) {
     return null;
   }
@@ -313,9 +310,7 @@ export function parseRoute(
   if (typeof hashOrPath !== "string") {
     return fallback;
   }
-  const trimmed = hashOrPath.trim();
-  const withoutHash = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
-  const normalized = withoutHash.replace(/^\/+/, "").replace(/\/+$/, "");
+  const normalized = normalizeRouteInput(hashOrPath);
   if (normalized.length === 0) {
     return fallback;
   }
@@ -367,31 +362,27 @@ export function parseRouteState(
   if (typeof hashOrPath !== "string") {
     return DEFAULT_ROUTE_STATE;
   }
-  const trimmed = hashOrPath.trim();
-  const withoutHash = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
-  const normalized = withoutHash.replace(/^\/+/, "").replace(/\/+$/, "");
-  if (normalized.length === 0) {
+  const normalized = normalizeRouteInput(hashOrPath);
+  const withoutQuery = (normalized.split("?")[0] ?? "").replace(/\/+$/, "");
+  if (withoutQuery.length === 0) {
     return DEFAULT_ROUTE_STATE;
   }
 
-  if (mode === "history") {
-    const pathnameOnly = (normalized.split("?")[0] ?? "").replace(/\/+$/, "");
-    if (pathnameOnly === "desktop-auth") {
-      return { kind: "desktop-auth" };
-    }
+  if (mode === "history" && withoutQuery === "desktop-auth") {
+    return { kind: "desktop-auth" };
   }
 
-  const legal = parseLegalRoute(normalized);
+  const legal = parseLegalRoute(withoutQuery);
   if (legal !== null) {
     return { kind: "legal", route: legal };
   }
 
-  const errorCode = parseErrorRoute(normalized);
+  const errorCode = parseErrorRoute(withoutQuery);
   if (errorCode !== null) {
     return { kind: "error", code: errorCode };
   }
 
-  const segments = normalized.split("/");
+  const segments = withoutQuery.split("/");
   if (segments.length === 1) {
     const tab = segments[0];
     if (tab !== undefined) {

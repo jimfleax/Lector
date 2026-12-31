@@ -64,6 +64,26 @@ describe("PWA app shell", () => {
       expect(reload).toHaveBeenCalledTimes(1);
       expect(serviceWorker.removeEventListener).toHaveBeenCalledTimes(1);
     });
+
+    it("cleans up controllerchange listener after timeout when SKIP_WAITING never activates", async () => {
+      vi.useFakeTimers();
+      try {
+        const postMessage = vi.fn();
+        const serviceWorker = {
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        };
+        const reload = vi.fn();
+        const waiting = { postMessage } as unknown as ServiceWorker;
+
+        expect(applySwUpdate({ waiting }, { serviceWorker, reload, timeoutMs: 25 })).toBe(true);
+        await vi.advanceTimersByTimeAsync(30);
+        expect(serviceWorker.removeEventListener).toHaveBeenCalledTimes(1);
+        expect(reload).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe("useInstallPrompt constants", () => {

@@ -502,6 +502,12 @@ describe("router", () => {
     expect(parseRoute("/terms")).toEqual({ tab: DEFAULT_TAB, bookId: null });
     expect(parseRouteState("/privacy")).toEqual({ kind: "legal", route: "privacy" });
     expect(parseRouteState("/terms")).toEqual({ kind: "legal", route: "terms" });
+    expect(parseRouteState("/library?foo=bar")).toEqual({
+      kind: "app",
+      tab: "library",
+      bookId: null,
+    });
+    expect(parseRouteState("/terms?foo=bar")).toEqual({ kind: "legal", route: "terms" });
   });
 
   it("parses /desktop-auth in history mode, preserves query params in URL, and rejects it in hash mode", () => {

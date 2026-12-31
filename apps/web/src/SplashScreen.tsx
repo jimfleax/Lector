@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useLoaderWakeLock } from "./lib/useLoaderWakeLock.js";
 
 export const SPLASH_TEXT = "Lector";
-export const SPLASH_COLOR = "#395fa2";
-export const SPLASH_FONT_FAMILY = '"EB Garamond", Georgia, "Times New Roman", serif';
+export const SPLASH_COLOR = "var(--ns-accent)";
+export const SPLASH_FONT_FAMILY = "var(--font-display)";
 export const SPLASH_INITIAL_DELAY_MS = 180;
 export const SPLASH_CHAR_INTERVAL_MS = 135;
 export const SPLASH_POST_TYPE_DELAY_MS = 1300;
@@ -104,8 +104,8 @@ export interface SplashLoadingBarProps {
 export function SplashLoadingBar({
   label = "Preparing your library…",
   color = SPLASH_COLOR,
-  trackColor = "rgba(57, 95, 162, 0.16)",
-  labelColor = "rgba(57, 95, 162, 0.78)",
+  trackColor = "color-mix(in srgb, var(--ns-accent) 16%, transparent)",
+  labelColor = "color-mix(in srgb, var(--ns-accent) 78%, transparent)",
   width = 96,
 }: SplashLoadingBarProps) {
   useLoaderWakeLock(true);
@@ -283,29 +283,14 @@ export function SplashScreen({ isAppReady, loadingMessage, onComplete }: SplashS
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "#ffffff",
+        backgroundColor: "var(--background)",
         color: SPLASH_COLOR,
         padding: "clamp(1rem, 4vw, 2rem)",
         boxSizing: "border-box",
-        overflow: "hidden",
         touchAction: "none",
       }}
     >
-      <span
-        style={{
-          position: "absolute",
-          width: 1,
-          height: 1,
-          padding: 0,
-          margin: -1,
-          overflow: "hidden",
-          clip: "rect(0, 0, 0, 0)",
-          whiteSpace: "nowrap",
-          border: 0,
-        }}
-      >
-        {SPLASH_TEXT}
-      </span>
+      <span className="sr-only">{SPLASH_TEXT}</span>
 
       <div
         aria-hidden="true"

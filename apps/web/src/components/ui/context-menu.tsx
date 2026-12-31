@@ -79,14 +79,18 @@ export interface OpenContextMenuOptions {
 export interface ContextMenuEventLike {
   clientX: number;
   clientY: number;
+  target?: EventTarget | null;
   preventDefault?: () => void;
   stopPropagation?: () => void;
 }
 
-export interface ContextMenuContextValue {
+export interface ContextMenuActionsValue {
   openContextMenu: (event: ContextMenuEventLike, options: OpenContextMenuOptions) => void;
   openContextMenuAt: (point: ContextMenuPoint, options: OpenContextMenuOptions) => void;
   closeContextMenu: () => void;
+}
+
+export interface ContextMenuContextValue extends ContextMenuActionsValue {
   isOpen: boolean;
 }
 
@@ -94,16 +98,6 @@ export interface ContextMenuProviderProps {
   children: React.ReactNode;
   globalItems?: readonly ContextMenuItemDef[] | (() => readonly ContextMenuItemDef[]);
   disabled?: boolean;
-}
-
-export interface ContextMenuAreaProps
-  extends Omit<React.HTMLAttributes<HTMLDivElement>, "onContextMenu"> {
-  items?: readonly ContextMenuItemDef[];
-  getItems?: (event: React.MouseEvent<HTMLDivElement>) => readonly ContextMenuItemDef[];
-  appendGlobal?: boolean;
-  label?: string;
-  disabled?: boolean;
-  onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
 }
 
 const DEFAULT_MARGIN = 8;
@@ -404,7 +398,8 @@ function getFocusableMenuItems(container: HTMLElement | null): HTMLElement[] {
   );
 }
 
-const ContextMenuContext = createContext<ContextMenuContextValue | null>(null);
+const ContextMenuActionsContext = createContext<ContextMenuActionsValue | null>(null);
+const ContextMenuStateContext = createContext<boolean>(false);
 
 export function ContextMenuProvider({
   children,
@@ -514,7 +509,7 @@ export function ContextMenuProvider({
 
   const openContextMenu = useCallback(
     (event: ContextMenuEventLike, options: OpenContextMenuOptions) => {
-      if (disabled) {
+      if (disabled || shouldAllowNativeContextMenu(event.target ?? null)) {
         return;
       }
       const items = buildItems(options.items, options.appendGlobal ?? true, true);
@@ -823,11 +818,6 @@ export function ContextMenuProvider({
                 openSubmenuForItem(item, event.currentTarget, false);
               }
             }}
-            onFocus={(event) => {
-              if (!isSubmenu && !item.disabled && submenuState?.id !== item.id) {
-                openSubmenuForItem(item, event.currentTarget, false);
-              }
-            }}
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -924,15 +914,15 @@ export function ContextMenuProvider({
       );
     });
 
-  const contextValue = useMemo<ContextMenuContextValue>(
+  const actionsValue = useMemo<ContextMenuActionsValue>(
     () => ({
       openContextMenu,
       openContextMenuAt,
       closeContextMenu,
-      isOpen: menuState !== null,
     }),
-    [closeContextMenu, menuState, openContextMenu, openContextMenuAt],
+    [closeContextMenu, openContextMenu, openContextMenuAt],
   );
+  const isOpen = menuState !== null;
 
   const portalTarget =
     contextPortalContainer ??
@@ -943,141 +933,107 @@ export function ContextMenuProvider({
       : null);
 
   return (
-    <ContextMenuContext.Provider value={contextValue}>
-      {children}
-      {menuState && portalTarget
-        ? createPortal(
-            <>
-              <div
-                ref={rootRef}
-                role="menu"
-                tabIndex={-1}
-                aria-label={menuState.label ?? "Context menu"}
-                data-slot="context-menu-content"
-                className={cn(
-                  "lector-popover-surface lector-context-menu-scroll fixed z-[70] min-w-[13rem] max-w-[min(17rem,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-[14px] p-1.5 font-sans text-[var(--popover-foreground)] outline-none",
-                )}
-                style={{
-                  left: rootPosition?.left ?? menuState.anchor.x,
-                  top: rootPosition?.top ?? menuState.anchor.y,
-                  maxHeight: rootPosition?.maxHeight ?? 416,
-                  visibility: rootPosition ? "visible" : "hidden",
-                }}
-                onContextMenu={(event) => event.preventDefault()}
-                onScroll={(event) => setRootFade(measureScrollFade(event.currentTarget))}
-                onKeyDown={(event) => handleMenuKeyDown(event, false)}
-              >
+    <ContextMenuActionsContext.Provider value={actionsValue}>
+      <ContextMenuStateContext.Provider value={isOpen}>
+        {children}
+        {menuState && portalTarget
+          ? createPortal(
+              <>
                 <div
-                  aria-hidden="true"
-                  className={cn(
-                    "pointer-events-none sticky top-0 z-10 -mx-1.5 -mt-1.5 mb-[-16px] h-4 rounded-t-[14px] bg-gradient-to-b from-[var(--popover)] to-transparent transition-opacity duration-150",
-                    rootFade.top ? "opacity-100" : "opacity-0",
-                  )}
-                />
-                {renderMenuItems(menuState.items, false)}
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    "pointer-events-none sticky bottom-0 z-10 -mx-1.5 -mb-1.5 mt-[-16px] h-4 rounded-b-[14px] bg-gradient-to-t from-[var(--popover)] to-transparent transition-opacity duration-150",
-                    rootFade.bottom ? "opacity-100" : "opacity-0",
-                  )}
-                />
-              </div>
-
-              {submenuState ? (
-                <div
-                  ref={submenuRef}
+                  ref={rootRef}
                   role="menu"
                   tabIndex={-1}
-                  aria-label={submenuState.label}
-                  data-slot="context-menu-subcontent"
+                  aria-label={menuState.label ?? "Context menu"}
+                  data-slot="context-menu-content"
                   className={cn(
-                    "lector-popover-surface lector-context-menu-scroll fixed z-[71] min-w-[12rem] max-w-[min(17rem,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-[14px] p-1.5 font-sans text-[var(--popover-foreground)] outline-none",
+                    "lector-popover-surface lector-context-menu-scroll fixed z-[70] min-w-[13rem] max-w-[min(17rem,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-[14px] p-1.5 font-sans text-[var(--popover-foreground)] outline-none",
                   )}
                   style={{
-                    left: submenuPosition?.left ?? submenuState.triggerRect.right + SUBMENU_GAP,
-                    top: submenuPosition?.top ?? submenuState.triggerRect.top,
-                    maxHeight: submenuPosition?.maxHeight ?? 416,
-                    visibility: submenuPosition ? "visible" : "hidden",
+                    left: rootPosition?.left ?? menuState.anchor.x,
+                    top: rootPosition?.top ?? menuState.anchor.y,
+                    maxHeight: rootPosition?.maxHeight ?? 416,
+                    visibility: rootPosition ? "visible" : "hidden",
                   }}
                   onContextMenu={(event) => event.preventDefault()}
-                  onScroll={(event) => setSubmenuFade(measureScrollFade(event.currentTarget))}
-                  onKeyDown={(event) => handleMenuKeyDown(event, true)}
+                  onScroll={(event) => setRootFade(measureScrollFade(event.currentTarget))}
+                  onKeyDown={(event) => handleMenuKeyDown(event, false)}
                 >
                   <div
                     aria-hidden="true"
                     className={cn(
                       "pointer-events-none sticky top-0 z-10 -mx-1.5 -mt-1.5 mb-[-16px] h-4 rounded-t-[14px] bg-gradient-to-b from-[var(--popover)] to-transparent transition-opacity duration-150",
-                      submenuFade.top ? "opacity-100" : "opacity-0",
+                      rootFade.top ? "opacity-100" : "opacity-0",
                     )}
                   />
-                  {renderMenuItems(submenuState.items, true)}
+                  {renderMenuItems(menuState.items, false)}
                   <div
                     aria-hidden="true"
                     className={cn(
                       "pointer-events-none sticky bottom-0 z-10 -mx-1.5 -mb-1.5 mt-[-16px] h-4 rounded-b-[14px] bg-gradient-to-t from-[var(--popover)] to-transparent transition-opacity duration-150",
-                      submenuFade.bottom ? "opacity-100" : "opacity-0",
+                      rootFade.bottom ? "opacity-100" : "opacity-0",
                     )}
                   />
                 </div>
-              ) : null}
-            </>,
-            portalTarget,
-          )
-        : null}
-    </ContextMenuContext.Provider>
+
+                {submenuState ? (
+                  <div
+                    ref={submenuRef}
+                    role="menu"
+                    tabIndex={-1}
+                    aria-label={submenuState.label}
+                    data-slot="context-menu-subcontent"
+                    className={cn(
+                      "lector-popover-surface lector-context-menu-scroll fixed z-[71] min-w-[12rem] max-w-[min(17rem,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-[14px] p-1.5 font-sans text-[var(--popover-foreground)] outline-none",
+                    )}
+                    style={{
+                      left: submenuPosition?.left ?? submenuState.triggerRect.right + SUBMENU_GAP,
+                      top: submenuPosition?.top ?? submenuState.triggerRect.top,
+                      maxHeight: submenuPosition?.maxHeight ?? 416,
+                      visibility: submenuPosition ? "visible" : "hidden",
+                    }}
+                    onContextMenu={(event) => event.preventDefault()}
+                    onScroll={(event) => setSubmenuFade(measureScrollFade(event.currentTarget))}
+                    onKeyDown={(event) => handleMenuKeyDown(event, true)}
+                  >
+                    <div
+                      aria-hidden="true"
+                      className={cn(
+                        "pointer-events-none sticky top-0 z-10 -mx-1.5 -mt-1.5 mb-[-16px] h-4 rounded-t-[14px] bg-gradient-to-b from-[var(--popover)] to-transparent transition-opacity duration-150",
+                        submenuFade.top ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                    {renderMenuItems(submenuState.items, true)}
+                    <div
+                      aria-hidden="true"
+                      className={cn(
+                        "pointer-events-none sticky bottom-0 z-10 -mx-1.5 -mb-1.5 mt-[-16px] h-4 rounded-b-[14px] bg-gradient-to-t from-[var(--popover)] to-transparent transition-opacity duration-150",
+                        submenuFade.bottom ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                  </div>
+                ) : null}
+              </>,
+              portalTarget,
+            )
+          : null}
+      </ContextMenuStateContext.Provider>
+    </ContextMenuActionsContext.Provider>
   );
 }
 
-export function useContextMenu(): ContextMenuContextValue {
-  const ctx = useContext(ContextMenuContext);
+export function useContextMenuActions(): ContextMenuActionsValue {
+  const ctx = useContext(ContextMenuActionsContext);
   if (!ctx) {
-    throw new Error("useContextMenu must be used within a ContextMenuProvider");
+    throw new Error("useContextMenuActions must be used within a ContextMenuProvider");
   }
   return ctx;
 }
 
-export function ContextMenuArea({
-  items,
-  getItems,
-  appendGlobal = true,
-  label,
-  disabled = false,
-  className,
-  onContextMenu,
-  children,
-  ...props
-}: ContextMenuAreaProps) {
-  const { openContextMenu } = useContextMenu();
-
-  const handleContextMenu = useCallback<React.MouseEventHandler<HTMLDivElement>>(
-    (event) => {
-      onContextMenu?.(event);
-      if (event.defaultPrevented || disabled || shouldAllowNativeContextMenu(event.target)) {
-        return;
-      }
-      const resolved = getItems ? getItems(event) : (items ?? []);
-      if (resolved.length === 0) {
-        return;
-      }
-      openContextMenu(event, {
-        items: resolved,
-        appendGlobal,
-        ...(label !== undefined ? { label } : {}),
-      });
-    },
-    [appendGlobal, disabled, getItems, items, label, onContextMenu, openContextMenu],
-  );
-
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu scoping wrapper
-    <div
-      data-slot="context-menu-area"
-      className={className ?? "contents"}
-      onContextMenu={handleContextMenu}
-      {...props}
-    >
-      {children}
-    </div>
-  );
+export function useContextMenu(): ContextMenuContextValue {
+  const actions = useContext(ContextMenuActionsContext);
+  if (!actions) {
+    throw new Error("useContextMenu must be used within a ContextMenuProvider");
+  }
+  const isOpen = useContext(ContextMenuStateContext);
+  return useMemo(() => ({ ...actions, isOpen }), [actions, isOpen]);
 }

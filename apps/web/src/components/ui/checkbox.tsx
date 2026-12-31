@@ -8,7 +8,7 @@ function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxP
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        "peer inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[5px]",
+        "touch-hit peer inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[5px]",
         "border border-[var(--border)] bg-[var(--background)] text-[var(--primary-foreground)]",
         "transition-colors duration-150 outline-none",
         "hover:border-[var(--ns-accent)]/50",

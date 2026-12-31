@@ -40,7 +40,7 @@ function Slider({
           // biome-ignore lint/suspicious/noArrayIndexKey: Slider thumbs are positional and have no stable domain ID.
           key={index}
           className={cn(
-            "block size-4 shrink-0 cursor-pointer rounded-full border border-[var(--ns-accent)]/30 bg-white shadow-sm",
+            "touch-hit block size-4 shrink-0 cursor-pointer rounded-full border border-[var(--ns-accent)]/30 bg-white shadow-sm",
             "transition-transform duration-150 hover:scale-105",
             "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
             "disabled:pointer-events-none disabled:opacity-50",

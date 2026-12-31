@@ -54,7 +54,8 @@ describe("Workspace shell components", () => {
       ),
     );
 
-    expect(html).toContain("<h1>Lector</h1>");
+    expect(html).toContain('class="lector-app-wordmark-text">Lector</span>');
+    expect(html).not.toContain("<h1>Lector</h1>");
     expect(html).toContain('aria-label="Search"');
     expect(html).toContain('aria-label="Account menu"');
     expect(html).toContain("AR");
@@ -113,6 +114,9 @@ describe("Workspace shell components", () => {
     expect(html).not.toContain('aria-label="Sync status"');
     expect(html).not.toContain("Up to date");
     expect(html).toContain('aria-current="page"');
+    expect(html).toContain('<a href="/"');
+    expect(html).toContain('<a href="/library"');
+    expect(html).toContain('<a href="/settings"');
     for (const label of [
       "Home",
       "Library",

@@ -145,9 +145,14 @@ export function parseWebEnv(raw: Record<string, unknown>): WebEnv {
   };
 }
 
+let cachedWebEnv: WebEnv | null = null;
+
 export function getWebEnv(): WebEnv {
-  const metaEnv = (import.meta as { env?: Record<string, unknown> }).env ?? {};
-  return parseWebEnv(metaEnv);
+  if (cachedWebEnv === null) {
+    const metaEnv = (import.meta as { env?: Record<string, unknown> }).env ?? {};
+    cachedWebEnv = parseWebEnv(metaEnv);
+  }
+  return cachedWebEnv;
 }
 
 export function scanTextForSecretKeys(text: string): string[] {

@@ -44,7 +44,7 @@ function RadioGroupItem({
     <RadioGroupPrimitive.Item
       data-slot="radio-group-item"
       className={cn(
-        "aspect-square size-4 shrink-0 cursor-pointer rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--ns-accent)]",
+        "touch-hit aspect-square size-4 shrink-0 cursor-pointer rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--ns-accent)]",
         "transition-colors outline-none",
         "data-[state=checked]:border-[var(--ns-accent)]",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
