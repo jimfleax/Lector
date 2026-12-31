@@ -1,15 +1,31 @@
-import { MAX_VALID_WPM, MIN_VALID_WPM, type ReaderEngine } from "@lector/reader-core";
+import {
+  READER_PRESENTATION_BOUNDS as CORE_READER_PRESENTATION_BOUNDS,
+  type ReaderEngine,
+  clamp,
+  clampProgress,
+  isValidWpm,
+} from "@lector/reader-core";
 import { useEffect, useState } from "react";
-import { copyTextToClipboard } from "../components/ui/context-menu.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
+import { getSafeLocalStorage as getLibSafeLocalStorage } from "../lib/storage.js";
 
 /**
  * Canonical reader presentation bounds shared across UI sliders, local persistence,
- * and cloud preference sync (swapped to `@lector/reader-core` import in Wave 2).
+ * and cloud preference sync (sourced from `@lector/reader-core`).
  */
 export const READER_PRESENTATION_BOUNDS = {
-  fontSize: { min: 10, max: 40 },
-  lineHeight: { min: 1.0, max: 3.0 },
-  margins: { min: 0, max: 96 },
+  fontSize: {
+    min: CORE_READER_PRESENTATION_BOUNDS.fontSize[0],
+    max: CORE_READER_PRESENTATION_BOUNDS.fontSize[1],
+  },
+  lineHeight: {
+    min: CORE_READER_PRESENTATION_BOUNDS.lineHeight[0],
+    max: CORE_READER_PRESENTATION_BOUNDS.lineHeight[1],
+  },
+  margins: {
+    min: CORE_READER_PRESENTATION_BOUNDS.margins[0],
+    max: CORE_READER_PRESENTATION_BOUNDS.margins[1],
+  },
   measureCh: { min: 40, max: 90 },
   letterSpacing: { min: -0.05, max: 0.2 },
 } as const;
@@ -26,39 +42,25 @@ export const READER_TOUCH_HIT_TARGET_CLASS =
 export const READER_MARKER_HIT_TARGET_CLASS =
   "[@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11";
 
-export function clampNumber(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-export function clampProgress(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-  return clampNumber(value, 0, 1);
-}
-
-export function isValidWpm(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isFinite(value) &&
-    value >= MIN_VALID_WPM &&
-    value <= MAX_VALID_WPM
-  );
-}
-
 export function getSafeLocalStorage(explicit?: Storage | null): Storage | null {
   if (explicit !== undefined) {
     return explicit;
   }
-  try {
-    if (typeof window === "undefined" || !window.localStorage) {
-      return null;
-    }
-    return window.localStorage;
-  } catch {
-    return null;
+  const fromLib = getLibSafeLocalStorage();
+  if (fromLib) {
+    return fromLib;
   }
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Ignore restricted window.localStorage access.
+  }
+  return null;
 }
+
+export { clamp as clampNumber, clampProgress, isValidWpm };
 
 export function subscribeMediaQuery(
   media: MediaQueryList,

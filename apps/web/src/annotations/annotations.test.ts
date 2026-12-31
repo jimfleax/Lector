@@ -1,6 +1,9 @@
 import type { AnnotationRecord } from "@lector/contracts";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as rawRenderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../components/ui/tooltip.js";
+const renderToStaticMarkup = (node: Parameters<typeof rawRenderToStaticMarkup>[0]) =>
+  rawRenderToStaticMarkup(createElement(TooltipProvider, null, node));
 import { describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { AnnotationPanel } from "./AnnotationPanel.js";

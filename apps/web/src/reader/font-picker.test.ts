@@ -1,3 +1,4 @@
+import { createMemoryStorage as makeMemoryStorage } from "../test/memory-storage.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -30,30 +31,6 @@ function makeEntry(overrides: Partial<FontCatalogEntry> = {}): FontCatalogEntry 
     defSubset: "cyrillic",
     variable: true,
     ...overrides,
-  };
-}
-
-function makeMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear() {
-      map.clear();
-    },
-    getItem(key: string) {
-      return map.get(key) ?? null;
-    },
-    key(index: number) {
-      return Array.from(map.keys())[index] ?? null;
-    },
-    removeItem(key: string) {
-      map.delete(key);
-    },
-    setItem(key: string, value: string) {
-      map.set(key, value);
-    },
   };
 }
 

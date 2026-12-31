@@ -1,5 +1,6 @@
 import type { ReadingProgress, UpsertReadingProgressRequest } from "@lector/contracts";
 import type { LibraryApiClient } from "../library/api.js";
+import { normalizeSwrScope as normalizeAccountId } from "../lib/swr-cache.js";
 import { anchorsEqual, clampProgress, getSafeLocalStorage } from "./reader-ui-constants.js";
 
 const BASE_KEY_PREFIX = "lector:progress:v1:";
@@ -63,14 +64,6 @@ type ProgressListener = (event: LocalProgressChangeEvent) => void;
 const listeners = new Set<ProgressListener>();
 const flushInFlightByScope = new Map<string, Promise<number>>();
 let storageListenerAttached = false;
-
-function normalizeAccountId(accountId?: string | null): string | null {
-  if (typeof accountId !== "string") {
-    return null;
-  }
-  const trimmed = accountId.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
 
 function getScopePrefix(accountId?: string | null): string {
   const normalized = normalizeAccountId(accountId);

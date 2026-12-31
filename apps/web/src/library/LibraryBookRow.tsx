@@ -3,18 +3,16 @@ import { BookOpen, Cloud, CloudUpload, Copy, Trash2, X } from "lucide-react";
 import { memo } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
+import { type ContextMenuItemDef, useContextMenu } from "../components/ui/context-menu.js";
 import { StaggerItem } from "../components/ui/motion-primitives.js";
 import { Progress } from "../components/ui/progress.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip.js";
-import { BookPoster } from "../home/BookPoster.js";
-import { DottedProgressBar } from "../home/DottedProgressBar.js";
+import { BookPoster } from "../components/BookPoster.js";
+import { DottedProgressBar } from "../components/DottedProgressBar.js";
 import type { ShelfLengthScale } from "../home/home-helpers.js";
-import { type BookTransferState, hasGoogleDriveSource } from "./useBookTransfers.js";
+import { hasGoogleDriveSource } from "../lib/book-sources.js";
+import type { BookTransferState } from "./useBookTransfers.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 function getStatusBadgeVariant(status: BookRecord["status"]): "accent" | "success" | "neutral" {
   if (status === "reading") {

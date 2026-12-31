@@ -3,7 +3,8 @@ import { AlertTriangle, Copy, CornerDownRight, Pencil, Share2, Trash2 } from "lu
 import { type FormEvent, useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
-import { type ContextMenuItemDef, copyTextToClipboard } from "../components/ui/context-menu.js";
+import type { ContextMenuItemDef } from "../components/ui/context-menu.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./highlight-colors.js";
 import type { QuoteCardPayload } from "./quote-card-renderer.js";

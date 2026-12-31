@@ -1,3 +1,4 @@
+import { createMemoryStorage, createThrowingStorage } from "../test/memory-storage.js";
 import { DEFAULT_IDLE_CAP_SECONDS } from "@lector/domain";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,45 +13,6 @@ import {
   readStoredScreenAwakePrefs,
   writeStoredScreenAwakePrefs,
 } from "./screen-awake-prefs.js";
-
-function createMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, value);
-    },
-  };
-}
-
-function createThrowingStorage(): Storage {
-  return {
-    length: 0,
-    clear: () => {
-      throw new Error("storage unavailable");
-    },
-    getItem: () => {
-      throw new Error("storage unavailable");
-    },
-    key: () => {
-      throw new Error("storage unavailable");
-    },
-    removeItem: () => {
-      throw new Error("storage unavailable");
-    },
-    setItem: () => {
-      throw new Error("QuotaExceededError");
-    },
-  };
-}
 
 describe("screen-awake-prefs", () => {
   it("exports expected constants and defaults aligned with @lector/domain", () => {

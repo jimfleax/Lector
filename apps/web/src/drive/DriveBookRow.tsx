@@ -4,13 +4,10 @@ import { memo, useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "@/components/ui/context-menu.js";
+import { type ContextMenuItemDef, useContextMenu } from "@/components/ui/context-menu.js";
 import { StaggerItem } from "@/components/ui/motion-primitives.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 export interface DriveRowUploadState {
   readonly status: "uploading" | "completed" | "failed";

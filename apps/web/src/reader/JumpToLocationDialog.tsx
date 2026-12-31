@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
-import type { ReaderThemeCssProperties } from "./reader-themes.js";
+import type { ReaderThemeCssProperties } from "../theme/reader-theme-types.js";
 
 export interface ResolveJumpTargetInput {
   readonly format: BookFormat;

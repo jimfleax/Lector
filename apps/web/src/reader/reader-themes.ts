@@ -7,7 +7,7 @@ import {
   type ReaderThemePalette,
   resolveReaderTheme,
 } from "@lector/reader-core";
-import type * as React from "react";
+import type { ReaderThemeCssProperties } from "../theme/reader-theme-types.js";
 
 export {
   CANONICAL_READER_THEME_IDS,
@@ -15,21 +15,11 @@ export {
   READER_THEMES,
   resolveReaderTheme,
   type CanonicalReaderThemeId,
+  type ReaderThemeCssProperties,
   type ReaderThemePalette,
 };
 
 export type ReaderThemeId = CanonicalReaderThemeId;
-
-export type ReaderThemeCssProperties = React.CSSProperties & {
-  "--reader-canvas": string;
-  "--reader-ink": string;
-  "--reader-surface": string;
-  "--reader-muted": string;
-  "--reader-accent": string;
-  "--reader-accent-soft": string;
-  "--reader-accent-ring": string;
-  "--reader-border": string;
-};
 
 function hexToRgba(hex: string, alpha: number): string {
   const normalized = hex.replace(/^#/, "");

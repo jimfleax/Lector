@@ -1,5 +1,5 @@
 import type { CatalogBookDto, DiscoverySuggestion } from "@lector/contracts";
-import { isSafeHttpsUrl } from "../discover/discover-api.js";
+import { isSafeHttpsUrl } from "../lib/url.js";
 import { getWebEnv } from "../env.js";
 import { normalizeBaseUrl } from "../lib/http.js";
 

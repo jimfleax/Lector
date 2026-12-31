@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   computeSwrSignature,
   invalidateSwrCache,
+  normalizeSwrScope,
   readSwrCache,
   subscribeSwrInvalidation,
   writeSwrCache,
@@ -244,12 +245,6 @@ interface CachedBooksPayload {
   readonly nextCursor: string | null;
 }
 
-function normalizeCacheScope(accountId?: string | null): string | null {
-  if (typeof accountId !== "string") return null;
-  const trimmed = accountId.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function booksCacheKey(collectionId: string | null): string {
   return `books:${collectionId ?? "all"}`;
 }
@@ -267,7 +262,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
     onLocalStorageChanged,
   } = options;
 
-  const cacheScope = normalizeCacheScope(accountId);
+  const cacheScope = normalizeSwrScope(accountId);
 
   const initialCachedBooks =
     cacheScope !== null ? readSwrCache<CachedBooksPayload>(cacheScope, booksCacheKey(null)) : null;

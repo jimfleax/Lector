@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import {
   type ContextMenuItemDef,
-  copyTextToClipboard,
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "@/components/ui/context-menu.js";
+import { copyTextToClipboard } from "@/lib/clipboard.js";
 
 export interface DeleteAccountPanelProps {
   readonly status?: DeletionStatusData | null;

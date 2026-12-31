@@ -1,3 +1,4 @@
+import { createMemoryStorage } from "../test/memory-storage.js";
 import { describe, expect, it } from "vitest";
 import {
   clearAllReadingSpeed,
@@ -8,24 +9,6 @@ import {
   writeBookReadingSpeed,
   writeGlobalReadingSpeedWpm,
 } from "./reading-speed-store.js";
-
-function createMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, value);
-    },
-  };
-}
 
 describe("reading-speed-store", () => {
   it("persists and loads per-book snapshots and global baseline WPM scoped by account", () => {

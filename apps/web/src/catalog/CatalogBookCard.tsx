@@ -3,11 +3,7 @@ import { ArrowUpRight, Copy, ExternalLink, Plus } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
+import { type ContextMenuItemDef, useContextMenu } from "../components/ui/context-menu.js";
 import {
   Select,
   SelectContent,
@@ -15,10 +11,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.js";
-import { isSafeHttpsUrl } from "../discover/discover-api.js";
-import { BookPoster } from "../home/BookPoster.js";
+import { isSafeHttpsUrl } from "../lib/url.js";
+import { BookPoster } from "../components/BookPoster.js";
 import { cn } from "../lib/utils.js";
 import { resolveCatalogCoverUrl } from "./cover-url.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 export interface CatalogBookCardProps {
   readonly book: CatalogBookDto;

@@ -1,3 +1,4 @@
+import { createMemoryStorage, createThrowingStorage } from "../test/memory-storage.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -13,44 +14,6 @@ import {
 } from "./catchup-glossary-store.js";
 import { ReaderLookupSidebar, type ReaderSidebarTab } from "./ReaderLookupSidebar.js";
 import { type SearchableSegment, searchSpoilerFree } from "./spoiler-free-search.js";
-
-function createMemoryStorage(): Storage {
-  const data = new Map<string, string>();
-  return {
-    get length() {
-      return data.size;
-    },
-    clear() {
-      data.clear();
-    },
-    getItem(key: string) {
-      return data.get(key) ?? null;
-    },
-    key(index: number) {
-      return Array.from(data.keys())[index] ?? null;
-    },
-    removeItem(key: string) {
-      data.delete(key);
-    },
-    setItem(key: string, value: string) {
-      data.set(key, value);
-    },
-  };
-}
-
-function createThrowingStorage(): Storage {
-  const boom = () => {
-    throw new Error("QuotaExceededError");
-  };
-  return {
-    length: 0,
-    clear: boom,
-    getItem: boom,
-    key: () => null,
-    removeItem: boom,
-    setItem: boom,
-  };
-}
 
 const SAMPLE_SEGMENTS: SearchableSegment[] = [
   {

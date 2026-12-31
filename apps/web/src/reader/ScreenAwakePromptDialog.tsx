@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
-import type { ReaderThemeCssProperties } from "./reader-themes.js";
+import type { ReaderThemeCssProperties } from "../theme/reader-theme-types.js";
 
 export interface ScreenAwakePromptDialogProps {
   readonly open: boolean;

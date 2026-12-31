@@ -22,6 +22,10 @@ import {
   normalizeBaseUrl,
   parseJsonSafe,
 } from "../lib/http.js";
+import { generateOperationId } from "../lib/id.js";
+import { concatUint8Arrays } from "../lib/stream.js";
+
+export { generateOperationId };
 
 export const DEFAULT_MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 
@@ -121,20 +125,6 @@ export interface CreateCatalogApiClientOptions {
   readonly getCsrfToken?: () => string | undefined;
   readonly onUnauthorized?: (error: Error) => void;
   readonly maxDownloadBytes?: number;
-}
-
-export function generateOperationId(): string {
-  if (
-    typeof globalThis.crypto !== "undefined" &&
-    typeof globalThis.crypto.randomUUID === "function"
-  ) {
-    return globalThis.crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = Math.floor(Math.random() * 16);
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
 }
 
 function parseRetryAfterSeconds(headerValue: string | null): number | undefined {
@@ -238,13 +228,7 @@ async function readBytesWithLimit(response: Response, maxBytes: number): Promise
       }
       chunks.push(value);
     }
-    const merged = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return merged;
+    return concatUint8Arrays(chunks, total);
   }
 
   const buffer = await response.arrayBuffer();

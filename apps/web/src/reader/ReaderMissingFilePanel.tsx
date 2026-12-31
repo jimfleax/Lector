@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Progress } from "@/components/ui/progress.js";
 import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
-import { hasGoogleDriveSource } from "../library/useBookTransfers.js";
+import { hasGoogleDriveSource } from "../lib/book-sources.js";
 import { SplashLoadingBar } from "../SplashScreen.js";
 import type { ReaderStatus } from "./useReaderController.js";
 

@@ -3,6 +3,7 @@ import { ImportValidationError } from "@lector/reader-core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "../components/ui/tooltip.js";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { LibraryView } from "./LibraryView.js";
 import { LibraryApiError, createLibraryApiClient } from "./api.js";
@@ -17,7 +18,9 @@ import {
 } from "./useLibrary.js";
 
 function render(node: ReturnType<typeof createElement>): string {
-  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+  return renderToStaticMarkup(
+    createElement(TooltipProvider, null, createElement(ContextMenuProvider, null, node)),
+  );
 }
 
 const REQUEST_ID = "11111111-1111-4111-8111-111111111111";

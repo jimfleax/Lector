@@ -1,14 +1,11 @@
 import type { BookRecord } from "@lector/contracts";
 import { BookOpen, Copy, Library } from "lucide-react";
 import { memo } from "react";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
-import { BookPoster } from "./BookPoster.js";
-import { DottedProgressBar } from "./DottedProgressBar.js";
+import { type ContextMenuItemDef, useContextMenu } from "../components/ui/context-menu.js";
+import { BookPoster } from "../components/BookPoster.js";
+import { DottedProgressBar } from "../components/DottedProgressBar.js";
 import type { ShelfLengthScale } from "./home-helpers.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 export interface HomeBookRowProps {
   readonly book: BookRecord;

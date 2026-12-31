@@ -1,7 +1,7 @@
 import type { ReaderAnchor, TocItem } from "@lector/reader-core";
 import { memo } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet.js";
-import type { ReaderThemeCssProperties } from "./reader-themes.js";
+import type { ReaderThemeCssProperties } from "../theme/reader-theme-types.js";
 
 export interface ReaderTocSheetProps {
   readonly open: boolean;

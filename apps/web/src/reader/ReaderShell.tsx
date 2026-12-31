@@ -58,6 +58,7 @@ import {
   writeStoredTranslateLanguage,
 } from "../ai/auto-lookup.js";
 import type { AiDraftRequest, RequestAiOptions, UseAiResult } from "../ai/useAi.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 import { AnnotationPanel } from "../annotations/AnnotationPanel.js";
 import type { QuoteCardPayload } from "../annotations/quote-card-renderer.js";
 import {
@@ -72,7 +73,6 @@ import { type UseAnnotationsResult, useAnnotations } from "../annotations/useAnn
 import { Button } from "../components/ui/button.js";
 import {
   type ContextMenuItemDef,
-  copyTextToClipboard,
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "../components/ui/context-menu.js";
@@ -85,6 +85,7 @@ import {
 import { SplashLoadingBar } from "../SplashScreen.js";
 import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
 import { PortalContainerProvider } from "../components/ui/portal-container.js";
+import { TooltipProvider } from "../components/ui/tooltip.js";
 import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
 import { useLoaderWakeLock } from "../lib/useLoaderWakeLock.js";
 import type { LibraryApiClient } from "../library/api.js";
@@ -2817,493 +2818,498 @@ export function ReaderShell(props: ReaderShellProps) {
           : "lector-reader-shell relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--reader-canvas)] text-[var(--reader-ink)] transition-colors duration-200 md:rounded-[18px] md:border md:border-[var(--reader-border)]"
       }
     >
-      <PortalContainerProvider container={portalContainer}>
-        <a
-          href="#lector-book-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[10px] focus:bg-[var(--reader-surface)] focus:px-3 focus:py-2 focus:font-sans focus:text-[0.8125rem] focus:font-medium focus:text-[var(--reader-ink)] focus:outline-2 focus:outline-[var(--reader-accent)]"
-        >
-          Skip to content
-        </a>
-
-        <AnimatePresence initial={false}>
-          {showTopBar ? (
-            <motion.div
-              key="reader-top-bar"
-              data-slot="reader-top-bar-wrapper"
-              initial={isTopBarOverlay ? { y: "-100%", opacity: 0 } : false}
-              animate={{ y: 0, opacity: 1 }}
-              {...(isTopBarOverlay ? { exit: { y: "-100%", opacity: 0 } } : {})}
-              transition={{ duration: 0.22, ease: NEO_SWISS_EASE }}
-              className={
-                isTopBarOverlay
-                  ? "fixed inset-x-0 top-0 z-30 shrink-0"
-                  : "sticky top-0 z-20 shrink-0"
-              }
-            >
-              <ReaderTopBar
-                title={book.title}
-                coverUrl={coverUrl}
-                onBack={handleBack}
-                showToc={hasToc}
-                tocOpen={tocOpen}
-                onToggleToc={handleToggleToc}
-                displayPopover={displayPopover}
-                fontPopover={fontPopover}
-                lookupOpen={sidebarOpen && sidebarTab === "lookup"}
-                onToggleLookup={
-                  ai !== undefined
-                    ? () => {
-                        setSidebarOpen((prevOpen) => {
-                          const opening = !(prevOpen && sidebarTab === "lookup");
-                          if (opening) {
-                            setSidebarTab("lookup");
-                          }
-                          return opening;
-                        });
-                      }
-                    : undefined
-                }
-                annotationsOpen={showAnnotations}
-                onToggleAnnotations={annotationsEnabled ? handleToggleAnnotations : undefined}
-                ttsActive={
-                  tts.channel === "book" && (tts.status === "speaking" || tts.status === "paused")
-                }
-                onToggleReadAloud={
-                  tts.supported && !controller.missingFile ? tts.toggleBookReadAloud : undefined
-                }
-                bookmarked={bookmarked}
-                onBookmark={annotationsEnabled ? handleBookmark : undefined}
-                readerMode={prefs.readerMode}
-                onToggleReaderMode={prefs.toggleReaderMode}
-                compactMode={isTopBarOverlay}
-                onExitReaderMode={() => prefs.setReaderMode(false)}
-                isFullscreen={fullscreen.isFullscreen}
-                fullscreenSupported={fullscreen.isSupported}
-                onToggleFullscreen={() => void fullscreen.toggleFullscreen()}
-                moreMenu={moreMenu}
-                mobileMenuExtras={mobileMenuExtras}
-                themeVars={themeVars}
-              />
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-
-        {combinedErrorMessage !== null && (
-          <div
-            role="alert"
-            className="mx-2.5 mt-2 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-3 py-2 font-sans text-[0.8125rem] text-[var(--destructive)] sm:mx-4 sm:mt-3 sm:px-4 sm:py-2.5"
+      <TooltipProvider delayDuration={300}>
+        <PortalContainerProvider container={portalContainer}>
+          <a
+            href="#lector-book-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[10px] focus:bg-[var(--reader-surface)] focus:px-3 focus:py-2 focus:font-sans focus:text-[0.8125rem] focus:font-medium focus:text-[var(--reader-ink)] focus:outline-2 focus:outline-[var(--reader-accent)]"
           >
-            {combinedErrorMessage}
-          </div>
-        )}
+            Skip to content
+          </a>
 
-        {annotationsEnabled && !showAnnotations && annotations.errorMessage !== null && (
-          <div
-            role="alert"
-            className="mx-2.5 mt-2 flex items-center justify-between gap-2 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-3 py-2 font-sans text-[0.8125rem] text-[var(--destructive)] sm:mx-4 sm:mt-3 sm:gap-3 sm:px-4 sm:py-2.5"
-          >
-            <span>{annotations.errorMessage}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => annotations.clearError()}
-              className="h-7 shrink-0 px-2 text-[0.75rem] text-[var(--destructive)] hover:bg-[var(--destructive)]/10 hover:text-[var(--destructive)]"
-            >
-              Dismiss
-            </Button>
-          </div>
-        )}
-
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <div
-            ref={viewportRef}
-            data-testid="reader-viewport"
-            className="relative box-border flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-[clamp(8px,1.5vh,14px)] pl-[max(clamp(8px,2.5vw,16px),env(safe-area-inset-left))] pr-[max(clamp(8px,2.5vw,16px),env(safe-area-inset-right))] md:px-0 md:py-[clamp(20px,3vh,32px)]"
-          >
-            {(controllerStatus === "waiting_for_drive" ||
-              controllerStatus === "downloading" ||
-              controller.missingFile) && (
-              <ReaderMissingFilePanel
-                book={book}
-                status={controllerStatus}
-                downloadProgress={controller.downloadProgress}
-                driveConnected={driveConnected}
-                driveError={driveError}
-                onRetryDrive={onRetryDrive}
-                onConnectDrive={onConnectDrive}
-                onRetryDownload={() => void openControllerFn()}
-                onCancelDownload={cancelDownloadFn}
-                onReselectFile={handleReselect}
-              />
-            )}
-
-            {(controllerStatus === "idle" ||
-              controllerStatus === "loading" ||
-              (controllerStatus === "ready" &&
-                hasFontFaceHook(controller) &&
-                fontReadyBookId !== book.publicId)) && (
-              <div
-                role="status"
-                className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
+          <AnimatePresence initial={false}>
+            {showTopBar ? (
+              <motion.div
+                key="reader-top-bar"
+                data-slot="reader-top-bar-wrapper"
+                initial={isTopBarOverlay ? { y: "-100%", opacity: 0 } : false}
+                animate={{ y: 0, opacity: 1 }}
+                {...(isTopBarOverlay ? { exit: { y: "-100%", opacity: 0 } } : {})}
+                transition={{ duration: 0.22, ease: NEO_SWISS_EASE }}
+                className={
+                  isTopBarOverlay
+                    ? "fixed inset-x-0 top-0 z-30 shrink-0"
+                    : "sticky top-0 z-20 shrink-0"
+                }
               >
-                <SplashLoadingBar
-                  label="Loading book…"
-                  color="var(--reader-accent)"
-                  trackColor="var(--reader-border)"
-                  labelColor="var(--reader-muted)"
-                />
-              </div>
-            )}
-
-            {showEdgeNav && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Previous page"
-                  onClick={() => void stepPageFn(-1)}
-                  className="group absolute inset-y-0 left-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
-                >
-                  <ChevronLeft className="size-5" strokeWidth={1.75} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next page"
-                  onClick={() => void stepPageFn(1)}
-                  className="group absolute inset-y-0 right-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
-                >
-                  <ChevronRight className="size-5" strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              </>
-            )}
-
-            {/* Keep embedded EPUB/PDF surface isolated from Tailwind resets */}
-            {/* biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu handler for reader surface */}
-            <div
-              ref={handleSurfaceRef}
-              id="lector-book-content"
-              data-testid="reader-surface"
-              data-selectable="true"
-              hidden={controller.missingFile}
-              onContextMenu={handleSurfaceContextMenu}
-              className="select-text touch-pan-y"
-              style={{
-                flex: 1,
-                minHeight: 0,
-                height: "100%",
-                width: "100%",
-                boxSizing: "border-box",
-                overflow: controller.presentation.layout === "scroll" ? "auto" : "hidden",
-                overflowWrap: "break-word",
-                backgroundColor: "var(--reader-canvas)",
-                color: "var(--reader-ink)",
-              }}
-            />
-
-            <AnimatePresence>
-              {showSelectionPopover && (
-                <div
-                  key="lector-selection-popover"
-                  ref={selectionStripRef}
-                  style={floatingStripStyle}
-                  className={
-                    floatingStripStyle
-                      ? "pointer-events-auto"
-                      : "pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom)+8px)] z-40 flex justify-center px-3"
-                  }
-                >
-                  <motion.div
-                    initial={{
-                      opacity: 0,
-                      y: (floatingLookupPos?.placement ?? "above") === "above" ? 6 : -6,
-                      scale: 0.96,
-                    }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{
-                      opacity: 0,
-                      scale: 0.97,
-                      transition: { duration: 0.12, ease: NEO_SWISS_EASE },
-                    }}
-                    transition={{ type: "spring", stiffness: 520, damping: 38, mass: 0.8 }}
-                    style={{
-                      transformOrigin:
-                        (floatingLookupPos?.placement ?? "above") === "above"
-                          ? "50% 100%"
-                          : "50% 0%",
-                    }}
-                    className="pointer-events-auto"
-                  >
-                    <SelectionPopover
-                      selectedText={stripText ?? undefined}
-                      activeColor={isEditingHighlight ? activeHighlightColor : undefined}
-                      defaultAiTask={inferredSelectionTask}
-                      placement={floatingLookupPos?.placement ?? "above"}
-                      arrowLeft={floatingLookupPos?.arrowLeft}
-                      maxBodyHeight={floatingLookupPos?.maxBodyHeight}
-                      disabled={annotations.busy || vocabulary.busy}
-                      aiBusy={effectiveAiBusy}
-                      showAnnotations={
-                        annotationsEnabled && (controller.selection !== null || isEditingHighlight)
-                      }
-                      showVocabulary={
-                        vocabularyEnabled &&
-                        (controller.selection !== null || Boolean(activeHighlight?.selectedText))
-                      }
-                      themeVars={themeVars}
-                      lookup={popoverLookupProps}
-                      isSpeaking={
-                        tts.channel === "snippet" &&
-                        tts.status === "speaking" &&
-                        Boolean(stripText && tts.speakingSnippetText === stripText.trim())
-                      }
-                      onHighlight={handleHighlight}
-                      onDelete={isEditingHighlight ? handleDeleteActiveHighlight : undefined}
-                      onAddNote={handleStartNote}
-                      onSaveWord={handleStartSaveWord}
-                      onShareQuote={handleShareQuoteWithBook}
-                      onSpeak={
-                        tts.supported && stripText ? () => tts.toggleSnippet(stripText) : undefined
-                      }
-                      onDefine={showAiActions ? () => handleAiAction("define") : undefined}
-                      onExplain={showAiActions ? () => handleAiAction("explain") : undefined}
-                      onTranslate={showAiActions ? () => handleAiAction("translate") : undefined}
-                      onSummarize={showAiActions ? () => handleAiAction("summarize") : undefined}
-                      onExpandToPanel={ai !== undefined ? handleExpandLookupToSidebar : undefined}
-                      onCopy={() => {
-                        cancelPendingAutoLookup();
-                        if (stripText) {
-                          void copyTextToClipboard(stripText).then((ok) => {
-                            if (!ok) {
-                              showVocabNotice("error", "Couldn’t copy selected text.");
+                <ReaderTopBar
+                  title={book.title}
+                  coverUrl={coverUrl}
+                  onBack={handleBack}
+                  showToc={hasToc}
+                  tocOpen={tocOpen}
+                  onToggleToc={handleToggleToc}
+                  displayPopover={displayPopover}
+                  fontPopover={fontPopover}
+                  lookupOpen={sidebarOpen && sidebarTab === "lookup"}
+                  onToggleLookup={
+                    ai !== undefined
+                      ? () => {
+                          setSidebarOpen((prevOpen) => {
+                            const opening = !(prevOpen && sidebarTab === "lookup");
+                            if (opening) {
+                              setSidebarTab("lookup");
                             }
+                            return opening;
                           });
                         }
-                      }}
-                    />
-                  </motion.div>
-                </div>
-              )}
-            </AnimatePresence>
+                      : undefined
+                  }
+                  annotationsOpen={showAnnotations}
+                  onToggleAnnotations={annotationsEnabled ? handleToggleAnnotations : undefined}
+                  ttsActive={
+                    tts.channel === "book" && (tts.status === "speaking" || tts.status === "paused")
+                  }
+                  onToggleReadAloud={
+                    tts.supported && !controller.missingFile ? tts.toggleBookReadAloud : undefined
+                  }
+                  bookmarked={bookmarked}
+                  onBookmark={annotationsEnabled ? handleBookmark : undefined}
+                  readerMode={prefs.readerMode}
+                  onToggleReaderMode={prefs.toggleReaderMode}
+                  compactMode={isTopBarOverlay}
+                  onExitReaderMode={() => prefs.setReaderMode(false)}
+                  isFullscreen={fullscreen.isFullscreen}
+                  fullscreenSupported={fullscreen.isSupported}
+                  onToggleFullscreen={() => void fullscreen.toggleFullscreen()}
+                  moreMenu={moreMenu}
+                  mobileMenuExtras={mobileMenuExtras}
+                  themeVars={themeVars}
+                />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
 
-            <AnimatePresence>
-              {tts.channel === "book" && (
+          {combinedErrorMessage !== null && (
+            <div
+              role="alert"
+              className="mx-2.5 mt-2 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-3 py-2 font-sans text-[0.8125rem] text-[var(--destructive)] sm:mx-4 sm:mt-3 sm:px-4 sm:py-2.5"
+            >
+              {combinedErrorMessage}
+            </div>
+          )}
+
+          {annotationsEnabled && !showAnnotations && annotations.errorMessage !== null && (
+            <div
+              role="alert"
+              className="mx-2.5 mt-2 flex items-center justify-between gap-2 rounded-[12px] border border-[var(--destructive)]/30 bg-[var(--destructive-soft)] px-3 py-2 font-sans text-[0.8125rem] text-[var(--destructive)] sm:mx-4 sm:mt-3 sm:gap-3 sm:px-4 sm:py-2.5"
+            >
+              <span>{annotations.errorMessage}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => annotations.clearError()}
+                className="h-7 shrink-0 px-2 text-[0.75rem] text-[var(--destructive)] hover:bg-[var(--destructive)]/10 hover:text-[var(--destructive)]"
+              >
+                Dismiss
+              </Button>
+            </div>
+          )}
+
+          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            <div
+              ref={viewportRef}
+              data-testid="reader-viewport"
+              className="relative box-border flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-[clamp(8px,1.5vh,14px)] pl-[max(clamp(8px,2.5vw,16px),env(safe-area-inset-left))] pr-[max(clamp(8px,2.5vw,16px),env(safe-area-inset-right))] md:px-0 md:py-[clamp(20px,3vh,32px)]"
+            >
+              {(controllerStatus === "waiting_for_drive" ||
+                controllerStatus === "downloading" ||
+                controller.missingFile) && (
+                <ReaderMissingFilePanel
+                  book={book}
+                  status={controllerStatus}
+                  downloadProgress={controller.downloadProgress}
+                  driveConnected={driveConnected}
+                  driveError={driveError}
+                  onRetryDrive={onRetryDrive}
+                  onConnectDrive={onConnectDrive}
+                  onRetryDownload={() => void openControllerFn()}
+                  onCancelDownload={cancelDownloadFn}
+                  onReselectFile={handleReselect}
+                />
+              )}
+
+              {(controllerStatus === "idle" ||
+                controllerStatus === "loading" ||
+                (controllerStatus === "ready" &&
+                  hasFontFaceHook(controller) &&
+                  fontReadyBookId !== book.publicId)) && (
                 <div
-                  key="lector-tts-mini-player"
-                  className="pointer-events-none fixed inset-x-0 bottom-[calc(3.25rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-3"
+                  role="status"
+                  className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[var(--reader-canvas)] text-[var(--reader-ink)]"
                 >
-                  <TtsMiniPlayer
-                    status={tts.status}
-                    error={tts.error}
-                    providers={tts.providers}
-                    activeProvider={tts.activeProvider}
-                    voices={tts.voices}
-                    activeVoice={tts.activeVoice}
-                    prefs={tts.prefs}
-                    sleepTimerMode={tts.sleepTimerMode}
-                    sleepRemainingSeconds={tts.sleepRemainingSeconds}
-                    currentSentenceIndex={tts.currentSentenceIndex}
-                    totalSentences={tts.totalSentences}
-                    themeVars={themeVars}
-                    onPlayPause={tts.toggleBookReadAloud}
-                    onPrevSentence={tts.prevSentence}
-                    onNextSentence={tts.nextSentence}
-                    onStop={tts.stopAll}
-                    onRetry={tts.startBookReadAloud}
-                    onChangeRate={tts.setRate}
-                    onChangeVoiceId={tts.setVoiceId}
-                    onChangeProviderId={tts.setProviderId}
-                    onChangeHighlightMode={tts.setHighlightMode}
-                    onChangeAutoAdvance={tts.setAutoAdvancePages}
-                    onChangeKeepScreenAwake={tts.setKeepScreenAwake}
-                    onChangeSleepTimer={tts.setSleepTimer}
+                  <SplashLoadingBar
+                    label="Loading book…"
+                    color="var(--reader-accent)"
+                    trackColor="var(--reader-border)"
+                    labelColor="var(--reader-muted)"
                   />
                 </div>
               )}
-            </AnimatePresence>
 
-            {vocabNotice !== null && (
-              <div className="pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-2.5 sm:px-4">
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className={
-                    vocabNotice.kind === "saved"
-                      ? "rounded-full border border-[var(--reader-border)] bg-[var(--reader-surface)] px-4 py-1.5 font-sans text-[0.8125rem] font-medium text-[var(--reader-ink)] shadow-sm"
-                      : "rounded-full border border-[var(--destructive)]/40 bg-[var(--destructive-soft)] px-4 py-1.5 font-sans text-[0.8125rem] font-medium text-[var(--destructive)] shadow-sm"
-                  }
-                >
-                  {vocabNotice.message}
+              {showEdgeNav && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Previous page"
+                    onClick={() => void stepPageFn(-1)}
+                    className="group absolute inset-y-0 left-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
+                  >
+                    <ChevronLeft className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next page"
+                    onClick={() => void stepPageFn(1)}
+                    className="group absolute inset-y-0 right-0 z-10 hidden w-12 cursor-pointer items-center justify-center border-0 bg-transparent text-[var(--reader-muted)] opacity-0 transition-opacity hover:bg-[var(--reader-surface)]/30 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--reader-accent)] sm:flex"
+                  >
+                    <ChevronRight className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+
+              {/* Keep embedded EPUB/PDF surface isolated from Tailwind resets */}
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: passive contextmenu handler for reader surface */}
+              <div
+                ref={handleSurfaceRef}
+                id="lector-book-content"
+                data-testid="reader-surface"
+                data-selectable="true"
+                hidden={controller.missingFile}
+                onContextMenu={handleSurfaceContextMenu}
+                className="select-text touch-pan-y"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  height: "100%",
+                  width: "100%",
+                  boxSizing: "border-box",
+                  overflow: controller.presentation.layout === "scroll" ? "auto" : "hidden",
+                  overflowWrap: "break-word",
+                  backgroundColor: "var(--reader-canvas)",
+                  color: "var(--reader-ink)",
+                }}
+              />
+
+              <AnimatePresence>
+                {showSelectionPopover && (
+                  <div
+                    key="lector-selection-popover"
+                    ref={selectionStripRef}
+                    style={floatingStripStyle}
+                    className={
+                      floatingStripStyle
+                        ? "pointer-events-auto"
+                        : "pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom)+8px)] z-40 flex justify-center px-3"
+                    }
+                  >
+                    <motion.div
+                      initial={{
+                        opacity: 0,
+                        y: (floatingLookupPos?.placement ?? "above") === "above" ? 6 : -6,
+                        scale: 0.96,
+                      }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{
+                        opacity: 0,
+                        scale: 0.97,
+                        transition: { duration: 0.12, ease: NEO_SWISS_EASE },
+                      }}
+                      transition={{ type: "spring", stiffness: 520, damping: 38, mass: 0.8 }}
+                      style={{
+                        transformOrigin:
+                          (floatingLookupPos?.placement ?? "above") === "above"
+                            ? "50% 100%"
+                            : "50% 0%",
+                      }}
+                      className="pointer-events-auto"
+                    >
+                      <SelectionPopover
+                        selectedText={stripText ?? undefined}
+                        activeColor={isEditingHighlight ? activeHighlightColor : undefined}
+                        defaultAiTask={inferredSelectionTask}
+                        placement={floatingLookupPos?.placement ?? "above"}
+                        arrowLeft={floatingLookupPos?.arrowLeft}
+                        maxBodyHeight={floatingLookupPos?.maxBodyHeight}
+                        disabled={annotations.busy || vocabulary.busy}
+                        aiBusy={effectiveAiBusy}
+                        showAnnotations={
+                          annotationsEnabled &&
+                          (controller.selection !== null || isEditingHighlight)
+                        }
+                        showVocabulary={
+                          vocabularyEnabled &&
+                          (controller.selection !== null || Boolean(activeHighlight?.selectedText))
+                        }
+                        themeVars={themeVars}
+                        lookup={popoverLookupProps}
+                        isSpeaking={
+                          tts.channel === "snippet" &&
+                          tts.status === "speaking" &&
+                          Boolean(stripText && tts.speakingSnippetText === stripText.trim())
+                        }
+                        onHighlight={handleHighlight}
+                        onDelete={isEditingHighlight ? handleDeleteActiveHighlight : undefined}
+                        onAddNote={handleStartNote}
+                        onSaveWord={handleStartSaveWord}
+                        onShareQuote={handleShareQuoteWithBook}
+                        onSpeak={
+                          tts.supported && stripText
+                            ? () => tts.toggleSnippet(stripText)
+                            : undefined
+                        }
+                        onDefine={showAiActions ? () => handleAiAction("define") : undefined}
+                        onExplain={showAiActions ? () => handleAiAction("explain") : undefined}
+                        onTranslate={showAiActions ? () => handleAiAction("translate") : undefined}
+                        onSummarize={showAiActions ? () => handleAiAction("summarize") : undefined}
+                        onExpandToPanel={ai !== undefined ? handleExpandLookupToSidebar : undefined}
+                        onCopy={() => {
+                          cancelPendingAutoLookup();
+                          if (stripText) {
+                            void copyTextToClipboard(stripText).then((ok) => {
+                              if (!ok) {
+                                showVocabNotice("error", "Couldn’t copy selected text.");
+                              }
+                            });
+                          }
+                        }}
+                      />
+                    </motion.div>
+                  </div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {tts.channel === "book" && (
+                  <div
+                    key="lector-tts-mini-player"
+                    className="pointer-events-none fixed inset-x-0 bottom-[calc(3.25rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-3"
+                  >
+                    <TtsMiniPlayer
+                      status={tts.status}
+                      error={tts.error}
+                      providers={tts.providers}
+                      activeProvider={tts.activeProvider}
+                      voices={tts.voices}
+                      activeVoice={tts.activeVoice}
+                      prefs={tts.prefs}
+                      sleepTimerMode={tts.sleepTimerMode}
+                      sleepRemainingSeconds={tts.sleepRemainingSeconds}
+                      currentSentenceIndex={tts.currentSentenceIndex}
+                      totalSentences={tts.totalSentences}
+                      themeVars={themeVars}
+                      onPlayPause={tts.toggleBookReadAloud}
+                      onPrevSentence={tts.prevSentence}
+                      onNextSentence={tts.nextSentence}
+                      onStop={tts.stopAll}
+                      onRetry={tts.startBookReadAloud}
+                      onChangeRate={tts.setRate}
+                      onChangeVoiceId={tts.setVoiceId}
+                      onChangeProviderId={tts.setProviderId}
+                      onChangeHighlightMode={tts.setHighlightMode}
+                      onChangeAutoAdvance={tts.setAutoAdvancePages}
+                      onChangeKeepScreenAwake={tts.setKeepScreenAwake}
+                      onChangeSleepTimer={tts.setSleepTimer}
+                    />
+                  </div>
+                )}
+              </AnimatePresence>
+
+              {vocabNotice !== null && (
+                <div className="pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-2.5 sm:px-4">
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className={
+                      vocabNotice.kind === "saved"
+                        ? "rounded-full border border-[var(--reader-border)] bg-[var(--reader-surface)] px-4 py-1.5 font-sans text-[0.8125rem] font-medium text-[var(--reader-ink)] shadow-sm"
+                        : "rounded-full border border-[var(--destructive)]/40 bg-[var(--destructive-soft)] px-4 py-1.5 font-sans text-[0.8125rem] font-medium text-[var(--destructive)] shadow-sm"
+                    }
+                  >
+                    {vocabNotice.message}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+
+            <ReaderSidebarHost
+              open={sidebarOpen}
+              isDesktopViewport={isDesktopViewport}
+              activeTab={sidebarTab}
+              onChangeTab={handleSidebarTabChange}
+              onClose={handleCloseSidebar}
+              onOpenChange={setSidebarOpen}
+              showLookupTab={ai !== undefined}
+              showAnnotationsTab={annotationsEnabled}
+              showReviewTab={onSaveReview !== undefined}
+              showCatchUpTab={true}
+              lookup={lookupSidebarState}
+              annotationsContent={annotationsPanelNode}
+              reviewContent={reviewPanelNode}
+              catchUpContent={catchUpPanelNode}
+              themeVars={themeVars}
+              sidebarRef={sidebarRef}
+            />
           </div>
 
-          <ReaderSidebarHost
-            open={sidebarOpen}
-            isDesktopViewport={isDesktopViewport}
-            activeTab={sidebarTab}
-            onChangeTab={handleSidebarTabChange}
-            onClose={handleCloseSidebar}
-            onOpenChange={setSidebarOpen}
-            showLookupTab={ai !== undefined}
-            showAnnotationsTab={annotationsEnabled}
-            showReviewTab={onSaveReview !== undefined}
-            showCatchUpTab={true}
-            lookup={lookupSidebarState}
-            annotationsContent={annotationsPanelNode}
-            reviewContent={reviewPanelNode}
-            catchUpContent={catchUpPanelNode}
-            themeVars={themeVars}
-            sidebarRef={sidebarRef}
-          />
-        </div>
-
-        <AnimatePresence initial={false}>
-          {showBottomBar ? (
-            <motion.div
-              key="reader-bottom-bar"
-              data-slot="reader-bottom-bar-wrapper"
-              initial={isBottomBarOverlay ? { y: "100%", opacity: 0 } : false}
-              animate={{ y: 0, opacity: 1 }}
-              {...(isBottomBarOverlay ? { exit: { y: "100%", opacity: 0 } } : {})}
-              transition={{ duration: 0.22, ease: NEO_SWISS_EASE }}
-              className={
-                isBottomBarOverlay
-                  ? "fixed inset-x-0 bottom-0 z-30 shrink-0 pb-[env(safe-area-inset-bottom)]"
-                  : "sticky bottom-0 z-20 shrink-0 pb-[env(safe-area-inset-bottom)]"
-              }
-            >
-              {controller.cloudSyncConflict && (
-                <CloudSyncConflictBanner
-                  conflict={controller.cloudSyncConflict}
-                  onMoveToSynced={() => {
-                    const conflict = controller.cloudSyncConflict;
-                    clearCloudSyncConflictFn?.();
-                    if (!conflict) return;
-                    const parsed = parseStoredAnchor(conflict.cloud.locator);
-                    if (parsed) {
-                      void goToFn(parsed);
-                    } else if (controller.locator?.native.kind === "epub") {
-                      void goToFn({
-                        format: "epub",
-                        version: 1,
-                        payload: { kind: "epub", progression: conflict.cloud.progress },
-                      });
-                    }
-                  }}
-                  onStayHere={() => {
-                    const conflict = controller.cloudSyncConflict;
-                    clearCloudSyncConflictFn?.();
-                    if (!conflict) return;
-                    setReturnState(declineCloudSync(book.publicId, conflict.cloud));
-                  }}
-                />
-              )}
-              <ReaderBottomBar
-                progress={controller.progress}
-                chapterLabel={currentChapterLabel}
-                displayLabel={formattedProgressMetric.label}
-                displayTitle={
-                  availableProgressMetrics.length > 1
-                    ? formattedProgressMetric.detail
-                      ? `${formattedProgressMetric.detail} · Click to switch progress display`
-                      : "Click to switch progress display"
-                    : formattedProgressMetric.detail
+          <AnimatePresence initial={false}>
+            {showBottomBar ? (
+              <motion.div
+                key="reader-bottom-bar"
+                data-slot="reader-bottom-bar-wrapper"
+                initial={isBottomBarOverlay ? { y: "100%", opacity: 0 } : false}
+                animate={{ y: 0, opacity: 1 }}
+                {...(isBottomBarOverlay ? { exit: { y: "100%", opacity: 0 } } : {})}
+                transition={{ duration: 0.22, ease: NEO_SWISS_EASE }}
+                className={
+                  isBottomBarOverlay
+                    ? "fixed inset-x-0 bottom-0 z-30 shrink-0 pb-[env(safe-area-inset-bottom)]"
+                    : "sticky bottom-0 z-20 shrink-0 pb-[env(safe-area-inset-bottom)]"
                 }
-                onCycleMetric={
-                  availableProgressMetrics.length > 1 ? handleCycleProgressMetric : undefined
-                }
-                pausedForIdle={timerPausedForIdle}
-                screenAwakeNotice={screenAwakeNotice}
-                onOpenScreenSettings={() => {
-                  setDisplayPopoverDefaultTab("controls");
-                  setDisplayPopoverOpen(true);
-                }}
-                showPagination={controller.controls.showPagination && !controller.missingFile}
-                onPrevPage={() => void stepPageFn(-1)}
-                onNextPage={() => void stepPageFn(1)}
-                canPrev={controller.progress > 0}
-                canNext={controller.progress < 1}
-                onSeekProgress={handleSeekProgress}
-                onOpenShortcuts={() => setShortcutsOpen(true)}
-                returnAnchor={returnState.active}
-                recentJumpDots={returnState.recentDots}
-                onReturnToPrevious={handleReturnToPrevious}
-                onStayHere={handleStayHere}
-                onJumpToDot={handleJumpToDot}
-                onExitReaderMode={prefs.readerMode ? () => prefs.setReaderMode(false) : undefined}
-              />
-            </motion.div>
-          ) : (
-            !controller.missingFile && (
-              <span
-                data-slot="reader-mode-progress"
-                aria-live="polite"
-                title={formattedProgressMetric.detail}
-                className="pointer-events-none fixed right-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-20 select-none font-sans text-[0.6875rem] leading-none tracking-[0.01em] text-[var(--reader-muted)] tabular-nums"
               >
-                {formattedProgressMetric.label}
-              </span>
-            )
-          )}
-        </AnimatePresence>
+                {controller.cloudSyncConflict && (
+                  <CloudSyncConflictBanner
+                    conflict={controller.cloudSyncConflict}
+                    onMoveToSynced={() => {
+                      const conflict = controller.cloudSyncConflict;
+                      clearCloudSyncConflictFn?.();
+                      if (!conflict) return;
+                      const parsed = parseStoredAnchor(conflict.cloud.locator);
+                      if (parsed) {
+                        void goToFn(parsed);
+                      } else if (controller.locator?.native.kind === "epub") {
+                        void goToFn({
+                          format: "epub",
+                          version: 1,
+                          payload: { kind: "epub", progression: conflict.cloud.progress },
+                        });
+                      }
+                    }}
+                    onStayHere={() => {
+                      const conflict = controller.cloudSyncConflict;
+                      clearCloudSyncConflictFn?.();
+                      if (!conflict) return;
+                      setReturnState(declineCloudSync(book.publicId, conflict.cloud));
+                    }}
+                  />
+                )}
+                <ReaderBottomBar
+                  progress={controller.progress}
+                  chapterLabel={currentChapterLabel}
+                  displayLabel={formattedProgressMetric.label}
+                  displayTitle={
+                    availableProgressMetrics.length > 1
+                      ? formattedProgressMetric.detail
+                        ? `${formattedProgressMetric.detail} · Click to switch progress display`
+                        : "Click to switch progress display"
+                      : formattedProgressMetric.detail
+                  }
+                  onCycleMetric={
+                    availableProgressMetrics.length > 1 ? handleCycleProgressMetric : undefined
+                  }
+                  pausedForIdle={timerPausedForIdle}
+                  screenAwakeNotice={screenAwakeNotice}
+                  onOpenScreenSettings={() => {
+                    setDisplayPopoverDefaultTab("controls");
+                    setDisplayPopoverOpen(true);
+                  }}
+                  showPagination={controller.controls.showPagination && !controller.missingFile}
+                  onPrevPage={() => void stepPageFn(-1)}
+                  onNextPage={() => void stepPageFn(1)}
+                  canPrev={controller.progress > 0}
+                  canNext={controller.progress < 1}
+                  onSeekProgress={handleSeekProgress}
+                  onOpenShortcuts={() => setShortcutsOpen(true)}
+                  returnAnchor={returnState.active}
+                  recentJumpDots={returnState.recentDots}
+                  onReturnToPrevious={handleReturnToPrevious}
+                  onStayHere={handleStayHere}
+                  onJumpToDot={handleJumpToDot}
+                  onExitReaderMode={prefs.readerMode ? () => prefs.setReaderMode(false) : undefined}
+                />
+              </motion.div>
+            ) : (
+              !controller.missingFile && (
+                <span
+                  data-slot="reader-mode-progress"
+                  aria-live="polite"
+                  title={formattedProgressMetric.detail}
+                  className="pointer-events-none fixed right-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-20 select-none font-sans text-[0.6875rem] leading-none tracking-[0.01em] text-[var(--reader-muted)] tabular-nums"
+                >
+                  {formattedProgressMetric.label}
+                </span>
+              )
+            )}
+          </AnimatePresence>
 
-        <ReaderTocSheet
-          open={tocOpen && hasToc}
-          onOpenChange={setTocOpen}
-          toc={controller.toc}
-          currentProgress={controller.progress}
-          themeVars={themeVars}
-          onSelectItem={(anchor, est, label) => recordJumpAndGoTo(anchor, est, "toc", label)}
-        />
+          <ReaderTocSheet
+            open={tocOpen && hasToc}
+            onOpenChange={setTocOpen}
+            toc={controller.toc}
+            currentProgress={controller.progress}
+            themeVars={themeVars}
+            onSelectItem={(anchor, est, label) => recordJumpAndGoTo(anchor, est, "toc", label)}
+          />
 
-        <ReaderShortcutsDialog
-          open={shortcutsOpen}
-          onOpenChange={setShortcutsOpen}
-          themeVars={themeVars}
-        />
-        <ScreenAwakePromptDialog
-          open={
-            screenAwake.snapshot.supported &&
-            !screenAwake.prefs.hasAsked &&
-            controllerStatus === "ready" &&
-            !controller.missingFile
-          }
-          onRespond={screenAwake.respondToPrompt}
-          themeVars={themeVars}
-        />
-        <JumpToLocationDialog
-          open={jumpDialogOpen}
-          onOpenChange={setJumpDialogOpen}
-          format={book.format}
-          metricsIndex={controller.metricsIndex}
-          currentLocation={controller.positionMetrics?.location}
-          currentPage={controller.positionMetrics?.page}
-          onJump={(anchor) => {
-            const est =
-              anchor.payload.kind === "epub" && typeof anchor.payload.progression === "number"
-                ? anchor.payload.progression
-                : controller.progress;
-            recordJumpAndGoTo(anchor, est, "jump-dialog");
-          }}
-          themeVars={themeVars}
-        />
-        {controller.activeReference && (
-          <FootnotePopover
-            reference={controller.activeReference}
-            onGoTo={(anchor) => {
+          <ReaderShortcutsDialog
+            open={shortcutsOpen}
+            onOpenChange={setShortcutsOpen}
+            themeVars={themeVars}
+          />
+          <ScreenAwakePromptDialog
+            open={
+              screenAwake.snapshot.supported &&
+              !screenAwake.prefs.hasAsked &&
+              controllerStatus === "ready" &&
+              !controller.missingFile
+            }
+            onRespond={screenAwake.respondToPrompt}
+            themeVars={themeVars}
+          />
+          <JumpToLocationDialog
+            open={jumpDialogOpen}
+            onOpenChange={setJumpDialogOpen}
+            format={book.format}
+            metricsIndex={controller.metricsIndex}
+            currentLocation={controller.positionMetrics?.location}
+            currentPage={controller.positionMetrics?.page}
+            onJump={(anchor) => {
               const est =
                 anchor.payload.kind === "epub" && typeof anchor.payload.progression === "number"
                   ? anchor.payload.progression
                   : controller.progress;
-              recordJumpAndGoTo(anchor, est, "footnote", controller.activeReference?.label);
-              clearActiveReferenceFn?.();
+              recordJumpAndGoTo(anchor, est, "jump-dialog");
             }}
-            onClose={() => clearActiveReferenceFn?.()}
             themeVars={themeVars}
           />
-        )}
-      </PortalContainerProvider>
+          {controller.activeReference && (
+            <FootnotePopover
+              reference={controller.activeReference}
+              onGoTo={(anchor) => {
+                const est =
+                  anchor.payload.kind === "epub" && typeof anchor.payload.progression === "number"
+                    ? anchor.payload.progression
+                    : controller.progress;
+                recordJumpAndGoTo(anchor, est, "footnote", controller.activeReference?.label);
+                clearActiveReferenceFn?.();
+              }}
+              onClose={() => clearActiveReferenceFn?.()}
+              themeVars={themeVars}
+            />
+          )}
+        </PortalContainerProvider>
+      </TooltipProvider>
     </section>
   );
 }

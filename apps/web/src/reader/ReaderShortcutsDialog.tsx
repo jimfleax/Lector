@@ -5,7 +5,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
-import type { ReaderThemeCssProperties } from "./reader-themes.js";
+import type { ReaderThemeCssProperties } from "../theme/reader-theme-types.js";
 import { READER_SHORTCUT_SPECS, type ReaderShortcutSpec } from "./useReaderShortcuts.js";
 
 export interface ReaderShortcutsDialogProps {

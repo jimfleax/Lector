@@ -1,3 +1,7 @@
+import {
+  createMemoryStorage,
+  createThrowingStorage as createBrokenStorage,
+} from "../test/memory-storage.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -21,43 +25,6 @@ import {
   resolveReturnToOrigin,
   saveReturnState,
 } from "./return-anchor-store.js";
-
-function createMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, value);
-    },
-  };
-}
-
-function createBrokenStorage(): Storage {
-  return {
-    length: 0,
-    clear: () => {
-      throw new Error("denied");
-    },
-    getItem: () => {
-      throw new Error("denied");
-    },
-    key: () => null,
-    removeItem: () => {
-      throw new Error("denied");
-    },
-    setItem: () => {
-      throw new Error("quota");
-    },
-  };
-}
 
 describe("return-anchor-store", () => {
   it("locks the first jump origin and preserves it across multiple exploratory jumps", () => {

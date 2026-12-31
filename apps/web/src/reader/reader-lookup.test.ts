@@ -1,10 +1,10 @@
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as rawRenderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../components/ui/tooltip.js";
+const renderToStaticMarkup = (node: Parameters<typeof rawRenderToStaticMarkup>[0]) =>
+  rawRenderToStaticMarkup(createElement(TooltipProvider, null, node));
 import { describe, expect, it } from "vitest";
-import {
-  computeFloatingLookupPosition,
-  computeFloatingStripPosition,
-} from "../annotations/SelectionPopover.js";
+import { computeFloatingLookupPosition } from "../annotations/SelectionPopover.js";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { ReaderLookupSidebar } from "./ReaderLookupSidebar.js";
 import {
@@ -12,39 +12,6 @@ import {
   clearAllReaderTextSelections,
   resolveOutsidePointerDismiss,
 } from "./ReaderShell.js";
-
-describe("computeFloatingStripPosition", () => {
-  it("anchors above selection rect when there is room", () => {
-    const pos = computeFloatingStripPosition(
-      { top: 200, left: 300, width: 120, height: 20 },
-      1280,
-      800,
-    );
-    expect(pos.placement).toBe("above");
-    expect(pos.top).toBeLessThan(200);
-    expect(pos.left).toBeGreaterThanOrEqual(12);
-  });
-
-  it("flips below selection rect when close to the top edge", () => {
-    const pos = computeFloatingStripPosition(
-      { top: 18, left: 100, width: 80, height: 18 },
-      1280,
-      800,
-    );
-    expect(pos.placement).toBe("below");
-    expect(pos.top).toBeGreaterThan(36);
-  });
-
-  it("clamps horizontally within narrow viewports", () => {
-    const pos = computeFloatingStripPosition(
-      { top: 300, left: 1200, width: 100, height: 20 },
-      1280,
-      800,
-      440,
-    );
-    expect(pos.left).toBeLessThanOrEqual(1280 - 440 - 12);
-  });
-});
 
 describe("computeFloatingLookupPosition", () => {
   it("anchors compact capsule above selection and centers arrow on word", () => {

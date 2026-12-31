@@ -1,6 +1,7 @@
 import { DRIVE_MAX_BINARY_BYTES } from "@lector/contracts";
 import { type BinaryMetaRecord, computeSha256Hex } from "@lector/platform-web";
 import type { PersistentFileStore } from "../library/persistent-file-store.js";
+import { concatUint8Arrays as concatChunks } from "../lib/stream.js";
 import type { DriveApiClient } from "./api.js";
 
 export type DriveDownloadErrorCode =
@@ -52,16 +53,6 @@ function assertNotAborted(signal: AbortSignal | undefined): void {
       cause: signal.reason,
     });
   }
-}
-
-function concatChunks(chunks: readonly Uint8Array[], totalLength: number): Uint8Array {
-  const out = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
 }
 
 export async function downloadDriveBook(

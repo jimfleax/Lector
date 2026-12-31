@@ -1,4 +1,5 @@
 import type { ReadingSpeedSnapshot } from "@lector/reader-core";
+import { normalizeSwrScope } from "../lib/swr-cache.js";
 import { getSafeLocalStorage, isValidWpm } from "./reader-ui-constants.js";
 
 export const READING_SPEED_STORAGE_PREFIX = "lector:reading-speed:v1";
@@ -9,7 +10,7 @@ interface StoredSpeedState {
 }
 
 function buildStorageKey(accountId?: string | null): string {
-  const scope = accountId && accountId.trim().length > 0 ? accountId.trim() : "local";
+  const scope = normalizeSwrScope(accountId) ?? "local";
   return `${READING_SPEED_STORAGE_PREFIX}:${scope}`;
 }
 

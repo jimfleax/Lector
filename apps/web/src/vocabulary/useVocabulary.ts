@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   computeSwrSignature,
   invalidateSwrCache,
+  normalizeSwrScope,
   readSwrCache,
   subscribeSwrInvalidation,
   writeSwrCache,
@@ -150,12 +151,6 @@ interface CachedVocabularyPayload {
   readonly nextCursor: string | null;
 }
 
-function normalizeCacheScope(accountId?: string | null): string | null {
-  if (typeof accountId !== "string") return null;
-  const trimmed = accountId.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function vocabularyCacheKey(filters: VocabularyFilters, limit?: number): string {
   return `vocabulary:${computeSwrSignature(buildVocabularyListQuery(filters, limit !== undefined ? { limit } : {}))}`;
 }
@@ -172,7 +167,7 @@ export function useVocabulary(
     initialBookId,
     limit,
   } = options;
-  const cacheScope = normalizeCacheScope(accountId);
+  const cacheScope = normalizeSwrScope(accountId);
 
   const initialCached =
     cacheScope !== null
@@ -207,7 +202,7 @@ export function useVocabulary(
   entriesRef.current = entries;
   const lastEntriesSigRef = useRef<string | null>(initialCached?.sig ?? null);
   const requestGenRef = useRef(0);
-  const selfInvalidatingRef = useRef(false);
+  const sourceIdRef = useRef<string>(`vocabulary:${Math.random().toString(36).slice(2)}`);
 
   useEffect(() => {
     if (cacheScope === null) {
@@ -315,24 +310,21 @@ export function useVocabulary(
     if (cacheScope === null) {
       return;
     }
-    return subscribeSwrInvalidation(cacheScope, "vocabulary:", () => {
-      if (selfInvalidatingRef.current) {
-        return;
-      }
-      void refresh();
-    });
+    return subscribeSwrInvalidation(
+      cacheScope,
+      "vocabulary:",
+      () => {
+        void refresh();
+      },
+      { sourceId: sourceIdRef.current },
+    );
   }, [cacheScope, refresh]);
 
   const invalidateFromSelf = useCallback(() => {
     if (cacheScope === null) {
       return;
     }
-    selfInvalidatingRef.current = true;
-    try {
-      invalidateSwrCache(cacheScope, "vocabulary:");
-    } finally {
-      selfInvalidatingRef.current = false;
-    }
+    invalidateSwrCache(cacheScope, "vocabulary:", { sourceId: sourceIdRef.current });
   }, [cacheScope]);
 
   const loadMore = useCallback(async () => {

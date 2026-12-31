@@ -11,13 +11,14 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import {
   type ContextMenuItemDef,
-  copyTextToClipboard,
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "@/components/ui/context-menu.js";
 import { Reveal } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
 import { Skeleton } from "@/components/ui/skeleton.js";
+import { deferredRevokeObjectUrl } from "@/lib/browser.js";
+import { copyTextToClipboard } from "@/lib/clipboard.js";
 import { DeleteAccountPanel } from "./DeleteAccountPanel.js";
 import { DesktopStoragePanel } from "./DesktopStoragePanel.js";
 import { ExportPanel } from "./ExportPanel.js";
@@ -154,9 +155,7 @@ export function SettingsView(props: SettingsViewProps) {
           anchor.download = result.filename ?? "lector-export.zip";
           anchor.click();
         } finally {
-          window.setTimeout(() => {
-            URL.revokeObjectURL(objectUrl);
-          }, 1000);
+          deferredRevokeObjectUrl(objectUrl, 1000);
         }
       }
       downloadSucceeded = true;

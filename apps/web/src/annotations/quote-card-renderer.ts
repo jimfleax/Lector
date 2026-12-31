@@ -1,3 +1,5 @@
+import { deferredRevokeObjectUrl } from "../lib/browser.js";
+
 export type QuoteCardThemeId = "paper" | "sepia" | "midnight";
 
 export interface QuoteCardPayload {
@@ -458,9 +460,7 @@ export async function downloadQuoteCardPng(
       anchor.click();
       document.body.removeChild(anchor);
     } finally {
-      setTimeout(() => {
-        URL.revokeObjectURL(objectUrl);
-      }, 1000);
+      deferredRevokeObjectUrl(objectUrl, 1000);
     }
     return { ok: true, filename };
   } catch (err) {

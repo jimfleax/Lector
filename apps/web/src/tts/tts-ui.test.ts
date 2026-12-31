@@ -1,5 +1,7 @@
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as rawRenderToStaticMarkup } from "react-dom/server";
+const renderToStaticMarkup = (node: Parameters<typeof rawRenderToStaticMarkup>[0]) =>
+  rawRenderToStaticMarkup(createElement(TooltipProvider, null, node));
 import { describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { SpeakButton } from "./SpeakButton.js";

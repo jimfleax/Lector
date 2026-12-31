@@ -1,9 +1,10 @@
 import type { ActivityFormatBreakdownItem } from "@lector/contracts";
 import { AlignLeft, BookOpen, FileText, Globe } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
+import { useIsClient } from "../lib/useIsClient.js";
 import { cn } from "../lib/utils.js";
 import { type FormatShareItem, computeFormatShares, formatDurationMs } from "./progress-helpers.js";
 
@@ -58,12 +59,8 @@ export interface FormatBreakdownCardProps {
 
 export function FormatBreakdownCard({ items, totalDurationMs }: FormatBreakdownCardProps) {
   const reducedMotion = useReducedMotion();
-  const [isClient, setIsClient] = useState(false);
+  const isClient = useIsClient();
   const [activeFormat, setActiveFormat] = useState<string | null>(null);
-
-  useEffect(() => {
-    setIsClient(true);
-  }, []);
 
   const shares = useMemo(() => computeFormatShares(items), [items]);
   const isSingleFormat = shares.length === 1;

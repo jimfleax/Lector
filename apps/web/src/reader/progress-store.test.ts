@@ -1,3 +1,4 @@
+import { createMemoryStorage as makeMemoryStorage } from "../test/memory-storage.js";
 import type { BookRecord, ReadingProgress } from "@lector/contracts";
 import type { ReaderEvent } from "@lector/reader-core";
 import { textCapabilities } from "@lector/reader-text";
@@ -34,30 +35,6 @@ const BOOK_A = "11111111-1111-4111-8111-111111111111";
 const BOOK_B = "22222222-2222-4222-8222-222222222222";
 const ACC_1 = "account-alpha";
 const ACC_2 = "account-beta";
-
-function makeMemoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear() {
-      map.clear();
-    },
-    getItem(key: string) {
-      return map.get(key) ?? null;
-    },
-    key(index: number) {
-      return Array.from(map.keys())[index] ?? null;
-    },
-    removeItem(key: string) {
-      map.delete(key);
-    },
-    setItem(key: string, value: string) {
-      map.set(key, value);
-    },
-  };
-}
 
 function makeServerProgress(overrides: Partial<ReadingProgress> = {}): ReadingProgress {
   return {

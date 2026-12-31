@@ -34,10 +34,10 @@ import { Switch } from "@/components/ui/switch.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group.js";
 import { cn } from "@/lib/utils.js";
+import type { ReaderThemeCssProperties } from "../theme/reader-theme-types.js";
 import {
   READER_THEMES,
   READER_THEME_IDS,
-  type ReaderThemeCssProperties,
   type ReaderThemeId,
   getReaderThemeCssVars,
   resolveReaderTheme,

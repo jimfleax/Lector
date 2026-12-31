@@ -5,12 +5,13 @@ import { Badge, type BadgeProps } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
   type ContextMenuItemDef,
-  copyTextToClipboard,
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "../components/ui/context-menu.js";
 import { Progress } from "../components/ui/progress.js";
 import { Separator } from "../components/ui/separator.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
+import { formatBytes } from "../lib/format.js";
 import { cn } from "../lib/utils.js";
 
 export interface OfflineStorageEntry {
@@ -34,19 +35,6 @@ export interface OfflineStoragePanelProps {
   readonly onRequestPersist: () => void;
   readonly onClearCachedFile: (publicId: string) => void;
   readonly onReselectFile: (publicId: string, file: File) => void;
-}
-
-function formatBytes(bytes: number | null): string {
-  if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return "Unknown";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const units = ["KB", "MB", "GB", "TB"] as const;
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value.toFixed(1)} ${units[unitIndex]}`;
 }
 
 function statusBadgeLabel(status: OfflineBinaryStatus): string {

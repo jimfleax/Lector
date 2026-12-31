@@ -3,12 +3,12 @@ import { Badge, type BadgeProps } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
   type ContextMenuItemDef,
-  copyTextToClipboard,
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "../components/ui/context-menu.js";
 import { cn } from "../lib/utils.js";
 import { type SyncUiStatus, deriveSyncStatusLabel } from "./useSync.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 export interface SyncStatusBarProps {
   readonly status: SyncUiStatus;

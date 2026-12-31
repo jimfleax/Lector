@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { buildCoverLookupUrl, resolveCatalogCoverUrl } from "../catalog/cover-url.js";
-import { BookPoster } from "../home/BookPoster.js";
+import { BookPoster } from "../components/BookPoster.js";
 import { computeThumbnailDimensions, extractBookCoverThumbnail } from "./cover-service.js";
 import { createMemoryCoverStore } from "./cover-store.js";
 

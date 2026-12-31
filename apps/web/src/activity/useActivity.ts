@@ -8,6 +8,7 @@ import type {
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   computeSwrSignature,
+  normalizeSwrScope,
   readSwrCache,
   subscribeSwrInvalidation,
   writeSwrCache,
@@ -72,12 +73,6 @@ interface CachedActivityPayload {
   readonly nextCursor: string | null;
 }
 
-function normalizeCacheScope(accountId?: string | null): string | null {
-  if (typeof accountId !== "string") return null;
-  const trimmed = accountId.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function activityCacheKey(query?: Partial<ReadingActivityQuery>): string {
   return `activity:${computeSwrSignature(query ?? {})}`;
 }
@@ -89,7 +84,7 @@ export function useActivity(
   options: UseActivityOptions = {},
 ): UseActivityResult {
   const { accountId, autoLoad = false, query: initialQuery } = options;
-  const cacheScope = normalizeCacheScope(accountId);
+  const cacheScope = normalizeSwrScope(accountId);
   const initialQueryRef = useRef(initialQuery);
   initialQueryRef.current = initialQuery;
   const initialActivityKey = `activity:${computeSwrSignature(initialQuery ?? {})}`;

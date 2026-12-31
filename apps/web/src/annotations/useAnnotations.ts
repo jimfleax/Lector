@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   computeSwrSignature,
   invalidateSwrCache,
+  normalizeSwrScope,
   readSwrCache,
   subscribeSwrInvalidation,
   writeSwrCache,
@@ -197,12 +198,6 @@ interface CachedAnnotationsPayload {
   readonly nextCursor: string | null;
 }
 
-function normalizeCacheScope(accountId?: string | null): string | null {
-  if (typeof accountId !== "string") return null;
-  const trimmed = accountId.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function annotationsCacheKey(filters: AnnotationFilters): string {
   return `annotations:${computeSwrSignature(buildAnnotationListQuery(filters))}`;
 }
@@ -212,7 +207,7 @@ export function useAnnotations(
   options: UseAnnotationsOptions = {},
 ): UseAnnotationsResult {
   const { accountId, bookId, autoLoad = false, initialFilters } = options;
-  const cacheScope = normalizeCacheScope(accountId);
+  const cacheScope = normalizeSwrScope(accountId);
 
   const initialFilterState: AnnotationFilters = {
     ...initialFilters,
@@ -248,7 +243,7 @@ export function useAnnotations(
   const hasLoadedAnnotationsRef = useRef(initialCached !== null);
   const lastAnnotationsSigRef = useRef<string | null>(initialCached?.sig ?? null);
   const requestGenRef = useRef(0);
-  const selfInvalidatingRef = useRef(false);
+  const sourceIdRef = useRef<string>(`annotations:${Math.random().toString(36).slice(2)}`);
 
   useEffect(() => {
     if (cacheScope === null) {
@@ -377,24 +372,21 @@ export function useAnnotations(
     if (cacheScope === null) {
       return;
     }
-    return subscribeSwrInvalidation(cacheScope, "annotations:", () => {
-      if (selfInvalidatingRef.current) {
-        return;
-      }
-      void load();
-    });
+    return subscribeSwrInvalidation(
+      cacheScope,
+      "annotations:",
+      () => {
+        void load();
+      },
+      { sourceId: sourceIdRef.current },
+    );
   }, [cacheScope, load]);
 
   const invalidateFromSelf = useCallback(() => {
     if (cacheScope === null) {
       return;
     }
-    selfInvalidatingRef.current = true;
-    try {
-      invalidateSwrCache(cacheScope, "annotations:");
-    } finally {
-      selfInvalidatingRef.current = false;
-    }
+    invalidateSwrCache(cacheScope, "annotations:", { sourceId: sourceIdRef.current });
   }, [cacheScope]);
 
   const createAnnotation = useCallback(

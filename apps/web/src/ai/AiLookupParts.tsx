@@ -1,5 +1,6 @@
 import type { AiResponseData, AiTask } from "@lector/contracts";
 import { Database, HardDrive, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
+import { useMemo } from "react";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/lib/utils.js";
 import type { AiStructuredError } from "./api.js";
@@ -99,7 +100,7 @@ export function AiProseContent({
   readonly text: string;
   readonly compact?: boolean | undefined;
 }) {
-  const blocks = formatAiOutputBlocks(text);
+  const blocks = useMemo(() => formatAiOutputBlocks(text), [text]);
   if (blocks.length === 0) {
     return null;
   }
@@ -262,15 +263,17 @@ export function AiLoadingSkeleton({
 
   return (
     <div
-      role="status"
-      aria-live="polite"
       className={cn(
         "flex flex-col rounded-[14px] bg-[var(--reader-surface,var(--surface-soft))]",
         compact ? "gap-2.5 p-3" : "gap-3 p-4",
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--reader-muted,var(--muted-foreground))]">
+        <span
+          role="status"
+          aria-live="polite"
+          className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--reader-muted,var(--muted-foreground))]"
+        >
           <Sparkles
             className="size-3.5 animate-pulse text-[var(--reader-accent,var(--ns-accent))]"
             strokeWidth={1.75}

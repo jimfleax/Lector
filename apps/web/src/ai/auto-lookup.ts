@@ -88,16 +88,7 @@ export function clampLookupContext(
   };
 }
 
-function getSafeStorage(): Storage | null {
-  try {
-    if (typeof window === "undefined" || !window.localStorage) {
-      return null;
-    }
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
+import { getSafeLocalStorage as getSafeStorage } from "../lib/storage.js";
 
 export function readAcceptedAiConsentVersion(
   storage: Storage | null = getSafeStorage(),

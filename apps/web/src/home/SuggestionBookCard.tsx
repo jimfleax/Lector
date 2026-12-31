@@ -3,13 +3,10 @@ import { ArrowUpRight, Copy, ExternalLink } from "lucide-react";
 import { memo } from "react";
 import { resolveSuggestionCoverUrl } from "../catalog/cover-url.js";
 import { Badge } from "../components/ui/badge.js";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
-import { isSafeHttpsUrl } from "../discover/discover-api.js";
-import { BookPoster } from "./BookPoster.js";
+import { type ContextMenuItemDef, useContextMenu } from "../components/ui/context-menu.js";
+import { isSafeHttpsUrl } from "../lib/url.js";
+import { BookPoster } from "../components/BookPoster.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 export interface SourceContextMenuOptions {
   readonly idPrefix: string;
