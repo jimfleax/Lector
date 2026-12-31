@@ -56,27 +56,64 @@ export function AppServicesProvider({
   const baseUrl = apiBaseUrl ?? env.apiBaseUrl;
   const pickerKey = googlePickerApiKey ?? env.googlePickerApiKey;
 
+  const {
+    authApi: authApiOverride,
+    libraryApi: libraryApiOverride,
+    annotationsApi: annotationsApiOverride,
+    vocabularyApi: vocabularyApiOverride,
+    activityApi: activityApiOverride,
+    syncApi: syncApiOverride,
+    driveApi: driveApiOverride,
+    aiApi: aiApiOverride,
+    discoverApi: discoverApiOverride,
+    catalogApi: catalogApiOverride,
+    reviewsApi: reviewsApiOverride,
+    settingsApi: settingsApiOverride,
+    drivePickerLoader: drivePickerLoaderOverride,
+  } = overrides ?? {};
+
   const services = useMemo<AppServices>(() => {
     const shared = onUnauthorized !== undefined ? { baseUrl, onUnauthorized } : { baseUrl };
     return {
-      authApi: overrides?.authApi ?? createAuthApiClient({ baseUrl }),
-      libraryApi: overrides?.libraryApi ?? createLibraryApiClient(shared),
-      annotationsApi: overrides?.annotationsApi ?? createAnnotationsApiClient(shared),
-      vocabularyApi: overrides?.vocabularyApi ?? createVocabularyApiClient(shared),
-      activityApi: overrides?.activityApi ?? createActivityApiClient(shared),
-      syncApi: overrides?.syncApi ?? createSyncApiClient(shared),
-      driveApi: overrides?.driveApi ?? createDriveApiClient(shared),
-      aiApi: overrides?.aiApi ?? createAiApiClient(shared),
-      discoverApi: overrides?.discoverApi ?? createDiscoverApiClient(shared),
-      catalogApi: overrides?.catalogApi ?? createCatalogApiClient(shared),
-      reviewsApi: overrides?.reviewsApi ?? createReviewsApiClient(shared),
-      settingsApi: overrides?.settingsApi ?? createSettingsApiClient(shared),
+      authApi: authApiOverride ?? createAuthApiClient({ baseUrl }),
+      libraryApi: libraryApiOverride ?? createLibraryApiClient(shared),
+      annotationsApi: annotationsApiOverride ?? createAnnotationsApiClient(shared),
+      vocabularyApi: vocabularyApiOverride ?? createVocabularyApiClient(shared),
+      activityApi: activityApiOverride ?? createActivityApiClient(shared),
+      syncApi: syncApiOverride ?? createSyncApiClient(shared),
+      driveApi: driveApiOverride ?? createDriveApiClient(shared),
+      aiApi: aiApiOverride ?? createAiApiClient(shared),
+      discoverApi: discoverApiOverride ?? createDiscoverApiClient(shared),
+      catalogApi: catalogApiOverride ?? createCatalogApiClient(shared),
+      reviewsApi: reviewsApiOverride ?? createReviewsApiClient(shared),
+      settingsApi: settingsApiOverride ?? createSettingsApiClient(shared),
       drivePickerLoader:
-        overrides?.drivePickerLoader ?? createDrivePickerLoader({ apiKey: pickerKey }),
+        drivePickerLoaderOverride ?? createDrivePickerLoader({ apiKey: pickerKey }),
     };
-  }, [baseUrl, onUnauthorized, overrides, pickerKey]);
+  }, [
+    activityApiOverride,
+    aiApiOverride,
+    annotationsApiOverride,
+    authApiOverride,
+    baseUrl,
+    catalogApiOverride,
+    discoverApiOverride,
+    driveApiOverride,
+    drivePickerLoaderOverride,
+    libraryApiOverride,
+    onUnauthorized,
+    pickerKey,
+    reviewsApiOverride,
+    settingsApiOverride,
+    syncApiOverride,
+    vocabularyApiOverride,
+  ]);
 
   return <AppServicesContext.Provider value={services}>{children}</AppServicesContext.Provider>;
+}
+
+export function useOptionalAppServices(): AppServices | null {
+  return useContext(AppServicesContext);
 }
 
 export function useAppServices(): AppServices {

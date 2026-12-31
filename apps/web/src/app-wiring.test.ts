@@ -5,10 +5,11 @@ import type {
   VocabularyEntry,
 } from "@lector/contracts";
 import type { LocalAiCache } from "@lector/platform-web";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { App, type AppProps, AppWorkspace, type AppTab } from "./App.js";
+import { App, type AppProps, AppWorkspace as RawAppWorkspace, type AppTab } from "./App.js";
+import type { AppWorkspaceProps } from "./AppWorkspace.js";
 import type { ActivityApiClient } from "./activity/api.js";
 import type { AiApiClient } from "./ai/api.js";
 import type { UseAiResult } from "./ai/useAi.js";
@@ -17,6 +18,7 @@ import type { UseAnnotationsResult } from "./annotations/useAnnotations.js";
 import type { LibraryApiClient } from "./library/api.js";
 import { createSessionFileStore } from "./library/session-file-store.js";
 import { ContextMenuProvider } from "./components/ui/context-menu.js";
+import { TooltipProvider } from "./components/ui/tooltip.js";
 import { ReaderShell } from "./reader/ReaderShell.js";
 import {
   EMPTY_CAPABILITIES,
@@ -32,6 +34,73 @@ import type { CatalogApiClient } from "./catalog/catalog-api.js";
 import type { DiscoverApiClient } from "./discover/discover-api.js";
 import type { ReviewsApiClient } from "./reviews/reviews-api.js";
 import type { SettingsApiClient } from "./settings/settings-api.js";
+
+// Mock lazy route wrappers with synchronous re-exports for renderToStaticMarkup tests;
+// production code in routes/LazyViews.tsx uses React.lazy().
+vi.mock("./routes/LazyViews.js", async () => {
+  const [
+    { ReaderShell: RS },
+    { ActivityView: AV },
+    { GoalsEditor: GE },
+    { AnnotationsReviewView: ARV },
+    { VocabularyView: VV },
+    { DrivePanel: DP },
+    { DriveOnboardingPage: DOP },
+    { DiscoverView: DV },
+    { SettingsView: SV },
+    { OfflineStoragePanel: OSP },
+    { QuoteCardModal: QCM },
+    { PrivacyPolicyView: PPV },
+    { TermsOfServiceView: TOSV },
+    { BookNotFoundView: BNFV, ErrorPageView: EPV },
+    { DesktopAuthHandoffPage: DAHP },
+  ] = await Promise.all([
+    import("./reader/ReaderShell.js"),
+    import("./activity/ActivityView.js"),
+    import("./activity/GoalsEditor.js"),
+    import("./annotations/AnnotationsReviewView.js"),
+    import("./vocabulary/VocabularyView.js"),
+    import("./drive/DrivePanel.js"),
+    import("./drive/DriveOnboardingPage.js"),
+    import("./discover/DiscoverView.js"),
+    import("./settings/SettingsView.js"),
+    import("./sync/OfflineStoragePanel.js"),
+    import("./annotations/QuoteCardModal.js"),
+    import("./legal/PrivacyPolicyView.js"),
+    import("./legal/TermsOfServiceView.js"),
+    import("./errors/index.js"),
+    import("./auth/DesktopAuthHandoffPage.js"),
+  ]);
+  return {
+    LazyReaderShell: RS,
+    LazyActivityView: AV,
+    LazyGoalsEditor: GE,
+    LazyAnnotationsReviewView: ARV,
+    LazyVocabularyView: VV,
+    LazyDrivePanel: DP,
+    LazyDriveOnboardingPage: DOP,
+    LazyDiscoverView: DV,
+    LazySettingsView: SV,
+    LazyOfflineStoragePanel: OSP,
+    LazyQuoteCardModal: QCM,
+    LazyPrivacyPolicyView: PPV,
+    LazyTermsOfServiceView: TOSV,
+    LazyBookNotFoundView: BNFV,
+    LazyErrorPageView: EPV,
+    LazyDesktopAuthHandoffPage: DAHP,
+    LazyBoundary: ({ children }: { readonly children: ReactNode }) => children,
+    RouteFallback: ({ label }: { readonly label?: string }) =>
+      createElement("div", { role: "status" }, label ?? "Loading…"),
+  };
+});
+
+function AppWorkspace(props: AppWorkspaceProps) {
+  return createElement(
+    ContextMenuProvider,
+    null,
+    createElement(TooltipProvider, null, createElement(RawAppWorkspace, props)),
+  );
+}
 
 const BOOK_ID = "44444444-4444-4444-8444-444444444444";
 const ANNOTATION_ID = "55555555-5555-4555-8555-555555555555";
@@ -415,7 +484,7 @@ describe("App wiring", () => {
     try {
       const html = renderToStaticMarkup(createElement(App));
       expect(html).toContain("<h1>Lector</h1>");
-      expect(html).toContain("Checking your session");
+      expect(html).toContain("Checking your account…");
       expect(fetchSpy).not.toHaveBeenCalled();
 
       const signedOutHtml = renderToStaticMarkup(
@@ -548,8 +617,8 @@ describe("App wiring", () => {
         expect(html).toContain('aria-label="Offline storage"');
       }
       if (tab === "drive") {
-        expect(html).toContain('aria-label="Connect Google Drive"');
-        expect(html).toContain("drive.file");
+        expect(html).toContain('aria-label="Google Drive"');
+        expect(html).not.toContain('aria-label="Connect Google Drive"');
       }
     }
 
@@ -1158,7 +1227,10 @@ describe("Audit core bug regressions", () => {
   it("guards defaultAiDefinition in AppWorkspace to task === define and defaults autoLoad flags safely", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
-    const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
+    const appSource = fs.readFileSync(
+      path.resolve(import.meta.dirname, "AppWorkspace.tsx"),
+      "utf8",
+    );
     const indexHtml = fs.readFileSync(path.resolve(import.meta.dirname, "../index.html"), "utf8");
 
     // FE-01 & FE-02: AppWorkspace defaults autoLoad* and trackReadingActivity to true
@@ -1187,7 +1259,7 @@ describe("URL History API router wiring", () => {
   it("keeps App wired to single-source-of-truth router hooks and helpers", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
-    const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
+    const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "AppRoot.tsx"), "utf8");
 
     expect(appSource).toContain("useRoute()");
     expect(appSource).toContain("navigateToRouteState");
@@ -1285,7 +1357,12 @@ describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)
   it("wires legal routes for both signed-in and signed-out states and unlocks splash", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
-    const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
+    const appRootSource = fs.readFileSync(path.resolve(import.meta.dirname, "AppRoot.tsx"), "utf8");
+    const appWorkspaceSource = fs.readFileSync(
+      path.resolve(import.meta.dirname, "AppWorkspace.tsx"),
+      "utf8",
+    );
+    const appSource = `${appRootSource}\n${appWorkspaceSource}`;
 
     expect(appSource).toContain("useRoute");
     expect(appSource).toContain("PrivacyPolicyView");
@@ -1354,7 +1431,12 @@ describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)
   it("renders BookNotFoundView when missingBookId is passed and wires ErrorPageView in App", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
-    const appSource = fs.readFileSync(path.resolve(import.meta.dirname, "App.tsx"), "utf8");
+    const appRootSource = fs.readFileSync(path.resolve(import.meta.dirname, "AppRoot.tsx"), "utf8");
+    const appWorkspaceSource = fs.readFileSync(
+      path.resolve(import.meta.dirname, "AppWorkspace.tsx"),
+      "utf8",
+    );
+    const appSource = `${appRootSource}\n${appWorkspaceSource}`;
 
     expect(appSource).toContain("ErrorPageView");
     expect(appSource).toContain("errorRoute !== null");
@@ -1383,5 +1465,52 @@ describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)
     expect(html).toContain("Book not found");
     expect(html).toContain("missing-id-42");
     expect(html).toContain("Back to library");
+  });
+
+  it("enforces Wave 2 split invariants: single root providers, lazy views, and clean wiring", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const rootSource = fs.readFileSync(path.resolve(import.meta.dirname, "AppRoot.tsx"), "utf8");
+    const wsSource = fs.readFileSync(path.resolve(import.meta.dirname, "AppWorkspace.tsx"), "utf8");
+    const lazySource = fs.readFileSync(
+      path.resolve(import.meta.dirname, "routes/LazyViews.tsx"),
+      "utf8",
+    );
+
+    expect(rootSource.match(/<MotionConfig\b/g)).toHaveLength(1);
+    expect(rootSource.match(/<ContextMenuProvider\b/g)).toHaveLength(1);
+    expect(rootSource.match(/<TooltipProvider\b/g)).toHaveLength(1);
+    expect(wsSource).toContain("if (hasRootContextMenuRegistrar)");
+    expect(wsSource).not.toContain("<DriveConnectStep");
+    expect(rootSource).not.toMatch(/aria-hidden="true"[^>]*>[\s\S]{0,120}<ReadingVideoPanel/);
+
+    expect(wsSource).toContain("useOptionalAppServices");
+    expect(wsSource).toContain("onOpenVocabularyEntry={handleOpenVocabularyFromSearch}");
+    expect(wsSource).toContain("onOpenAnnotation={handleJumpToAnnotation}");
+    expect(wsSource).toContain("onUploadBook={handleUploadBookToDrive}");
+    expect(wsSource).toContain("booksError={library.errorMessage}");
+    expect(wsSource).toContain("suggestionsError={discoverError ?? catalog.suggestionsError}");
+    expect(wsSource).toContain("initialAnchor: initialAnchorForActiveBook");
+    expect(wsSource).toContain('activeTab === "discover" && autoLoadPhase7 && !discoverLoaded');
+    expect(wsSource).toContain('activeTab === "settings" && autoLoadPhase7 && !settingsLoaded');
+
+    expect(lazySource).toContain("lazy(");
+    expect(lazySource).toContain("LazyReaderShell");
+    expect(lazySource).toContain("LazyActivityView");
+    expect(lazySource).toContain("LazyDrivePanel");
+
+    const { runWithConcurrency } = await import("./workspace/useProgressSync.js");
+    let active = 0;
+    let peak = 0;
+    const seen: number[] = [];
+    await runWithConcurrency([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 5));
+      seen.push(n);
+      active -= 1;
+    });
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(seen.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 });

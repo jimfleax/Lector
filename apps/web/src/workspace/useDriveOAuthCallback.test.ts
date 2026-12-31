@@ -53,6 +53,20 @@ function makeStubDrive(): UseDriveState {
   };
 }
 
+function DriveOAuthProbe({
+  onCapture,
+}: {
+  readonly onCapture: (value: ReturnType<typeof useDriveOAuthCallback>) => void;
+}) {
+  const value = useDriveOAuthCallback({
+    accountId: "acct-1",
+    authReady: true,
+    drive: makeStubDrive(),
+  });
+  onCapture(value);
+  return createElement("div", null, String(value.driveOnboardingSkipped));
+}
+
 describe("useDriveOAuthCallback persistent opt-out", () => {
   const originalWindow = (globalThis as { window?: unknown }).window;
   let localStorage: Storage;
@@ -82,17 +96,15 @@ describe("useDriveOAuthCallback persistent opt-out", () => {
     localStorage.setItem("lector:drive-onboarding-skipped:acct-1", "1");
     let captured: ReturnType<typeof useDriveOAuthCallback> | null = null;
 
-    function Probe() {
-      captured = useDriveOAuthCallback({
-        accountId: "acct-1",
-        authReady: true,
-        drive: makeStubDrive(),
-      });
-      return createElement("div", null, String(captured.driveOnboardingSkipped));
-    }
-
-    const html = renderToStaticMarkup(createElement(Probe));
+    const html = renderToStaticMarkup(
+      createElement(DriveOAuthProbe, {
+        onCapture: (value) => {
+          captured = value;
+        },
+      }),
+    );
     expect(html).toContain("true");
+    expect(captured).not.toBeNull();
     expect(sessionStorage.getItem("lector:drive-onboarding-skipped:acct-1")).toBeNull();
   });
 
@@ -100,32 +112,27 @@ describe("useDriveOAuthCallback persistent opt-out", () => {
     sessionStorage.setItem("lector:drive-onboarding-skipped:acct-1", "1");
     let captured: ReturnType<typeof useDriveOAuthCallback> | null = null;
 
-    function Probe() {
-      captured = useDriveOAuthCallback({
-        accountId: "acct-1",
-        authReady: true,
-        drive: makeStubDrive(),
-      });
-      return createElement("div", null, String(captured.driveOnboardingSkipped));
-    }
-
-    const html = renderToStaticMarkup(createElement(Probe));
+    const html = renderToStaticMarkup(
+      createElement(DriveOAuthProbe, {
+        onCapture: (value) => {
+          captured = value;
+        },
+      }),
+    );
     expect(html).toContain("false");
+    expect(captured).not.toBeNull();
   });
 
   it("continueWithoutDrive persists opt-out in localStorage and resetOnSignOut does NOT wipe it", () => {
     let captured: ReturnType<typeof useDriveOAuthCallback> | null = null;
 
-    function Probe() {
-      captured = useDriveOAuthCallback({
-        accountId: "acct-1",
-        authReady: true,
-        drive: makeStubDrive(),
-      });
-      return createElement("div", null, String(captured.driveOnboardingSkipped));
-    }
-
-    renderToStaticMarkup(createElement(Probe));
+    renderToStaticMarkup(
+      createElement(DriveOAuthProbe, {
+        onCapture: (value) => {
+          captured = value;
+        },
+      }),
+    );
     const hook = captured as ReturnType<typeof useDriveOAuthCallback> | null;
     expect(hook).not.toBeNull();
     hook?.continueWithoutDrive();
