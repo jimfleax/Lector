@@ -115,4 +115,52 @@ describe("createMetadataLogger", () => {
 
     expect(levels).toEqual(["debug", "info", "warn", "error"]);
   });
+
+  it("C2A-10: redacts expanded sensitive auth, secret, ticket, and state keys", () => {
+    const lines: string[] = [];
+    const logger = createMetadataLogger({ write: (line) => lines.push(line) });
+
+    logger.warn("sensitive_fields_test", {
+      code: "oauth-auth-code",
+      codeVerifier: "pkce-verifier-value",
+      resumeToken: "resume-raw-value",
+      "x-deletion-resume-token": "header-resume-value",
+      deletionResumeToken: "body-resume-value",
+      clientSecret: "google-client-secret",
+      CRON_SECRET: "cron-bearer-secret",
+      BACKUP_ENCRYPTION_KEY: "backup-enc-key",
+      ticket: "signed-download-ticket",
+      state: "signed-oauth-state",
+      safeField: "keep-me",
+    });
+
+    const raw = lines[0] ?? "";
+    for (const secret of [
+      "oauth-auth-code",
+      "pkce-verifier-value",
+      "resume-raw-value",
+      "header-resume-value",
+      "body-resume-value",
+      "google-client-secret",
+      "cron-bearer-secret",
+      "backup-enc-key",
+      "signed-download-ticket",
+      "signed-oauth-state",
+    ]) {
+      expect(raw).not.toContain(secret);
+    }
+
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    expect(parsed.safeField).toBe("keep-me");
+    expect(parsed.code).toBe("[REDACTED]");
+    expect(parsed.codeVerifier).toBe("[REDACTED]");
+    expect(parsed.resumeToken).toBe("[REDACTED]");
+    expect(parsed["x-deletion-resume-token"]).toBe("[REDACTED]");
+    expect(parsed.deletionResumeToken).toBe("[REDACTED]");
+    expect(parsed.clientSecret).toBe("[REDACTED]");
+    expect(parsed.CRON_SECRET).toBe("[REDACTED]");
+    expect(parsed.BACKUP_ENCRYPTION_KEY).toBe("[REDACTED]");
+    expect(parsed.ticket).toBe("[REDACTED]");
+    expect(parsed.state).toBe("[REDACTED]");
+  });
 });

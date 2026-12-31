@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ConflictError, NotFoundError } from "@lector/application";
+import * as persistence from "@lector/persistence";
 import {
   AnnotationModel,
   BookModel,
@@ -19,6 +23,7 @@ import {
   type MongoSyncReceiptRepository,
 } from "@lector/persistence";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GoogleDriveClientError } from "./drive/google-drive-client.js";
 import {
   createLazyRuntime,
   createMongoAiUsageAdapter,
@@ -30,6 +35,7 @@ import {
   createMongoSyncReceiptAdapter,
   resolveAppConfig,
 } from "./runtime.js";
+import { createDriveTokenCipher } from "./security/drive-crypto.js";
 
 function mockChain(result: unknown) {
   const limit = vi.fn().mockReturnThis();
@@ -181,7 +187,12 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
     } as never);
 
     const adapter = createMongoSyncPullAdapter();
-    const items = await adapter.listEntityChangesAfter("user-1", "collection_membership", null, 200);
+    const items = await adapter.listEntityChangesAfter(
+      "user-1",
+      "collection_membership",
+      null,
+      200,
+    );
 
     expect(memFind).not.toHaveBeenCalled();
     expect(memAggregate).toHaveBeenCalledTimes(1);
@@ -229,9 +240,7 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
   it("F-13: stores and retrieves catalog import receipts from CatalogImportReceiptModel", async () => {
     const longCatalogId = `openlib:${"x".repeat(192)}`;
     const syncFind = vi.spyOn(SyncReceiptModel, "findOne");
-    const createSpy = vi
-      .spyOn(CatalogImportReceiptModel, "create")
-      .mockResolvedValue({} as never);
+    const createSpy = vi.spyOn(CatalogImportReceiptModel, "create").mockResolvedValue({} as never);
     const findOneSpy = vi.spyOn(CatalogImportReceiptModel, "findOne").mockReturnValue({
       lean: () => ({
         exec: async () => ({
@@ -577,7 +586,12 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
     const receiptRepo = {
       findByOperationId: vi.fn(),
       create: vi.fn(),
-      reserve: vi.fn().mockResolvedValue({ ...persistedReceipt, status: "duplicate", serverRevision: null, reason: "IN_PROGRESS" }),
+      reserve: vi.fn().mockResolvedValue({
+        ...persistedReceipt,
+        status: "duplicate",
+        serverRevision: null,
+        reason: "IN_PROGRESS",
+      }),
       finalize: vi.fn().mockResolvedValueOnce(persistedReceipt).mockResolvedValueOnce(null),
       releasePending: vi.fn().mockResolvedValue(true),
       findLastAppliedAt: vi.fn(),
@@ -776,9 +790,7 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
     ).resolves.toBeUndefined();
 
     // Exact concurrent replay (null vs undefined catalogId) resolves cleanly.
-    await expect(
-      port.recordReceipt("user-1", "op-1", "book-1", "abc123"),
-    ).resolves.toBeUndefined();
+    await expect(port.recordReceipt("user-1", "op-1", "book-1", "abc123")).resolves.toBeUndefined();
 
     // Duplicate operationId with mismatched payload throws ConflictError instead of raw E11000.
     await expect(
@@ -902,5 +914,329 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
     expect(purgeBooksSpy).toHaveBeenCalledWith(olderThan, 50);
     expect(purgeCollectionsSpy).toHaveBeenCalledWith(olderThan, 50);
     expect(result).toEqual({ books: bookCounts, collections: collectionCounts });
+  });
+});
+
+describe("Cycle 2 Slice C runtime fixes (C2A-01, C2A-08, C2A-09, C2A-10)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("C2A-01: treats Google Drive HTTP 404 as idempotent success in drive_managed_files and rethrows non-404 errors", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const bookDocs = [
+      {
+        sources: [
+          {
+            kind: "google_drive",
+            isLectorManaged: true,
+            driveFileId: "file-already-deleted",
+          },
+          {
+            kind: "google_drive",
+            isLectorManaged: true,
+            driveFileId: "file-still-present",
+          },
+        ],
+      },
+    ];
+    vi.spyOn(BookModel, "find").mockReturnValue({
+      lean: () => ({ exec: vi.fn().mockResolvedValue(bookDocs) }),
+    } as never);
+
+    const deleteFile = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new GoogleDriveClientError(
+          "REQUEST_FAILED",
+          "Google Drive delete failed (status 404)",
+          404,
+        ),
+      )
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(
+        new GoogleDriveClientError(
+          "REQUEST_FAILED",
+          "Google Drive delete failed (status 500)",
+          500,
+        ),
+      );
+
+    const runtime = createLazyRuntime({
+      config: { nodeEnv: "test", mongodbUri: "mongodb://localhost:27017/lector-test" },
+      ensureDbConnected: vi.fn().mockResolvedValue(undefined),
+      driveCredentialRepo: {
+        findByUserProvider: vi.fn().mockResolvedValue({
+          userId: "user-1",
+          provider: "google_drive",
+          encryptedRefreshToken: {
+            alg: "aes-256-gcm",
+            keyVersion: 1,
+            iv: "iv",
+            authTag: "tag",
+            ciphertext: "ct",
+          },
+          grantedScopes: ["https://www.googleapis.com/auth/drive.file"],
+          status: "connected",
+          revocationAttempts: 0,
+          updatedAt: now,
+          schemaVersion: 1,
+        }),
+      } as never,
+      driveBookSourceRepo: {} as never,
+      driveTokenCipher: {
+        activeKeyVersion: 1,
+        encrypt: vi.fn(),
+        decrypt: vi.fn().mockReturnValue("refresh-token"),
+      },
+      driveOAuthStateService: {} as never,
+      driveDownloadTicketService: {} as never,
+      driveProvider: {
+        refreshAccessToken: vi.fn().mockResolvedValue({
+          accessToken: "access-token",
+          expiresInSeconds: 3600,
+        }),
+        deleteFile,
+      } as never,
+      bookRepo: {} as never,
+      userRepo: {} as never,
+      reviewRepo: {} as never,
+      exportJobRepo: {} as never,
+      exportDataSource: {} as never,
+      deletionJobRepo: {} as never,
+    });
+
+    const phase7 = await runtime.resolvePhase7Deps();
+    expect(phase7).not.toBeNull();
+    const job = {
+      publicId: "del-1",
+      accountId: "user-1",
+      state: "in_progress" as const,
+      confirmDeleteManagedDriveFiles: true,
+      steps: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    // First run: 404 on first file is ignored and second file still gets deleted.
+    await expect(
+      phase7?.deletionExecutor.runStep("drive_managed_files", job),
+    ).resolves.toBeUndefined();
+    expect(deleteFile).toHaveBeenNthCalledWith(1, "access-token", "file-already-deleted");
+    expect(deleteFile).toHaveBeenNthCalledWith(2, "access-token", "file-still-present");
+
+    // Second run: non-404 error (500) is still propagated.
+    await expect(phase7?.deletionExecutor.runStep("drive_managed_files", job)).rejects.toThrow(
+      "status 500",
+    );
+  });
+
+  it("C2A-08: logs structured warning on allowlist load failure and caches valid allowlist per path/date", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lector-allowlist-test-"));
+    const allowlistPath = join(dir, "allowlist.json");
+    const validAllowlist = {
+      schemaVersion: 1,
+      policyVersion: "test-v1",
+      entries: [],
+    };
+    writeFileSync(allowlistPath, JSON.stringify(validAllowlist), "utf8");
+
+    let currentNow = new Date("2026-12-31T10:00:00.000Z");
+    const logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+
+    try {
+      const runtime = createLazyRuntime({
+        config: { nodeEnv: "test", aiAllowlistPath: allowlistPath },
+        clock: { now: () => currentNow },
+        logger,
+        aiCacheRepo: {} as never,
+        aiUsageRepo: {} as never,
+      });
+
+      const first = await runtime.resolveAiDeps();
+      expect(first.allowlistProvider.policyVersion).toBe("test-v1");
+      expect(logger.warn).not.toHaveBeenCalled();
+
+      // Remove file on same UTC day: cached validated allowlist is reused.
+      rmSync(allowlistPath, { force: true });
+      const second = await runtime.resolveAiDeps();
+      expect(second.allowlistProvider.policyVersion).toBe("test-v1");
+      expect(logger.warn).not.toHaveBeenCalled();
+
+      // Advance to next UTC day: cache misses, load fails, warning logged, disabled fallback returned.
+      currentNow = new Date("2027-01-01T00:00:01.000Z");
+      const third = await runtime.resolveAiDeps();
+      expect(third.allowlistProvider.policyVersion).toBe("disabled");
+      expect(logger.warn).toHaveBeenCalledWith(
+        "ai_allowlist_load_failed",
+        expect.objectContaining({
+          source: "file",
+          errorName: "Error",
+          reason: expect.stringContaining("Failed to read AI allowlist file"),
+        }),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("C2A-09: deduplicates invalid DRIVE_TOKEN_KEY_VERSION warnings and supports explicit non-consecutive prev key version", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("DRIVE_TOKEN_KEY_VERSION", "invalid-c2a09");
+
+    expect(resolveAppConfig().driveTokenKeyVersion).toBeUndefined();
+    expect(resolveAppConfig().driveTokenKeyVersion).toBeUndefined();
+    expect(resolveAppConfig().driveTokenKeyVersion).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    const keyV1 = Buffer.alloc(32, 11).toString("base64");
+    const keyV3 = Buffer.alloc(32, 33).toString("base64");
+    const legacyCipher = createDriveTokenCipher({
+      primaryKeyBase64: keyV1,
+      primaryKeyVersion: "1",
+    });
+    const legacyEnvelope = legacyCipher.encrypt("refresh-secret-v1", "user-1");
+
+    const runtime = createLazyRuntime({
+      config: {
+        nodeEnv: "test",
+        driveTokenEncryptionKey: keyV3,
+        driveTokenKeyVersion: 3,
+        driveTokenEncryptionKeyPrev: keyV1,
+        driveTokenKeyVersionPrev: 1,
+        sessionSecret: "a".repeat(32),
+        googleClientId: "cid",
+        googleClientSecret: "csecret",
+        googleDriveRedirectUri: "http://localhost:3001/cb",
+      },
+      bookRepo: {} as never,
+      driveCredentialRepo: {} as never,
+      driveBookSourceRepo: {} as never,
+    });
+
+    const driveDeps = await runtime.resolveDriveDeps();
+    expect(driveDeps).not.toBeNull();
+    expect(driveDeps?.tokenCipher.activeKeyVersion).toBe(3);
+    const decrypted = driveDeps?.tokenCipher.decrypt(
+      {
+        alg: legacyEnvelope.alg,
+        keyVersion: Number(legacyEnvelope.keyVersion),
+        iv: legacyEnvelope.iv,
+        authTag: legacyEnvelope.authTag,
+        ciphertext: legacyEnvelope.ciphertext,
+      },
+      "user-1:google_drive",
+    );
+    expect(decrypted).toBe("refresh-secret-v1");
+
+    // Guard v <= 1 without explicit prev version: does not register a colliding previous key.
+    const runtimeV1 = createLazyRuntime({
+      config: {
+        nodeEnv: "test",
+        driveTokenEncryptionKey: keyV1,
+        driveTokenKeyVersion: 1,
+        driveTokenEncryptionKeyPrev: keyV3,
+        sessionSecret: "a".repeat(32),
+        googleClientId: "cid",
+        googleClientSecret: "csecret",
+        googleDriveRedirectUri: "http://localhost:3001/cb",
+      },
+      bookRepo: {} as never,
+      driveCredentialRepo: {} as never,
+      driveBookSourceRepo: {} as never,
+    });
+    const driveDepsV1 = await runtimeV1.resolveDriveDeps();
+    expect(driveDepsV1).not.toBeNull();
+    const envV1 = driveDepsV1?.tokenCipher.encrypt("tok", "user-1:google_drive");
+    expect(envV1?.keyVersion).toBe(1);
+    expect(envV1 && driveDepsV1?.tokenCipher.decrypt(envV1, "user-1:google_drive")).toBe("tok");
+  });
+
+  it("C2A-09: fails closed when DRIVE_TOKEN_KEY_VERSION_PREV is invalid and previous key is set", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("DRIVE_TOKEN_KEY_VERSION_PREV", "bad-prev-c2a09");
+    const logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+
+    const runtime = createLazyRuntime({
+      config: {
+        nodeEnv: "test",
+        driveTokenEncryptionKey: Buffer.alloc(32, 3).toString("base64"),
+        driveTokenKeyVersion: 3,
+        driveTokenEncryptionKeyPrev: Buffer.alloc(32, 1).toString("base64"),
+        sessionSecret: "a".repeat(32),
+        googleClientId: "cid",
+        googleClientSecret: "csecret",
+        googleDriveRedirectUri: "http://localhost:3001/cb",
+      },
+      bookRepo: {} as never,
+      driveCredentialRepo: {} as never,
+      driveBookSourceRepo: {} as never,
+      logger,
+    });
+
+    await expect(runtime.resolveDriveDeps()).resolves.toBeNull();
+    expect(logger.error).toHaveBeenCalledWith(
+      "drive_token_key_version_prev_invalid",
+      expect.objectContaining({
+        message: expect.stringContaining("DRIVE_TOKEN_KEY_VERSION_PREV"),
+      }),
+    );
+  });
+
+  it("C2A-10: scrubs MongoDB URIs and credentials from dbLogger messages", async () => {
+    const logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+    const connectSpy = vi
+      .spyOn(persistence, "connectDatabase")
+      .mockImplementation(async (_uri, options) => {
+        if (options !== undefined && typeof options !== "number") {
+          options.logger?.info?.(
+            "Connecting to mongodb+srv://alice:superSecret123@cluster0.example.mongodb.net/lector",
+          );
+          options.logger?.warn?.(
+            "Retrying mongodb://bob:pw456@localhost:27017/lector?authSource=admin",
+          );
+          options.logger?.error?.(
+            new Error(
+              "Auth failed for mongodb+srv://carol:s3cr3t!@cluster0.example.mongodb.net/prod",
+            ),
+          );
+        }
+        return {} as never;
+      });
+
+    const runtime = createLazyRuntime({
+      config: {
+        nodeEnv: "test",
+        mongodbUri: "mongodb+srv://alice:superSecret123@cluster0.example.mongodb.net/lector",
+      },
+      logger,
+    });
+
+    await runtime.resolvePurgeTombstones();
+    expect(connectSpy).toHaveBeenCalledTimes(1);
+
+    for (const fn of [logger.info, logger.warn, logger.error]) {
+      expect(fn).toHaveBeenCalledTimes(1);
+      const payload = JSON.stringify(fn.mock.calls[0]);
+      expect(payload).toContain("[REDACTED_MONGODB_URI]");
+      expect(payload).not.toContain("superSecret123");
+      expect(payload).not.toContain("pw456");
+      expect(payload).not.toContain("s3cr3t!");
+      expect(payload).not.toContain("mongodb+srv://");
+      expect(payload).not.toContain("mongodb://");
+    }
   });
 });

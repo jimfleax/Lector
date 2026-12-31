@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   DRIVE_FILE_SCOPE,
   DRIVE_MAX_BINARY_BYTES,
@@ -129,6 +130,40 @@ function assertNonEmpty(value: string, label: string): void {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new GoogleDriveClientError("INVALID_INPUT", `${label} must be non-empty`);
   }
+}
+
+const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  "application/epub+zip",
+  "application/pdf",
+  "text/plain",
+  "text/html",
+  "application/xhtml+xml",
+  "application/octet-stream",
+]);
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeUploadMimeType(rawMimeType: string): string {
+  assertNonEmpty(rawMimeType, "mimeType");
+  if (hasControlChars(rawMimeType)) {
+    throw new GoogleDriveClientError(
+      "INVALID_INPUT",
+      "mimeType contains invalid control characters",
+    );
+  }
+  const base = (rawMimeType.split(";")[0] ?? "").trim().toLowerCase();
+  if (!ALLOWED_UPLOAD_MIME_TYPES.has(base)) {
+    throw new GoogleDriveClientError("INVALID_INPUT", "Unsupported MIME type for Drive upload");
+  }
+  return base;
 }
 
 function createByteLimitTransform(maxBytes: number): TransformStream<Uint8Array, Uint8Array> {
@@ -540,7 +575,7 @@ export function createGoogleDriveClient(options: GoogleDriveClientOptions): Goog
     }): Promise<GoogleDriveFileMetadata> {
       assertNonEmpty(accessToken, "accessToken");
       assertNonEmpty(name, "name");
-      assertNonEmpty(mimeType, "mimeType");
+      const safeMimeType = normalizeUploadMimeType(mimeType);
       if (data.byteLength > GOOGLE_DRIVE_MAX_BINARY_BYTES) {
         throw new GoogleDriveClientError(
           "PAYLOAD_TOO_LARGE",
@@ -549,14 +584,14 @@ export function createGoogleDriveClient(options: GoogleDriveClientOptions): Goog
         );
       }
 
-      const boundary = `lector_drive_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+      const boundary = `lector_drive_${randomBytes(16).toString("hex")}`;
       const metadata = JSON.stringify({
         name,
-        mimeType,
+        mimeType: safeMimeType,
         ...(parentId !== undefined && parentId.trim().length > 0 ? { parents: [parentId] } : {}),
       });
       const preamble = Buffer.from(
-        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${safeMimeType}\r\n\r\n`,
         "utf8",
       );
       const epilogue = Buffer.from(`\r\n--${boundary}--\r\n`, "utf8");
