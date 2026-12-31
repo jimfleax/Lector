@@ -177,6 +177,37 @@ export class MongoSyncReceiptRepository {
     }
   }
 
+  /** Atomically reclaims a stale pending reservation whose appliedAt is at or before staleBefore. */
+  async reclaimStalePending(
+    ownerId: PublicId,
+    operationId: PublicId,
+    staleBefore: Date,
+    appliedAt: Date,
+    expiresAt: Date,
+  ): Promise<SyncReceiptRecord | null> {
+    const updated = await SyncReceiptModel.findOneAndUpdate(
+      {
+        ownerId,
+        operationId,
+        pending: true,
+        appliedAt: { $lte: staleBefore },
+      },
+      {
+        $set: {
+          status: "duplicate",
+          reason: "IN_PROGRESS",
+          pending: true,
+          appliedAt,
+          expiresAt,
+        },
+      },
+      { new: true },
+    )
+      .lean<SyncReceiptDoc>()
+      .exec();
+    return updated === null ? null : toSyncReceiptRecord(updated);
+  }
+
   /** Atomically finalizes a previously reserved pending receipt with its outcome. */
   async finalize(input: FinalizeSyncReceiptInput): Promise<SyncReceiptRecord | null> {
     const expiresAt =

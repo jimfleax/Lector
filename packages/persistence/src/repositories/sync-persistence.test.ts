@@ -337,6 +337,107 @@ describe("F-06 sync receipt reserve/finalize/releasePending", () => {
     vi.restoreAllMocks();
   });
 
+  it("reclaims stale pending sync receipt atomically and returns null for fresh/missing pending receipt", async () => {
+    const repo = new MongoSyncReceiptRepository();
+    const staleBefore = new Date("2026-12-27T09:55:00.000Z");
+    const appliedAt = new Date("2026-12-27T10:00:00.000Z");
+    const expiresAt = new Date(appliedAt.getTime() + SYNC_RECEIPT_DEFAULT_TTL_MS);
+
+    const updateSpy = vi
+      .spyOn(SyncReceiptModel, "findOneAndUpdate")
+      .mockReturnValueOnce({
+        lean: () => ({
+          exec: async () => ({
+            ownerId: "u1",
+            operationId: "op-stale",
+            deviceId: "d1",
+            entityType: "annotation",
+            entityPublicId: "a1",
+            operationType: "create",
+            status: "duplicate",
+            serverRevision: null,
+            conflictId: null,
+            reason: "IN_PROGRESS",
+            pending: true,
+            appliedAt,
+            expiresAt,
+            schemaVersion: 1,
+          }),
+        }),
+      } as never)
+      .mockReturnValueOnce({
+        lean: () => ({
+          exec: async () => null,
+        }),
+      } as never);
+
+    const reclaimed = await repo.reclaimStalePending(
+      "u1",
+      "op-stale",
+      staleBefore,
+      appliedAt,
+      expiresAt,
+    );
+    expect(reclaimed).toMatchObject({
+      ownerId: "u1",
+      operationId: "op-stale",
+      pending: true,
+      status: "duplicate",
+      reason: "IN_PROGRESS",
+      appliedAt,
+      expiresAt,
+    });
+    expect(updateSpy).toHaveBeenNthCalledWith(
+      1,
+      {
+        ownerId: "u1",
+        operationId: "op-stale",
+        pending: true,
+        appliedAt: { $lte: staleBefore },
+      },
+      {
+        $set: {
+          status: "duplicate",
+          reason: "IN_PROGRESS",
+          pending: true,
+          appliedAt,
+          expiresAt,
+        },
+      },
+      { new: true },
+    );
+
+    const freshOrMissing = await repo.reclaimStalePending(
+      "u1",
+      "op-fresh",
+      staleBefore,
+      appliedAt,
+      expiresAt,
+    );
+    expect(freshOrMissing).toBeNull();
+    expect(updateSpy).toHaveBeenNthCalledWith(
+      2,
+      {
+        ownerId: "u1",
+        operationId: "op-fresh",
+        pending: true,
+        appliedAt: { $lte: staleBefore },
+      },
+      {
+        $set: {
+          status: "duplicate",
+          reason: "IN_PROGRESS",
+          pending: true,
+          appliedAt,
+          expiresAt,
+        },
+      },
+      { new: true },
+    );
+
+    vi.restoreAllMocks();
+  });
+
   it("defines pending boolean field on syncReceiptSchema", () => {
     const pendingPath = syncReceiptSchema.path("pending");
     expect(pendingPath).toBeDefined();

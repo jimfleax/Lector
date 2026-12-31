@@ -89,6 +89,8 @@ export function toDeletionJobRecord(
   return record;
 }
 
+export const DELETION_STEP_LEASE_MS = 15 * 60 * 1000;
+
 export class MongoDeletionJobRepository {
   async create(job: DeletionJobRecord): Promise<DeletionJobRecord> {
     const payload: Record<string, unknown> = {
@@ -175,6 +177,7 @@ export class MongoDeletionJobRepository {
     stepName: DeletionStepName,
     fromStatuses: readonly DeletionStepStatus[],
     now: Date,
+    staleBefore: Date = new Date(now.getTime() - DELETION_STEP_LEASE_MS),
   ): Promise<DeletionJobRecord | null> {
     if (fromStatuses.length === 0) {
       return null;
@@ -183,7 +186,15 @@ export class MongoDeletionJobRepository {
     const updated = await DeletionJobModel.findOneAndUpdate(
       {
         publicId,
-        steps: { $elemMatch: { name: stepName, status: { $in: [...fromStatuses] } } },
+        $or: [
+          {
+            steps: { $elemMatch: { name: stepName, status: { $in: [...fromStatuses] } } },
+          },
+          {
+            updatedAt: { $lte: staleBefore },
+            steps: { $elemMatch: { name: stepName, status: "in_progress" } },
+          },
+        ],
       },
       {
         $set: {

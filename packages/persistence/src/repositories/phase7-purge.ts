@@ -5,6 +5,7 @@ import {
   AnnotationModel,
   BookModel,
   BookPreferencesModel,
+  CatalogImportReceiptModel,
   CollectionMembershipModel,
   CollectionModel,
   DesktopAuthHandoffModel,
@@ -83,15 +84,18 @@ export async function purgeUserAiPrivateCache(
 export async function purgeUserSyncState(ownerId: PublicId): Promise<{
   readonly deletedConflicts: number;
   readonly deletedReceipts: number;
+  readonly deletedCatalogImportReceipts: number;
 }> {
   assertNonEmptyOwnerId(ownerId);
-  const [conflicts, receipts] = await Promise.all([
+  const [conflicts, receipts, catalogImportReceipts] = await Promise.all([
     SyncConflictModel.deleteMany({ ownerId }).exec(),
     SyncReceiptModel.deleteMany({ ownerId }).exec(),
+    CatalogImportReceiptModel.deleteMany({ ownerId }).exec(),
   ]);
   return {
     deletedConflicts: conflicts.deletedCount ?? 0,
     deletedReceipts: receipts.deletedCount ?? 0,
+    deletedCatalogImportReceipts: catalogImportReceipts.deletedCount ?? 0,
   };
 }
 
