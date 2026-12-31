@@ -1,10 +1,13 @@
-import type { BookRecord, BookSource } from "@lector/contracts";
+import type { BookRecord } from "@lector/contracts";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Badge, type BadgeProps } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Reveal, StaggerList } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
-import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { findGoogleDriveSource as findDriveSource } from "@/lib/book-sources.js";
+import { redirectToUrl } from "@/lib/browser.js";
+import { formatBytes } from "@/lib/format.js";
+import { isSafeHttpsUrl } from "@/lib/url.js";
 import { DriveBookRow, type DriveRowUploadState } from "./DriveBookRow.js";
 import {
   REVOCATION_PENDING_MESSAGE,
@@ -24,36 +27,12 @@ export interface DrivePanelProps {
   readonly initialPendingDeleteFileId?: string | null;
 }
 
-function formatBytes(bytes: number | null): string {
-  if (bytes === null || !Number.isFinite(bytes)) return "Unknown";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function findDriveSource(book: BookRecord): BookSource | undefined {
-  return book.sources.find((s) => s.kind === "google_drive" && typeof s.driveFileId === "string");
-}
-
 function resolveBookFileName(book: BookRecord): string {
   if (book.originalFileName && book.originalFileName.trim().length > 0) {
     return book.originalFileName;
   }
   const safeTitle = book.title.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "book";
   return `${safeTitle}.${book.format}`;
-}
-
-function isSafeRedirectUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "https:") return true;
-    return (
-      parsed.protocol === "http:" &&
-      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
-    );
-  } catch {
-    return false;
-  }
 }
 
 function getStatusBadgeVariant(statusValue: string, isChecking: boolean): BadgeProps["variant"] {
@@ -144,8 +123,8 @@ export function DrivePanel(props: DrivePanelProps) {
       return;
     }
     void drive.beginConnect().then((res) => {
-      if (res && typeof window !== "undefined" && isSafeRedirectUrl(res.authorizationUrl)) {
-        window.location.assign(res.authorizationUrl);
+      if (res && isSafeHttpsUrl(res.authorizationUrl, { allowLocalhost: true })) {
+        redirectToUrl(res.authorizationUrl);
       }
     });
   };
@@ -505,42 +484,40 @@ export function DrivePanel(props: DrivePanelProps) {
             No books available yet.
           </p>
         ) : (
-          <TooltipProvider delayDuration={200}>
-            <StaggerList>
-              <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                {books.map((book) => {
-                  const driveSource = findDriveSource(book);
-                  const isLectorManaged = driveSource?.isLectorManaged === true;
-                  const driveFileId = driveSource?.driveFileId;
-                  const isConfirmingDelete =
-                    isLectorManaged &&
-                    driveFileId !== undefined &&
-                    pendingDeleteFileId === driveFileId;
-                  return (
-                    <DriveBookRow
-                      key={book.publicId}
-                      book={book}
-                      driveSource={driveSource}
-                      actionsDisabled={actionsDisabled}
-                      disabledActionHint={disabledActionHint}
-                      isConfirmingDelete={isConfirmingDelete}
-                      confirmDeleteChecked={confirmDeleteChecked}
-                      uploadState={rowUploadStates[book.publicId]}
-                      registerUploadInput={registerUploadInput}
-                      onOpenBook={onOpenBook}
-                      onDownloadBook={handleDownloadBook}
-                      onUploadFile={handleUploadFile}
-                      onTriggerUploadPicker={handleTriggerUploadPicker}
-                      onRequestDelete={handleRequestDelete}
-                      onConfirmDeleteCheckedChange={setConfirmDeleteChecked}
-                      onConfirmDelete={handleConfirmDelete}
-                      onCancelDelete={handleCancelDelete}
-                    />
-                  );
-                })}
-              </ul>
-            </StaggerList>
-          </TooltipProvider>
+          <StaggerList>
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              {books.map((book) => {
+                const driveSource = findDriveSource(book);
+                const isLectorManaged = driveSource?.isLectorManaged === true;
+                const driveFileId = driveSource?.driveFileId;
+                const isConfirmingDelete =
+                  isLectorManaged &&
+                  driveFileId !== undefined &&
+                  pendingDeleteFileId === driveFileId;
+                return (
+                  <DriveBookRow
+                    key={book.publicId}
+                    book={book}
+                    driveSource={driveSource}
+                    actionsDisabled={actionsDisabled}
+                    disabledActionHint={disabledActionHint}
+                    isConfirmingDelete={isConfirmingDelete}
+                    confirmDeleteChecked={confirmDeleteChecked}
+                    uploadState={rowUploadStates[book.publicId]}
+                    registerUploadInput={registerUploadInput}
+                    onOpenBook={onOpenBook}
+                    onDownloadBook={handleDownloadBook}
+                    onUploadFile={handleUploadFile}
+                    onTriggerUploadPicker={handleTriggerUploadPicker}
+                    onRequestDelete={handleRequestDelete}
+                    onConfirmDeleteCheckedChange={setConfirmDeleteChecked}
+                    onConfirmDelete={handleConfirmDelete}
+                    onCancelDelete={handleCancelDelete}
+                  />
+                );
+              })}
+            </ul>
+          </StaggerList>
         )}
       </Reveal>
     </section>

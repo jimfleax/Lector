@@ -1,3 +1,5 @@
+import { clamp } from "@lector/reader-core";
+import { getSafeLocalStorage as getSafeStorage } from "../lib/storage.js";
 import type { TtsHighlightMode, TtsPlaybackPrefs } from "./types.js";
 
 export const TTS_PREFS_STORAGE_KEY = "lector:tts-prefs:v1";
@@ -18,29 +20,18 @@ export function clampTtsRate(rate: number): number {
   if (!Number.isFinite(rate)) {
     return DEFAULT_TTS_PREFS.rate;
   }
-  return Math.round(Math.max(0.5, Math.min(2.5, rate)) * 100) / 100;
+  return Math.round(clamp(rate, 0.5, 2.5) * 100) / 100;
 }
 
 export function clampTtsPitch(pitch: number): number {
   if (!Number.isFinite(pitch)) {
     return DEFAULT_TTS_PREFS.pitch;
   }
-  return Math.round(Math.max(0.5, Math.min(1.5, pitch)) * 100) / 100;
+  return Math.round(clamp(pitch, 0.5, 1.5) * 100) / 100;
 }
 
 function isHighlightMode(value: unknown): value is TtsHighlightMode {
   return value === "word" || value === "sentence" || value === "off";
-}
-
-function getSafeStorage(): Storage | null {
-  try {
-    if (typeof window === "undefined" || !window.localStorage) {
-      return null;
-    }
-    return window.localStorage;
-  } catch {
-    return null;
-  }
 }
 
 export function readStoredTtsPrefs(storage: Storage | null = getSafeStorage()): TtsPlaybackPrefs {

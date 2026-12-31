@@ -1,8 +1,12 @@
 import type { BookRecord, DriveUploadResponseData } from "@lector/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { hasGoogleDriveSource } from "../lib/book-sources.js";
+import { isAbortError } from "../lib/http.js";
 import { type DriveApiClient, DriveApiError, type DriveUploadProgress } from "../drive/api.js";
 import type { PersistentFileStore } from "./persistent-file-store.js";
 import type { SessionFileStore } from "./session-file-store.js";
+
+export { hasGoogleDriveSource };
 
 export type BookTransferStatus = "in_progress" | "completed" | "failed" | "cancelled";
 
@@ -27,12 +31,6 @@ export function isPersistentFileStore(
   );
 }
 
-export function hasGoogleDriveSource(book: Pick<BookRecord, "sources">): boolean {
-  return book.sources.some(
-    (source) => source.kind === "google_drive" && typeof source.driveFileId === "string",
-  );
-}
-
 export function toSafeUploadErrorMessage(error: unknown): string {
   if (error instanceof DriveApiError) {
     if (error.status === 413) {
@@ -53,15 +51,6 @@ export function toSafeUploadErrorMessage(error: unknown): string {
     return "Couldn’t connect to Google Drive — saved on this device.";
   }
   return "Couldn’t back up to Google Drive — saved on this device.";
-}
-
-function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "name" in error &&
-    (error as { name: unknown }).name === "AbortError"
-  );
 }
 
 const MAX_CONCURRENT_BACKUPS = 2;

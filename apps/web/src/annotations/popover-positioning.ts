@@ -1,40 +1,5 @@
 import type { SelectionViewportRect } from "@lector/reader-core";
 
-export interface FloatingStripPosition {
-  readonly top: number;
-  readonly left: number;
-  readonly placement: "above" | "below";
-}
-
-/**
- * Computes a viewport-clamped floating position anchored above a selection rect
- * (flipping below when close to the top edge).
- */
-export function computeFloatingStripPosition(
-  rect: SelectionViewportRect,
-  viewportWidth: number,
-  viewportHeight: number,
-  stripWidth = 440,
-  stripHeight = 46,
-  margin = 12,
-  gap = 10,
-): FloatingStripPosition {
-  const effectiveWidth = Math.min(stripWidth, Math.max(200, viewportWidth - margin * 2));
-  const centerX = rect.left + rect.width / 2;
-  const rawLeft = centerX - effectiveWidth / 2;
-  const maxLeft = Math.max(margin, viewportWidth - effectiveWidth - margin);
-  const left = Math.max(margin, Math.min(rawLeft, maxLeft));
-
-  const aboveTop = rect.top - stripHeight - gap;
-  const belowTop = rect.top + rect.height + gap;
-  const fitsAbove = aboveTop >= margin;
-  const maxTop = Math.max(margin, viewportHeight - stripHeight - margin);
-  if (fitsAbove) {
-    return { top: Math.min(aboveTop, maxTop), left, placement: "above" };
-  }
-  return { top: Math.max(margin, Math.min(belowTop, maxTop)), left, placement: "below" };
-}
-
 export interface FloatingLookupPositionInput {
   readonly rect: SelectionViewportRect;
   readonly viewportWidth: number;

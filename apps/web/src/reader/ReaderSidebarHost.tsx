@@ -7,7 +7,7 @@ import {
   type ReaderLookupState,
   type ReaderSidebarTab,
 } from "./ReaderLookupSidebar.js";
-import type { ReaderThemeCssProperties } from "./reader-themes.js";
+import type { ReaderThemeCssProperties } from "../theme/reader-theme-types.js";
 
 export interface ReaderSidebarHostProps {
   readonly open: boolean;

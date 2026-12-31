@@ -6,7 +6,6 @@ import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
   type ContextMenuItemDef,
-  copyTextToClipboard,
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "../components/ui/context-menu.js";
@@ -24,6 +23,7 @@ import { Textarea } from "../components/ui/textarea.js";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
 import type { VocabularyApiClient } from "./api.js";
 import { type UseVocabularyResult, useVocabulary } from "./useVocabulary.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 export interface VocabularyViewProps {
   readonly api: VocabularyApiClient;

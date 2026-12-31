@@ -3,19 +3,16 @@ import { BookOpen, Copy, Globe, Monitor } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Button } from "../components/ui/button.js";
-import {
-  copyTextToClipboard,
-  shouldAllowNativeContextMenu,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
+import { shouldAllowNativeContextMenu, useContextMenu } from "../components/ui/context-menu.js";
 import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
-import { BookPoster } from "../home/BookPoster.js";
+import { BookPoster } from "../components/BookPoster.js";
 import {
   type ResolvedSitting,
   formatDurationMs,
   formatPercent,
   groupSittingsByDay,
 } from "./progress-helpers.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 const INITIAL_VISIBLE_SITTINGS = 5;
 

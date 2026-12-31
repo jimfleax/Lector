@@ -16,14 +16,14 @@ import { Button, buttonVariants } from "../components/ui/button.js";
 import { Reveal, StaggerList } from "../components/ui/motion-primitives.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
-import { TooltipProvider } from "../components/ui/tooltip.js";
 import { computeShelfLengthScale } from "../home/home-helpers.js";
+import { hasGoogleDriveSource } from "../lib/book-sources.js";
 import { LibraryBookRow } from "./LibraryBookRow.js";
 import { NewCollectionForm } from "./NewCollectionForm.js";
 import type { LibraryApiClient } from "./api.js";
 import type { PersistentFileStore } from "./persistent-file-store.js";
 import type { SessionFileStore } from "./session-file-store.js";
-import { type BookTransferState, hasGoogleDriveSource } from "./useBookTransfers.js";
+import type { BookTransferState } from "./useBookTransfers.js";
 import { type UseLibraryResult, useLibrary } from "./useLibrary.js";
 
 export interface LibraryViewProps {
@@ -326,36 +326,34 @@ function LibraryViewContent(props: LibraryViewContentProps) {
               </p>
             </div>
           ) : (
-            <TooltipProvider delayDuration={200}>
-              <StaggerList>
-                <ul aria-label="Books" className="m-0 flex list-none flex-col gap-2 p-0">
-                  {library.books.map((book) => {
-                    const meta = binaryMetaById?.[book.publicId];
-                    const hasLocalFile =
-                      library.hasSessionFile(book.publicId) || meta?.status === "downloaded";
-                    return (
-                      <LibraryBookRow
-                        key={book.publicId}
-                        book={book}
-                        coverUrl={coversById?.[book.publicId] ?? null}
-                        hasLocalFile={hasLocalFile}
-                        progress={bookProgressById?.[book.publicId] ?? null}
-                        shelfScale={shelfScale}
-                        transfer={transfersByBookId?.[book.publicId]}
-                        driveConnected={driveConnected}
-                        busy={library.busy}
-                        onOpenBook={onOpenBook}
-                        onRequestDelete={handleRequestDelete}
-                        onRetryUpload={onRetryUpload}
-                        onCancelTransfer={onCancelTransfer}
-                        onUploadBook={onUploadBook}
-                        onBackUpLocalBooks={onBackUpLocalBooks}
-                      />
-                    );
-                  })}
-                </ul>
-              </StaggerList>
-            </TooltipProvider>
+            <StaggerList>
+              <ul aria-label="Books" className="m-0 flex list-none flex-col gap-2 p-0">
+                {library.books.map((book) => {
+                  const meta = binaryMetaById?.[book.publicId];
+                  const hasLocalFile =
+                    library.hasSessionFile(book.publicId) || meta?.status === "downloaded";
+                  return (
+                    <LibraryBookRow
+                      key={book.publicId}
+                      book={book}
+                      coverUrl={coversById?.[book.publicId] ?? null}
+                      hasLocalFile={hasLocalFile}
+                      progress={bookProgressById?.[book.publicId] ?? null}
+                      shelfScale={shelfScale}
+                      transfer={transfersByBookId?.[book.publicId]}
+                      driveConnected={driveConnected}
+                      busy={library.busy}
+                      onOpenBook={onOpenBook}
+                      onRequestDelete={handleRequestDelete}
+                      onRetryUpload={onRetryUpload}
+                      onCancelTransfer={onCancelTransfer}
+                      onUploadBook={onUploadBook}
+                      onBackUpLocalBooks={onBackUpLocalBooks}
+                    />
+                  );
+                })}
+              </ul>
+            </StaggerList>
           )}
         </div>
       </Reveal>

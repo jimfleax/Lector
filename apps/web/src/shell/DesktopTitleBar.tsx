@@ -12,6 +12,7 @@ import { resolvePublicAssetUrl } from "@/asset-url.js";
 import { ContextMenuProvider, useContextMenuActions } from "@/components/ui/context-menu.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { type LectorDesktopBridge, getDesktopBridge } from "@/desktop-bridge.js";
+import { reloadPage } from "@/lib/browser.js";
 
 const DRAG_STYLE = { WebkitAppRegion: "drag" } as CSSProperties;
 const NO_DRAG_STYLE = { WebkitAppRegion: "no-drag" } as CSSProperties;
@@ -133,9 +134,7 @@ function DesktopTitleBarInner({
   }, []);
 
   const handleSoftReload = useCallback(() => {
-    if (typeof window !== "undefined") {
-      window.location.reload();
-    }
+    reloadPage();
   }, []);
 
   const handleHardReload = useCallback(() => {

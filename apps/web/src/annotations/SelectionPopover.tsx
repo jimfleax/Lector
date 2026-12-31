@@ -28,7 +28,6 @@ import type { AiStructuredError } from "../ai/api.js";
 import { TRANSLATE_LANGUAGE_OPTIONS, truncateSelectionQuote } from "../ai/auto-lookup.js";
 import type { PendingAiConsent } from "../ai/useAi.js";
 import { Button } from "../components/ui/button.js";
-import { copyTextToClipboard } from "../components/ui/context-menu.js";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -47,14 +46,10 @@ import {
 } from "../components/ui/select.js";
 import { Separator } from "../components/ui/separator.js";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs.js";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "../components/ui/tooltip.js";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 import { cn } from "../lib/utils.js";
-import type { ReaderThemeCssProperties } from "../reader/reader-themes.js";
+import type { ReaderThemeCssProperties } from "../theme/reader-theme-types.js";
 import { SpeakButton } from "../tts/SpeakButton.js";
 import {
   HIGHLIGHT_COLOR_STYLES,
@@ -64,9 +59,7 @@ import {
 import {
   type FloatingLookupPosition,
   type FloatingLookupPositionInput,
-  type FloatingStripPosition,
   computeFloatingLookupPosition,
-  computeFloatingStripPosition,
 } from "./popover-positioning.js";
 import type { QuoteCardPayload } from "./quote-card-renderer.js";
 
@@ -76,9 +69,7 @@ export {
   type SelectableHighlightColor,
   type FloatingLookupPosition,
   type FloatingLookupPositionInput,
-  type FloatingStripPosition,
   computeFloatingLookupPosition,
-  computeFloatingStripPosition,
 };
 
 export interface SelectionPopoverLookupProps {
@@ -777,40 +768,38 @@ export function SelectionPopover(props: SelectionPopoverProps) {
   ) : null;
 
   return (
-    <TooltipProvider delayDuration={350}>
-      <div
-        className={cn(
-          "lector-lookup-popover relative border border-[var(--reader-border,var(--border))] bg-[var(--reader-canvas,var(--popover))] font-sans text-[var(--reader-ink,var(--popover-foreground))] backdrop-blur-md transition-[border-radius,width] duration-200",
-          isExpanded
-            ? "w-[min(360px,calc(100vw-24px))] rounded-[16px]"
-            : "inline-flex w-fit max-w-[calc(100vw-24px)] rounded-full",
-        )}
-      >
-        {isExpanded && placement === "above" ? (
-          <>
-            {lookupBody}
-            {actionBar}
-          </>
-        ) : (
-          <>
-            {actionBar}
-            {lookupBody}
-          </>
-        )}
+    <div
+      className={cn(
+        "lector-lookup-popover relative border border-[var(--reader-border,var(--border))] bg-[var(--reader-canvas,var(--popover))] font-sans text-[var(--reader-ink,var(--popover-foreground))] backdrop-blur-md transition-[border-radius,width] duration-200",
+        isExpanded
+          ? "w-[min(360px,calc(100vw-24px))] rounded-[16px]"
+          : "inline-flex w-fit max-w-[calc(100vw-24px)] rounded-full",
+      )}
+    >
+      {isExpanded && placement === "above" ? (
+        <>
+          {lookupBody}
+          {actionBar}
+        </>
+      ) : (
+        <>
+          {actionBar}
+          {lookupBody}
+        </>
+      )}
 
-        {arrowLeft !== undefined && (
-          <span
-            aria-hidden="true"
-            style={{ left: `${arrowLeft}px` }}
-            className={cn(
-              "pointer-events-none absolute size-2.5 -translate-x-1/2 rotate-45 bg-[var(--reader-canvas,var(--popover))]",
-              placement === "below"
-                ? "-top-[5.5px] border-t border-l border-[var(--reader-border,var(--border))]"
-                : "-bottom-[5.5px] border-r border-b border-[var(--reader-border,var(--border))]",
-            )}
-          />
-        )}
-      </div>
-    </TooltipProvider>
+      {arrowLeft !== undefined && (
+        <span
+          aria-hidden="true"
+          style={{ left: `${arrowLeft}px` }}
+          className={cn(
+            "pointer-events-none absolute size-2.5 -translate-x-1/2 rotate-45 bg-[var(--reader-canvas,var(--popover))]",
+            placement === "below"
+              ? "-top-[5.5px] border-t border-l border-[var(--reader-border,var(--border))]"
+              : "-bottom-[5.5px] border-r border-b border-[var(--reader-border,var(--border))]",
+          )}
+        />
+      )}
+    </div>
   );
 }

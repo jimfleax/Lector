@@ -8,6 +8,7 @@ import {
   useContextMenu,
 } from "../components/ui/context-menu.js";
 import { getWebEnv } from "../env.js";
+import { reloadPage } from "../lib/browser.js";
 import { navigateToRouteState } from "../router.js";
 import { AuthReadyView } from "./AuthReadyView.js";
 import {
@@ -460,9 +461,7 @@ export function AuthPanel({
         label: "Reload",
         icon: <RefreshCw className="size-4" strokeWidth={1.75} />,
         onSelect: () => {
-          if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
-            window.location.reload();
-          }
+          reloadPage();
         },
       },
     );

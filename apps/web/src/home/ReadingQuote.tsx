@@ -2,17 +2,14 @@ import type { ReadingQuote as ReadingQuoteData } from "@lector/contracts";
 import { Check, Copy, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
+import { type ContextMenuItemDef, useContextMenu } from "../components/ui/context-menu.js";
 import {
   fetchReadingQuote,
   getInstantFallbackQuote,
   nextFallbackQuoteOffset,
   readCachedDailyQuote,
 } from "./reading-quote-api.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 export interface ReadingQuoteProps {
   /** Optional pre-populated quote (useful for deterministic SSR/tests). */

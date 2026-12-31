@@ -1,6 +1,6 @@
 import type { ActivityStatsSummary } from "@lector/contracts";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -14,6 +14,7 @@ import {
 import { Button } from "../components/ui/button.js";
 import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
+import { useIsClient } from "../lib/useIsClient.js";
 import { cn } from "../lib/utils.js";
 import {
   type ConsistencyCell,
@@ -126,12 +127,8 @@ export function DailyRhythmCard({
 }: DailyRhythmCardProps) {
   const reducedMotion = useReducedMotion();
   const metricPillId = useId();
-  const [isClient, setIsClient] = useState(false);
+  const isClient = useIsClient();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-
-  useEffect(() => {
-    setIsClient(true);
-  }, []);
 
   const data: ChartDatum[] = useMemo(
     () =>

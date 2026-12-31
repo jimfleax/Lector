@@ -2,6 +2,7 @@ import type { BookRecord, DriveStatusData } from "@lector/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "../components/ui/tooltip.js";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { DriveConnectStep } from "./DriveConnectStep.js";
 import { DriveOnboardingPage } from "./DriveOnboardingPage.js";
@@ -15,7 +16,9 @@ import {
 } from "./useDrive.js";
 
 function render(node: ReturnType<typeof createElement>): string {
-  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+  return renderToStaticMarkup(
+    createElement(TooltipProvider, null, createElement(ContextMenuProvider, null, node)),
+  );
 }
 
 const BOOK_MANAGED_ID = "11111111-1111-4111-8111-111111111111";

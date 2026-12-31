@@ -6,7 +6,15 @@ import {
   UpdateInterestsRequestSchema,
 } from "@lector/contracts";
 import { ApiError, createHttpTransport, extractErrorEnvelope } from "../lib/http.js";
-import { invalidateSwrCache, readSwrCache, writeSwrCache } from "../lib/swr-cache.js";
+import {
+  invalidateSwrCache,
+  normalizeSwrScope,
+  readSwrCache,
+  writeSwrCache,
+} from "../lib/swr-cache.js";
+import { isSafeHttpsUrl } from "../lib/url.js";
+
+export { isSafeHttpsUrl };
 
 export const DISCOVER_CACHE_PREFIX = "discover:";
 export const DISCOVER_INTERESTS_KEY = "discover:interests";
@@ -15,14 +23,6 @@ export function buildDiscoverSuggestionsKey(limit?: number): string {
   return limit !== undefined
     ? `discover:suggestions:${encodeURIComponent(String(limit))}`
     : "discover:suggestions:default";
-}
-
-function normalizeSwrScope(accountId?: string | null): string | null {
-  if (typeof accountId !== "string") {
-    return null;
-  }
-  const trimmed = accountId.trim();
-  return trimmed === "" ? null : trimmed;
 }
 
 export function readCachedInterests(accountId?: string | null): InterestsData | null {
@@ -66,18 +66,6 @@ export interface CreateDiscoverApiClientOptions {
   readonly getCsrfToken?: () => string | undefined;
   readonly onUnauthorized?: (error: Error) => void;
   readonly accountId?: string | null;
-}
-
-export function isSafeHttpsUrl(url?: string): url is string {
-  if (typeof url !== "string" || url.trim() === "") {
-    return false;
-  }
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 export function createDiscoverApiClient(

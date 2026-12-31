@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getBookMonogram, getBookPosterPalette } from "./home-helpers.js";
+import { getBookMonogram, getBookPosterPalette } from "../home/home-helpers.js";
 
 export interface BookPosterProps {
   readonly title: string;

@@ -1,5 +1,6 @@
 import type { ReadingSession, ReadingSessionSource } from "@lector/contracts";
 import { DEFAULT_IDLE_CAP_SECONDS, READING_ESTIMATION_METHOD } from "@lector/domain";
+import { clampProgress as clampProgressCore } from "@lector/reader-core";
 import type { ActivityApiClient } from "./api.js";
 
 export type ActivityIdleMode = "pause" | "cap";
@@ -52,9 +53,7 @@ function clampProgress(value: number | undefined): number | undefined {
   if (value === undefined || !Number.isFinite(value)) {
     return undefined;
   }
-  if (value < 0) return 0;
-  if (value > 1) return 1;
-  return value;
+  return clampProgressCore(value);
 }
 
 /**

@@ -10,7 +10,7 @@ import {
 } from "../components/ui/context-menu.js";
 import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
-import { BookPoster } from "../home/BookPoster.js";
+import { BookPoster } from "../components/BookPoster.js";
 import { cn } from "../lib/utils.js";
 import {
   type BookBreakdownMetric,

@@ -1,6 +1,9 @@
 import { epubCapabilities } from "@lector/reader-epub";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as rawRenderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../components/ui/tooltip.js";
+const renderToStaticMarkup = (node: Parameters<typeof rawRenderToStaticMarkup>[0]) =>
+  rawRenderToStaticMarkup(createElement(TooltipProvider, null, node));
 import { describe, expect, it, vi } from "vitest";
 import { ReaderBottomBar } from "./ReaderBottomBar.js";
 import { ReaderDisplayPanelBody, type ReaderScreenAwakeControls } from "./ReaderDisplayPopover.js";

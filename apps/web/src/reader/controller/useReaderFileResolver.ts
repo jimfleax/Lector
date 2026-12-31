@@ -3,7 +3,8 @@ import { useCallback, useRef } from "react";
 import type { DriveDownloadProgress } from "../../drive/drive-downloader.js";
 import type { PersistentFileStore } from "../../library/persistent-file-store.js";
 import type { SessionFileStore } from "../../library/session-file-store.js";
-import { hasGoogleDriveSource, isPersistentFileStore } from "../../library/useBookTransfers.js";
+import { hasGoogleDriveSource } from "../../lib/book-sources.js";
+import { isPersistentFileStore } from "../../library/useBookTransfers.js";
 
 export type ResolveBookFileOutcome =
   | { readonly kind: "resolved"; readonly file: File }

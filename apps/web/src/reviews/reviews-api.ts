@@ -4,7 +4,12 @@ import {
   type UpsertBookReviewRequest,
   UpsertBookReviewRequestSchema,
 } from "@lector/contracts";
-import { ApiError, createHttpTransport, extractErrorEnvelope } from "../lib/http.js";
+import {
+  ApiError,
+  createHttpTransport,
+  encodePublicId,
+  extractErrorEnvelope,
+} from "../lib/http.js";
 
 export class ReviewsApiError extends ApiError {
   constructor(status: number, code: string, message: string, requestId?: string) {
@@ -47,7 +52,7 @@ export function createReviewsApiClient(
 
   return {
     async getBookReview(bookId: string): Promise<BookReview | null> {
-      const body = await transport.requestJson(`/books/${encodeURIComponent(bookId)}/review`, {
+      const body = await transport.requestJson(`/books/${encodePublicId(bookId)}/review`, {
         method: "GET",
       });
       return BookReviewEnvelopeSchema.parse(body).data;
@@ -55,7 +60,7 @@ export function createReviewsApiClient(
 
     async upsertBookReview(bookId: string, input: UpsertBookReviewRequest): Promise<BookReview> {
       const validated = UpsertBookReviewRequestSchema.parse(input);
-      const body = await transport.requestJson(`/books/${encodeURIComponent(bookId)}/review`, {
+      const body = await transport.requestJson(`/books/${encodePublicId(bookId)}/review`, {
         method: "PUT",
         body: validated,
       });

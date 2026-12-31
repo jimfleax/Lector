@@ -4,7 +4,6 @@ import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import {
   type ContextMenuItemDef,
-  copyTextToClipboard,
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "@/components/ui/context-menu.js";
@@ -16,6 +15,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table.js";
+import { copyTextToClipboard } from "@/lib/clipboard.js";
+import { formatBytes as formatBytesBase, formatDateEnUs } from "@/lib/format.js";
 import { SettingsAlert, SettingsCard } from "./SettingsPrimitives.js";
 
 export interface ExportPanelProps {
@@ -41,32 +42,11 @@ function getExportStateLabel(state: string): string {
 }
 
 function formatBytes(bytes: number | undefined): string {
-  if (bytes === undefined || !Number.isFinite(bytes) || bytes < 0) {
-    return "—";
-  }
-  if (bytes < 1024) {
-    return `${Math.round(bytes)} B`;
-  }
-  const units = ["KB", "MB", "GB", "TB"] as const;
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value.toFixed(1)} ${units[unitIndex]}`;
+  return formatBytesBase(bytes, "—");
 }
 
 function formatExportDate(iso: string): string {
-  const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) {
-    return iso;
-  }
-  return date.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return formatDateEnUs(iso, undefined, iso);
 }
 
 export function ExportPanel(props: ExportPanelProps) {

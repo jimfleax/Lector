@@ -10,12 +10,7 @@ import {
 import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { Slider } from "@/components/ui/slider.js";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip.js";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
 import { cn } from "@/lib/utils.js";
 import {
   READER_MARKER_HIT_TARGET_CLASS,
@@ -379,21 +374,17 @@ export function ReaderBottomBar({
     </footer>
   );
 
-  return (
-    <TooltipProvider delayDuration={300}>
-      {showReturnPill && returnAnchor ? (
-        <div data-slot="reader-bottom-bar-container" className="flex w-full flex-col">
-          <ReturnPositionPill
-            returnAnchor={returnAnchor}
-            currentProgress={clamped}
-            onReturn={onReturnToPrevious ?? (() => {})}
-            onStayHere={onStayHere ?? (() => {})}
-          />
-          {footer}
-        </div>
-      ) : (
-        footer
-      )}
-    </TooltipProvider>
+  return showReturnPill && returnAnchor ? (
+    <div data-slot="reader-bottom-bar-container" className="flex w-full flex-col">
+      <ReturnPositionPill
+        returnAnchor={returnAnchor}
+        currentProgress={clamped}
+        onReturn={onReturnToPrevious ?? (() => {})}
+        onStayHere={onStayHere ?? (() => {})}
+      />
+      {footer}
+    </div>
+  ) : (
+    footer
   );
 }

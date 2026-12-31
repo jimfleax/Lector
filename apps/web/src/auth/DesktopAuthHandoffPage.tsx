@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { AppLink } from "../AppLink.js";
 import { Button } from "../components/ui/button.js";
 import { getWebEnv } from "../env.js";
+import { redirectToUrl } from "../lib/browser.js";
 import { createHttpTransport, extractErrorEnvelope } from "../lib/http.js";
 import { navigateToRouteState } from "../router.js";
 import { AuthPanel, type AuthView } from "./AuthPanel.js";
@@ -257,9 +258,7 @@ export function DesktopAuthHandoffPage({
           onRedirect(redirectUrl);
           return;
         }
-        if (typeof window !== "undefined") {
-          window.location.assign(redirectUrl);
-        }
+        redirectToUrl(redirectUrl);
       })
       .catch((error: unknown) => {
         const message =

@@ -13,7 +13,7 @@ import {
 } from "./ResponsiveReaderPopover.js";
 import { BUNDLED_DEFAULT_FONT, type FontCatalogEntry } from "./font-catalog-service.js";
 import { READER_TOUCH_HIT_TARGET_CLASS } from "./reader-ui-constants.js";
-import type { ReaderThemeCssProperties } from "./reader-themes.js";
+import type { ReaderThemeCssProperties } from "../theme/reader-theme-types.js";
 import {
   type FontCategoryFilter,
   type UseReaderFontsResult,

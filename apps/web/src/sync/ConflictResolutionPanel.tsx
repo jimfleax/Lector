@@ -5,13 +5,13 @@ import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
   type ContextMenuItemDef,
-  copyTextToClipboard,
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "../components/ui/context-menu.js";
 import { Separator } from "../components/ui/separator.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { extractConflictText } from "./useSync.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 export interface ConflictResolutionPanelProps {
   readonly conflicts: readonly SyncConflict[];

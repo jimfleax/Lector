@@ -20,7 +20,8 @@ import type { DriveDownloadProgress } from "../../drive/drive-downloader.js";
 import type { LibraryApiClient } from "../../library/api.js";
 import type { PersistentFileStore } from "../../library/persistent-file-store.js";
 import type { SessionFileStore } from "../../library/session-file-store.js";
-import { hasGoogleDriveSource, isPersistentFileStore } from "../../library/useBookTransfers.js";
+import { hasGoogleDriveSource } from "../../lib/book-sources.js";
+import { isPersistentFileStore } from "../../library/useBookTransfers.js";
 import { toSafeImportErrorMessage } from "../../library/useLibrary.js";
 import { fromContractAnchor } from "../anchor-adapters.js";
 import {
@@ -42,11 +43,7 @@ import {
   detectCloudProgressConflict,
 } from "../return-anchor-store.js";
 import type { UseReaderFileResolverResult } from "./useReaderFileResolver.js";
-import type {
-  ProgressSyncScheduler,
-  ReaderActivityEvent,
-  ReaderStatus,
-} from "./types.js";
+import type { ProgressSyncScheduler, ReaderActivityEvent, ReaderStatus } from "./types.js";
 
 const LIVE_PROGRESS_TIMEOUT_MS = 3000;
 

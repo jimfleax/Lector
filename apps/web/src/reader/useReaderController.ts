@@ -27,7 +27,8 @@ import type { LibraryApiClient } from "../library/api.js";
 import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
 import type { PersistentFileStore } from "../library/persistent-file-store.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
-import { hasGoogleDriveSource, isPersistentFileStore } from "../library/useBookTransfers.js";
+import { hasGoogleDriveSource } from "../lib/book-sources.js";
+import { isPersistentFileStore } from "../library/useBookTransfers.js";
 import { toSafeImportErrorMessage } from "../library/useLibrary.js";
 import { toContractAnchor } from "./anchor-adapters.js";
 import {

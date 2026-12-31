@@ -8,7 +8,6 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import {
   type ContextMenuItemDef,
-  copyTextToClipboard,
   shouldAllowNativeContextMenu,
   useContextMenu,
 } from "../components/ui/context-menu.js";
@@ -21,6 +20,7 @@ import {
 } from "../components/ui/select.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { Textarea } from "../components/ui/textarea.js";
+import { copyTextToClipboard } from "../lib/clipboard.js";
 
 export interface BookReviewCardProps {
   readonly bookId: string;

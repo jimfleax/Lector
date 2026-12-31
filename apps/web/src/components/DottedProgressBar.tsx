@@ -1,5 +1,5 @@
 import type { BookFormat } from "@lector/contracts";
-import { type ShelfLengthScale, computeProgressDotCount } from "./home-helpers.js";
+import { type ShelfLengthScale, computeProgressDotCount } from "../home/home-helpers.js";
 
 export interface DottedProgressBarProps {
   readonly title: string;

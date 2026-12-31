@@ -24,6 +24,7 @@ import {
   type DriveUploadResponseData,
   DriveUploadEnvelopeSchema,
 } from "@lector/contracts";
+import { concatUint8Arrays } from "../lib/stream.js";
 import {
   ApiError,
   CSRF_HEADER_NAME,
@@ -172,13 +173,7 @@ async function readAllStreamBytes(stream: ReadableStream<Uint8Array>): Promise<U
   } finally {
     reader.releaseLock();
   }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+  return concatUint8Arrays(chunks, total);
 }
 
 export function createDriveApiClient(options: CreateDriveApiClientOptions): DriveApiClient {
