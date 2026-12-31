@@ -134,10 +134,30 @@ export class MongoSyncPullRepository {
       options.cursor !== undefined ? decodeSyncCursor(options.cursor).watermarks : {};
 
     const membershipWm = priorWatermarks.collection_membership;
-    const membershipFilter: Record<string, unknown> =
+    const membershipQuery =
       membershipWm !== undefined
-        ? { ownerId, addedAt: { $gte: new Date(membershipWm.ts) } }
-        : { ownerId };
+        ? Promise.all([
+            CollectionMembershipModel.find({
+              ownerId,
+              addedAt: new Date(membershipWm.ts),
+            })
+              .sort({ collectionId: 1, bookId: 1 })
+              .lean<Array<Record<string, unknown>>>()
+              .exec(),
+            CollectionMembershipModel.find({
+              ownerId,
+              addedAt: { $gt: new Date(membershipWm.ts) },
+            })
+              .sort({ addedAt: 1, collectionId: 1, bookId: 1 })
+              .limit(fetchLimit)
+              .lean<Array<Record<string, unknown>>>()
+              .exec(),
+          ]).then(([sameTs, strictlyAfter]) => [...sameTs, ...strictlyAfter])
+        : CollectionMembershipModel.find({ ownerId })
+            .sort({ addedAt: 1, collectionId: 1, bookId: 1 })
+            .limit(fetchLimit)
+            .lean<Array<Record<string, unknown>>>()
+            .exec();
 
     const [
       books,
@@ -169,10 +189,7 @@ export class MongoSyncPullRepository {
         .limit(fetchLimit)
         .lean<Array<Record<string, unknown>>>()
         .exec(),
-      CollectionMembershipModel.find(membershipFilter)
-        .sort({ addedAt: 1, collectionId: 1, bookId: 1 })
-        .lean<Array<Record<string, unknown>>>()
-        .exec(),
+      membershipQuery,
       ReadingProgressModel.find(
         buildWatermarkFilter(ownerId, "updatedAt", "bookId", priorWatermarks.reading_progress),
       )

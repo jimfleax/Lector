@@ -1,0 +1,158 @@
+import { DRIVE_PROVIDER_GOOGLE } from "@lector/domain";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { migration0011DesktopAuthHandoffIndexes } from "../migrations/0011_desktop_auth_handoff_indexes.js";
+import type { MongoDb } from "../migrations/types.js";
+import { AiUsageModel, BookModel, DriveCredentialModel } from "../models/index.js";
+import { MongoAiUsageRepository } from "./ai-usage.repository.js";
+import { MongoBookRepository } from "./book.repository.js";
+import { MongoDriveCredentialRepository } from "./drive-credential.repository.js";
+
+describe("persistence audit fixes", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("retries tryReserveQuota once without upsert after E11000 first-write race", async () => {
+    const expiresAt = new Date("2027-01-02T00:00:00.000Z");
+    const created = {
+      bucketKey: "user:u1:day:2026-12-31:task:define",
+      requestCount: 2,
+      tokenCount: 0,
+      cacheHitCount: 0,
+      expiresAt,
+    };
+    const findOneAndUpdate = vi
+      .spyOn(AiUsageModel, "findOneAndUpdate")
+      .mockReturnValueOnce({
+        lean: () => ({ exec: () => Promise.reject({ code: 11000 }) }),
+      } as never)
+      .mockReturnValueOnce({
+        lean: () => ({ exec: () => Promise.resolve(created) }),
+      } as never);
+
+    const repo = new MongoAiUsageRepository();
+    const res = await repo.tryReserveQuota({
+      bucketKey: created.bucketKey,
+      maxRequests: 10,
+      expiresAt,
+    });
+
+    expect(res?.requestCount).toBe(2);
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(2);
+    expect(findOneAndUpdate.mock.calls[0]?.[2]).toMatchObject({ upsert: true });
+    expect(findOneAndUpdate.mock.calls[1]?.[2]).toMatchObject({ upsert: false });
+  });
+
+  it("returns null from tryReserveQuota when retry finds bucket at cap", async () => {
+    const expiresAt = new Date("2027-01-02T00:00:00.000Z");
+    vi.spyOn(AiUsageModel, "findOneAndUpdate")
+      .mockReturnValueOnce({
+        lean: () => ({ exec: () => Promise.reject({ code: 11000 }) }),
+      } as never)
+      .mockReturnValueOnce({
+        lean: () => ({ exec: () => Promise.resolve(null) }),
+      } as never);
+
+    const repo = new MongoAiUsageRepository();
+    const res = await repo.tryReserveQuota({
+      bucketKey: "user:u1:day:2026-12-31:task:define",
+      maxRequests: 1,
+      expiresAt,
+    });
+    expect(res).toBeNull();
+  });
+
+  it("updates Drive credential folders, lastUsedAt, and revocationAttempts atomically without clobbering status", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const mockDoc = {
+      userId: "u1",
+      provider: DRIVE_PROVIDER_GOOGLE,
+      encryptedRefreshToken: null,
+      grantedScopes: [],
+      status: "revocation_pending",
+      revocationAttempts: 2,
+      updatedAt: now,
+      schemaVersion: 1,
+    };
+    const findOneAndUpdate = vi.spyOn(DriveCredentialModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve(mockDoc) }),
+    } as never);
+    const updateOne = vi
+      .spyOn(DriveCredentialModel, "updateOne")
+      .mockReturnValue({ exec: () => Promise.resolve({ modifiedCount: 1 }) } as never);
+
+    const repo = new MongoDriveCredentialRepository();
+
+    await repo.updateFolders("u1", DRIVE_PROVIDER_GOOGLE, {
+      lectorFolderId: "root-id",
+      lectorBooksFolderId: "books-id",
+      updatedAt: now,
+    });
+    expect(findOneAndUpdate.mock.calls[0]?.[0]).toEqual({
+      userId: "u1",
+      provider: DRIVE_PROVIDER_GOOGLE,
+      status: "connected",
+    });
+    expect(findOneAndUpdate.mock.calls[0]?.[1]).toEqual({
+      $set: {
+        lectorFolderId: "root-id",
+        lectorBooksFolderId: "books-id",
+        updatedAt: now,
+      },
+    });
+
+    await repo.touchLastUsed("u1", DRIVE_PROVIDER_GOOGLE, now);
+    expect(updateOne).toHaveBeenCalledWith(
+      { userId: "u1", provider: DRIVE_PROVIDER_GOOGLE },
+      { $set: { lastUsedAt: now, updatedAt: now } },
+    );
+
+    const inc = await repo.incrementRevocationAttempt("u1", DRIVE_PROVIDER_GOOGLE, now, "NET_ERR");
+    expect(inc?.revocationAttempts).toBe(2);
+    expect(findOneAndUpdate.mock.calls[1]?.[0]).toEqual({
+      userId: "u1",
+      provider: DRIVE_PROVIDER_GOOGLE,
+      status: "revocation_pending",
+    });
+    expect(findOneAndUpdate.mock.calls[1]?.[1]).toEqual({
+      $inc: { revocationAttempts: 1 },
+      $set: {
+        lastRevocationErrorCode: "NET_ERR",
+        updatedAt: now,
+      },
+    });
+  });
+
+  it("excludes soft-deleted books in MongoBookRepository.update", async () => {
+    const spy = vi.spyOn(BookModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve(null) }),
+    } as never);
+
+    const repo = new MongoBookRepository();
+    await repo.update("u1", "b1", { title: "New", updatedAt: new Date() });
+
+    expect(spy.mock.calls[0]?.[0]).toEqual({
+      ownerId: "u1",
+      publicId: "b1",
+      $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+    });
+  });
+
+  it("creates and verifies desktop_auth_handoffs indexes in migration 0011", async () => {
+    const created: Array<{ key: Record<string, unknown>; opts: Record<string, unknown> }> = [];
+    const db = {
+      collection: () => ({
+        createIndex: async (key: Record<string, unknown>, opts: Record<string, unknown>) => {
+          created.push({ key, opts });
+          return opts.name;
+        },
+        indexes: async () => created.map((c) => ({ key: c.key, ...c.opts })),
+      }),
+    } as unknown as MongoDb;
+
+    await expect(migration0011DesktopAuthHandoffIndexes.verify(db)).rejects.toThrow(/codeHash_1/);
+    await migration0011DesktopAuthHandoffIndexes.up(db);
+    await expect(migration0011DesktopAuthHandoffIndexes.verify(db)).resolves.toBeUndefined();
+    expect(created).toHaveLength(3);
+  });
+});
