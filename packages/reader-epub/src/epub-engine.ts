@@ -541,6 +541,12 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
       `body a[href], body a:link, body a:visited { color: ${palette.accent} !important; }`,
     );
   }
+  if (settings.lineHeight !== undefined) {
+    // Override embedded EPUB stylesheets that declare explicit line-height on block/inline text.
+    rules.push(
+      `body p, body div, body li, body blockquote, body section, body article, body dd, body dt, body figcaption, body td, body th { line-height: ${settings.lineHeight} !important; }`,
+    );
+  }
   if (safeFont && fontFallback) {
     // Override embedded EPUB stylesheets on common text containers while leaving
     // monospace code/pre elements untouched.
@@ -1542,7 +1548,12 @@ export class FoliateEpubEngine
     if (this.foliateView?.goTo) {
       this.suppressRelocate = true;
       try {
-        const target = payload.cfi ? payload.cfi : { index: targetIndex, anchor: localProg };
+        const hasFragment = Boolean(payload.href && splitHrefAndFragment(payload.href).fragment);
+        const target = payload.cfi
+          ? payload.cfi
+          : hasFragment && payload.href
+            ? payload.href
+            : { index: targetIndex, anchor: localProg };
         await this.foliateView.goTo(target);
         const actual = this.foliateView.lastLocation;
         if (actual && typeof actual.index === "number") {

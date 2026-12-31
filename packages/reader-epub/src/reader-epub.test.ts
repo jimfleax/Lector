@@ -5,7 +5,7 @@ import {
   type ReadableBinarySource,
   type ReaderEvent,
 } from "@lector/reader-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { detectEpubReferenceLink, extractFootnoteSnippetFromHtml } from "./epub-engine.js";
 import {
   EPUB_CSP_CONTENT,
@@ -980,5 +980,42 @@ describe("@lector/reader-epub — FoliateEpubEngine", () => {
     expect(extractFootnoteSnippetFromHtml(mixedHtml, "fn-mix")).toBe(
       `Compare &lt;em&gt; with <em> & "notes".`,
     );
+  });
+
+  it("preserves #fragment when navigating live foliateView via goTo", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub3-reflow-nested-toc.epub"));
+    const spineHref = engine.getArchive()?.spine[0]?.href;
+    expect(spineHref).toBeTruthy();
+
+    const goToMock = vi.fn(async () => {});
+    (engine as unknown as { foliateView: { goTo: typeof goToMock } }).foliateView = {
+      goTo: goToMock,
+    };
+
+    await engine.goTo({
+      format: "epub",
+      version: 1,
+      payload: { kind: "epub", href: `${spineHref}#fn-1` },
+    });
+
+    expect(goToMock).toHaveBeenCalledWith(`${spineHref}#fn-1`);
+    await engine.close();
+  });
+
+  it("enforces line-height on common text containers in applyPresentation CSS", async () => {
+    const engine = new FoliateEpubEngine();
+    await engine.open(loadFixtureSource("epub3-reflow-nested-toc.epub"));
+    const setStylesMock = vi.fn();
+    (engine as unknown as { foliateView: { setStyles: typeof setStylesMock } }).foliateView = {
+      setStyles: setStylesMock,
+    };
+
+    await engine.applyPresentation({ lineHeight: 1.85 });
+
+    expect(setStylesMock).toHaveBeenCalledTimes(1);
+    const css = setStylesMock.mock.calls[0]?.[0] as string;
+    expect(css).toMatch(/body p[^{]*\{[^}]*line-height:\s*1\.85\s*!important/);
+    await engine.close();
   });
 });

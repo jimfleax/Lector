@@ -32,6 +32,7 @@ import {
   computeUtf8ByteOffset,
   countWords,
   extractSurroundingContext,
+  getEffectiveColumnCount,
   normalizeViewportRect,
   resolveReaderTheme,
   sanitizeFontFamily,
@@ -541,8 +542,15 @@ export class TxtReaderEngine
     if (this.presentation.lineHeight !== undefined) {
       this.container.style.lineHeight = String(this.presentation.lineHeight);
     }
+    const effectiveCols =
+      this.presentation.layout === "scroll"
+        ? 1
+        : getEffectiveColumnCount(
+            this.presentation.layout,
+            this.presentation.columnCount === 2 ? 2 : 1,
+          );
     if (this.presentation.margins !== undefined) {
-      if (this.presentation.columnCount === 2) {
+      if (effectiveCols === 2) {
         const inlinePad = Math.round(this.presentation.margins * 0.75);
         this.container.style.padding = `${this.presentation.margins}px ${inlinePad}px`;
       } else {
@@ -551,13 +559,11 @@ export class TxtReaderEngine
     }
     if (this.presentation.measureCh !== undefined) {
       const widthCh =
-        this.presentation.columnCount === 2
-          ? this.presentation.measureCh * 2
-          : this.presentation.measureCh;
+        effectiveCols === 2 ? this.presentation.measureCh * 2 : this.presentation.measureCh;
       this.container.style.maxWidth = `${widthCh}ch`;
       this.container.style.marginInline = "auto";
     }
-    if (this.presentation.columnCount === 2) {
+    if (effectiveCols === 2) {
       const margins = this.presentation.margins ?? 24;
       const gapPx = Math.max(24, Math.min(72, 24 + Math.round(margins * 0.4)));
       this.container.style.columnCount = "2";

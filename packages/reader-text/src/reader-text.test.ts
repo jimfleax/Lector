@@ -734,6 +734,113 @@ describe("audit regression fixes", () => {
     await engine.close();
   });
 
+  it("restores scroll progress when HtmlReaderEngine.applyPresentation recreates the iframe", async () => {
+    const iframes: Array<{
+      attrs: Map<string, string>;
+      scrollTo: ReturnType<typeof vi.fn>;
+      listeners: Map<string, Array<() => void>>;
+      setAttribute(name: string, value: string): void;
+      addEventListener(type: string, listener: () => void): void;
+      contentDocument: {
+        querySelector(): null;
+        scrollingElement: { scrollTop: number; scrollHeight: number; clientHeight: number };
+      };
+      contentWindow: { scrollTo: ReturnType<typeof vi.fn> };
+    }> = [];
+    const container = {
+      innerHTML: "",
+      appendChild: vi.fn(),
+      ownerDocument: {
+        createElement() {
+          const scrollTo = vi.fn();
+          const listeners = new Map<string, Array<() => void>>();
+          const frame = {
+            attrs: new Map<string, string>(),
+            scrollTo,
+            listeners,
+            setAttribute(name: string, value: string) {
+              this.attrs.set(name, value);
+            },
+            addEventListener(type: string, listener: () => void) {
+              const list = this.listeners.get(type) ?? [];
+              list.push(listener);
+              this.listeners.set(type, list);
+            },
+            contentDocument: {
+              querySelector() {
+                return null;
+              },
+              scrollingElement: { scrollTop: 0, scrollHeight: 1000, clientHeight: 200 },
+            },
+            contentWindow: { scrollTo },
+          };
+          iframes.push(frame);
+          return frame;
+        },
+      },
+    };
+    const engine = new HtmlReaderEngine({ container });
+    const html = `<p>${"alpha ".repeat(100)}</p>`;
+    await engine.open(makeSource("book.html", new TextEncoder().encode(html)));
+    const len = engine.getMetricsIndex()?.totalBytes ?? 0;
+
+    await engine.goTo({
+      format: "html",
+      version: 1,
+      payload: { kind: "html", startOffset: Math.floor(len / 2), endOffset: Math.floor(len / 2) },
+    });
+    expect(iframes).toHaveLength(1);
+
+    // No <style> element accessible -> forces iframe recreation via refreshIframe()
+    await engine.applyPresentation({ theme: "dark", fontSize: 22 });
+    expect(iframes).toHaveLength(2);
+    const refreshed = iframes[1];
+    expect(refreshed).toBeDefined();
+    for (const cb of refreshed?.listeners.get("load") ?? []) {
+      cb();
+    }
+    expect(refreshed?.scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "auto", top: expect.any(Number) }),
+    );
+    const restoredTop = (refreshed?.scrollTo.mock.calls[0]?.[0] as { top: number } | undefined)
+      ?.top;
+    expect(restoredTop ?? 0).toBeGreaterThan(0);
+    await engine.close();
+  });
+
+  it("treats scroll layout as 1-column in HtmlReaderEngine and TxtReaderEngine applyPresentation", async () => {
+    const htmlEngine = new HtmlReaderEngine();
+    await htmlEngine.open(
+      makeSource("scroll.html", new TextEncoder().encode("<p>Hello world</p>")),
+    );
+    await htmlEngine.applyPresentation({
+      layout: "scroll",
+      columnCount: 2,
+      margins: 24,
+      measureCh: 60,
+    });
+    const htmlSrcdoc = htmlEngine.getIframeConfig()?.srcdoc ?? "";
+    expect(htmlSrcdoc).not.toContain("column-count: 2");
+    expect(htmlSrcdoc).toContain("padding: 24px");
+    expect(htmlSrcdoc).toContain("max-width: 60ch");
+    await htmlEngine.close();
+
+    const style: Record<string, string> = {};
+    const txtEngine = new TxtReaderEngine({ container: { textContent: null, style } });
+    await txtEngine.open(makeSource("scroll.txt", new TextEncoder().encode("Hello world")));
+    await txtEngine.applyPresentation({
+      layout: "scroll",
+      columnCount: 2,
+      margins: 24,
+      measureCh: 60,
+    });
+    expect(style.columnCount).toBe("");
+    expect(style.columnGap).toBe("");
+    expect(style.padding).toBe("24px");
+    expect(style.maxWidth).toBe("60ch");
+    await txtEngine.close();
+  });
+
   it("HtmlReaderEngine.getReadableContent returns plain text starting at current offset even for opaque-origin iframe", async () => {
     const engine = new HtmlReaderEngine();
     await engine.open(

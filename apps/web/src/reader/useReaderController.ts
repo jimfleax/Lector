@@ -21,6 +21,7 @@ import {
   ONE_COLUMN_LAYOUT_SCALE,
   TWO_COLUMN_LAYOUT_SCALE,
   adaptPresentationForColumnChange,
+  getEffectiveColumnCount,
 } from "@lector/reader-core";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { LibraryApiClient } from "../library/api.js";
@@ -486,7 +487,8 @@ export function useReaderController(
         : book.format === "epub"
           ? (stored.layout ?? "paginated")
           : "scroll";
-    const scale = storedCols === 1 ? ONE_COLUMN_LAYOUT_SCALE : TWO_COLUMN_LAYOUT_SCALE;
+    const effectiveCols = getEffectiveColumnCount(defaultLayout, storedCols);
+    const scale = effectiveCols === 1 ? ONE_COLUMN_LAYOUT_SCALE : TWO_COLUMN_LAYOUT_SCALE;
     return {
       layout: defaultLayout,
       columnCount: storedCols,

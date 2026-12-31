@@ -25,7 +25,12 @@ import {
   fromContractAnchor,
   resolveSessionBookFile,
   toContractAnchor,
+  useReaderController,
 } from "./useReaderController.js";
+import {
+  READER_COLUMN_COUNT_STORAGE_KEY,
+  READER_PRESENTATION_STORAGE_KEY,
+} from "./useReaderPreferences.js";
 
 const BOOK_ID = "44444444-4444-4444-8444-444444444444";
 const ISO_NOW = "2026-12-27T09:00:00.000Z";
@@ -470,6 +475,34 @@ describe("reader event bridge (selection, activity, decorations)", () => {
   });
 });
 
+function PresentationProbe({
+  format,
+  onCapture,
+}: {
+  readonly format: BookRecord["format"];
+  readonly onCapture: (
+    presentation: ReturnType<typeof useReaderController>["presentation"],
+  ) => void;
+}) {
+  const controller = useReaderController({
+    book: makeBook({ format }),
+    api: {
+      getProgress: async () => null,
+      upsertProgress: async () => ({
+        bookId: BOOK_ID,
+        format,
+        progress: 0,
+        revision: 1,
+        lastReadAt: ISO_NOW,
+        updatedAt: ISO_NOW,
+      }),
+    },
+    fileStore: createSessionFileStore(),
+  });
+  onCapture(controller.presentation);
+  return null;
+}
+
 describe("ReaderShell v2 Reading Studio chrome", () => {
   it("renders ReaderTopBar, ReaderBottomBar, Aa & Font triggers, skip link, theme CSS vars, and zero <img>", () => {
     const store = createSessionFileStore();
@@ -618,5 +651,48 @@ describe("ReaderShell v2 Reading Studio chrome", () => {
     expect(onMetricsChange).toHaveBeenCalledWith(sampleMetrics);
     expect(onReadingSpeedPosition).toHaveBeenCalledWith(sampleMetrics, expect.any(Number));
     unbind();
+  });
+
+  it("derives initial presentation scale from getEffectiveColumnCount for scroll-only formats", () => {
+    const store = new Map<string, string>([
+      [READER_COLUMN_COUNT_STORAGE_KEY, "2"],
+      [READER_PRESENTATION_STORAGE_KEY, JSON.stringify({ columnCount: 2 })],
+    ]);
+    const prevStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+        clear: () => store.clear(),
+        key: () => null,
+        length: 0,
+      },
+    });
+    let captured: ReturnType<typeof useReaderController>["presentation"] | null = null;
+    try {
+      renderToStaticMarkup(
+        createElement(PresentationProbe, {
+          format: "txt",
+          onCapture: (presentation) => {
+            captured = presentation;
+          },
+        }),
+      );
+    } finally {
+      if (prevStorage) {
+        Object.defineProperty(globalThis, "localStorage", prevStorage);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
+    // TXT defaults to layout="scroll", whose effective column count is 1 (1-col defaults: margins 48, measureCh 70, lineHeight 1.6)
+    expect(captured).toMatchObject({
+      layout: "scroll",
+      margins: 48,
+      measureCh: 70,
+      lineHeight: 1.6,
+    });
   });
 });

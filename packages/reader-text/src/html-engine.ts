@@ -31,6 +31,7 @@ import {
   computeUtf8ByteOffset,
   countWords,
   extractSurroundingContext,
+  getEffectiveColumnCount,
   resolveReaderTheme,
   sanitizeFontFamily,
 } from "@lector/reader-core";
@@ -66,6 +67,8 @@ export interface HtmlScrollableLike {
 
 export interface HtmlIframeElementLike {
   setAttribute(name: string, value: string): void;
+  addEventListener?(type: string, listener: () => void, options?: { once?: boolean }): void;
+  removeEventListener?(type: string, listener: () => void): void;
   contentDocument?: {
     querySelector?(selector: string): { textContent: string | null } | null;
     scrollingElement?: HtmlScrollableLike | null;
@@ -277,6 +280,10 @@ export interface HtmlReaderEngineOptions {
 
 function buildPresentationCss(settings: ReaderPresentationSettings): string {
   const palette = resolveReaderTheme(settings.theme);
+  const effectiveCols =
+    settings.layout === "scroll"
+      ? 1
+      : getEffectiveColumnCount(settings.layout, settings.columnCount === 2 ? 2 : 1);
   const rules: string[] = [`background-color: ${palette.canvas}`, `color: ${palette.ink}`];
   const safeFont = sanitizeFontFamily(settings.fontFamily);
   if (safeFont !== undefined) {
@@ -289,7 +296,7 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
     rules.push(`line-height: ${settings.lineHeight}`);
   }
   if (settings.margins !== undefined) {
-    if (settings.columnCount === 2) {
+    if (effectiveCols === 2) {
       const inlinePad = Math.round(settings.margins * 0.75);
       rules.push(`padding: ${settings.margins}px ${inlinePad}px`);
     } else {
@@ -297,10 +304,10 @@ function buildPresentationCss(settings: ReaderPresentationSettings): string {
     }
   }
   if (settings.measureCh !== undefined) {
-    const widthCh = settings.columnCount === 2 ? settings.measureCh * 2 : settings.measureCh;
+    const widthCh = effectiveCols === 2 ? settings.measureCh * 2 : settings.measureCh;
     rules.push(`max-width: ${widthCh}ch`, "margin-inline: auto");
   }
-  if (settings.columnCount === 2) {
+  if (effectiveCols === 2) {
     const margins = settings.margins ?? 24;
     const gapPx = Math.max(24, Math.min(72, 24 + Math.round(margins * 0.4)));
     rules.push("column-count: 2", `column-gap: ${gapPx}px`);
@@ -522,7 +529,11 @@ export class HtmlReaderEngine
       styleEl.textContent = css;
       return;
     }
-    this.refreshIframe();
+    const currentProgress =
+      this.plainText.length === 0
+        ? 0
+        : Math.max(0, Math.min(1, this.currentStart / this.plainText.length));
+    this.refreshIframe(currentProgress);
   }
 
   handleLinkClick(
@@ -664,7 +675,7 @@ export class HtmlReaderEngine
     }
   }
 
-  private refreshIframe(): void {
+  private refreshIframe(restoreProgress?: number): void {
     const css = buildPresentationCss(this.presentation);
     const config = buildSandboxedIframeConfig(this.sanitizedHtml, css);
     this.iframeConfig = config;
@@ -679,6 +690,17 @@ export class HtmlReaderEngine
       iframe.setAttribute("sandbox", config.sandbox);
       iframe.setAttribute("referrerpolicy", config.referrerPolicy);
       iframe.setAttribute("srcdoc", config.srcdoc);
+      if (restoreProgress !== undefined && restoreProgress > 0) {
+        const onLoad = () => {
+          iframe.removeEventListener?.("load", onLoad);
+          if (this.iframeElement === iframe) {
+            this.scrollIframeToProgress(restoreProgress);
+          }
+        };
+        if (typeof iframe.addEventListener === "function") {
+          iframe.addEventListener("load", onLoad, { once: true });
+        }
+      }
       this.container.appendChild(iframe);
       this.iframeElement = iframe;
     }
