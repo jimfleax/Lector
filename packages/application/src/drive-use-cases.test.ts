@@ -51,7 +51,12 @@ import {
   type DriveUseCaseDeps,
 } from "./drive-use-cases.js";
 import { ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "./errors.js";
-import type { BookRepository, BookUpdatePatch, CursorPage } from "./library-ports.js";
+import type {
+  BookRepository,
+  BookUpdatePatch,
+  CursorPage,
+  ListBooksOptions,
+} from "./library-ports.js";
 import type { Clock, IdGenerator, LoggerPort } from "./ports.js";
 
 const RAW_REFRESH_TOKEN = "1//super-secret-refresh-token-value";
@@ -234,9 +239,17 @@ class FakeDriveCredentialRepo implements DriveCredentialRepository {
 class FakeBookRepo implements BookRepository, DriveBookSourceRepository {
   readonly books = new Map<string, BookRecord>();
 
-  async listByOwner(ownerId: PublicId): Promise<CursorPage<BookRecord>> {
-    const items = [...this.books.values()].filter((b) => b.ownerId === ownerId);
-    return { items, nextCursor: null };
+  async listByOwner(
+    ownerId: PublicId,
+    options?: ListBooksOptions,
+  ): Promise<CursorPage<BookRecord>> {
+    const all = [...this.books.values()].filter((b) => b.ownerId === ownerId);
+    const limit = Math.min(Math.max(options?.limit ?? 100, 1), 100);
+    const startIndex = options?.cursor !== undefined ? Number(options.cursor) : 0;
+    const items = all.slice(startIndex, startIndex + limit);
+    const nextIndex = startIndex + items.length;
+    const nextCursor = nextIndex < all.length ? String(nextIndex) : null;
+    return { items, nextCursor };
   }
 
   async findByPublicId(ownerId: PublicId, bookId: PublicId): Promise<BookRecord | null> {
@@ -993,5 +1006,289 @@ describe("drive use cases", () => {
       code: "CONFLICT",
       statusCode: 409,
     });
+  });
+
+  it("deleteManagedDriveFile paginates past 100 books via nextCursor", async () => {
+    const { deps, bookRepo, driveProvider } = makeDeps();
+    const actor = makeActor("user-a");
+    const begin = await beginDriveConnect(deps, actor);
+    await completeDriveConnect(deps, actor, { code: "c", state: begin.state });
+
+    const baseDate = new Date("2026-07-01T09:00:00.000Z");
+    for (let i = 0; i < 105; i += 1) {
+      await bookRepo.create({
+        publicId: `book-${i}`,
+        ownerId: actor.userId,
+        title: `Book ${i}`,
+        authors: ["Author"],
+        format: "epub",
+        sources:
+          i === 104
+            ? [
+                { kind: "web_upload", importedAt: baseDate },
+                {
+                  kind: "google_drive",
+                  driveFileId: "managed-older-file",
+                  isLectorManaged: true,
+                  importedAt: baseDate,
+                },
+              ]
+            : [{ kind: "web_upload", importedAt: baseDate }],
+        status: "want_to_read",
+        createdAt: baseDate,
+        updatedAt: baseDate,
+        schemaVersion: 1,
+      });
+    }
+
+    const listSpy = vi.spyOn(bookRepo, "listByOwner");
+    const deleteSpy = vi.spyOn(driveProvider, "deleteFile");
+
+    const res = await deleteManagedDriveFile(deps, actor, "managed-older-file", true);
+    expect(res).toEqual({
+      driveFileId: "managed-older-file",
+      deleted: true,
+      isLectorManaged: true,
+    });
+    expect(listSpy).toHaveBeenCalledTimes(2);
+    expect(listSpy).toHaveBeenNthCalledWith(1, actor.userId, { limit: 100 });
+    expect(listSpy).toHaveBeenNthCalledWith(2, actor.userId, { limit: 100, cursor: "100" });
+    expect(deleteSpy).toHaveBeenCalledWith(RAW_ACCESS_TOKEN, "managed-older-file");
+
+    const targetAfter = await bookRepo.findByPublicId(actor.userId, "book-104");
+    expect(targetAfter?.sources.some((s) => s.driveFileId === "managed-older-file")).toBe(false);
+    expect(targetAfter?.sources.some((s) => s.kind === "web_upload")).toBe(true);
+  });
+
+  it("deleteManagedDriveFile handles repeated cursor safely without looping", async () => {
+    const { deps, bookRepo } = makeDeps();
+    const actor = makeActor("user-a");
+    const begin = await beginDriveConnect(deps, actor);
+    await completeDriveConnect(deps, actor, { code: "c", state: begin.state });
+
+    const listSpy = vi.spyOn(bookRepo, "listByOwner").mockResolvedValue({
+      items: [],
+      nextCursor: "stuck-cursor",
+    });
+
+    await expect(deleteManagedDriveFile(deps, actor, "missing-file", true)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(listSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("deleteManagedDriveFile reports and logs partial DB source cleanup failures after Drive delete", async () => {
+    const { deps, bookRepo, driveProvider, logger } = makeDeps();
+    const actor = makeActor("user-a");
+    const begin = await beginDriveConnect(deps, actor);
+    await completeDriveConnect(deps, actor, { code: "c", state: begin.state });
+
+    const baseDate = new Date("2026-07-01T09:00:00.000Z");
+    const sharedSources: BookSource[] = [
+      { kind: "web_upload", importedAt: baseDate },
+      {
+        kind: "google_drive",
+        driveFileId: "shared-managed-file",
+        isLectorManaged: true,
+        importedAt: baseDate,
+      },
+    ];
+    await bookRepo.create({
+      publicId: "book-fail",
+      ownerId: actor.userId,
+      title: "Fail Book",
+      authors: [],
+      format: "epub",
+      sources: sharedSources,
+      status: "want_to_read",
+      createdAt: baseDate,
+      updatedAt: baseDate,
+      schemaVersion: 1,
+    });
+    await bookRepo.create({
+      publicId: "book-ok",
+      ownerId: actor.userId,
+      title: "Ok Book",
+      authors: [],
+      format: "epub",
+      sources: sharedSources,
+      status: "want_to_read",
+      createdAt: baseDate,
+      updatedAt: baseDate,
+      schemaVersion: 1,
+    });
+
+    const origUpdateSources = bookRepo.updateSources.bind(bookRepo);
+    vi.spyOn(bookRepo, "updateSources").mockImplementation(
+      async (ownerId, bookId, sources, updatedAt) => {
+        if (bookId === "book-fail") {
+          const err = Object.assign(new Error("db write secret-detail"), { code: "E_DB_WRITE" });
+          throw err;
+        }
+        return origUpdateSources(ownerId, bookId, sources, updatedAt);
+      },
+    );
+
+    const deleteSpy = vi.spyOn(driveProvider, "deleteFile");
+    const res = await deleteManagedDriveFile(deps, actor, "shared-managed-file", true);
+
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+    expect(res).toEqual({
+      driveFileId: "shared-managed-file",
+      deleted: true,
+      isLectorManaged: true,
+      cleanupPending: true,
+      failedBookIds: ["book-fail"],
+    });
+
+    // Other owning book was still cleaned up
+    const okAfter = await bookRepo.findByPublicId(actor.userId, "book-ok");
+    expect(okAfter?.sources.some((s) => s.driveFileId === "shared-managed-file")).toBe(false);
+
+    // Metadata-only error logging
+    const errorEvents = logger.events.filter((e) => e.level === "error");
+    expect(errorEvents.some((e) => e.event === "drive.file.delete_source_cleanup_failed")).toBe(
+      true,
+    );
+    expect(errorEvents.some((e) => e.event === "drive.file.deleted_partial_cleanup_failure")).toBe(
+      true,
+    );
+    const logText = JSON.stringify(logger.events);
+    expect(logText).not.toContain("secret-detail");
+    expect(logText).not.toContain(RAW_ACCESS_TOKEN);
+    expect(logText).not.toContain(RAW_REFRESH_TOKEN);
+  });
+
+  it("uploadBookToDrive compensates Drive upload when updateSources throws", async () => {
+    const { deps, bookRepo, driveProvider, logger } = makeDeps();
+    const actor = makeActor("user-a");
+    const begin = await beginDriveConnect(deps, actor);
+    await completeDriveConnect(deps, actor, { code: "c", state: begin.state });
+
+    const baseDate = new Date("2026-07-01T09:00:00.000Z");
+    await bookRepo.create({
+      publicId: "upload-throw-book",
+      ownerId: actor.userId,
+      title: "Upload Throw",
+      authors: [],
+      format: "epub",
+      sources: [{ kind: "web_upload", importedAt: baseDate }],
+      status: "want_to_read",
+      createdAt: baseDate,
+      updatedAt: baseDate,
+      schemaVersion: 1,
+    });
+
+    const dbErr = new Error("DB update failed");
+    vi.spyOn(bookRepo, "updateSources").mockRejectedValueOnce(dbErr);
+    const deleteSpy = vi.spyOn(driveProvider, "deleteFile");
+
+    await expect(
+      uploadBookToDrive(deps, actor, "upload-throw-book", {
+        fileName: "upload.epub",
+        mimeType: "application/epub+zip",
+        bytes: new Uint8Array([1, 2, 3]),
+      }),
+    ).rejects.toBe(dbErr);
+
+    expect(deleteSpy).toHaveBeenCalledWith(RAW_ACCESS_TOKEN, "uploaded-file-1");
+    expect(logger.events.some((e) => e.event === "drive.file.upload_compensated")).toBe(true);
+  });
+
+  it("uploadBookToDrive logs metadata-only error when compensating delete fails and still rethrows original error", async () => {
+    const { deps, bookRepo, driveProvider, logger } = makeDeps();
+    const actor = makeActor("user-a");
+    const begin = await beginDriveConnect(deps, actor);
+    await completeDriveConnect(deps, actor, { code: "c", state: begin.state });
+
+    const baseDate = new Date("2026-07-01T09:00:00.000Z");
+    await bookRepo.create({
+      publicId: "upload-comp-fail-book",
+      ownerId: actor.userId,
+      title: "Upload Comp Fail",
+      authors: [],
+      format: "epub",
+      sources: [{ kind: "web_upload", importedAt: baseDate }],
+      status: "want_to_read",
+      createdAt: baseDate,
+      updatedAt: baseDate,
+      schemaVersion: 1,
+    });
+
+    const dbErr = new Error("Primary DB failure");
+    vi.spyOn(bookRepo, "updateSources").mockRejectedValueOnce(dbErr);
+    vi.spyOn(driveProvider, "deleteFile").mockRejectedValueOnce(
+      Object.assign(new Error(`drive cleanup failed token=${RAW_ACCESS_TOKEN}`), {
+        code: "DRIVE_503",
+      }),
+    );
+
+    await expect(
+      uploadBookToDrive(deps, actor, "upload-comp-fail-book", {
+        fileName: "upload.epub",
+        mimeType: "application/epub+zip",
+        bytes: new Uint8Array([1, 2, 3]),
+      }),
+    ).rejects.toBe(dbErr);
+
+    const compError = logger.events.find(
+      (e) => e.event === "drive.file.upload_compensation_failed",
+    );
+    expect(compError).toBeDefined();
+    expect(compError?.level).toBe("error");
+    expect(compError?.meta).toMatchObject({
+      userId: actor.userId,
+      bookId: "upload-comp-fail-book",
+      driveFileId: "uploaded-file-1",
+      reason: "update_failed",
+      errorName: "Error",
+      errorCode: "DRIVE_503",
+    });
+
+    const logText = JSON.stringify(logger.events);
+    expect(logText).not.toContain(RAW_ACCESS_TOKEN);
+    expect(logText).not.toContain(RAW_REFRESH_TOKEN);
+    expect(logText).not.toContain("drive cleanup failed token=");
+  });
+
+  it("uploadBookToDrive compensates Drive upload when updateSources returns null", async () => {
+    const { deps, bookRepo, driveProvider, logger } = makeDeps();
+    const actor = makeActor("user-a");
+    const begin = await beginDriveConnect(deps, actor);
+    await completeDriveConnect(deps, actor, { code: "c", state: begin.state });
+
+    const baseDate = new Date("2026-07-01T09:00:00.000Z");
+    await bookRepo.create({
+      publicId: "upload-null-book",
+      ownerId: actor.userId,
+      title: "Upload Null",
+      authors: [],
+      format: "epub",
+      sources: [{ kind: "web_upload", importedAt: baseDate }],
+      status: "want_to_read",
+      createdAt: baseDate,
+      updatedAt: baseDate,
+      schemaVersion: 1,
+    });
+
+    vi.spyOn(bookRepo, "updateSources").mockResolvedValueOnce(null);
+    const deleteSpy = vi.spyOn(driveProvider, "deleteFile");
+
+    await expect(
+      uploadBookToDrive(deps, actor, "upload-null-book", {
+        fileName: "upload.epub",
+        mimeType: "application/epub+zip",
+        bytes: new Uint8Array([1, 2, 3]),
+      }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    expect(deleteSpy).toHaveBeenCalledWith(RAW_ACCESS_TOKEN, "uploaded-file-1");
+    expect(
+      logger.events.some(
+        (e) =>
+          e.event === "drive.file.upload_compensated" &&
+          e.meta?.reason === "book_not_found",
+      ),
+    ).toBe(true);
   });
 });
