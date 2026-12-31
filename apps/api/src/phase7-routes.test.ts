@@ -501,7 +501,9 @@ describe("Phase 7 API routes", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/zip");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("pragma")).toBe("no-cache");
+    expect(res.headers.get("vary")).toContain("Cookie");
     expect(res.headers.get("x-export-job-id")).toBeTruthy();
 
     const zipBytes = new Uint8Array(await res.arrayBuffer());
@@ -528,6 +530,9 @@ describe("Phase 7 API routes", () => {
       headers: authHeaders("sess-1"),
     });
     expect(listRes.status).toBe(200);
+    expect(listRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(listRes.headers.get("pragma")).toBe("no-cache");
+    expect(listRes.headers.get("vary")).toContain("Cookie");
     const listJson = (await listRes.json()) as { data: { jobs: Array<{ state: string }> } };
     expect(listJson.data.jobs).toHaveLength(1);
     expect(listJson.data.jobs[0]?.state).toBe("completed");
@@ -619,6 +624,9 @@ describe("Phase 7 API routes", () => {
       headers: authHeaders("sess-1"),
     });
     expect(getBefore.status).toBe(200);
+    expect(getBefore.headers.get("cache-control")).toBe("private, no-store");
+    expect(getBefore.headers.get("pragma")).toBe("no-cache");
+    expect(getBefore.headers.get("vary")).toContain("Cookie");
     const beforeJson = (await getBefore.json()) as {
       data: { personalizedHome: boolean; includeAiHistoryInExport: boolean };
     };
@@ -635,6 +643,9 @@ describe("Phase 7 API routes", () => {
       }),
     });
     expect(patchRes.status).toBe(200);
+    expect(patchRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(patchRes.headers.get("pragma")).toBe("no-cache");
+    expect(patchRes.headers.get("vary")).toContain("Cookie");
     const afterJson = (await patchRes.json()) as {
       data: {
         personalizedHome: boolean;

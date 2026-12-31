@@ -13,6 +13,7 @@ export const ErrorCodeSchema = z.enum([
   "CONFLICT",
   "NOT_FOUND",
   "PAYLOAD_TOO_LARGE",
+  "RATE_LIMITED",
   "DRIVE_NOT_CONNECTED",
   "DRIVE_SCOPE_DENIED",
   "DRIVE_REVOCATION_PENDING",

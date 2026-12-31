@@ -143,7 +143,7 @@ function verifyBearerToken(authHeader: string | undefined, expectedSecret: strin
     return false;
   }
   const match = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
-  if (!match || !match[1]) {
+  if (!match?.[1]) {
     return false;
   }
   const providedDigest = createHash("sha256").update(match[1], "utf8").digest();

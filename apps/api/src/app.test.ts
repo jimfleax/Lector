@@ -129,6 +129,144 @@ describe("API A2 envelopes, request ID, and error handling", () => {
     expect(ErrorEnvelopeSchema.parse(await conflictRes.json()).error.code).toBe("CONFLICT");
   });
 
+  it("maps ai and catalog route ForbiddenError and ConflictError using library scope", async () => {
+    const testApp = createApp({
+      rateLimiter: null,
+      userRepo: {
+        findByPublicId: async () => null,
+        create: async (u) => u,
+        update: async () => null,
+      },
+      sessionRepo: {
+        create: async (s) => s,
+        findByTokenHash: async () => {
+          throw new ForbiddenError("AI denied");
+        },
+        findByPublicId: async () => null,
+        touchLastUsed: async () => {},
+        revoke: async () => false,
+        revokeAllForUser: async () => 0,
+      },
+      tokenService: {
+        generateRawToken: () => "tok",
+        hashToken: (raw) => `h:${raw}`,
+      },
+    });
+    const aiForbiddenRes = await testApp.request("/api/v1/ai/requests", {
+      method: "POST",
+      headers: { Cookie: "lector_session=abc" },
+    });
+    expect(aiForbiddenRes.status).toBe(403);
+    expect(ErrorEnvelopeSchema.parse(await aiForbiddenRes.json()).error.code).toBe("FORBIDDEN");
+
+    const conflictApp = createApp({
+      rateLimiter: null,
+      userRepo: {
+        findByPublicId: async () => null,
+        create: async (u) => u,
+        update: async () => null,
+      },
+      sessionRepo: {
+        create: async (s) => s,
+        findByTokenHash: async () => {
+          throw new ConflictError("Catalog conflict");
+        },
+        findByPublicId: async () => null,
+        touchLastUsed: async () => {},
+        revoke: async () => false,
+        revokeAllForUser: async () => 0,
+      },
+      tokenService: {
+        generateRawToken: () => "tok",
+        hashToken: (raw) => `h:${raw}`,
+      },
+    });
+    const catalogConflictRes = await conflictApp.request("/api/v1/catalog/search", {
+      headers: { Cookie: "lector_session=abc" },
+    });
+    expect(catalogConflictRes.status).toBe(409);
+    expect(ErrorEnvelopeSchema.parse(await catalogConflictRes.json()).error.code).toBe("CONFLICT");
+  });
+
+  it("enforces default 512 KiB body limit on JSON routes while skipping sync/push and drive upload", async () => {
+    const testApp = createApp({
+      config: {
+        nodeEnv: "development",
+        webOrigin: "http://localhost:5173",
+      },
+      rateLimiter: null,
+    });
+    const oversizedBody = JSON.stringify({ pad: "x".repeat(520 * 1024) });
+
+    const jsonRes = await testApp.request("/api/v1/auth/google", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:5173",
+        "Content-Type": "application/json",
+      },
+      body: oversizedBody,
+    });
+    expect(jsonRes.status).toBe(413);
+    expect(ErrorEnvelopeSchema.parse(await jsonRes.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
+
+    const syncRes = await testApp.request("/api/v1/sync/push", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:5173",
+        "Content-Type": "application/json",
+      },
+      body: oversizedBody,
+    });
+    // Bypasses default 512 KiB limit (reaches auth guard returning 503 unconfigured instead of 413).
+    expect(syncRes.status).toBe(503);
+
+    const driveUploadRes = await testApp.request(
+      "/api/v1/integrations/google-drive/books/550e8400-e29b-41d4-a716-446655440000/upload",
+      {
+        method: "POST",
+        headers: {
+          Origin: "http://localhost:5173",
+          "Content-Type": "application/octet-stream",
+        },
+        body: oversizedBody,
+      },
+    );
+    // Bypasses default 512 KiB limit (reaches auth guard returning 503 unconfigured instead of 413).
+    expect(driveUploadRes.status).toBe(503);
+  });
+
+  it("sets private, no-store, Pragma, and Vary: Cookie on auth token endpoints", async () => {
+    const devApp = createApp({
+      config: {
+        nodeEnv: "development",
+        webOrigin: "http://localhost:5173",
+      },
+      rateLimiter: null,
+    });
+
+    const googleRes = await devApp.request("/api/v1/auth/google", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:5173",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ idToken: "dummy", platform: "web" }),
+    });
+    expect(googleRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(googleRes.headers.get("pragma")).toBe("no-cache");
+    expect(googleRes.headers.get("vary")).toContain("Cookie");
+
+    const refreshRes = await devApp.request("/api/v1/auth/session/refresh", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:5173",
+      },
+    });
+    expect(refreshRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(refreshRes.headers.get("pragma")).toBe("no-cache");
+    expect(refreshRes.headers.get("vary")).toContain("Cookie");
+  });
+
   it("accepts dev 127.0.0.1 origin on pre-auth CSRF in non-production and rejects it in production", async () => {
     const devApp = createApp({
       config: {

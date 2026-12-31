@@ -352,6 +352,9 @@ describe("POST /api/v1/auth/google/desktop-exchange", () => {
     });
 
     expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("pragma")).toBe("no-cache");
+    expect(res.headers.get("vary")).toContain("Cookie");
     const parsed = AuthenticatedSessionEnvelopeSchema.parse(await res.json());
     expect(parsed.data.authenticated).toBe(true);
     expect(parsed.data.session.platform).toBe("desktop");

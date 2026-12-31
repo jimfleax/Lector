@@ -60,6 +60,7 @@ describe("ErrorCodeSchema", () => {
       "INVALID_ID_TOKEN",
       "ACCOUNT_UNAVAILABLE",
       "CONFIG_UNAVAILABLE",
+      "RATE_LIMITED",
       "NOT_FOUND",
       "INTERNAL_ERROR",
     ];

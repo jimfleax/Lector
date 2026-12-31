@@ -34,7 +34,7 @@ import type {
   SessionRecord,
   UserRecord,
 } from "@lector/domain";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "./app.js";
 import { mapErrorToHttp } from "./mappers.js";
 import {
@@ -792,7 +792,7 @@ describe("library, preferences, collections, and progress routes (T2-11)", () =>
 
   it("handles progress PUT replay idempotently and cursor pagination ties deterministically", async () => {
     let now = new Date("2026-12-27T10:00:00.000Z");
-    const { testApp } = makeTestApp(() => now);
+    const { testApp, stores } = makeTestApp(() => now);
     const alice = await login(testApp, "valid-user-a");
 
     // Create 3 books with identical updatedAt to test tie-breaking
@@ -885,6 +885,36 @@ describe("library, preferences, collections, and progress routes (T2-11)", () =>
     const autoBody = ReadingProgressEnvelopeSchema.parse(await autoAdvance.json()).data;
     expect(autoBody.progress).toBe(0.75);
     expect(autoBody.revision).toBe(3);
+
+    // Omitted revision retries once when a concurrent write bumps the revision mid-flight (C2A-11)
+    const origFindByBook = stores.readingProgressRepo.findByBook.bind(stores.readingProgressRepo);
+    let racedOnce = false;
+    let findCalls = 0;
+    const findSpy = vi
+      .spyOn(stores.readingProgressRepo, "findByBook")
+      .mockImplementation(async (ownerId, id) => {
+        findCalls += 1;
+        const found = await origFindByBook(ownerId, id);
+        if (!racedOnce && findCalls === 1 && found !== null) {
+          // Simulate a concurrent writer committing revision 4 right after our pre-read returned 3.
+          racedOnce = true;
+          await stores.readingProgressRepo.upsert({ ...found, revision: 4, progress: 0.8 });
+        }
+        return found;
+      });
+    try {
+      const retryRes = await testApp.request(`/api/v1/books/${bookId}/progress`, {
+        method: "PUT",
+        headers: alice.headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ progress: 0.85 }),
+      });
+      expect(retryRes.status).toBe(200);
+      const retryBody = ReadingProgressEnvelopeSchema.parse(await retryRes.json()).data;
+      expect(retryBody.progress).toBe(0.85);
+      expect(retryBody.revision).toBe(5);
+    } finally {
+      findSpy.mockRestore();
+    }
   });
 
   it("maps ConflictError to 409 CONFLICT on library routes without breaking auth mapping", async () => {

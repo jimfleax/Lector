@@ -9,6 +9,7 @@ import type { Context, Next } from "hono";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toExportJobDto } from "./phase7-mappers.js";
 import type { ResolvedPhase7Deps } from "./runtime.js";
+import { PRIVATE_NO_STORE, setNoStoreHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -137,6 +138,7 @@ export function registerExportRoutes(
   instance.use("/api/v1/users/me/export", exportGuard);
 
   instance.openapi(createExportRoute, async (c) => {
+    setNoStoreHeaders(c);
     const ctx = await requirePhase7Context(c, helpers);
     if (!ctx.ok) {
       return ctx.status === 401
@@ -168,13 +170,16 @@ export function registerExportRoutes(
         "Content-Length": String(bodyBytes.byteLength),
         "X-Export-Job-Id": result.job.publicId,
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "no-store",
+        "Cache-Control": PRIVATE_NO_STORE,
+        Pragma: "no-cache",
+        Vary: "Cookie",
         "X-Request-Id": requestId,
       },
     });
   });
 
   instance.openapi(listExportJobsRoute, async (c) => {
+    setNoStoreHeaders(c);
     const ctx = await requirePhase7Context(c, helpers);
     if (!ctx.ok) {
       return ctx.status === 401
