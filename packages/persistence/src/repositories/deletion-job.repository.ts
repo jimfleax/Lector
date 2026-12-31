@@ -170,6 +170,40 @@ export class MongoDeletionJobRepository {
     return updated === null ? null : toDeletionJobRecord(updated);
   }
 
+  async claimStep(
+    publicId: PublicId,
+    stepName: DeletionStepName,
+    fromStatuses: readonly DeletionStepStatus[],
+    now: Date,
+  ): Promise<DeletionJobRecord | null> {
+    if (fromStatuses.length === 0) {
+      return null;
+    }
+
+    const updated = await DeletionJobModel.findOneAndUpdate(
+      {
+        publicId,
+        steps: { $elemMatch: { name: stepName, status: { $in: [...fromStatuses] } } },
+      },
+      {
+        $set: {
+          "steps.$.status": "in_progress",
+          state: "in_progress",
+          updatedAt: now,
+        },
+        $inc: { "steps.$.attempts": 1 },
+        $unset: { "steps.$.lastErrorCode": 1 },
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      },
+    )
+      .lean<DeletionJobDoc>()
+      .exec();
+    return updated === null ? null : toDeletionJobRecord(updated);
+  }
+
   async findLatestByAccount(accountId: PublicId): Promise<DeletionJobRecord | null> {
     const doc = await DeletionJobModel.findOne({ accountId })
       .sort({ createdAt: -1 })

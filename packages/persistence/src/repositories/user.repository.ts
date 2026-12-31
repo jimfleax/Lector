@@ -63,7 +63,11 @@ export class MongoUserRepository implements UserRepository {
         };
       }
       if (patch.preferences.privacy !== undefined) {
-        setFields["preferences.privacy"] = { ...patch.preferences.privacy };
+        for (const [key, value] of Object.entries(patch.preferences.privacy)) {
+          if (value !== undefined && !key.startsWith("$") && !key.includes(".")) {
+            setFields[`preferences.privacy.${key}`] = value;
+          }
+        }
       }
       if (patch.preferences.offlineRetentionDays !== undefined) {
         setFields["preferences.offlineRetentionDays"] = patch.preferences.offlineRetentionDays;
@@ -102,5 +106,10 @@ export class MongoUserRepository implements UserRepository {
       .lean<UserDoc>()
       .exec();
     return updated === null ? null : toUserRecord(updated);
+  }
+
+  async delete(ownerId: PublicId): Promise<boolean> {
+    const result = await UserModel.deleteOne({ publicId: ownerId }).exec();
+    return result.deletedCount === 1;
   }
 }

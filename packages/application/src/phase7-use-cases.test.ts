@@ -3,6 +3,7 @@ import {
   type BookReviewRecord,
   type DeletionJobRecord,
   type DeletionStepName,
+  type DeletionStepStatus,
   type DiscoveryCatalog,
   EXPORT_FORMAT_VERSION,
   EXPORT_LIMITS,
@@ -22,6 +23,7 @@ import type {
 } from "./deletion-ports.js";
 import {
   DELETION_RESUME_TOKEN_TTL_MS,
+  type DeletionJobRepositoryWithClaim,
   getAccountDeletionStatus,
   resumeAccountDeletion,
   startAccountDeletion,
@@ -94,12 +96,27 @@ function makeUserRepo(initialUsers: UserRecord[]): UserRepository {
     async update(ownerId, patch: UserUpdatePatch) {
       const existing = store.get(ownerId);
       if (!existing) return null;
+      const nextPreferences =
+        patch.preferences !== undefined
+          ? {
+              ...existing.preferences,
+              ...patch.preferences,
+              ...(patch.preferences.privacy !== undefined
+                ? {
+                    privacy: {
+                      ...(existing.preferences.privacy ?? {}),
+                      ...patch.preferences.privacy,
+                    },
+                  }
+                : {}),
+            }
+          : existing.preferences;
       const updated: UserRecord = {
         ...existing,
         ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
         ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
         ...(patch.interests !== undefined ? { interests: patch.interests } : {}),
-        ...(patch.preferences !== undefined ? { preferences: patch.preferences } : {}),
+        preferences: nextPreferences,
         updatedAt: patch.updatedAt,
       };
       store.set(ownerId, updated);
@@ -792,6 +809,183 @@ describe("Phase 7 deletion use cases", () => {
     expect(result.job.state).toBe("completed");
     expect(executed).toContain("drive_managed_files");
   });
+
+  it("creates deletion job before setUserDeleting and marks job failed on setUserDeleting error", async () => {
+    const events: string[] = [];
+    const base = makeDeletionJobRepo();
+    const jobs: DeletionJobRepositoryWithClaim = {
+      ...base,
+      async create(job) {
+        events.push("jobs.create");
+        return base.create(job);
+      },
+    };
+    const { clock } = makeClock();
+    const idGenerator = makeIdGen("del");
+    const executor: AccountDeletionExecutorPort = {
+      setUserDeleting: vi.fn(async () => {
+        events.push("executor.setUserDeleting");
+        throw new Error("DB unavailable");
+      }),
+      runStep: vi.fn(async () => {
+        events.push("executor.runStep");
+      }),
+    };
+
+    await expect(
+      startAccountDeletion({ jobs, executor, tokens, clock, idGenerator }, "user-1", {
+        confirmAccountDeletion: true,
+      }),
+    ).rejects.toThrow("DB unavailable");
+
+    expect(events).toEqual(["jobs.create", "executor.setUserDeleting"]);
+    expect(executor.runStep).not.toHaveBeenCalled();
+
+    const stored = await jobs.findLatestByAccount("user-1");
+    expect(stored?.state).toBe("failed");
+    expect(stored?.steps.every((s) => s.attempts === 0)).toBe(true);
+  });
+
+  it("never calls setUserDeleting when jobs.create fails", async () => {
+    const base = makeDeletionJobRepo();
+    const jobs: DeletionJobRepositoryWithClaim = {
+      ...base,
+      async create() {
+        throw new Error("insert failed");
+      },
+    };
+    const { clock } = makeClock();
+    const idGenerator = makeIdGen("del");
+    const executor: AccountDeletionExecutorPort = {
+      setUserDeleting: vi.fn(async () => {}),
+      runStep: vi.fn(async () => {}),
+    };
+
+    await expect(
+      startAccountDeletion({ jobs, executor, tokens, clock, idGenerator }, "user-1", {
+        confirmAccountDeletion: true,
+      }),
+    ).rejects.toThrow("insert failed");
+    expect(executor.setUserDeleting).not.toHaveBeenCalled();
+  });
+
+  it("prevents concurrent resumeAccountDeletion calls from double-running steps via claimStep", async () => {
+    const store = new Map<string, DeletionJobRecord>();
+    const jobs: DeletionJobRepositoryWithClaim = {
+      async create(job) {
+        store.set(job.publicId, job);
+        return job;
+      },
+      async findLatestByAccount(accountId) {
+        return Array.from(store.values()).filter((j) => j.accountId === accountId).at(-1) ?? null;
+      },
+      async findByPublicId(publicId) {
+        return store.get(publicId) ?? null;
+      },
+      async findByResumeTokenHash(tokenHash) {
+        return Array.from(store.values()).find((j) => j.resumeTokenHash === tokenHash) ?? null;
+      },
+      async update(job) {
+        store.set(job.publicId, job);
+        return job;
+      },
+      async claimStep(
+        publicId,
+        stepName,
+        fromStatuses: readonly DeletionStepStatus[],
+        now: Date,
+      ) {
+        const current = store.get(publicId);
+        if (!current) return null;
+        const target = current.steps.find((s) => s.name === stepName);
+        if (!target || !fromStatuses.includes(target.status)) {
+          return null;
+        }
+        const nextSteps = current.steps.map((s) =>
+          s.name === stepName
+            ? {
+                name: s.name,
+                status: "in_progress" as const,
+                attempts: s.attempts + 1,
+              }
+            : s,
+        );
+        const updated: DeletionJobRecord = {
+          ...current,
+          steps: nextSteps,
+          state: "in_progress",
+          updatedAt: now,
+        };
+        store.set(publicId, updated);
+        return updated;
+      },
+    };
+
+    const { clock } = makeClock();
+    const idGenerator = makeIdGen("del");
+    const stepCalls = new Map<DeletionStepName, number>();
+    let releaseFirstStep!: () => void;
+    const firstStepGate = new Promise<void>((resolve) => {
+      releaseFirstStep = resolve;
+    });
+    let firstStepStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      firstStepStarted = resolve;
+    });
+
+    const executor: AccountDeletionExecutorPort = {
+      setUserDeleting: vi.fn(async () => {}),
+      runStep: vi.fn(async (step) => {
+        const count = (stepCalls.get(step) ?? 0) + 1;
+        stepCalls.set(step, count);
+        if (step === "sessions" && count === 1) {
+          firstStepStarted();
+          await firstStepGate;
+        }
+      }),
+    };
+
+    // Seed a failed job directly
+    const { claimStep: _claimOmitted, ...jobsWithoutClaim } = jobs;
+    const seeded = await startAccountDeletion(
+      {
+        jobs: jobsWithoutClaim,
+        executor: {
+          setUserDeleting: async () => {},
+          runStep: async (step) => {
+            if (step === "sessions") throw new Error("fail once");
+          },
+        },
+        tokens,
+        clock,
+        idGenerator,
+      },
+      "user-1",
+      { confirmAccountDeletion: true },
+    );
+    expect(seeded.job.state).toBe("failed");
+
+    const firstResume = resumeAccountDeletion(
+      { jobs, executor, tokens, clock },
+      { resumeToken: seeded.deletionResumeToken },
+    );
+    await startedPromise;
+
+    const secondResume = resumeAccountDeletion(
+      { jobs, executor, tokens, clock },
+      { resumeToken: seeded.deletionResumeToken },
+    );
+    const secondResult = await secondResume;
+    expect(secondResult.job.state).toBe("in_progress");
+
+    releaseFirstStep();
+    const firstResult = await firstResume;
+    expect(firstResult.job.state).toBe("completed");
+
+    for (const [, count] of stepCalls) {
+      expect(count).toBe(1);
+    }
+  });
 });
 
 describe("Phase 7 privacy use cases", () => {
@@ -822,5 +1016,48 @@ describe("Phase 7 privacy use cases", () => {
         personalizedHome: "yes" as unknown as boolean,
       }),
     ).rejects.toThrow(ValidationError);
+  });
+
+  it("sends only modified privacy keys and preserves unrelated preferences on concurrent updates", async () => {
+    const patches: UserUpdatePatch[] = [];
+    const base = makeUserRepo([
+      makeUser({
+        preferences: {
+          theme: "dark",
+          privacy: { personalizedHome: false },
+        },
+      }),
+    ]);
+    const users: UserRepository = {
+      ...base,
+      async update(ownerId, patch) {
+        patches.push(patch);
+        return base.update(ownerId, patch);
+      },
+    };
+    const { clock } = makeClock();
+
+    const updated = await updatePrivacySettings({ users, clock }, "user-1", {
+      includeAiHistoryInExport: true,
+    });
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.preferences).toEqual({
+      privacy: { includeAiHistoryInExport: true },
+    });
+    expect(updated.personalizedHome).toBe(false);
+    expect(updated.includeAiHistoryInExport).toBe(true);
+
+    const stored = await base.findByPublicId("user-1");
+    expect(stored?.preferences.theme).toBe("dark");
+    expect(stored?.preferences.privacy).toEqual({
+      personalizedHome: false,
+      includeAiHistoryInExport: true,
+    });
+
+    // Empty patch is a no-op and does not invoke users.update
+    const unchanged = await updatePrivacySettings({ users, clock }, "user-1", {});
+    expect(patches).toHaveLength(1);
+    expect(unchanged.includeAiHistoryInExport).toBe(true);
   });
 });

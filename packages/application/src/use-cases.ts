@@ -4,6 +4,7 @@ import {
   isProgressDisplayMetric,
   isSessionActive,
   isValidReadingSpeedWpm,
+  type PublicId,
   type SessionRecord,
   type UserPreferences,
   type UserRecord,
@@ -36,8 +37,34 @@ export const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
 export const USER_SCHEMA_VERSION = 1;
 
+/**
+ * Extends {@link UserRepository} with an optional compensating delete method
+ * used to avoid orphaned `User` documents when external identity creation fails.
+ */
+export interface UserRepositoryWithDelete extends UserRepository {
+  delete?(ownerId: PublicId): Promise<boolean>;
+}
+
+async function rollbackCreatedUser(
+  users: UserRepositoryWithDelete,
+  logger: LoggerPort,
+  userId: PublicId,
+): Promise<void> {
+  if (typeof users.delete !== "function") {
+    logger.warn("auth.user_rollback_unavailable", { reason: "delete_port_missing" });
+    return;
+  }
+  try {
+    await users.delete(userId);
+  } catch (cleanupError) {
+    logger.error("auth.user_rollback_failed", {
+      errorName: cleanupError instanceof Error ? cleanupError.name : "UnknownError",
+    });
+  }
+}
+
 export interface SignInWithGoogleDeps {
-  readonly users: UserRepository;
+  readonly users: UserRepositoryWithDelete;
   readonly externalIdentities: ExternalIdentityRepository;
   readonly sessions: SessionRepository;
   readonly googleVerifier: GoogleIdTokenVerifier;
@@ -135,6 +162,7 @@ export async function signInWithGoogle(
       user = newUser;
       isNewUser = true;
     } catch (error) {
+      await rollbackCreatedUser(deps.users, deps.logger, newUser.publicId);
       if (!(error instanceof ConflictError)) {
         throw error;
       }
@@ -264,8 +292,6 @@ export async function refreshSession(
     throw new ForbiddenError("This account is currently unavailable.");
   }
 
-  await deps.sessions.revoke(input.actor.userId, input.actor.sessionId, now);
-
   const rawToken = deps.sessionTokens.generateRawToken();
   const nextSession: SessionRecord = {
     publicId: deps.idGenerator.generate(),
@@ -280,6 +306,32 @@ export async function refreshSession(
   };
 
   const createdSession = await deps.sessions.create(nextSession);
+
+  let revoked: boolean;
+  try {
+    revoked = await deps.sessions.revoke(input.actor.userId, input.actor.sessionId, now);
+  } catch (error) {
+    try {
+      await deps.sessions.revoke(user.publicId, createdSession.publicId, now);
+    } catch (cleanupError) {
+      deps.logger.error("auth.session_refresh_rollback_failed", {
+        errorName: cleanupError instanceof Error ? cleanupError.name : "UnknownError",
+      });
+    }
+    throw error;
+  }
+
+  if (!revoked) {
+    try {
+      await deps.sessions.revoke(user.publicId, createdSession.publicId, now);
+    } catch (cleanupError) {
+      deps.logger.error("auth.session_refresh_rollback_failed", {
+        errorName: cleanupError instanceof Error ? cleanupError.name : "UnknownError",
+      });
+    }
+    throw new UnauthorizedError("You were signed out. Please sign in again.");
+  }
+
   deps.logger.info("auth.session_refreshed", {
     platform: createdSession.platform,
     sessionVersion: createdSession.sessionVersion,
@@ -378,49 +430,35 @@ export async function updateMyProfile(
     throw new ValidationError("Reading speed must be a whole number between 60 and 900 words per minute.");
   }
 
-  const mergedPreferences: UserPreferences | undefined =
-    input.preferences !== undefined
-      ? {
-          theme:
-            input.preferences.theme !== undefined
-              ? input.preferences.theme
-              : existing.preferences.theme,
-          language:
-            input.preferences.language !== undefined
-              ? input.preferences.language
-              : existing.preferences.language,
-          defaultReaderSettings:
-            input.preferences.defaultReaderSettings !== undefined
-              ? input.preferences.defaultReaderSettings
-              : existing.preferences.defaultReaderSettings,
-          privacy:
-            input.preferences.privacy !== undefined
-              ? input.preferences.privacy
-              : existing.preferences.privacy,
-          offlineRetentionDays:
-            input.preferences.offlineRetentionDays !== undefined
-              ? input.preferences.offlineRetentionDays
-              : existing.preferences.offlineRetentionDays,
-          progressMetric:
-            input.preferences.progressMetric !== undefined
-              ? input.preferences.progressMetric
-              : existing.preferences.progressMetric,
-          readingSpeedWpm:
-            input.preferences.readingSpeedWpm !== undefined
-              ? input.preferences.readingSpeedWpm
-              : existing.preferences.readingSpeedWpm,
-          driveAutoUpload:
-            input.preferences.driveAutoUpload !== undefined
-              ? input.preferences.driveAutoUpload
-              : existing.preferences.driveAutoUpload,
-        }
-      : undefined;
+  const preferencesPatch: UserPreferences = {
+    ...(input.preferences?.theme !== undefined ? { theme: input.preferences.theme } : {}),
+    ...(input.preferences?.language !== undefined ? { language: input.preferences.language } : {}),
+    ...(input.preferences?.defaultReaderSettings !== undefined
+      ? { defaultReaderSettings: input.preferences.defaultReaderSettings }
+      : {}),
+    ...(input.preferences?.privacy !== undefined ? { privacy: input.preferences.privacy } : {}),
+    ...(input.preferences?.offlineRetentionDays !== undefined
+      ? { offlineRetentionDays: input.preferences.offlineRetentionDays }
+      : {}),
+    ...(input.preferences?.progressMetric !== undefined
+      ? { progressMetric: input.preferences.progressMetric }
+      : {}),
+    ...(input.preferences?.readingSpeedWpm !== undefined
+      ? { readingSpeedWpm: input.preferences.readingSpeedWpm }
+      : {}),
+    ...(input.preferences?.driveAutoUpload !== undefined
+      ? { driveAutoUpload: input.preferences.driveAutoUpload }
+      : {}),
+  };
 
   const patch: UserUpdatePatch = {
     displayName: input.displayName,
     avatarUrl: input.avatarUrl,
     interests: input.interests,
-    preferences: mergedPreferences,
+    preferences:
+      input.preferences !== undefined && Object.keys(preferencesPatch).length > 0
+        ? preferencesPatch
+        : undefined,
     updatedAt: now,
   };
 
