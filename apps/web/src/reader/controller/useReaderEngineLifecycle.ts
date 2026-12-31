@@ -46,7 +46,7 @@ import type {
   ProgressSyncScheduler,
   ReaderActivityEvent,
   ReaderStatus,
-} from "../useReaderController.js";
+} from "./types.js";
 
 const LIVE_PROGRESS_TIMEOUT_MS = 3000;
 

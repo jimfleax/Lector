@@ -49,6 +49,12 @@ import {
 } from "./controller/useReaderEngineLifecycle.js";
 import { useReaderFileResolver } from "./controller/useReaderFileResolver.js";
 import { useReaderReadingSpeed } from "./controller/useReaderReadingSpeed.js";
+import type {
+  ProgressSyncScheduler,
+  ReaderActivityEvent,
+  ReaderStatus,
+} from "./controller/types.js";
+export type { ProgressSyncScheduler, ReaderActivityEvent, ReaderStatus };
 import { READER_THEMES } from "./reader-themes.js";
 import {
   clearAllReaderTextSelections,
@@ -102,18 +108,6 @@ export function deriveControlVisibility(capabilities: ReaderCapabilities): Reade
     showToc: Boolean(capabilities.toc),
   };
 }
-
-export type ReaderActivityEvent =
-  | {
-      readonly type: "locationchange";
-      readonly locator: ReaderLocator;
-      readonly timestamp: string;
-    }
-  | {
-      readonly type: "selectionchange";
-      readonly selection: ReaderSelection | null;
-      readonly timestamp: string;
-    };
 
 export interface BindReaderEngineEventsOptions {
   readonly bookId: string;
@@ -271,12 +265,6 @@ export async function applyEngineDecorations(
   await engine.applyDecorations(decorations);
 }
 
-export interface ProgressSyncScheduler {
-  schedule(bookId: string, payload: UpsertReadingProgressRequest): void;
-  flush(): Promise<void>;
-  cancel(): void;
-}
-
 export function createProgressSyncScheduler(
   api: Pick<LibraryApiClient, "upsertProgress">,
   debounceMs = DEFAULT_PROGRESS_DEBOUNCE_MS,
@@ -380,16 +368,6 @@ export interface UseReaderControllerOptions {
   readonly onReadingSpeedReset?: (() => void) | undefined;
   readonly getReturnAnchor?: (() => ReturnAnchor | null | undefined) | undefined;
 }
-
-export type ReaderStatus =
-  | "idle"
-  | "loading"
-  | "waiting_for_drive"
-  | "downloading"
-  | "download_error"
-  | "ready"
-  | "missing_file"
-  | "error";
 
 export interface UseReaderControllerResult {
   readonly status: ReaderStatus;
