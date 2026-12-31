@@ -14,6 +14,7 @@ import {
   type MongoAiUsageRepository,
   type MongoDeletionJobRepository,
   type MongoExportJobRepository,
+  type MongoSyncReceiptRepository,
 } from "@lector/persistence";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -23,6 +24,7 @@ import {
   createMongoDeletionJobAdapter,
   createMongoExportJobAdapter,
   createMongoSyncPullAdapter,
+  createMongoSyncReceiptAdapter,
   resolveAppConfig,
 } from "./runtime.js";
 
@@ -436,5 +438,130 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
         message: expect.stringContaining("refusing to fall back"),
       }),
     );
+  });
+
+  it("delegates claimStep on createMongoDeletionJobAdapter and reserve/finalize/releasePending on createMongoSyncReceiptAdapter", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const expiresAt = new Date("2027-01-30T00:00:00.000Z");
+
+    const claimedJob = {
+      publicId: "del-1",
+      accountId: "user-1",
+      state: "in_progress" as const,
+      confirmDeleteManagedDriveFiles: false,
+      steps: [{ name: "sessions" as const, status: "in_progress" as const, attempts: 1 }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const deletionRepo = {
+      create: vi.fn(),
+      findLatestByAccount: vi.fn(),
+      findByPublicId: vi.fn(),
+      findByResumeTokenHash: vi.fn(),
+      update: vi.fn(),
+      claimStep: vi.fn().mockResolvedValue(claimedJob),
+    } as unknown as MongoDeletionJobRepository;
+    const deletionAdapter = createMongoDeletionJobAdapter(deletionRepo);
+    await expect(
+      deletionAdapter.claimStep?.("del-1", "sessions", ["pending", "failed"], now),
+    ).resolves.toEqual(claimedJob);
+    expect(deletionRepo.claimStep).toHaveBeenCalledWith(
+      "del-1",
+      "sessions",
+      ["pending", "failed"],
+      now,
+    );
+
+    const persistedReceipt = {
+      ownerId: "user-1",
+      operationId: "op-1",
+      deviceId: "dev-1",
+      entityType: "book" as const,
+      entityPublicId: "book-1",
+      operationType: "create" as const,
+      status: "applied" as const,
+      serverRevision: 2,
+      conflictId: null,
+      reason: null,
+      appliedAt: now,
+      expiresAt,
+    };
+    const receiptRepo = {
+      findByOperationId: vi.fn(),
+      create: vi.fn(),
+      reserve: vi.fn().mockResolvedValue({ ...persistedReceipt, status: "duplicate", serverRevision: null, reason: "IN_PROGRESS" }),
+      finalize: vi.fn().mockResolvedValueOnce(persistedReceipt).mockResolvedValueOnce(null),
+      releasePending: vi.fn().mockResolvedValue(true),
+      findLastAppliedAt: vi.fn(),
+    } as unknown as MongoSyncReceiptRepository;
+    const receiptAdapter = createMongoSyncReceiptAdapter(receiptRepo);
+
+    const reserved = await receiptAdapter.reserve({
+      ownerId: "user-1",
+      operationId: "op-1",
+      deviceId: "dev-1",
+      sequence: 7,
+      entityType: "book",
+      entityPublicId: "book-1",
+      operationType: "create",
+      status: "duplicate",
+      errorCode: "IN_PROGRESS",
+      completedAt: now,
+      expiresAt,
+    });
+    expect(receiptRepo.reserve).toHaveBeenCalledWith({
+      ownerId: "user-1",
+      operationId: "op-1",
+      deviceId: "dev-1",
+      entityType: "book",
+      entityPublicId: "book-1",
+      operationType: "create",
+      appliedAt: now,
+      expiresAt,
+    });
+    expect(reserved).toMatchObject({ sequence: 7, errorCode: "IN_PROGRESS", status: "duplicate" });
+
+    const finalized = await receiptAdapter.finalize({
+      ownerId: "user-1",
+      operationId: "op-1",
+      deviceId: "dev-1",
+      sequence: 7,
+      entityType: "book",
+      entityPublicId: "book-1",
+      operationType: "create",
+      status: "applied",
+      resultRevision: 2,
+      completedAt: now,
+      expiresAt,
+    });
+    expect(receiptRepo.finalize).toHaveBeenCalledWith({
+      ownerId: "user-1",
+      operationId: "op-1",
+      status: "applied",
+      serverRevision: 2,
+      conflictId: null,
+      reason: null,
+      appliedAt: now,
+      expiresAt,
+    });
+    expect(finalized).toMatchObject({ sequence: 7, status: "applied", resultRevision: 2 });
+
+    await expect(
+      receiptAdapter.finalize({
+        ownerId: "user-1",
+        operationId: "op-1",
+        deviceId: "dev-1",
+        sequence: 7,
+        entityType: "book",
+        entityPublicId: "book-1",
+        operationType: "create",
+        status: "applied",
+        completedAt: now,
+        expiresAt,
+      }),
+    ).resolves.toBeNull();
+
+    await expect(receiptAdapter.releasePending("user-1", "op-1")).resolves.toBe(true);
+    expect(receiptRepo.releasePending).toHaveBeenCalledWith("user-1", "op-1");
   });
 });

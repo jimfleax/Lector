@@ -24,6 +24,7 @@ import {
   type CollectionMembershipRepository,
   type CollectionRepository,
   type DeletionJobRepository,
+  type DeletionJobRepositoryWithClaim,
   type DeletionTokenPort,
   type DiscoveryCatalogPort,
   type DriveBookSourceRepository,
@@ -392,12 +393,14 @@ export function createMongoExportJobAdapter(repo: MongoExportJobRepository): Exp
 
 export function createMongoDeletionJobAdapter(
   repo: MongoDeletionJobRepository,
-): DeletionJobRepository {
+): DeletionJobRepositoryWithClaim {
   return {
     create: (job) => repo.create(job),
     findLatestByAccount: (accountId) => repo.findLatestByAccount(accountId),
     findByPublicId: (publicId) => repo.findByPublicId(publicId),
     findByResumeTokenHash: (tokenHash) => repo.findByResumeTokenHash(tokenHash),
+    claimStep: (publicId, stepName, fromStatuses, now) =>
+      repo.claimStep(publicId, stepName, fromStatuses, now),
     async update(job) {
       const updated = await repo.update(job.publicId, {
         state: job.state,
@@ -1425,7 +1428,13 @@ function adaptPersistedReceipt(record: PersistedSyncReceiptRecord): SyncReceiptR
   };
 }
 
-function createMongoSyncReceiptAdapter(repo: MongoSyncReceiptRepository): SyncReceiptRepository {
+export function createMongoSyncReceiptAdapter(
+  repo: MongoSyncReceiptRepository,
+): SyncReceiptRepository & {
+  reserve(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord>;
+  finalize(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord | null>;
+  releasePending(ownerId: PublicId, operationId: PublicId): Promise<boolean>;
+} {
   return {
     async findByOwnerOperation(ownerId, operationId) {
       const found = await repo.findByOperationId(ownerId, operationId);
@@ -1450,6 +1459,43 @@ function createMongoSyncReceiptAdapter(repo: MongoSyncReceiptRepository): SyncRe
         ...adaptPersistedReceipt(created),
         sequence: receipt.sequence,
       };
+    },
+    async reserve(receipt) {
+      const created = await repo.reserve({
+        ownerId: receipt.ownerId,
+        operationId: receipt.operationId,
+        deviceId: receipt.deviceId,
+        entityType: receipt.entityType,
+        entityPublicId: receipt.entityPublicId,
+        operationType: receipt.operationType,
+        appliedAt: receipt.completedAt,
+        expiresAt: receipt.expiresAt,
+      });
+      return {
+        ...adaptPersistedReceipt(created),
+        sequence: receipt.sequence,
+      };
+    },
+    async finalize(receipt) {
+      const updated = await repo.finalize({
+        ownerId: receipt.ownerId,
+        operationId: receipt.operationId,
+        status: receipt.status,
+        serverRevision: receipt.resultRevision ?? null,
+        conflictId: receipt.conflictId ?? null,
+        reason: receipt.errorCode ?? null,
+        appliedAt: receipt.completedAt,
+        expiresAt: receipt.expiresAt,
+      });
+      return updated === null
+        ? null
+        : {
+            ...adaptPersistedReceipt(updated),
+            sequence: receipt.sequence,
+          };
+    },
+    async releasePending(ownerId, operationId) {
+      return repo.releasePending(ownerId, operationId);
     },
     async getLatestAppliedAt(ownerId) {
       return repo.findLastAppliedAt(ownerId);
