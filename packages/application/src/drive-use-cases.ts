@@ -627,13 +627,6 @@ export async function uploadBookToDrive(
     ...(uploaded.revisionId !== undefined ? { driveRevisionId: uploaded.revisionId } : {}),
   };
 
-  const nextSources = [
-    ...book.sources.filter(
-      (s) => !(s.kind === "google_drive" && s.driveFileId === uploaded.fileId),
-    ),
-    newSource,
-  ];
-
   const cleanupUploadedFile = async (reason: "update_failed" | "book_not_found"): Promise<void> => {
     try {
       await deps.driveProvider.deleteFile(accessToken, uploaded.fileId);
@@ -654,14 +647,27 @@ export async function uploadBookToDrive(
     }
   };
 
+  // Re-read the book after the potentially slow Drive upload so concurrent
+  // source updates made while uploading are merged instead of overwritten.
   let updatedBook: BookRecord | null;
   try {
-    updatedBook = await deps.bookSourceRepo.updateSources(
-      userId,
-      book.publicId,
-      nextSources,
-      now,
-    );
+    const latestBook = await deps.bookRepo.findByPublicId(userId, book.publicId);
+    if (latestBook === null) {
+      updatedBook = null;
+    } else {
+      const nextSources = [
+        ...latestBook.sources.filter(
+          (s) => !(s.kind === "google_drive" && s.driveFileId === uploaded.fileId),
+        ),
+        newSource,
+      ];
+      updatedBook = await deps.bookSourceRepo.updateSources(
+        userId,
+        book.publicId,
+        nextSources,
+        now,
+      );
+    }
   } catch (err) {
     await cleanupUploadedFile("update_failed");
     throw err;

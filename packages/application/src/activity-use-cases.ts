@@ -504,13 +504,22 @@ export interface UpsertReadingGoalsDeps {
   readonly logger: LoggerPort;
 }
 
+export interface ReadingGoalUpsertOptions {
+  readonly expectedRevision?: number | undefined;
+}
+
+type ReadingGoalRepositoryWithOcc = ReadingGoalRepository & {
+  upsert(goal: ReadingGoalRecord, options?: ReadingGoalUpsertOptions): Promise<ReadingGoalRecord>;
+};
+
 export interface UpsertReadingGoalsInput {
   readonly actor: Actor;
-  readonly dailyTargetMinutes?: number | undefined;
-  readonly weeklyTargetMinutes?: number | undefined;
-  readonly dailyTargetPages?: number | undefined;
-  readonly weeklyTargetPages?: number | undefined;
+  readonly dailyTargetMinutes?: number | null | undefined;
+  readonly weeklyTargetMinutes?: number | null | undefined;
+  readonly dailyTargetPages?: number | null | undefined;
+  readonly weeklyTargetPages?: number | null | undefined;
   readonly timezone?: string | undefined;
+  readonly expectedRevision?: number | undefined;
 }
 
 export async function upsertReadingGoals(
@@ -519,10 +528,37 @@ export async function upsertReadingGoals(
 ): Promise<ReadingGoalRecord> {
   authorize(input.actor, "goal:write", { ownerId: input.actor?.userId });
 
-  validatePositiveIntRange(input.dailyTargetMinutes, 1, 1440, "dailyTargetMinutes");
-  validatePositiveIntRange(input.weeklyTargetMinutes, 1, 10080, "weeklyTargetMinutes");
-  validatePositiveIntRange(input.dailyTargetPages, 1, 5000, "dailyTargetPages");
-  validatePositiveIntRange(input.weeklyTargetPages, 1, 35000, "weeklyTargetPages");
+  if (
+    input.expectedRevision !== undefined &&
+    (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 0)
+  ) {
+    throw new ValidationError("expectedRevision must be a non-negative integer");
+  }
+
+  validatePositiveIntRange(
+    input.dailyTargetMinutes === null ? undefined : input.dailyTargetMinutes,
+    1,
+    1440,
+    "dailyTargetMinutes",
+  );
+  validatePositiveIntRange(
+    input.weeklyTargetMinutes === null ? undefined : input.weeklyTargetMinutes,
+    1,
+    10080,
+    "weeklyTargetMinutes",
+  );
+  validatePositiveIntRange(
+    input.dailyTargetPages === null ? undefined : input.dailyTargetPages,
+    1,
+    5000,
+    "dailyTargetPages",
+  );
+  validatePositiveIntRange(
+    input.weeklyTargetPages === null ? undefined : input.weeklyTargetPages,
+    1,
+    35000,
+    "weeklyTargetPages",
+  );
 
   let timezone: string | undefined;
   if (input.timezone !== undefined) {
@@ -536,25 +572,36 @@ export async function upsertReadingGoals(
   }
 
   const existing = await deps.goals.findByOwner(input.actor.userId);
+  const currentRevision = existing?.revision ?? 0;
+  if (input.expectedRevision !== undefined && currentRevision !== input.expectedRevision) {
+    throw new ConflictError("Reading goals were updated elsewhere. Please reload and try again.");
+  }
+
+  const dailyTargetMinutes =
+    input.dailyTargetMinutes === null ? undefined : input.dailyTargetMinutes;
+  const weeklyTargetMinutes =
+    input.weeklyTargetMinutes === null ? undefined : input.weeklyTargetMinutes;
+  const dailyTargetPages = input.dailyTargetPages === null ? undefined : input.dailyTargetPages;
+  const weeklyTargetPages =
+    input.weeklyTargetPages === null ? undefined : input.weeklyTargetPages;
+
   const record: ReadingGoalRecord = {
     ownerId: input.actor.userId,
-    ...(input.dailyTargetMinutes !== undefined
-      ? { dailyTargetMinutes: input.dailyTargetMinutes }
-      : {}),
-    ...(input.weeklyTargetMinutes !== undefined
-      ? { weeklyTargetMinutes: input.weeklyTargetMinutes }
-      : {}),
-    ...(input.dailyTargetPages !== undefined ? { dailyTargetPages: input.dailyTargetPages } : {}),
-    ...(input.weeklyTargetPages !== undefined
-      ? { weeklyTargetPages: input.weeklyTargetPages }
-      : {}),
+    ...(dailyTargetMinutes !== undefined ? { dailyTargetMinutes } : {}),
+    ...(weeklyTargetMinutes !== undefined ? { weeklyTargetMinutes } : {}),
+    ...(dailyTargetPages !== undefined ? { dailyTargetPages } : {}),
+    ...(weeklyTargetPages !== undefined ? { weeklyTargetPages } : {}),
     timezone: timezone ?? existing?.timezone ?? DEFAULT_ACTIVITY_TIMEZONE,
     updatedAt: deps.clock.now(),
     revision: existing !== null ? nextRevision(existing.revision) : 1,
     schemaVersion: READING_GOAL_SCHEMA_VERSION,
   };
 
-  const saved = await deps.goals.upsert(record);
+  const goalsRepo = deps.goals as ReadingGoalRepositoryWithOcc;
+  const saved =
+    input.expectedRevision !== undefined
+      ? await goalsRepo.upsert(record, { expectedRevision: input.expectedRevision })
+      : await deps.goals.upsert(record);
   deps.logger.info("reading_goals.upserted", { revision: saved.revision });
   return saved;
 }

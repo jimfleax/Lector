@@ -1291,4 +1291,51 @@ describe("drive use cases", () => {
       ),
     ).toBe(true);
   });
+
+  it("C2C-15: uploadBookToDrive re-reads book after upload so concurrent source additions are preserved", async () => {
+    const { deps, bookRepo, driveProvider } = makeDeps();
+    const actor = makeActor("user-a");
+    const begin = await beginDriveConnect(deps, actor);
+    await completeDriveConnect(deps, actor, { code: "c", state: begin.state });
+
+    const baseDate = new Date("2026-07-01T09:00:00.000Z");
+    await bookRepo.create({
+      publicId: "race-book",
+      ownerId: actor.userId,
+      title: "Race Book",
+      authors: [],
+      format: "epub",
+      sources: [{ kind: "web_upload", importedAt: baseDate }],
+      status: "want_to_read",
+      createdAt: baseDate,
+      updatedAt: baseDate,
+      schemaVersion: 1,
+    });
+
+    const concurrentSource: BookSource = {
+      kind: "google_drive",
+      driveFileId: "concurrent-file",
+      isLectorManaged: false,
+      importedAt: new Date("2026-07-01T09:01:00.000Z"),
+    };
+    const origUploadFile = driveProvider.uploadFile.bind(driveProvider);
+    vi.spyOn(driveProvider, "uploadFile").mockImplementationOnce(async (token, input) => {
+      await bookRepo.updateSources(
+        actor.userId,
+        "race-book",
+        [{ kind: "web_upload", importedAt: baseDate }, concurrentSource],
+        new Date("2026-07-01T09:01:00.000Z"),
+      );
+      return origUploadFile(token, input);
+    });
+
+    const result = await uploadBookToDrive(deps, actor, "race-book", {
+      fileName: "race.epub",
+      mimeType: "application/epub+zip",
+      bytes: new Uint8Array([1, 2, 3]),
+    });
+
+    expect(result.book.sources.some((s) => s.driveFileId === "concurrent-file")).toBe(true);
+    expect(result.book.sources.some((s) => s.driveFileId === "uploaded-file-1")).toBe(true);
+  });
 });

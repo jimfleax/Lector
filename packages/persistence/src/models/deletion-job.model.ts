@@ -73,6 +73,14 @@ export const deletionJobSchema = new Schema<DeletionJobDoc>(
 );
 
 deletionJobSchema.index({ accountId: 1, state: 1 }, { name: "idx_deletion_jobs_account_state" });
+deletionJobSchema.index(
+  { accountId: 1 },
+  {
+    unique: true,
+    name: "uniq_deletion_jobs_account_active",
+    partialFilterExpression: { state: { $in: ["pending", "in_progress"] } },
+  },
+);
 deletionJobSchema.index({ state: 1, updatedAt: 1 }, { name: "idx_deletion_jobs_state_updated_at" });
 deletionJobSchema.index(
   { resumeTokenHash: 1 },

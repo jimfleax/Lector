@@ -894,6 +894,92 @@ describe("executeAiRequest", () => {
     expect(okUsage.releases).toHaveLength(0);
     expect(okUsage.records[0]?.reservedTokens).toBe(okUsage.reservations[0]?.estimatedTokens);
   });
+
+  it("C2C-10: buffers streaming chunks so fallback never concatenates two models and route rejection emits zero chunks", async () => {
+    const primary = makeEntry({ modelId: "org/primary:free", providerSlug: "prov-1" });
+    const secondary = makeEntry({ modelId: "org/secondary:free", providerSlug: "prov-2" });
+
+    // 1. Primary emits partial chunks then throws; secondary succeeds -> client sees ONLY secondary.
+    const { deps: fallbackDeps } = makeDeps({
+      entries: [primary, secondary],
+      provider: {
+        async generate() {
+          throw new Error("should use generateStream");
+        },
+        async generateStream(req, onChunk) {
+          if (req.modelId === primary.modelId) {
+            onChunk("PARTIAL_PRIMARY_");
+            throw new AiProviderError("primary dropped mid-stream");
+          }
+          onChunk("CLEAN_");
+          onChunk("SECONDARY");
+          return {
+            text: "CLEAN_SECONDARY",
+            reportedModelId: secondary.modelId,
+            reportedProviderSlug: secondary.providerSlug,
+            inputTokens: 10,
+            outputTokens: 5,
+            latencyMs: 30,
+          };
+        },
+        getCapabilities: async () => ({ configured: true, availableTasks: ["define"] }),
+      },
+    });
+
+    const fallbackChunks: string[] = [];
+    const fallbackResult = await executeAiRequest(
+      fallbackDeps,
+      ACTOR_A,
+      {
+        requestId: "req-stream-fb",
+        task: "define",
+        selectedText: "ephemeral",
+        consentVersion: AI_CONSENT_VERSION,
+      },
+      { onChunk: (delta) => fallbackChunks.push(delta) },
+    );
+    expect(fallbackResult.modelId).toBe(secondary.modelId);
+    expect(fallbackChunks.join("")).toBe("CLEAN_SECONDARY");
+    expect(fallbackChunks.join("")).not.toContain("PARTIAL_PRIMARY");
+
+    // 2. Provider streams unauthorized model output -> route rejected with ZERO chunks emitted.
+    const { deps: rejectedDeps } = makeDeps({
+      entries: [primary],
+      provider: {
+        async generate() {
+          throw new Error("should use generateStream");
+        },
+        async generateStream(_req, onChunk) {
+          onChunk("UNAUTHORIZED_SECRET_OUTPUT");
+          return {
+            text: "UNAUTHORIZED_SECRET_OUTPUT",
+            reportedModelId: "unauthorized/paid-model",
+            reportedProviderSlug: "evil-provider",
+            inputTokens: 5,
+            outputTokens: 5,
+            latencyMs: 20,
+          };
+        },
+        getCapabilities: async () => ({ configured: true, availableTasks: ["define"] }),
+      },
+    });
+
+    const rejectedChunks: string[] = [];
+    await expect(
+      executeAiRequest(
+        rejectedDeps,
+        ACTOR_A,
+        {
+          requestId: "req-stream-reject",
+          task: "define",
+          selectedText: "ephemeral",
+          consentVersion: AI_CONSENT_VERSION,
+        },
+        { onChunk: (delta) => rejectedChunks.push(delta) },
+      ),
+    ).rejects.toBeInstanceOf(AiProviderRejectedError);
+    expect(rejectedChunks).toEqual([]);
+  });
 });
 
 describe("getAiCapabilities & getAiUsage", () => {

@@ -17,6 +17,7 @@ import type {
 } from "./deletion-ports.js";
 import {
   AppError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
   UnauthorizedError,
@@ -28,16 +29,22 @@ import type { Clock, IdGenerator } from "./ports.js";
 export const DELETION_RESUME_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Extends {@link DeletionJobRepository} with an optional atomic step claim method
- * used to prevent concurrent resumes from double-executing destructive steps.
- *
- * TODO(Slice 6 / runtime.ts): wire `claimStep` in `createMongoDeletionJobAdapter`.
+ * Extends {@link DeletionJobRepository} with atomic step claim and lease-fenced
+ * step update methods used to prevent concurrent resumes from double-executing
+ * or overwriting destructive steps.
  */
 export interface DeletionJobRepositoryWithClaim extends DeletionJobRepository {
   claimStep?(
     publicId: PublicId,
     stepName: DeletionStepName,
     fromStatuses: readonly DeletionStepStatus[],
+    now: Date,
+  ): Promise<DeletionJobRecord | null>;
+  updateStepIfClaimed?(
+    publicId: PublicId,
+    stepName: DeletionStepName,
+    expectedAttempts: number,
+    nextStep: DeletionStepRecord,
     now: Date,
   ): Promise<DeletionJobRecord | null>;
 }
@@ -128,6 +135,7 @@ async function executeRunnableSteps(
     }
 
     const startTime = deps.clock.now();
+    let claimedAttempts: number | undefined;
     if (deps.jobs.claimStep !== undefined) {
       const claimed = await deps.jobs.claimStep(
         current.publicId,
@@ -139,6 +147,7 @@ async function executeRunnableSteps(
         const latest = await deps.jobs.findByPublicId(current.publicId);
         return latest ?? current;
       }
+      claimedAttempts = claimed.steps.find((s) => s.name === nextStepName)?.attempts;
       current = claimed;
     } else {
       const startedSteps = updateStep(current.steps, nextStepName, (step) => ({
@@ -155,37 +164,85 @@ async function executeRunnableSteps(
       });
     }
 
+    const persistFencedStep = async (
+      nextStep: DeletionStepRecord,
+      at: Date,
+    ): Promise<DeletionJobRecord | null> => {
+      if (claimedAttempts !== undefined && deps.jobs.updateStepIfClaimed !== undefined) {
+        return deps.jobs.updateStepIfClaimed(
+          current.publicId,
+          nextStepName,
+          claimedAttempts,
+          nextStep,
+          at,
+        );
+      }
+
+      if (claimedAttempts !== undefined) {
+        const latest = await deps.jobs.findByPublicId(current.publicId);
+        const latestStep = latest?.steps.find((s) => s.name === nextStepName);
+        if (
+          latest === null ||
+          latestStep === undefined ||
+          latestStep.status !== "in_progress" ||
+          latestStep.attempts !== claimedAttempts
+        ) {
+          return null;
+        }
+        const fencedSteps = updateStep(latest.steps, nextStepName, () => nextStep);
+        const nextState = computeDeletionJobState(fencedSteps);
+        return deps.jobs.update({
+          ...latest,
+          steps: fencedSteps,
+          state: nextState,
+          updatedAt: at,
+          ...(nextState === "completed" ? { completedAt: at } : {}),
+        });
+      }
+
+      const nextSteps = updateStep(current.steps, nextStepName, () => nextStep);
+      const nextState = computeDeletionJobState(nextSteps);
+      return deps.jobs.update({
+        ...current,
+        steps: nextSteps,
+        state: nextState,
+        updatedAt: at,
+        ...(nextState === "completed" ? { completedAt: at } : {}),
+      });
+    };
+
     try {
       await deps.executor.runStep(nextStepName, current);
       const stepCompletedAt = deps.clock.now();
-      const completedSteps = updateStep(current.steps, nextStepName, (step) => ({
-        name: step.name,
+      const currentStep = current.steps.find((step) => step.name === nextStepName);
+      const completedStep: DeletionStepRecord = {
+        name: nextStepName,
         status: "completed",
-        attempts: step.attempts,
+        attempts: claimedAttempts ?? currentStep?.attempts ?? 1,
         completedAt: stepCompletedAt,
-      }));
-      const nextState = computeDeletionJobState(completedSteps);
-      current = await deps.jobs.update({
-        ...current,
-        steps: completedSteps,
-        state: nextState,
-        updatedAt: stepCompletedAt,
-        ...(nextState === "completed" ? { completedAt: stepCompletedAt } : {}),
-      });
+      };
+      const updated = await persistFencedStep(completedStep, stepCompletedAt);
+      if (updated === null) {
+        const latest = await deps.jobs.findByPublicId(current.publicId);
+        return latest ?? current;
+      }
+      current = updated;
     } catch (err) {
       const failedAt = deps.clock.now();
       const errorCode = toSafeStepErrorCode(nextStepName, err);
-      const failedSteps = updateStep(current.steps, nextStepName, (step) => ({
-        ...step,
+      const currentStep = current.steps.find((step) => step.name === nextStepName);
+      const failedStep: DeletionStepRecord = {
+        name: nextStepName,
         status: "failed",
+        attempts: claimedAttempts ?? currentStep?.attempts ?? 1,
         lastErrorCode: errorCode,
-      }));
-      current = await deps.jobs.update({
-        ...current,
-        steps: failedSteps,
-        state: computeDeletionJobState(failedSteps),
-        updatedAt: failedAt,
-      });
+      };
+      const updated = await persistFencedStep(failedStep, failedAt);
+      if (updated === null) {
+        const latest = await deps.jobs.findByPublicId(current.publicId);
+        return latest ?? current;
+      }
+      current = updated;
       break;
     }
   }
@@ -243,6 +300,11 @@ export async function startAccountDeletion(
 ): Promise<StartAccountDeletionResult> {
   if (input.confirmAccountDeletion !== true) {
     throw new ValidationError("Please confirm that you want to delete your account.");
+  }
+
+  const existing = await deps.jobs.findLatestByAccount(ownerId);
+  if (existing !== null && (existing.state === "pending" || existing.state === "in_progress")) {
+    throw new ConflictError("An account deletion request is already in progress.");
   }
 
   const now = deps.clock.now();

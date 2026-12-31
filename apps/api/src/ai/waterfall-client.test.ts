@@ -474,4 +474,69 @@ describe("WaterfallAiClient", () => {
 
     expect(tracker.selectCandidates([m1, m2, m3], nowMs)).toEqual([m2]);
   });
+
+  it("C2A-05: falls back on HTTP 401 and cools down the failing model instead of aborting the waterfall", async () => {
+    const tracker = new ModelCooldownTracker();
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: "invalid api key secret-gemini-key" }, 401))
+      .mockResolvedValueOnce(jsonResponse(completionBody("Recovered.", "gemini-3.1-flash-lite")));
+
+    const client = new WaterfallAiClient({
+      allowlist: ALLOWLIST,
+      env: GEMINI_ENV,
+      fetchImpl,
+      now: () => VALID_NOW,
+      cooldownTracker: tracker,
+    });
+
+    const result = await client.generate(makeRequest());
+    expect(result.reportedModelId).toBe("gemini-3.1-flash-lite");
+    expect(result.text).toBe("Recovered.");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(
+      tracker.isCooling(
+        { providerSlug: "google-ai-studio", modelId: "gemini-3.5-flash-lite" },
+        VALID_NOW.getTime(),
+      ),
+    ).toBe(true);
+  });
+
+  it("C2A-05: cancels the upstream SSE reader when generateStream exits early (onChunk throws)", async () => {
+    const encoder = new TextEncoder();
+    const cancelSpy = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'data: {"model":"gemini-3.5-flash-lite","choices":[{"delta":{"content":"first chunk"}}]}\n\n',
+          ),
+        );
+      },
+      cancel() {
+        cancelSpy();
+      },
+    });
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      }),
+    );
+
+    const client = new WaterfallAiClient({
+      allowlist: ALLOWLIST,
+      env: GEMINI_ENV,
+      fetchImpl,
+      now: () => VALID_NOW,
+    });
+
+    await expect(
+      client.generateStream(makeRequest(), () => {
+        throw new Error("downstream consumer aborted");
+      }),
+    ).rejects.toThrow("downstream consumer aborted");
+
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+  });
 });

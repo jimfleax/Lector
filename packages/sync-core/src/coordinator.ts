@@ -15,6 +15,8 @@ export interface SyncOutboxStore {
   listPending(limit: number): Promise<readonly SyncOperation[]>;
   updateOperations(ops: readonly SyncOperation[]): Promise<void>;
   countPending(): Promise<number>;
+  /** Optional crash-recovery hook to reset stranded `in_flight` ops back to `pending`. */
+  recoverInFlight?(): Promise<number>;
 }
 
 export type SyncPushItemOutcome =
@@ -143,6 +145,11 @@ function isDueForRetry(op: SyncOperation, nowMs: number): boolean {
   return retryMs <= nowMs;
 }
 
+function clearTransientErrorFields(op: SyncOperation): SyncOperation {
+  const { errorCode: _errorCode, nextRetryAt: _nextRetryAt, ...clean } = op;
+  return clean;
+}
+
 export class SyncCoordinator {
   private readonly outbox: SyncOutboxStore;
   private readonly cursorStore: SyncCursorStore;
@@ -153,6 +160,7 @@ export class SyncCoordinator {
   private readonly pullLimit: number;
 
   private running = false;
+  private inFlightRecovered = false;
   private pausedReason: SyncPausedReason = null;
   private lastSyncAt: string | null = null;
   private lastErrorCode: string | null = null;
@@ -198,6 +206,11 @@ export class SyncCoordinator {
       const cycleNow = this.now();
       const nowMs = cycleNow.getTime();
       const nowIso = cycleNow.toISOString();
+
+      if (!this.inFlightRecovered && typeof this.outbox.recoverInFlight === "function") {
+        await this.outbox.recoverInFlight();
+        this.inFlightRecovered = true;
+      }
 
       let pushed = 0;
       const pendingOps = await this.outbox.listPending(this.pushBatchSize);
@@ -248,15 +261,16 @@ export class SyncCoordinator {
             continue;
           }
           if (outcome.status === "applied" || outcome.status === "duplicate") {
-            updatedOps.push(transitionOutboxStatus(op, "acknowledged"));
+            updatedOps.push(clearTransientErrorFields(transitionOutboxStatus(op, "acknowledged")));
             pushed += 1;
           } else if (outcome.status === "conflict") {
-            updatedOps.push(transitionOutboxStatus(op, "conflict"));
+            updatedOps.push(clearTransientErrorFields(transitionOutboxStatus(op, "conflict")));
             pushed += 1;
           } else if (outcome.status === "rejected") {
+            const baseOp = clearTransientErrorFields(op);
             updatedOps.push(
               transitionOutboxStatus(
-                op,
+                baseOp,
                 "failed_permanent",
                 outcome.errorCode !== undefined ? { errorCode: outcome.errorCode } : {},
               ),

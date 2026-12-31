@@ -1,3 +1,4 @@
+import { ConflictError } from "@lector/application";
 import { randomUUID } from "node:crypto";
 import { createInitialDeletionSteps } from "@lector/domain";
 import mongoose from "mongoose";
@@ -43,6 +44,7 @@ import {
 } from "../models/index.js";
 import { MongoDeletionJobRepository, toDeletionJobRecord } from "./deletion-job.repository.js";
 import { MongoExportJobRepository, toExportJobRecord } from "./export-job.repository.js";
+import { MongoReadingGoalRepository } from "./reading-goal.repository.js";
 import {
   purgeUserAiPrivateCache,
   purgeUserData,
@@ -129,6 +131,14 @@ describe("Phase 7 schemas & indexes", () => {
     expect(deletionJobSchema.indexes()).toContainEqual([
       { accountId: 1, state: 1 },
       expect.objectContaining({ name: "idx_deletion_jobs_account_state" }),
+    ]);
+    expect(deletionJobSchema.indexes()).toContainEqual([
+      { accountId: 1 },
+      expect.objectContaining({
+        unique: true,
+        name: "uniq_deletion_jobs_account_active",
+        partialFilterExpression: { state: { $in: ["pending", "in_progress"] } },
+      }),
     ]);
     expect(deletionJobSchema.indexes()).toContainEqual([
       { state: 1, updatedAt: 1 },
@@ -305,6 +315,90 @@ describe("Phase 7 mappers and fail-closed guards", () => {
     expect(conflictDelete).toHaveBeenCalledWith({ ownerId: "user-123" });
     expect(receiptDelete).toHaveBeenCalledWith({ ownerId: "user-123" });
     expect(catalogReceiptDelete).toHaveBeenCalledWith({ ownerId: "user-123" });
+    vi.restoreAllMocks();
+  });
+
+  it("fences MongoDeletionJobRepository.updateStepIfClaimed on status in_progress and attempts", async () => {
+    const repo = new MongoDeletionJobRepository();
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const findOneAndUpdateSpy = vi.spyOn(DeletionJobModel, "findOneAndUpdate").mockReturnValue({
+      lean: vi.fn().mockReturnThis(),
+      exec: vi.fn().mockResolvedValue(null),
+    } as never);
+
+    const fenced = await repo.updateStepIfClaimed(
+      "del-1",
+      "sessions",
+      2,
+      { name: "sessions", status: "completed", attempts: 2, completedAt: now },
+      now,
+    );
+    expect(fenced).toBeNull();
+    expect(findOneAndUpdateSpy).toHaveBeenCalledWith(
+      {
+        publicId: "del-1",
+        steps: {
+          $elemMatch: {
+            name: "sessions",
+            status: "in_progress",
+            attempts: 2,
+          },
+        },
+      },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          "steps.$.status": "completed",
+          "steps.$.completedAt": now,
+        }),
+      }),
+      { returnDocument: "after", runValidators: true },
+    );
+
+    vi.restoreAllMocks();
+  });
+
+  it("C2C-15: unsets cleared fields and enforces expectedRevision OCC in MongoReadingGoalRepository.upsert", async () => {
+    const repo = new MongoReadingGoalRepository();
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const spy = vi.spyOn(ReadingGoalModel, "findOneAndUpdate").mockReturnValue({
+      lean: vi.fn().mockReturnThis(),
+      exec: vi.fn().mockResolvedValue(null),
+    } as never);
+
+    await expect(
+      repo.upsert(
+        {
+          ownerId: "user-1",
+          dailyTargetMinutes: 30,
+          timezone: "UTC",
+          updatedAt: now,
+          revision: 3,
+          schemaVersion: 1,
+        },
+        { expectedRevision: 2 },
+      ),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    expect(spy).toHaveBeenCalledWith(
+      { ownerId: "user-1", revision: 2 },
+      {
+        $set: {
+          ownerId: "user-1",
+          dailyTargetMinutes: 30,
+          timezone: "UTC",
+          updatedAt: now,
+          revision: 3,
+          schemaVersion: 1,
+        },
+        $unset: {
+          weeklyTargetMinutes: 1,
+          dailyTargetPages: 1,
+          weeklyTargetPages: 1,
+        },
+      },
+      { upsert: false, returnDocument: "after", runValidators: true },
+    );
+
     vi.restoreAllMocks();
   });
 });
