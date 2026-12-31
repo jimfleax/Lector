@@ -104,8 +104,8 @@ describe("home-helpers", () => {
     const txtWeight = computeBookLengthWeight(300_000, "txt");
     const pdfWeight = computeBookLengthWeight(300_000, "pdf");
     const epubWeight = computeBookLengthWeight(300_000, "epub");
-    expect(epubWeight).toBeGreaterThan(txtWeight);
-    expect(txtWeight).toBeGreaterThan(pdfWeight);
+    expect(epubWeight).toBeGreaterThan(txtWeight ?? 0);
+    expect(txtWeight).toBeGreaterThan(pdfWeight ?? 0);
 
     // Explicit shelf scale spreads genuinely diverse ebooks clearly across MIN..MAX dots.
     const shelf = [

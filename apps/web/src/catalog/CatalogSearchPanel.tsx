@@ -3,23 +3,15 @@ import { type FormEvent, useId, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Checkbox } from "../components/ui/checkbox.js";
 import { Input } from "../components/ui/input.js";
-import { StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select.js";
-import { Skeleton } from "../components/ui/skeleton.js";
-import { CatalogBookCard } from "./CatalogBookCard.js";
+import { CatalogFormatSelect } from "./CatalogFormatSelect.js";
+import { CatalogResultsSection } from "./CatalogResultsSection.js";
 import type { CatalogSearchParams } from "./catalog-api.js";
-import { formatCatalogSourcesStatus } from "./useCatalog.js";
 
 export interface CatalogSearchPanelProps {
   readonly items: readonly CatalogBookDto[];
   readonly sourcesStatus: readonly CatalogSourceStatus[];
   readonly loading: boolean;
+  readonly hasSearched?: boolean;
   readonly importingId?: string | null;
   readonly error: string | null;
   readonly onSearch: (query: CatalogSearchParams) => void;
@@ -30,6 +22,7 @@ export function CatalogSearchPanel({
   items,
   sourcesStatus,
   loading,
+  hasSearched: hasSearchedProp,
   importingId = null,
   error,
   onSearch,
@@ -39,10 +32,12 @@ export function CatalogSearchPanel({
   const [languages, setLanguages] = useState("");
   const [formats, setFormats] = useState("");
   const [publicDomainOnly, setPublicDomainOnly] = useState(false);
+  const [localHasSearched, setLocalHasSearched] = useState(false);
   const searchId = useId();
   const languageId = useId();
+  const publicDomainId = useId();
 
-  const statusBanner = formatCatalogSourcesStatus(sourcesStatus);
+  const hasSearched = hasSearchedProp ?? (localHasSearched || items.length > 0);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,6 +45,7 @@ export function CatalogSearchPanel({
     if (trimmedQ.length < 2) {
       return;
     }
+    setLocalHasSearched(true);
     onSearch({
       q: trimmedQ,
       ...(languages.trim() ? { languages: languages.trim() } : {}),
@@ -99,87 +95,43 @@ export function CatalogSearchPanel({
             />
           </label>
 
-          <div className="flex flex-col gap-1.5 font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]">
-            <span>Format</span>
-            <Select
-              value={formats === "" ? "__all__" : formats}
-              onValueChange={(value) => setFormats(value === "__all__" ? "" : value)}
-            >
-              <SelectTrigger aria-label="Format">
-                <SelectValue placeholder="Any" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">Any</SelectItem>
-                <SelectItem value="epub">EPUB</SelectItem>
-                <SelectItem value="pdf">PDF</SelectItem>
-                <SelectItem value="txt">TXT</SelectItem>
-                <SelectItem value="html">HTML</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <CatalogFormatSelect value={formats} onChange={setFormats} />
 
-          <Button type="submit" disabled={loading} className="col-span-2 w-full sm:col-span-1 lg:w-auto">
+          <Button
+            type="submit"
+            disabled={loading}
+            className="col-span-2 w-full sm:col-span-1 lg:w-auto"
+          >
             Search
           </Button>
         </div>
 
         <div className="inline-flex w-fit items-center gap-2 font-sans text-[0.8125rem] text-[var(--muted-foreground)] select-none">
           <Checkbox
-            id="catalog-public-domain-only"
+            id={publicDomainId}
             checked={publicDomainOnly}
             onCheckedChange={(checked) => setPublicDomainOnly(checked === true)}
           />
-          <label htmlFor="catalog-public-domain-only" className="cursor-pointer">
+          <label htmlFor={publicDomainId} className="cursor-pointer">
             Public domain only
           </label>
         </div>
       </form>
 
-      {statusBanner ? (
-        <p
-          role="status"
-          className="m-0 rounded-[12px] bg-[var(--warning-soft)] px-3.5 py-2.5 font-sans text-[0.8125rem] text-[var(--warning)]"
-        >
-          {statusBanner}
-        </p>
-      ) : null}
-
-      {error ? (
-        <p
-          role="alert"
-          className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-3.5 py-2.5 font-sans text-[0.8125rem] text-[var(--destructive)]"
-        >
-          {error}
-        </p>
-      ) : null}
-
-      {loading ? (
-        <div className="flex flex-col gap-3">
-          <p className="sr-only">Searching books…</p>
-          <Skeleton className="h-[104px] w-full rounded-[14px]" />
-          <Skeleton className="h-[104px] w-full rounded-[14px]" />
-        </div>
-      ) : null}
-
-      {!loading && !error && items.length === 0 ? (
-        <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-          No books matched your search. Try a different title, author, or filter.
-        </p>
-      ) : null}
-
-      {items.length > 0 ? (
-        <StaggerList className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          {items.map((book) => (
-            <StaggerItem key={book.catalogId} className="h-full">
-              <CatalogBookCard
-                book={book}
-                importing={importingId === book.catalogId}
-                onAddToLibrary={onAddToLibrary}
-              />
-            </StaggerItem>
-          ))}
-        </StaggerList>
-      ) : null}
+      <CatalogResultsSection
+        items={items}
+        sourcesStatus={sourcesStatus}
+        loading={loading}
+        loadingLabel="Searching books…"
+        importingId={importingId}
+        error={error}
+        emptyMessage={
+          hasSearched
+            ? "No books matched your search. Try a different title, author, or filter."
+            : "Search by title, author, or topic to browse open-access books."
+        }
+        onAddToLibrary={onAddToLibrary}
+      />
     </section>
   );
 }

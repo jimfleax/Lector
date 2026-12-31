@@ -142,15 +142,18 @@ export function extractFirstName(name?: string | null): string | null {
   return firstToken && firstToken.length > 0 ? firstToken : null;
 }
 
-export function formatGreeting(name?: string | null, date: Date = new Date()): string {
+export function getGreetingPrefix(date: Date = new Date()): string {
   const period = getGreetingPeriod(date);
+  return period === "morning"
+    ? "Good morning"
+    : period === "afternoon"
+      ? "Good afternoon"
+      : "Good evening";
+}
+
+export function formatGreeting(name?: string | null, date: Date = new Date()): string {
   const firstName = extractFirstName(name);
-  const prefix =
-    period === "morning"
-      ? "Good morning"
-      : period === "afternoon"
-        ? "Good afternoon"
-        : "Good evening";
+  const prefix = getGreetingPrefix(date);
   return firstName ? `${prefix}, ${firstName}!` : `${prefix}!`;
 }
 
@@ -251,7 +254,7 @@ export function computeProgressDotCount(
   return Math.round(MIN_PROGRESS_DOTS + ratio * (MAX_PROGRESS_DOTS - MIN_PROGRESS_DOTS));
 }
 
-function hashString(input: string): number {
+export function hashString(input: string): number {
   let hash = 2166136261;
   for (let i = 0; i < input.length; i += 1) {
     hash ^= input.charCodeAt(i);
@@ -299,7 +302,6 @@ export function computeHomeMetrics(input: ComputeHomeMetricsInput): readonly Hom
   // Match the backend's bucket timezone (defaults to "UTC" in @lector/domain when goals.timezone is unset).
   const bucketTimeZone = timeZone && timeZone.trim().length > 0 ? timeZone.trim() : "UTC";
   const bucketTodayKey = formatDateKeyInTimeZone(now, bucketTimeZone);
-  const localTodayKey = formatLocalDateKey(now);
   const todayBucket = summary?.dailyBuckets.find((bucket) => bucket.date === bucketTodayKey);
 
   const pagesToday =
@@ -323,7 +325,10 @@ export function computeHomeMetrics(input: ComputeHomeMetricsInput): readonly Hom
   let vocabTodayCount = 0;
   for (const entry of activeVocab) {
     const createdDate = new Date(entry.createdAt);
-    if (!Number.isNaN(createdDate.getTime()) && formatLocalDateKey(createdDate) === localTodayKey) {
+    if (
+      !Number.isNaN(createdDate.getTime()) &&
+      formatDateKeyInTimeZone(createdDate, bucketTimeZone) === bucketTodayKey
+    ) {
       vocabTodayCount += 1;
     }
   }
@@ -380,7 +385,7 @@ export function computeHomeMetrics(input: ComputeHomeMetricsInput): readonly Hom
     lines.push({
       id: "streak",
       value: `${streakDays}`,
-      label: streakDays === 1 ? "day streak" : "day streak",
+      label: "day streak",
     });
   }
 

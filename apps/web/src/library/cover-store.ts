@@ -32,17 +32,20 @@ function dbNameForAccount(accountId: string): string {
   return `${COVER_DB_PREFIX}${safe}`;
 }
 
-export async function deleteAccountCoverCache(accountId: string): Promise<void> {
+async function deleteIndexedDb(dbName: string): Promise<void> {
   if (typeof globalThis.indexedDB === "undefined") {
     return;
   }
-  const dbName = dbNameForAccount(accountId);
   await new Promise<void>((resolve) => {
     const req = globalThis.indexedDB.deleteDatabase(dbName);
     req.onsuccess = () => resolve();
     req.onerror = () => resolve();
     req.onblocked = () => resolve();
   });
+}
+
+export async function deleteAccountCoverCache(accountId: string): Promise<void> {
+  await deleteIndexedDb(dbNameForAccount(accountId));
 }
 
 export function createMemoryCoverStore(): CoverStore {
@@ -168,12 +171,7 @@ export function createCoverStore(accountId: string | null): CoverStore {
 
     async deleteDatabase() {
       this.close();
-      await new Promise<void>((resolve) => {
-        const req = globalThis.indexedDB.deleteDatabase(dbName);
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-        req.onblocked = () => resolve();
-      });
+      await deleteIndexedDb(dbName);
     },
   };
 }

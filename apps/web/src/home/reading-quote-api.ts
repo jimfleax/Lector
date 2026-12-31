@@ -1,12 +1,13 @@
-import type { ReadingQuote } from "@lector/contracts";
+import { type ReadingQuote, ReadingQuoteSchema } from "@lector/contracts";
 import { formatUtcDateKey, pickFallbackReadingQuote } from "@lector/domain";
 import { getWebEnv } from "../env.js";
+import { normalizeBaseUrl } from "../lib/http.js";
 
 const QUOTE_CACHE_STORAGE_KEY = "lector.dailyReadingQuote.v1";
 const QUOTE_OFFSET_STORAGE_KEY = "lector.readingQuoteOffset.v1";
 
 function buildQuoteEndpoint(apiBaseUrl: string, refresh: boolean): string {
-  const normalizedBase = apiBaseUrl.replace(/\/+$/, "");
+  const normalizedBase = normalizeBaseUrl(apiBaseUrl);
   const suffix = refresh ? "?refresh=1" : "";
   return `${normalizedBase}/discover/quote${suffix}`;
 }
@@ -113,31 +114,12 @@ export async function fetchReadingQuote(options?: {
     throw new Error("Couldn’t load a new quote right now.");
   }
 
-  const body = (await response.json()) as { readonly data?: unknown };
-  const data = body?.data as Partial<ReadingQuote> | undefined;
-  if (
-    !data ||
-    typeof data.quote !== "string" ||
-    data.quote.trim().length === 0 ||
-    typeof data.author !== "string" ||
-    data.author.trim().length === 0
-  ) {
+  const body = (await response.json()) as { readonly data?: unknown } | null;
+  const parsedQuote = ReadingQuoteSchema.safeParse(body?.data);
+  if (!parsedQuote.success) {
     throw new Error("Couldn’t load a new quote right now.");
   }
-
-  const quote: ReadingQuote = {
-    quote: data.quote.trim(),
-    author: data.author.trim(),
-    ...(typeof data.work === "string" && data.work.trim().length > 0
-      ? { work: data.work.trim() }
-      : {}),
-    categories: Array.isArray(data.categories)
-      ? data.categories.filter((c): c is string => typeof c === "string")
-      : [],
-    source: data.source === "api_ninjas" ? "api_ninjas" : "fallback",
-    dateKey: typeof data.dateKey === "string" ? data.dateKey : formatUtcDateKey(),
-    cachedAt: typeof data.cachedAt === "string" ? data.cachedAt : new Date().toISOString(),
-  };
+  const quote = parsedQuote.data;
 
   if (quote.source === "api_ninjas") {
     writeCachedDailyQuote(quote);

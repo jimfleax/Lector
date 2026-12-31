@@ -1,5 +1,5 @@
 import type { AnnotationRecord, VocabularyEntry } from "@lector/contracts";
-import { formatLocalDateKey } from "./home-helpers.js";
+import { formatLocalDateKey, hashString } from "./home-helpers.js";
 
 export const DIGEST_SPLIT_THRESHOLD = 3;
 export const DIGEST_MIN_ITEMS = 3;
@@ -35,15 +35,6 @@ export interface SelectDailyDigestOptions {
   readonly now?: Date;
   readonly shuffleSeed?: number;
   readonly maxItems?: number;
-}
-
-function hashSeed(input: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
 }
 
 function createMulberry32(seed: number): () => number {
@@ -169,7 +160,7 @@ export function selectDailyDigestItems(options: SelectDailyDigestOptions): reado
   pool.sort((a, b) => a.id.localeCompare(b.id));
 
   const dateKey = formatLocalDateKey(now);
-  const seed = hashSeed(`${dateKey}:${shuffleSeed}`);
+  const seed = hashString(`${dateKey}:${shuffleSeed}`);
   const random = createMulberry32(seed);
 
   for (let i = pool.length - 1; i > 0; i -= 1) {

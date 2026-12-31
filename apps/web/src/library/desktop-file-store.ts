@@ -1,7 +1,7 @@
 import type { DesktopBookFormat, DesktopLibraryBook } from "@lector/contracts";
 import type { LectorDesktopBridge } from "@/desktop-bridge.js";
 
-const FORMAT_MIME_TYPES: Record<DesktopBookFormat, string> = {
+export const FORMAT_MIME_TYPES: Record<DesktopBookFormat, string> = {
   txt: "text/plain;charset=utf-8",
   html: "text/html;charset=utf-8",
   epub: "application/epub+zip",
@@ -61,6 +61,26 @@ export async function persistBookToDesktop(
   return result.data;
 }
 
+export function decodeDesktopBookToFile(data: {
+  readonly originalFilename: string;
+  readonly format: DesktopBookFormat;
+  readonly content: string;
+  readonly encoding?: "utf8" | "base64";
+  readonly contentBase64?: string;
+}): File {
+  const mimeType = FORMAT_MIME_TYPES[data.format] ?? "application/octet-stream";
+
+  if (data.encoding === "base64" || data.format === "epub" || data.format === "pdf") {
+    const encoded = data.contentBase64 ?? data.content;
+    const bytes = base64ToBytes(encoded);
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return new File([copy.buffer], data.originalFilename, { type: mimeType });
+  }
+
+  return new File([data.content], data.originalFilename, { type: mimeType });
+}
+
 export async function readBookFromDesktop(
   bridge: LectorDesktopBridge,
   bookId: string,
@@ -69,16 +89,5 @@ export async function readBookFromDesktop(
   if (!result.ok) {
     throw new Error(result.error.message);
   }
-  const { originalFilename, format, content, encoding, contentBase64 } = result.data;
-  const mimeType = FORMAT_MIME_TYPES[format] ?? "application/octet-stream";
-
-  if (encoding === "base64" || format === "epub" || format === "pdf") {
-    const encoded = contentBase64 ?? content;
-    const bytes = base64ToBytes(encoded);
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    return new File([copy.buffer], originalFilename, { type: mimeType });
-  }
-
-  return new File([content], originalFilename, { type: mimeType });
+  return decodeDesktopBookToFile(result.data);
 }

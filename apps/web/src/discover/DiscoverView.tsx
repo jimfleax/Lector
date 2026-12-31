@@ -5,26 +5,17 @@ import type {
   DiscoveryInterest,
   DiscoverySuggestion,
 } from "@lector/contracts";
-import { ArrowUpRight, Copy, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { CatalogSearchPanel } from "../catalog/CatalogSearchPanel.js";
 import { CatalogSuggestions } from "../catalog/CatalogSuggestions.js";
 import type { CatalogSearchParams, CatalogSuggestionsParams } from "../catalog/catalog-api.js";
-import { resolveSuggestionCoverUrl } from "../catalog/cover-url.js";
-import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
 import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
 import { Separator } from "../components/ui/separator.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs.js";
-import { BookPoster } from "../home/BookPoster.js";
+import { SuggestionBookCard } from "../home/SuggestionBookCard.js";
 import { InterestPicker } from "./InterestPicker.js";
-import { isSafeHttpsUrl } from "./discover-api.js";
 
 export interface DiscoverViewProps {
   readonly taxonomy: readonly DiscoveryInterest[];
@@ -42,8 +33,11 @@ export interface DiscoverViewProps {
   readonly sourcesStatus?: readonly CatalogSourceStatus[];
   readonly loadingCatalog?: boolean;
   readonly loadingCatalogSearch?: boolean;
+  readonly hasSearchedCatalog?: boolean;
   readonly importingCatalogId?: string | null;
   readonly catalogError?: string | null;
+  readonly catalogSuggestionsError?: string | null;
+  readonly catalogSearchError?: string | null;
   readonly onLoadCatalogSuggestions?: (filter: CatalogSuggestionsParams) => void;
   readonly onSearchCatalog?: (query: CatalogSearchParams) => void;
   readonly onAddCatalogBook?: (book: CatalogBookDto, preferredFormat?: BookFormat) => void;
@@ -67,14 +61,16 @@ export function DiscoverView(props: DiscoverViewProps) {
     sourcesStatus = [],
     loadingCatalog = false,
     loadingCatalogSearch = false,
+    hasSearchedCatalog,
     importingCatalogId = null,
     catalogError = null,
+    catalogSuggestionsError,
+    catalogSearchError,
     onLoadCatalogSuggestions,
     onSearchCatalog,
     onAddCatalogBook,
   } = props;
 
-  const { openContextMenu } = useContextMenu();
   const [activeCatalogTab, setActiveCatalogTab] = useState<CatalogTab>("all");
 
   const hasCatalogSuggestions =
@@ -84,6 +80,9 @@ export function DiscoverView(props: DiscoverViewProps) {
 
   const showSuggestions = hasCatalogSuggestions && activeCatalogTab !== "search";
   const showSearch = hasCatalogSearch && activeCatalogTab !== "suggestions";
+  const resolvedSuggestionsError =
+    catalogSuggestionsError !== undefined ? catalogSuggestionsError : catalogError;
+  const resolvedSearchError = catalogSearchError !== undefined ? catalogSearchError : catalogError;
 
   return (
     <section
@@ -140,7 +139,7 @@ export function DiscoverView(props: DiscoverViewProps) {
               sourcesStatus={sourcesStatus}
               loading={loadingCatalog}
               importingId={importingCatalogId}
-              error={catalogError}
+              error={resolvedSuggestionsError}
               onLoadSuggestions={onLoadCatalogSuggestions ?? (() => undefined)}
               onAddToLibrary={onAddCatalogBook ?? (() => undefined)}
             />
@@ -153,8 +152,9 @@ export function DiscoverView(props: DiscoverViewProps) {
               items={catalogSearchResults ?? []}
               sourcesStatus={sourcesStatus}
               loading={loadingCatalogSearch}
+              {...(hasSearchedCatalog !== undefined ? { hasSearched: hasSearchedCatalog } : {})}
               importingId={importingCatalogId}
-              error={catalogError}
+              error={resolvedSearchError}
               onSearch={onSearchCatalog ?? (() => undefined)}
               onAddToLibrary={onAddCatalogBook ?? (() => undefined)}
             />
@@ -198,113 +198,11 @@ export function DiscoverView(props: DiscoverViewProps) {
             </p>
           ) : (
             <StaggerList className="m-0 grid list-none grid-cols-1 gap-2 p-0 2xl:grid-cols-2">
-              {suggestions.map((item) => {
-                const safeUrl = isSafeHttpsUrl(item.sourceUrl) ? item.sourceUrl : undefined;
-                const titleAndAuthor =
-                  item.authors.length > 0
-                    ? `${item.title} — ${item.authors.join(", ")}`
-                    : item.title;
-                const menuItems: ContextMenuItemDef[] = [];
-                if (safeUrl) {
-                  menuItems.push(
-                    {
-                      kind: "action",
-                      id: `discover-open-${item.id}`,
-                      label: "Open source link",
-                      icon: <ExternalLink className="size-4" strokeWidth={1.75} />,
-                      onSelect: () => {
-                        if (typeof window !== "undefined") {
-                          window.open(safeUrl, "_blank", "noopener,noreferrer");
-                        }
-                      },
-                    },
-                    {
-                      kind: "action",
-                      id: `discover-copy-url-${item.id}`,
-                      label: "Copy link",
-                      icon: <Copy className="size-4" strokeWidth={1.75} />,
-                      onSelect: () => {
-                        void copyTextToClipboard(safeUrl);
-                      },
-                    },
-                  );
-                }
-                menuItems.push({
-                  kind: "action",
-                  id: `discover-copy-${item.id}`,
-                  label: "Copy title & author",
-                  icon: <Copy className="size-4" strokeWidth={1.75} />,
-                  onSelect: () => {
-                    void copyTextToClipboard(titleAndAuthor);
-                  },
-                });
-                return (
-                  <StaggerItem key={item.id} className="h-full">
-                    <article
-                      onContextMenu={(event) =>
-                        openContextMenu(event, { items: menuItems, label: item.title })
-                      }
-                      className="flex h-full items-start gap-3 rounded-[14px] px-2.5 py-2.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-5 sm:px-3.5 sm:py-3.5"
-                    >
-                      <div className="shrink-0 [&>.lector-book-poster]:h-[45px] [&>.lector-book-poster]:w-[32px] sm:[&>.lector-book-poster]:h-[56px] sm:[&>.lector-book-poster]:w-[40px]">
-                        <BookPoster
-                          title={item.title}
-                          coverUrl={resolveSuggestionCoverUrl(item)}
-                          size="md"
-                        />
-                      </div>
-                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                        <h4
-                          data-selectable="true"
-                          className="m-0 select-text text-[1.1875rem] font-medium leading-[1.25] tracking-[-0.005em] text-[var(--foreground)]"
-                          style={{ fontFamily: "var(--font-serif)" }}
-                        >
-                          {item.title}
-                        </h4>
-                        <p
-                          data-selectable="true"
-                          className="m-0 select-text font-sans text-[0.875rem] text-[var(--muted-foreground)]"
-                        >
-                          {item.authors.join(", ")}
-                        </p>
-                        <p
-                          data-selectable="true"
-                          className="m-0 max-w-[65ch] select-text font-sans text-[0.875rem] leading-[1.55] text-[var(--foreground)]/85"
-                        >
-                          {item.summary}
-                        </p>
-                        <dl className="m-0 mt-1 flex flex-wrap items-center gap-2 font-sans text-[0.75rem]">
-                          <dt className="sr-only">Format</dt>
-                          <dd className="m-0">
-                            <Badge variant="neutral" className="bg-[var(--background)] uppercase">
-                              {item.format}
-                            </Badge>
-                          </dd>
-                          <dt className="sr-only">Language</dt>
-                          <dd className="m-0">
-                            <Badge variant="neutral" className="bg-[var(--background)]">
-                              {item.language}
-                            </Badge>
-                          </dd>
-                        </dl>
-                        {safeUrl && (
-                          <p className="m-0 mt-1 font-sans text-[0.8125rem]">
-                            <a
-                              href={safeUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[var(--ns-accent)] underline-offset-4 hover:underline pointer-coarse:py-2"
-                            >
-                              View original source
-                              <ArrowUpRight className="size-3.5" aria-hidden="true" />
-                            </a>
-                          </p>
-                        )}
-                      </div>
-                    </article>
-                  </StaggerItem>
-                );
-              })}
+              {suggestions.map((item) => (
+                <StaggerItem key={item.id} className="h-full">
+                  <SuggestionBookCard item={item} variant="detailed" idPrefix="discover" />
+                </StaggerItem>
+              ))}
             </StaggerList>
           )}
         </section>

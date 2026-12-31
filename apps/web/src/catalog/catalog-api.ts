@@ -92,8 +92,11 @@ export interface CatalogImportInput {
 }
 
 export interface CatalogApiClient {
-  getSuggestions(params?: CatalogSuggestionsParams): Promise<CatalogSuggestionsEnvelope>;
-  searchCatalog(params: CatalogSearchParams): Promise<CatalogSearchEnvelope>;
+  getSuggestions(
+    params?: CatalogSuggestionsParams,
+    signal?: AbortSignal,
+  ): Promise<CatalogSuggestionsEnvelope>;
+  searchCatalog(params: CatalogSearchParams, signal?: AbortSignal): Promise<CatalogSearchEnvelope>;
   downloadCatalogItemStream(
     catalogId: string,
     format: BookFormat,
@@ -120,7 +123,7 @@ export interface CreateCatalogApiClientOptions {
   readonly maxDownloadBytes?: number;
 }
 
-function generateOperationId(): string {
+export function generateOperationId(): string {
   if (
     typeof globalThis.crypto !== "undefined" &&
     typeof globalThis.crypto.randomUUID === "function"
@@ -277,6 +280,7 @@ export function createCatalogApiClient(
       method: "GET" | "POST";
       body?: unknown;
       includeCsrfToken?: boolean;
+      signal?: AbortSignal;
     },
   ): Promise<unknown> {
     return transport.requestJson(path, init);
@@ -285,6 +289,7 @@ export function createCatalogApiClient(
   return {
     async getSuggestions(
       params: CatalogSuggestionsParams = {},
+      signal?: AbortSignal,
     ): Promise<CatalogSuggestionsEnvelope> {
       const query = buildQueryString({
         topics: params.topics,
@@ -298,11 +303,17 @@ export function createCatalogApiClient(
         limit: params.limit,
         cursor: params.cursor,
       });
-      const body = await requestJson(`/catalog/suggestions${query}`, { method: "GET" });
+      const body = await requestJson(`/catalog/suggestions${query}`, {
+        method: "GET",
+        ...(signal !== undefined ? { signal } : {}),
+      });
       return CatalogSuggestionsEnvelopeSchema.parse(body);
     },
 
-    async searchCatalog(params: CatalogSearchParams): Promise<CatalogSearchEnvelope> {
+    async searchCatalog(
+      params: CatalogSearchParams,
+      signal?: AbortSignal,
+    ): Promise<CatalogSearchEnvelope> {
       const query = buildQueryString({
         q: params.q,
         title: params.title,
@@ -317,7 +328,10 @@ export function createCatalogApiClient(
         limit: params.limit,
         cursor: params.cursor,
       });
-      const body = await requestJson(`/catalog/search${query}`, { method: "GET" });
+      const body = await requestJson(`/catalog/search${query}`, {
+        method: "GET",
+        ...(signal !== undefined ? { signal } : {}),
+      });
       return CatalogSearchEnvelopeSchema.parse(body);
     },
 

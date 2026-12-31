@@ -6,23 +6,50 @@ function driveOnboardingSkippedKey(accountId: string): string {
   return `lector:drive-onboarding-skipped:${accountId}`;
 }
 
+function readAccountStorageValue(
+  keyFn: (accountId: string) => string,
+  accountId: string | null | undefined,
+): string | null {
+  if (!accountId || typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return window.localStorage.getItem(keyFn(accountId));
+  } catch {
+    return null;
+  }
+}
+
+function writeAccountStorageValue(
+  keyFn: (accountId: string) => string,
+  accountId: string | null | undefined,
+  value: string | null,
+): void {
+  if (!accountId || typeof window === "undefined") {
+    return;
+  }
+  try {
+    const key = keyFn(accountId);
+    if (value === null) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage errors (private mode / quota).
+  }
+}
+
 /**
  * Reads the persisted per-account boolean indicating whether Google Drive access
  * was last known to be connected with the required scope.
  * Returns `null` when unknown or when `localStorage` is unavailable.
  */
 export function readDriveAccessHint(accountId: string | null | undefined): boolean | null {
-  if (!accountId || typeof window === "undefined") {
-    return null;
-  }
-  try {
-    const raw = window.localStorage.getItem(driveAccessHintKey(accountId));
-    if (raw === "1") return true;
-    if (raw === "0") return false;
-    return null;
-  } catch {
-    return null;
-  }
+  const raw = readAccountStorageValue(driveAccessHintKey, accountId);
+  if (raw === "1") return true;
+  if (raw === "0") return false;
+  return null;
 }
 
 /**
@@ -32,28 +59,14 @@ export function writeDriveAccessHint(
   accountId: string | null | undefined,
   hasAccess: boolean,
 ): void {
-  if (!accountId || typeof window === "undefined") {
-    return;
-  }
-  try {
-    window.localStorage.setItem(driveAccessHintKey(accountId), hasAccess ? "1" : "0");
-  } catch {
-    // Ignore storage errors (private mode / quota).
-  }
+  writeAccountStorageValue(driveAccessHintKey, accountId, hasAccess ? "1" : "0");
 }
 
 /**
  * Clears the persisted Google Drive access hint for the given account.
  */
 export function clearDriveAccessHint(accountId: string | null | undefined): void {
-  if (!accountId || typeof window === "undefined") {
-    return;
-  }
-  try {
-    window.localStorage.removeItem(driveAccessHintKey(accountId));
-  } catch {
-    // Ignore storage errors.
-  }
+  writeAccountStorageValue(driveAccessHintKey, accountId, null);
 }
 
 /**
@@ -62,14 +75,7 @@ export function clearDriveAccessHint(accountId: string | null | undefined): void
  * when `localStorage` is unavailable.
  */
 export function readDriveOnboardingSkipped(accountId: string | null | undefined): boolean {
-  if (!accountId || typeof window === "undefined") {
-    return false;
-  }
-  try {
-    return window.localStorage.getItem(driveOnboardingSkippedKey(accountId)) === "1";
-  } catch {
-    return false;
-  }
+  return readAccountStorageValue(driveOnboardingSkippedKey, accountId) === "1";
 }
 
 /**
@@ -80,16 +86,5 @@ export function writeDriveOnboardingSkipped(
   accountId: string | null | undefined,
   skipped: boolean,
 ): void {
-  if (!accountId || typeof window === "undefined") {
-    return;
-  }
-  try {
-    if (skipped) {
-      window.localStorage.setItem(driveOnboardingSkippedKey(accountId), "1");
-    } else {
-      window.localStorage.removeItem(driveOnboardingSkippedKey(accountId));
-    }
-  } catch {
-    // Ignore storage errors (private mode / quota).
-  }
+  writeAccountStorageValue(driveOnboardingSkippedKey, accountId, skipped ? "1" : null);
 }

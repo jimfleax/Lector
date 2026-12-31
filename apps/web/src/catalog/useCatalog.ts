@@ -27,6 +27,7 @@ import {
   type CatalogSearchParams,
   type CatalogSuggestionsParams,
   createCatalogApiClient,
+  generateOperationId,
 } from "./catalog-api.js";
 
 export const CATALOG_SUGGESTIONS_PREFIX = "catalog:suggestions:";
@@ -44,6 +45,15 @@ const FORMAT_PRIORITY: readonly BookFormat[] = ["epub", "pdf", "txt", "html"];
 
 export interface CatalogFileStore {
   saveFile(publicId: string, file: File): Promise<unknown>;
+  saveValidatedBytes?(
+    publicId: string,
+    bytes: Uint8Array,
+    meta: {
+      readonly fileName: string;
+      readonly contentType?: string | undefined;
+      readonly file?: File | undefined;
+    },
+  ): Promise<unknown>;
 }
 
 export interface UseCatalogOptions {
@@ -70,26 +80,16 @@ export interface UseCatalogResult {
   readonly sourcesStatus: readonly CatalogSourceStatus[];
   readonly loadingSuggestions: boolean;
   readonly loadingSearch: boolean;
+  readonly hasSearched: boolean;
   readonly importingId: string | null;
   readonly error: string | null;
+  readonly suggestionsError: string | null;
+  readonly searchError: string | null;
+  readonly importError: string | null;
   loadSuggestions(filter?: CatalogSuggestionsParams): Promise<void>;
   search(query: CatalogSearchParams): Promise<void>;
   addToLibrary(book: CatalogBookDto, preferredFormat?: BookFormat): Promise<BookRecord | null>;
   unmarkLibraryBook(libraryBookPublicId: string): void;
-}
-
-function generateUuid(): string {
-  if (
-    typeof globalThis.crypto !== "undefined" &&
-    typeof globalThis.crypto.randomUUID === "function"
-  ) {
-    return globalThis.crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = Math.floor(Math.random() * 16);
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
 }
 
 export function selectBestCatalogAsset(
@@ -143,9 +143,7 @@ const CATALOG_SOURCE_LABELS: Readonly<Record<string, string>> = {
 function formatCatalogSourceLabel(source: string): string {
   return (
     CATALOG_SOURCE_LABELS[source] ??
-    source
-      .replace(/[_-]+/g, " ")
-      .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    source.replace(/[_-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase())
   );
 }
 
@@ -178,11 +176,13 @@ export async function runCatalogImportPipeline(
 ): Promise<CatalogImportResponseData & { readonly savedFile?: File }> {
   const asset = selectBestCatalogAsset(options.book.assets, options.preferredFormat);
   if (!asset) {
-    throw new Error("This book isn’t available to download right now. Try another title or format.");
+    throw new Error(
+      "This book isn’t available to download right now. Try another title or format.",
+    );
   }
 
   const validate = options.validateFn ?? validateImportFile;
-  const operationId = options.operationId ?? generateUuid();
+  const operationId = options.operationId ?? generateOperationId();
   const downloaded = await options.apiClient.downloadCatalogItemStream(
     options.book.catalogId,
     asset.format,
@@ -215,7 +215,15 @@ export async function runCatalogImportPipeline(
       type: downloaded.contentType || asset.mimeType,
     });
     // Key OPFS entry by canonical book.publicId (not operationId) so reader lookup hits immediately.
-    await options.fileStore.saveFile(imported.book.publicId, savedFile);
+    if (options.fileStore.saveValidatedBytes) {
+      await options.fileStore.saveValidatedBytes(imported.book.publicId, downloaded.bytes, {
+        fileName: validated.fileName,
+        contentType: downloaded.contentType || asset.mimeType,
+        file: savedFile,
+      });
+    } else {
+      await options.fileStore.saveFile(imported.book.publicId, savedFile);
+    }
   }
 
   return savedFile ? { ...imported, savedFile } : imported;
@@ -330,11 +338,50 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
   );
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [loadingSearch, setLoadingSearch] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
   const [importingId, setImportingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [suggestionsError, setSuggestionsError] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const suggestionsReqIdRef = useRef(0);
+  const searchReqIdRef = useRef(0);
+  const suggestionsAbortRef = useRef<AbortController | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+
+  const onImportedRef = useRef(options.onImported);
+  const fileStoreRef = useRef(options.fileStore);
+  const validateFnRef = useRef(options.validateFn);
+
+  useEffect(() => {
+    onImportedRef.current = options.onImported;
+  }, [options.onImported]);
+
+  useEffect(() => {
+    fileStoreRef.current = options.fileStore;
+  }, [options.fileStore]);
+
+  useEffect(() => {
+    validateFnRef.current = options.validateFn;
+  }, [options.validateFn]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      suggestionsAbortRef.current?.abort();
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
   const loadSuggestions = useCallback(
     async (filter?: CatalogSuggestionsParams) => {
+      suggestionsAbortRef.current?.abort();
+      const controller = new AbortController();
+      suggestionsAbortRef.current = controller;
+      const reqId = ++suggestionsReqIdRef.current;
+
       const cacheKey = buildCatalogSuggestionsKey(filter);
       const cached = readSwrCache<CachedCatalogSuggestions>(PUBLIC_SWR_SCOPE, cacheKey)?.data;
       if (cached) {
@@ -343,9 +390,12 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
       } else {
         setLoadingSuggestions(true);
       }
-      setError(null);
+      setSuggestionsError(null);
       try {
-        const res = await apiClient.getSuggestions(filter);
+        const res = await apiClient.getSuggestions(filter, controller.signal);
+        if (!mountedRef.current || reqId !== suggestionsReqIdRef.current) {
+          return;
+        }
         setSuggestions(res.data.items);
         setSourcesStatus(res.data.sourcesStatus);
         writeSwrCache<CachedCatalogSuggestions>(PUBLIC_SWR_SCOPE, cacheKey, {
@@ -353,9 +403,21 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
           sourcesStatus: res.data.sourcesStatus,
         });
       } catch (err) {
-        setError(toSafeCatalogErrorMessage(err));
+        if (
+          controller.signal.aborted ||
+          !mountedRef.current ||
+          reqId !== suggestionsReqIdRef.current
+        ) {
+          return;
+        }
+        setSuggestionsError(toSafeCatalogErrorMessage(err));
       } finally {
-        setLoadingSuggestions(false);
+        if (mountedRef.current && reqId === suggestionsReqIdRef.current) {
+          setLoadingSuggestions(false);
+        }
+        if (suggestionsAbortRef.current === controller) {
+          suggestionsAbortRef.current = null;
+        }
       }
     },
     [apiClient],
@@ -363,16 +425,33 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
 
   const search = useCallback(
     async (query: CatalogSearchParams) => {
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      const reqId = ++searchReqIdRef.current;
+
+      setHasSearched(true);
       setLoadingSearch(true);
-      setError(null);
+      setSearchError(null);
       try {
-        const res = await apiClient.searchCatalog(query);
+        const res = await apiClient.searchCatalog(query, controller.signal);
+        if (!mountedRef.current || reqId !== searchReqIdRef.current) {
+          return;
+        }
         setSearchResults(res.data.items);
         setSourcesStatus(res.data.sourcesStatus);
       } catch (err) {
-        setError(toSafeCatalogErrorMessage(err));
+        if (controller.signal.aborted || !mountedRef.current || reqId !== searchReqIdRef.current) {
+          return;
+        }
+        setSearchError(toSafeCatalogErrorMessage(err));
       } finally {
-        setLoadingSearch(false);
+        if (mountedRef.current && reqId === searchReqIdRef.current) {
+          setLoadingSearch(false);
+        }
+        if (searchAbortRef.current === controller) {
+          searchAbortRef.current = null;
+        }
       }
     },
     [apiClient],
@@ -381,27 +460,35 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
   const addToLibrary = useCallback(
     async (book: CatalogBookDto, preferredFormat?: BookFormat): Promise<BookRecord | null> => {
       setImportingId(book.catalogId);
-      setError(null);
+      setImportError(null);
       try {
+        const fileStore = fileStoreRef.current;
+        const validateFn = validateFnRef.current;
         const result = await runCatalogImportPipeline({
           book,
           apiClient,
           ...(preferredFormat !== undefined ? { preferredFormat } : {}),
-          ...(options.fileStore !== undefined ? { fileStore: options.fileStore } : {}),
-          ...(options.validateFn !== undefined ? { validateFn: options.validateFn } : {}),
+          ...(fileStore !== undefined ? { fileStore } : {}),
+          ...(validateFn !== undefined ? { validateFn } : {}),
         });
-        setSuggestions((prev) => markBookInLibrary(prev, book.catalogId, result.book.publicId));
-        setSearchResults((prev) => markBookInLibrary(prev, book.catalogId, result.book.publicId));
-        options.onImported?.(result.book, result.savedFile);
+        if (mountedRef.current) {
+          setSuggestions((prev) => markBookInLibrary(prev, book.catalogId, result.book.publicId));
+          setSearchResults((prev) => markBookInLibrary(prev, book.catalogId, result.book.publicId));
+        }
+        onImportedRef.current?.(result.book, result.savedFile);
         return result.book;
       } catch (err) {
-        setError(toSafeCatalogErrorMessage(err));
+        if (mountedRef.current) {
+          setImportError(toSafeCatalogErrorMessage(err));
+        }
         return null;
       } finally {
-        setImportingId(null);
+        if (mountedRef.current) {
+          setImportingId(null);
+        }
       }
     },
-    [apiClient, options.fileStore, options.onImported, options.validateFn],
+    [apiClient],
   );
 
   const unmarkLibraryBook = useCallback((libraryBookPublicId: string) => {
@@ -419,14 +506,20 @@ export function useCatalog(options: UseCatalogOptions = {}): UseCatalogResult {
     });
   }, [options.autoLoadSuggestions, loadSuggestions]);
 
+  const error = importError ?? searchError ?? suggestionsError;
+
   return {
     suggestions,
     searchResults,
     sourcesStatus,
     loadingSuggestions,
     loadingSearch,
+    hasSearched,
     importingId,
     error,
+    suggestionsError,
+    searchError,
+    importError,
     loadSuggestions,
     search,
     addToLibrary,

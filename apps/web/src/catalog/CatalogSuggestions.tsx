@@ -7,7 +7,6 @@ import type {
 import { type FormEvent, useId, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
-import { StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
 import {
   Select,
   SelectContent,
@@ -15,10 +14,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.js";
-import { Skeleton } from "../components/ui/skeleton.js";
-import { CatalogBookCard } from "./CatalogBookCard.js";
+import { CatalogFormatSelect } from "./CatalogFormatSelect.js";
+import { CatalogResultsSection } from "./CatalogResultsSection.js";
 import type { CatalogSuggestionsParams } from "./catalog-api.js";
-import { formatCatalogSourcesStatus } from "./useCatalog.js";
 
 export interface CatalogSuggestionsProps {
   readonly items: readonly CatalogBookDto[];
@@ -45,8 +43,6 @@ export function CatalogSuggestions({
   const [sort, setSort] = useState<CatalogSuggestionsSort>("relevance");
   const topicId = useId();
   const languageId = useId();
-
-  const statusBanner = formatCatalogSourcesStatus(sourcesStatus);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -99,24 +95,7 @@ export function CatalogSuggestions({
           />
         </label>
 
-        <div className="flex flex-col gap-1.5 font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]">
-          <span>Format</span>
-          <Select
-            value={formats === "" ? "__all__" : formats}
-            onValueChange={(value) => setFormats(value === "__all__" ? "" : value)}
-          >
-            <SelectTrigger aria-label="Format">
-              <SelectValue placeholder="Any" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">Any</SelectItem>
-              <SelectItem value="epub">EPUB</SelectItem>
-              <SelectItem value="pdf">PDF</SelectItem>
-              <SelectItem value="txt">TXT</SelectItem>
-              <SelectItem value="html">HTML</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        <CatalogFormatSelect value={formats} onChange={setFormats} />
 
         <div className="flex flex-col gap-1.5 font-sans text-[0.8125rem] font-medium text-[var(--muted-foreground)]">
           <span>Sort</span>
@@ -133,56 +112,25 @@ export function CatalogSuggestions({
           </Select>
         </div>
 
-        <Button type="submit" disabled={loading} className="w-full sm:col-span-2 lg:col-span-1 lg:w-auto">
+        <Button
+          type="submit"
+          disabled={loading}
+          className="w-full sm:col-span-2 lg:col-span-1 lg:w-auto"
+        >
           Apply filters
         </Button>
       </form>
 
-      {statusBanner ? (
-        <p
-          role="status"
-          className="m-0 rounded-[12px] bg-[var(--warning-soft)] px-3.5 py-2.5 font-sans text-[0.8125rem] text-[var(--warning)]"
-        >
-          {statusBanner}
-        </p>
-      ) : null}
-
-      {error ? (
-        <p
-          role="alert"
-          className="m-0 rounded-[12px] bg-[var(--destructive-soft)] px-3.5 py-2.5 font-sans text-[0.8125rem] text-[var(--destructive)]"
-        >
-          {error}
-        </p>
-      ) : null}
-
-      {loading && items.length === 0 ? (
-        <div className="flex flex-col gap-3">
-          <p className="sr-only">Loading book suggestions…</p>
-          <Skeleton className="h-[104px] w-full rounded-[14px]" />
-          <Skeleton className="h-[104px] w-full rounded-[14px]" />
-        </div>
-      ) : null}
-
-      {!loading && !error && items.length === 0 ? (
-        <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
-          No book suggestions match these filters yet. Try clearing a filter.
-        </p>
-      ) : null}
-
-      {items.length > 0 ? (
-        <StaggerList className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          {items.map((book) => (
-            <StaggerItem key={book.catalogId} className="h-full">
-              <CatalogBookCard
-                book={book}
-                importing={importingId === book.catalogId}
-                onAddToLibrary={onAddToLibrary}
-              />
-            </StaggerItem>
-          ))}
-        </StaggerList>
-      ) : null}
+      <CatalogResultsSection
+        items={items}
+        sourcesStatus={sourcesStatus}
+        loading={loading}
+        loadingLabel="Loading book suggestions…"
+        importingId={importingId}
+        error={error}
+        emptyMessage="No book suggestions match these filters yet. Try clearing a filter."
+        onAddToLibrary={onAddToLibrary}
+      />
     </section>
   );
 }

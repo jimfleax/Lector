@@ -10,10 +10,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { PUBLIC_SWR_SCOPE, invalidateSwrCache, writeSwrCache } from "../lib/swr-cache.js";
-
-function render(node: ReturnType<typeof createElement>): string {
-  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
-}
 import { CatalogBookCard } from "./CatalogBookCard.js";
 import { CatalogSearchPanel } from "./CatalogSearchPanel.js";
 import { CatalogSuggestions } from "./CatalogSuggestions.js";
@@ -28,6 +24,10 @@ import {
   toSafeCatalogErrorMessage,
   useCatalog,
 } from "./useCatalog.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 
 const REQ_ID = "00000000-0000-4000-8000-000000000001";
 const OP_ID = "22222222-2222-4222-8222-222222222222";
@@ -595,7 +595,6 @@ describe("CatalogSuggestions & CatalogSearchPanel", () => {
 describe("reconcileCatalogBooksWithLibrary", () => {
   const baseLibraryBook: BookRecord = {
     publicId: BOOK_ID,
-    ownerId: "33333333-3333-4333-8333-333333333333",
     title: "Pride and Prejudice: Annotated",
     authors: ["Austen, Jane"],
     language: "en-US",
@@ -604,7 +603,6 @@ describe("reconcileCatalogBooksWithLibrary", () => {
     status: "want_to_read",
     createdAt: ISO_NOW,
     updatedAt: ISO_NOW,
-    schemaVersion: 1,
   };
 
   it("marks matched catalog books alreadyInLibrary with libraryBookPublicId via provenance or metadata", () => {

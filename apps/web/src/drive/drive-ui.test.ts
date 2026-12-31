@@ -4,19 +4,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { DriveConnectStep } from "./DriveConnectStep.js";
-
-function render(node: ReturnType<typeof createElement>): string {
-  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
-}
 import { DriveOnboardingPage } from "./DriveOnboardingPage.js";
 import { DrivePanel } from "./DrivePanel.js";
+import { DriveApiError } from "./api.js";
 import {
   DRIVE_UNAVAILABLE_MESSAGE,
   REVOCATION_PENDING_MESSAGE,
   type UseDriveState,
   toSafeDriveErrorMessage,
 } from "./useDrive.js";
-import { DriveApiError } from "./api.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 
 const BOOK_MANAGED_ID = "11111111-1111-4111-8111-111111111111";
 const BOOK_PICKED_ID = "22222222-2222-4222-8222-222222222222";
@@ -433,10 +433,12 @@ describe("DrivePanel", () => {
     );
 
     expect(html).toContain('role="status"');
+    expect(html).toContain("Checking…");
     expect(html).toMatch(/Checking your Google Drive connection/i);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Set up Lector folder<\/button>/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Choose from Google Drive<\/button>/);
     expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Open<\/button>/);
+    expect(html).toContain('aria-label="Open Local Classic"');
   });
 
   it("shows Retry connection button when Drive status fails to load", () => {

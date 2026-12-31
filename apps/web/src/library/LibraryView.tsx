@@ -1,38 +1,25 @@
 import type { BookRecord } from "@lector/contracts";
 import type { BinaryMetaRecord } from "@lector/platform-web";
+import { BookOpen, CloudUpload, RefreshCw, Upload } from "lucide-react";
+import { type ChangeEvent, useCallback, useId, useMemo, useState } from "react";
 import {
-  BookOpen,
-  Cloud,
-  CloudUpload,
-  Copy,
-  FolderPlus,
-  RefreshCw,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react";
-import { type ChangeEvent, type FormEvent, useState } from "react";
-import { Badge } from "../components/ui/badge.js";
-import { Button } from "../components/ui/button.js";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
-import { Input } from "../components/ui/input.js";
-import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
-import { Progress } from "../components/ui/progress.js";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../components/ui/alert-dialog.js";
+import { Button, buttonVariants } from "../components/ui/button.js";
+import { Reveal, StaggerList } from "../components/ui/motion-primitives.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "../components/ui/tooltip.js";
-import { BookPoster } from "../home/BookPoster.js";
-import { DottedProgressBar } from "../home/DottedProgressBar.js";
+import { TooltipProvider } from "../components/ui/tooltip.js";
 import { computeShelfLengthScale } from "../home/home-helpers.js";
+import { LibraryBookRow } from "./LibraryBookRow.js";
+import { NewCollectionForm } from "./NewCollectionForm.js";
 import type { LibraryApiClient } from "./api.js";
 import type { PersistentFileStore } from "./persistent-file-store.js";
 import type { SessionFileStore } from "./session-file-store.js";
@@ -63,26 +50,21 @@ export interface LibraryViewProps {
   readonly onRetryDrive?: () => void;
   readonly onRetryUpload?: (bookId: string) => void;
   readonly onCancelTransfer?: (bookId: string) => void;
+  readonly onUploadBook?: (book: BookRecord) => void;
   readonly onBackUpLocalBooks?: () => void;
 }
 
-function getStatusBadgeVariant(status: BookRecord["status"]): "accent" | "success" | "neutral" {
-  if (status === "reading") {
-    return "accent";
-  }
-  if (status === "finished") {
-    return "success";
-  }
-  return "neutral";
+const LIBRARY_SKELETON_KEYS = ["lib-sk-0", "lib-sk-1", "lib-sk-2"] as const;
+
+interface LibraryViewContentProps extends Omit<LibraryViewProps, "api" | "fileStore" | "library"> {
+  readonly library: UseLibraryResult;
 }
 
-export function LibraryView(props: LibraryViewProps) {
+function LibraryViewContent(props: LibraryViewContentProps) {
   const {
-    api,
-    fileStore,
     onOpenBook,
     autoLoad = true,
-    library: externalLibrary,
+    library,
     bookProgressById,
     coversById,
     binaryMetaById,
@@ -93,17 +75,12 @@ export function LibraryView(props: LibraryViewProps) {
     onRetryDrive,
     onRetryUpload,
     onCancelTransfer,
+    onUploadBook,
     onBackUpLocalBooks,
   } = props;
-  const internalLibrary = useLibrary({
-    api,
-    fileStore,
-    autoLoad: externalLibrary ? false : autoLoad,
-  });
-  const library = externalLibrary ?? internalLibrary;
 
-  const { openContextMenu } = useContextMenu();
-  const [newCollectionName, setNewCollectionName] = useState("");
+  const importFileId = useId();
+  const [pendingDeleteBook, setPendingDeleteBook] = useState<BookRecord | null>(null);
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -114,30 +91,39 @@ export function LibraryView(props: LibraryViewProps) {
     void library.importFile(file);
   };
 
-  const handleCreateCollection = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const name = newCollectionName.trim();
-    if (!name) {
-      return;
-    }
-    void library.createCollection(name).then((created) => {
-      if (created) {
-        setNewCollectionName("");
-      }
-    });
-  };
-
   const handleSelectCollection = (collectionId: string | null) => {
     library.setActiveCollectionId(collectionId);
-    void library.refresh(collectionId);
+    // When autoLoad is active, useLibrary's effect handles the collection-driven refresh.
+    if (!autoLoad) {
+      void library.refresh(collectionId);
+    }
   };
 
-  const localOnlyCachedCount = library.books.filter((book) => {
-    const hasLocal =
-      library.hasSessionFile(book.publicId) ||
-      binaryMetaById?.[book.publicId]?.status === "downloaded";
-    return hasLocal && !hasGoogleDriveSource(book);
-  }).length;
+  const handleRequestDelete = useCallback((book: BookRecord) => {
+    setPendingDeleteBook(book);
+  }, []);
+
+  const handleConfirmDelete = useCallback(() => {
+    if (!pendingDeleteBook) {
+      return;
+    }
+    const targetId = pendingDeleteBook.publicId;
+    setPendingDeleteBook(null);
+    void library.deleteBook(targetId);
+  }, [library, pendingDeleteBook]);
+
+  const localOnlyCachedCount = useMemo(
+    () =>
+      library.books.filter((book) => {
+        const hasLocal =
+          library.hasSessionFile(book.publicId) ||
+          binaryMetaById?.[book.publicId]?.status === "downloaded";
+        return hasLocal && !hasGoogleDriveSource(book);
+      }).length,
+    [binaryMetaById, library],
+  );
+
+  const shelfScale = useMemo(() => computeShelfLengthScale(library.books), [library.books]);
 
   const bookCountLabel =
     library.books.length === 1
@@ -182,14 +168,14 @@ export function LibraryView(props: LibraryViewProps) {
               }`}
             >
               <label
-                htmlFor="lector-import-file"
+                htmlFor={importFileId}
                 className="inline-flex h-9.5 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[12px] bg-[var(--primary)] px-4 font-sans text-[0.875rem] font-medium text-[var(--primary-foreground)] transition-[opacity,transform] duration-150 select-none hover:opacity-92 active:scale-[0.99]"
               >
                 <Upload className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span>Import book</span>
               </label>
               <input
-                id="lector-import-file"
+                id={importFileId}
                 type="file"
                 accept=".epub,.pdf,.txt,.html,.htm"
                 disabled={library.busy}
@@ -302,34 +288,7 @@ export function LibraryView(props: LibraryViewProps) {
             </ToggleGroup>
           )}
 
-          <form
-            onSubmit={handleCreateCollection}
-            className="flex w-full items-center gap-2 sm:w-auto sm:flex-nowrap"
-          >
-            <label htmlFor="lector-new-collection" className="sr-only">
-              New collection name
-            </label>
-            <Input
-              id="lector-new-collection"
-              type="text"
-              placeholder="New collection"
-              value={newCollectionName}
-              disabled={library.busy}
-              onChange={(event) => setNewCollectionName(event.target.value)}
-              className="min-w-0 flex-1 sm:w-[200px] sm:flex-none"
-            />
-            <Button
-              type="submit"
-              variant="secondary"
-              disabled={library.busy || newCollectionName.trim() === ""}
-              className="shrink-0 px-3 sm:px-4"
-            >
-              <FolderPlus className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-              <span>
-                Create<span className="sr-only sm:not-sr-only"> collection</span>
-              </span>
-            </Button>
-          </form>
+          <NewCollectionForm busy={library.busy} onCreateCollection={library.createCollection} />
         </nav>
       </Reveal>
 
@@ -341,9 +300,9 @@ export function LibraryView(props: LibraryViewProps) {
                 Loading library…
               </p>
               <div className="flex flex-col gap-2.5">
-                {[0, 1, 2].map((index) => (
+                {LIBRARY_SKELETON_KEYS.map((key) => (
                   <div
-                    key={index}
+                    key={key}
                     className="flex items-center gap-3 rounded-[14px] px-2.5 py-2.5 sm:gap-4 sm:px-3.5 sm:py-3.5"
                   >
                     <Skeleton className="h-[56px] w-[40px] shrink-0 rounded-[6px]" />
@@ -368,269 +327,86 @@ export function LibraryView(props: LibraryViewProps) {
             </div>
           ) : (
             <TooltipProvider delayDuration={200}>
-              {(() => {
-                const shelfScale = computeShelfLengthScale(library.books);
-                return (
-                  <StaggerList>
-                    <ul aria-label="Books" className="m-0 flex list-none flex-col gap-2 p-0">
-                      {library.books.map((book) => {
-                        const meta = binaryMetaById?.[book.publicId];
-                        const hasLocalFile =
-                          library.hasSessionFile(book.publicId) || meta?.status === "downloaded";
-                        const inDrive = hasGoogleDriveSource(book);
-                        const driveLabel = hasLocalFile
-                          ? "In Google Drive"
-                          : "In Google Drive (cloud only)";
-                        const transfer = transfersByBookId?.[book.publicId];
-                        const isUploading =
-                          transfer?.status === "in_progress" && transfer.kind === "upload";
-                        const uploadFailed =
-                          (transfer?.status === "failed" || transfer?.status === "cancelled") &&
-                          transfer.kind === "upload";
-                        const uploadPercent =
-                          transfer?.fraction !== null && transfer?.fraction !== undefined
-                            ? Math.round(transfer.fraction * 100)
-                            : null;
-                        const progress = bookProgressById?.[book.publicId] ?? null;
-                        const hasProgress = progress !== null && progress !== undefined;
-                        const showStatusBadge =
-                          book.status !== "want_to_read" &&
-                          !(book.status === "reading" && hasProgress);
-                        const statusLabel =
-                          book.status === "want_to_read"
-                            ? "Want to read"
-                            : book.status === "reading"
-                              ? "Reading"
-                              : book.status === "finished"
-                                ? "Finished"
-                                : book.status.replace(/_/g, " ");
-                        const titleAndAuthor =
-                          book.authors.length > 0
-                            ? `${book.title} — ${book.authors.join(", ")}`
-                            : book.title;
-                        const rowMenuItems: ContextMenuItemDef[] = [
-                          {
-                            kind: "action",
-                            id: `lib-open-${book.publicId}`,
-                            label: "Open",
-                            icon: <BookOpen className="size-4" strokeWidth={1.75} />,
-                            onSelect: () => onOpenBook(book),
-                          },
-                          {
-                            kind: "action",
-                            id: `lib-copy-${book.publicId}`,
-                            label: "Copy title & author",
-                            icon: <Copy className="size-4" strokeWidth={1.75} />,
-                            onSelect: () => {
-                              void copyTextToClipboard(titleAndAuthor);
-                            },
-                          },
-                        ];
-                        if (uploadFailed && driveConnected && onRetryUpload) {
-                          rowMenuItems.push({
-                            kind: "action",
-                            id: `lib-retry-upload-${book.publicId}`,
-                            label: "Retry upload",
-                            icon: <CloudUpload className="size-4" strokeWidth={1.75} />,
-                            onSelect: () => onRetryUpload(book.publicId),
-                          });
-                        } else if (
-                          !inDrive &&
-                          hasLocalFile &&
-                          driveConnected &&
-                          onBackUpLocalBooks &&
-                          !isUploading
-                        ) {
-                          rowMenuItems.push({
-                            kind: "action",
-                            id: `lib-upload-${book.publicId}`,
-                            label: "Upload to Drive",
-                            icon: <CloudUpload className="size-4" strokeWidth={1.75} />,
-                            disabled: library.busy,
-                            onSelect: onBackUpLocalBooks,
-                          });
-                        }
-                        if (isUploading && onCancelTransfer) {
-                          rowMenuItems.push({
-                            kind: "action",
-                            id: `lib-cancel-${book.publicId}`,
-                            label: "Cancel transfer",
-                            icon: <X className="size-4" strokeWidth={1.75} />,
-                            onSelect: () => onCancelTransfer(book.publicId),
-                          });
-                        }
-                        rowMenuItems.push(
-                          { kind: "separator", id: `lib-sep-${book.publicId}` },
-                          {
-                            kind: "action",
-                            id: `lib-delete-${book.publicId}`,
-                            label: "Delete",
-                            icon: <Trash2 className="size-4" strokeWidth={1.75} />,
-                            destructive: true,
-                            disabled: library.busy,
-                            onSelect: () => {
-                              void library.deleteBook(book.publicId);
-                            },
-                          },
-                        );
-
-                        return (
-                          <li
-                            key={book.publicId}
-                            onContextMenu={(event) =>
-                              openContextMenu(event, { items: rowMenuItems, label: book.title })
-                            }
-                          >
-                            <StaggerItem className="flex flex-col gap-3 rounded-[14px] px-2.5 py-2.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-3.5 sm:py-3.5">
-                              <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
-                                <BookPoster
-                                  title={book.title}
-                                  coverUrl={coversById?.[book.publicId] ?? null}
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <p
-                                    data-selectable="true"
-                                    className="m-0 select-text truncate text-[1.125rem] leading-snug text-[var(--foreground)]"
-                                    style={{ fontFamily: "var(--font-serif)" }}
-                                  >
-                                    {book.title}
-                                  </p>
-                                  {book.authors.length > 0 && (
-                                    <p
-                                      data-selectable="true"
-                                      className="m-0 mt-0.5 select-text truncate font-sans text-[0.8125rem] text-[var(--muted-foreground)]"
-                                    >
-                                      {book.authors.join(", ")}
-                                    </p>
-                                  )}
-                                  <div className="mt-2 flex flex-wrap items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-                                    <Badge variant="neutral" className="bg-[var(--background)]/75">
-                                      {book.format.toUpperCase()}
-                                    </Badge>
-                                    {showStatusBadge && (
-                                      <Badge variant={getStatusBadgeVariant(book.status)}>
-                                        {statusLabel}
-                                      </Badge>
-                                    )}
-                                    {inDrive && (
-                                      <Tooltip>
-                                        <TooltipTrigger asChild>
-                                          <span
-                                            role="img"
-                                            aria-label={driveLabel}
-                                            className="inline-flex items-center text-[var(--muted-foreground)]"
-                                          >
-                                            <Cloud
-                                              className={
-                                                hasLocalFile
-                                                  ? "size-3.5 shrink-0 text-[var(--ns-accent)]"
-                                                  : "size-3.5 shrink-0 opacity-75"
-                                              }
-                                              strokeWidth={1.75}
-                                              aria-hidden="true"
-                                            />
-                                          </span>
-                                        </TooltipTrigger>
-                                        <TooltipContent side="top">{driveLabel}</TooltipContent>
-                                      </Tooltip>
-                                    )}
-                                    {isUploading && (
-                                      <Badge variant="accent">
-                                        Uploading…
-                                        {uploadPercent !== null ? ` ${uploadPercent}%` : ""}
-                                      </Badge>
-                                    )}
-                                    {uploadFailed && <Badge variant="warning">Upload failed</Badge>}
-                                    {!hasLocalFile && !inDrive && (
-                                      <Badge variant="warning">File needed to open</Badge>
-                                    )}
-                                  </div>
-
-                                  {isUploading && (
-                                    <div className="mt-2 flex max-w-[320px] items-center gap-2">
-                                      <Progress
-                                        aria-label={`Uploading ${book.title} to Google Drive`}
-                                        value={uploadPercent ?? 15}
-                                        max={100}
-                                        className="h-1.5 flex-1"
-                                      />
-                                      {onCancelTransfer && (
-                                        <button
-                                          type="button"
-                                          onClick={() => onCancelTransfer(book.publicId)}
-                                          className="cursor-pointer border-0 bg-transparent p-0 font-sans text-[0.75rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                                        >
-                                          Cancel
-                                        </button>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {uploadFailed && transfer?.errorMessage && (
-                                    <div className="mt-2 flex flex-wrap items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-                                      <span>{transfer.errorMessage}</span>
-                                      {driveConnected && onRetryUpload && (
-                                        <button
-                                          type="button"
-                                          onClick={() => onRetryUpload(book.publicId)}
-                                          className="cursor-pointer border-0 bg-transparent p-0 font-medium text-[var(--ns-accent)] underline underline-offset-2"
-                                        >
-                                          Retry upload
-                                        </button>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:justify-start sm:gap-4 sm:pl-0">
-                                {hasProgress && (
-                                  <DottedProgressBar
-                                    title={book.title}
-                                    progress={progress}
-                                    fileSizeBytes={book.fileSizeBytes}
-                                    format={book.format}
-                                    shelfScale={shelfScale}
-                                  />
-                                )}
-                                <div className="flex items-center gap-1.5">
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => onOpenBook(book)}
-                                  >
-                                    Open
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={library.busy}
-                                    onClick={() => void library.deleteBook(book.publicId)}
-                                    className="text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
-                                  >
-                                    <Trash2
-                                      className="size-3.5 shrink-0"
-                                      strokeWidth={1.75}
-                                      aria-hidden="true"
-                                    />
-                                    <span>Delete</span>
-                                  </Button>
-                                </div>
-                              </div>
-                            </StaggerItem>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </StaggerList>
-                );
-              })()}
+              <StaggerList>
+                <ul aria-label="Books" className="m-0 flex list-none flex-col gap-2 p-0">
+                  {library.books.map((book) => {
+                    const meta = binaryMetaById?.[book.publicId];
+                    const hasLocalFile =
+                      library.hasSessionFile(book.publicId) || meta?.status === "downloaded";
+                    return (
+                      <LibraryBookRow
+                        key={book.publicId}
+                        book={book}
+                        coverUrl={coversById?.[book.publicId] ?? null}
+                        hasLocalFile={hasLocalFile}
+                        progress={bookProgressById?.[book.publicId] ?? null}
+                        shelfScale={shelfScale}
+                        transfer={transfersByBookId?.[book.publicId]}
+                        driveConnected={driveConnected}
+                        busy={library.busy}
+                        onOpenBook={onOpenBook}
+                        onRequestDelete={handleRequestDelete}
+                        onRetryUpload={onRetryUpload}
+                        onCancelTransfer={onCancelTransfer}
+                        onUploadBook={onUploadBook}
+                        onBackUpLocalBooks={onBackUpLocalBooks}
+                      />
+                    );
+                  })}
+                </ul>
+              </StaggerList>
             </TooltipProvider>
           )}
         </div>
       </Reveal>
+
+      <AlertDialog
+        open={pendingDeleteBook !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingDeleteBook(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete book?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDeleteBook
+                ? `Remove “${pendingDeleteBook.title}” from your library and delete its local copy on this device? This action can’t be undone.`
+                : "Remove this book from your library? This action can’t be undone."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className={buttonVariants({ variant: "destructive" })}
+            >
+              Delete book
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
+}
+
+/**
+ * Self-contained container that instantiates `useLibrary` when callers do not
+ * supply an external `library` state handle.
+ */
+export function LibraryViewContainer(props: Omit<LibraryViewProps, "library">) {
+  const { api, fileStore, autoLoad = true, ...rest } = props;
+  const library = useLibrary({ api, fileStore, autoLoad });
+  return <LibraryViewContent library={library} autoLoad={autoLoad} {...rest} />;
+}
+
+export function LibraryView(props: LibraryViewProps) {
+  if (props.library) {
+    const { api: _api, fileStore: _fileStore, library, ...rest } = props;
+    return <LibraryViewContent library={library} {...rest} />;
+  }
+  const { library: _unused, ...containerProps } = props;
+  return <LibraryViewContainer {...containerProps} />;
 }

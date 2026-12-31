@@ -1,6 +1,6 @@
 import type { BookRecord } from "@lector/contracts";
 import type { BinaryMetaRecord } from "@lector/platform-web";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { buildCoverLookupUrl } from "../catalog/cover-url.js";
 import { extractBookCoverThumbnail } from "./cover-service.js";
 import { type CoverStore, createCoverStore } from "./cover-store.js";
@@ -58,10 +58,9 @@ export function useBookCovers({
   fetchFn,
   coverStoreOverride,
 }: UseBookCoversOptions): UseBookCoversResult {
-  const coverStore = useMemo<CoverStore>(
-    () => coverStoreOverride ?? createCoverStore(accountId),
-    [accountId, coverStoreOverride],
-  );
+  const [internalStore, setInternalStore] = useState<CoverStore | null>(null);
+  const coverStoreRef = useRef<CoverStore | null>(coverStoreOverride ?? null);
+  const activeCoverStore = coverStoreOverride ?? internalStore;
   const [coversById, setCoversById] = useState<Readonly<Record<string, string>>>({});
   const objectUrlsRef = useRef<Map<string, string>>(new Map());
   const checkedFingerprintsRef = useRef<Map<string, string>>(new Map());
@@ -97,9 +96,17 @@ export function useBookCovers({
     });
   }, []);
 
-  // Reset state & revoke URLs when switching accounts or unmounting.
+  // Create/close owned CoverStore per mount/account lifecycle so React StrictMode
+  // double-mounts never reuse a permanently closed IndexedDB handle, and never
+  // close an externally supplied `coverStoreOverride`.
   useEffect(() => {
     mountedRef.current = true;
+    const ownsStore = coverStoreOverride === undefined;
+    const store = coverStoreOverride ?? createCoverStore(accountId);
+    coverStoreRef.current = store;
+    if (ownsStore) {
+      setInternalStore(store);
+    }
     setCoversById({});
     checkedFingerprintsRef.current.clear();
     inFlightRef.current.clear();
@@ -110,13 +117,19 @@ export function useBookCovers({
         revokeUrlSafe(url);
       }
       objectUrlsRef.current.clear();
-      coverStore.close();
+      if (coverStoreRef.current === store) {
+        coverStoreRef.current = null;
+      }
+      if (ownsStore) {
+        store.close();
+      }
     };
-  }, [coverStore]);
+  }, [accountId, coverStoreOverride]);
 
   const lookupRemoteAndCache = useCallback(
     async (book: BookRecord): Promise<void> => {
-      if (inFlightRef.current.has(book.publicId)) {
+      const store = coverStoreRef.current;
+      if (!store || inFlightRef.current.has(book.publicId)) {
         return;
       }
       const lookupUrl = buildCoverLookupUrl(book, apiBaseUrl);
@@ -136,7 +149,7 @@ export function useBookCovers({
         });
         const nowIso = new Date().toISOString();
         if (response.status === 204 || response.status === 404) {
-          await coverStore.put({
+          await store.put({
             publicId: book.publicId,
             status: "none",
             source: "remote",
@@ -155,7 +168,7 @@ export function useBookCovers({
         if (!blob || blob.size === 0 || !blob.type.startsWith("image/")) {
           return;
         }
-        await coverStore.put({
+        await store.put({
           publicId: book.publicId,
           status: "ok",
           source: "remote",
@@ -174,12 +187,13 @@ export function useBookCovers({
         inFlightRef.current.delete(book.publicId);
       }
     },
-    [apiBaseUrl, coverStore, fetchFn, setCoverUrl],
+    [apiBaseUrl, fetchFn, setCoverUrl],
   );
 
   const extractAndCache = useCallback(
     async (book: BookRecord, file: File): Promise<void> => {
-      if (book.format === "txt") {
+      const store = coverStoreRef.current;
+      if (!store || book.format === "txt") {
         return;
       }
       const key = `${book.publicId}:${book.contentFingerprint ?? ""}`;
@@ -192,7 +206,7 @@ export function useBookCovers({
         const blob = await extractBookCoverThumbnail(book.format, file);
         const nowIso = new Date().toISOString();
         if (blob) {
-          await coverStore.put({
+          await store.put({
             publicId: book.publicId,
             status: "ok",
             source: "local",
@@ -208,7 +222,7 @@ export function useBookCovers({
         } else if (allowRemoteLookup) {
           shouldFallbackRemote = true;
         } else {
-          await coverStore.put({
+          await store.put({
             publicId: book.publicId,
             status: "none",
             source: "local",
@@ -226,13 +240,13 @@ export function useBookCovers({
         await lookupRemoteAndCache(book);
       }
     },
-    [allowRemoteLookup, coverStore, lookupRemoteAndCache, setCoverUrl],
+    [allowRemoteLookup, lookupRemoteAndCache, setCoverUrl],
   );
 
   // Lazy load cached covers & extract missing ones for locally available books,
   // falling back to remote Open Library lookup for TXT/Drive-only/coverless books.
   useEffect(() => {
-    if (!enabled || books.length === 0) {
+    if (!enabled || !activeCoverStore || books.length === 0) {
       return;
     }
 
@@ -253,7 +267,9 @@ export function useBookCovers({
             }
             let file: File | undefined = fileStore.get(item.book.publicId);
             if (!file && isPersistentFileStore(fileStore)) {
-              file = await fileStore.getFileAsync(item.book.publicId).catch(() => undefined);
+              file = await fileStore
+                .getFileAsync(item.book.publicId, { cacheInMemory: false })
+                .catch(() => undefined);
             }
             if (!file || cancelled) {
               if (!cancelled && allowRemoteLookup) {
@@ -285,7 +301,7 @@ export function useBookCovers({
           continue;
         }
 
-        const cached = await coverStore.get(book.publicId);
+        const cached = await activeCoverStore.get(book.publicId);
         if (cancelled) return;
 
         const fingerprintMatches =
@@ -325,10 +341,10 @@ export function useBookCovers({
       cancelled = true;
     };
   }, [
+    activeCoverStore,
     allowRemoteLookup,
     binaryMetaById,
     books,
-    coverStore,
     enabled,
     extractAndCache,
     fileStore,
@@ -339,9 +355,9 @@ export function useBookCovers({
   const removeCover = useCallback(
     async (bookId: string): Promise<void> => {
       deleteCoverUrl(bookId);
-      await coverStore.delete(bookId);
+      await coverStoreRef.current?.delete(bookId);
     },
-    [coverStore, deleteCoverUrl],
+    [deleteCoverUrl],
   );
 
   const clearAllCovers = useCallback(() => {
@@ -351,8 +367,8 @@ export function useBookCovers({
     objectUrlsRef.current.clear();
     checkedFingerprintsRef.current.clear();
     setCoversById({});
-    void coverStore.deleteDatabase();
-  }, [coverStore]);
+    void coverStoreRef.current?.deleteDatabase();
+  }, []);
 
   return {
     coversById,

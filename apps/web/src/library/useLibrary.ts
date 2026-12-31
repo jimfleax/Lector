@@ -142,25 +142,41 @@ export interface RunBookImportPipelineOptions {
   readonly fingerprintIndex?: ReadonlyMap<string, BookRecord> | undefined;
 }
 
-export async function validateBrowserFile(file: File): Promise<ValidatedImportResult> {
+export async function validateBrowserFile(
+  file: File,
+): Promise<{ readonly validated: ValidatedImportResult; readonly bytes: Uint8Array }> {
   // Pass ByteInput explicitly: Node 22's File exposes a `.bytes()` method, which
   // would otherwise trigger `"bytes" in input` inside validateImportFile.
   const buffer = await file.arrayBuffer();
-  return validateImportFile({
+  const bytes = new Uint8Array(buffer);
+  const validated = await validateImportFile({
     fileName: file.name,
-    bytes: new Uint8Array(buffer),
+    bytes,
     ...(file.type ? { mimeType: file.type } : {}),
   });
+  return { validated, bytes };
+}
+
+export interface RunBookImportPipelineInternalOptions extends RunBookImportPipelineOptions {
+  readonly preValidatedBytes?: Uint8Array | undefined;
 }
 
 export async function runBookImportPipeline(
   file: File,
   api: LibraryApiClient,
   fileStore: SessionFileStore | PersistentFileStore,
-  validateFn: (input: File) => Promise<ValidatedImportResult> = validateBrowserFile,
-  options: RunBookImportPipelineOptions = {},
+  validateFn?: (input: File) => Promise<ValidatedImportResult>,
+  options: RunBookImportPipelineInternalOptions = {},
 ): Promise<ImportBookPipelineResult> {
-  const validated = await validateFn(file);
+  let validated: ValidatedImportResult;
+  let preValidatedBytes = options.preValidatedBytes;
+  if (validateFn) {
+    validated = await validateFn(file);
+  } else {
+    const result = await validateBrowserFile(file);
+    validated = result.validated;
+    preValidatedBytes = result.bytes;
+  }
   const normalizedFingerprint = validated.contentFingerprint.toLowerCase();
   const index =
     options.fingerprintIndex ??
@@ -173,7 +189,15 @@ export async function runBookImportPipeline(
   const payload = buildCreateBookPayload(validated);
   const book = await api.createBook(payload);
   if (isPersistentFileStore(fileStore)) {
-    await fileStore.saveFile(book.publicId, file);
+    if (preValidatedBytes && fileStore.saveValidatedBytes) {
+      await fileStore.saveValidatedBytes(book.publicId, preValidatedBytes, {
+        fileName: file.name,
+        ...(file.type ? { contentType: file.type } : {}),
+        file,
+      });
+    } else {
+      await fileStore.saveFile(book.publicId, file);
+    }
   } else {
     fileStore.set(book.publicId, file);
   }
@@ -255,9 +279,10 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
   const [books, setBooks] = useState<readonly BookRecord[]>(
     () => initialCachedBooks?.data.items ?? [],
   );
-  const [hasMoreBooks, setHasMoreBooks] = useState(
-    () => initialCachedBooks !== null && initialCachedBooks.data.nextCursor !== null,
+  const [nextCursor, setNextCursor] = useState<string | null>(
+    () => initialCachedBooks?.data.nextCursor ?? null,
   );
+  const hasMoreBooks = nextCursor !== null;
   const [collections, setCollections] = useState<readonly Collection[]>(
     () => initialCachedCollections?.data ?? [],
   );
@@ -273,6 +298,12 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
   const hasLoadedRef = useRef(initialCachedBooks !== null || initialCachedCollections !== null);
   const lastBooksSignatureRef = useRef<string | null>(initialCachedBooks?.sig ?? null);
   const lastCollectionsSignatureRef = useRef<string | null>(initialCachedCollections?.sig ?? null);
+  const refreshRequestIdRef = useRef(0);
+  const nextCursorRef = useRef<string | null>(initialCachedBooks?.data.nextCursor ?? null);
+
+  useEffect(() => {
+    nextCursorRef.current = nextCursor;
+  }, [nextCursor]);
 
   useEffect(() => {
     if (cacheScope === null) {
@@ -287,7 +318,8 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       if (cachedBooks.sig !== lastBooksSignatureRef.current) {
         lastBooksSignatureRef.current = cachedBooks.sig;
         setBooks(cachedBooks.data.items);
-        setHasMoreBooks(cachedBooks.data.nextCursor !== null);
+        setNextCursor(cachedBooks.data.nextCursor);
+        nextCursorRef.current = cachedBooks.data.nextCursor;
       }
     }
     const cachedCollections = readSwrCache<readonly Collection[]>(
@@ -312,6 +344,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       overrideCollectionId?: string | null,
       refreshOptions?: { readonly silent?: boolean },
     ) => {
+      const requestId = ++refreshRequestIdRef.current;
       const targetCollectionId =
         overrideCollectionId !== undefined ? overrideCollectionId : activeCollectionId;
       const isSilent = refreshOptions?.silent === true;
@@ -330,6 +363,9 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           ),
           api.listCollections(),
         ]);
+        if (requestId !== refreshRequestIdRef.current) {
+          return;
+        }
         hasLoadedRef.current = true;
         const booksPayload: CachedBooksPayload = {
           items: booksPage.items,
@@ -339,7 +375,8 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         if (nextBooksSig !== lastBooksSignatureRef.current) {
           lastBooksSignatureRef.current = nextBooksSig;
           setBooks(booksPage.items);
-          setHasMoreBooks(booksPage.nextCursor !== null);
+          setNextCursor(booksPage.nextCursor);
+          nextCursorRef.current = booksPage.nextCursor;
         }
         if (cacheScope !== null) {
           writeSwrCache(cacheScope, booksCacheKey(targetCollectionId), booksPayload, {
@@ -360,14 +397,19 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           setErrorMessage(null);
         }
       } catch (error) {
+        if (requestId !== refreshRequestIdRef.current) {
+          return;
+        }
         if (!isSilent) {
           setErrorMessage(toSafeImportErrorMessage(error));
         }
       } finally {
-        if (isInitialLoad) {
-          setLoading(false);
-        } else if (!isSilent) {
-          setRefreshing(false);
+        if (requestId === refreshRequestIdRef.current) {
+          if (isInitialLoad) {
+            setLoading(false);
+          } else if (!isSilent) {
+            setRefreshing(false);
+          }
         }
       }
     },
@@ -409,7 +451,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           writeSwrCache(
             cacheScope,
             booksCacheKey(activeCollectionId),
-            { items: next, nextCursor: hasMoreBooks ? "more" : null },
+            { items: next, nextCursor: nextCursorRef.current },
             { broadcast: true },
           );
         }
@@ -417,7 +459,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       });
       setActiveBook((prev) => (prev?.publicId === book.publicId ? book : prev));
     },
-    [activeCollectionId, cacheScope, hasMoreBooks],
+    [activeCollectionId, cacheScope],
   );
 
   const importFile = useCallback(
@@ -426,7 +468,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       setErrorMessage(null);
       let lockedFingerprint: string | null = null;
       try {
-        const validated = await validateBrowserFile(file);
+        const { validated, bytes } = await validateBrowserFile(file);
         const normalizedFingerprint = validated.contentFingerprint.toLowerCase();
         const existing = fingerprintIndex.get(normalizedFingerprint);
         if (existing !== undefined) {
@@ -440,6 +482,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
 
         const { book } = await runBookImportPipeline(file, api, fileStore, async () => validated, {
           fingerprintIndex,
+          preValidatedBytes: bytes,
         });
         lastBooksSignatureRef.current = null;
         setBooks((prev) => {
@@ -448,7 +491,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
             writeSwrCache(
               cacheScope,
               booksCacheKey(activeCollectionId),
-              { items: next, nextCursor: hasMoreBooks ? "more" : null },
+              { items: next, nextCursor: nextCursorRef.current },
               { broadcast: true },
             );
           }
@@ -473,7 +516,6 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       cacheScope,
       fileStore,
       fingerprintIndex,
-      hasMoreBooks,
       onBookImported,
       onLocalStorageChanged,
     ],
@@ -495,8 +537,18 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         lastBooksSignatureRef.current = null;
         setBooks((prev) => prev.filter((item) => item.publicId !== bookId));
         setActiveBook((prev) => (prev?.publicId === bookId ? null : prev));
+        if (activeCollectionId !== null) {
+          setCollections((prev) =>
+            prev.map((col) =>
+              col.publicId === activeCollectionId
+                ? { ...col, bookCount: Math.max(0, (col.bookCount ?? 0) - 1) }
+                : col,
+            ),
+          );
+        }
         if (cacheScope !== null) {
           invalidateSwrCache(cacheScope, "books:");
+          invalidateSwrCache(cacheScope, "collections:");
           invalidateSwrCache(cacheScope, "activity:");
           invalidateSwrCache(cacheScope, "annotations:");
           invalidateSwrCache(cacheScope, "vocabulary:");
@@ -507,7 +559,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
         setBusy(false);
       }
     },
-    [api, cacheScope, fileStore, onBookDeleted, onLocalStorageChanged],
+    [activeCollectionId, api, cacheScope, fileStore, onBookDeleted, onLocalStorageChanged],
   );
 
   const createCollection = useCallback(
@@ -545,7 +597,7 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
       setBusy(true);
       setErrorMessage(null);
       try {
-        const validated = await validateBrowserFile(file);
+        const { validated, bytes } = await validateBrowserFile(file);
         const target = books.find((b) => b.publicId === bookId);
         if (target && target.format !== validated.format) {
           setErrorMessage(
@@ -569,7 +621,15 @@ export function useLibrary(options: UseLibraryOptions): UseLibraryResult {
           return false;
         }
         if (isPersistentFileStore(fileStore)) {
-          await fileStore.saveFile(bookId, file);
+          if (fileStore.saveValidatedBytes) {
+            await fileStore.saveValidatedBytes(bookId, bytes, {
+              fileName: file.name,
+              ...(file.type ? { contentType: file.type } : {}),
+              file,
+            });
+          } else {
+            await fileStore.saveFile(bookId, file);
+          }
         } else {
           fileStore.set(bookId, file);
         }

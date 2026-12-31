@@ -64,10 +64,14 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
+const MAX_CONCURRENT_BACKUPS = 2;
+const PROGRESS_THROTTLE_MS = 120;
+
 export interface UseBookTransfersOptions {
   readonly driveApi: Pick<DriveApiClient, "uploadBook">;
   readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly driveConnected: boolean;
+  readonly accountId?: string | null | undefined;
   readonly onUploadComplete?: (result: DriveUploadResponseData) => void;
 }
 
@@ -83,7 +87,7 @@ export interface UseBookTransfersResult {
 }
 
 export function useBookTransfers(options: UseBookTransfersOptions): UseBookTransfersResult {
-  const { driveApi, fileStore, driveConnected, onUploadComplete } = options;
+  const { driveApi, fileStore, driveConnected, accountId = null, onUploadComplete } = options;
 
   const [transfersByBookId, setTransfersByBookId] = useState<
     Readonly<Record<string, BookTransferState>>
@@ -91,7 +95,23 @@ export function useBookTransfers(options: UseBookTransfersOptions): UseBookTrans
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const pendingFilesRef = useRef<Map<string, File>>(new Map());
   const onUploadCompleteRef = useRef(onUploadComplete);
-  onUploadCompleteRef.current = onUploadComplete;
+  const prevAccountIdRef = useRef<string | null>(accountId);
+
+  useEffect(() => {
+    onUploadCompleteRef.current = onUploadComplete;
+  }, [onUploadComplete]);
+
+  useEffect(() => {
+    if (prevAccountIdRef.current !== accountId) {
+      prevAccountIdRef.current = accountId;
+      for (const controller of controllersRef.current.values()) {
+        controller.abort();
+      }
+      controllersRef.current.clear();
+      pendingFilesRef.current.clear();
+      setTransfersByBookId({});
+    }
+  }, [accountId]);
 
   useEffect(() => {
     return () => {
@@ -99,6 +119,7 @@ export function useBookTransfers(options: UseBookTransfersOptions): UseBookTrans
         controller.abort();
       }
       controllersRef.current.clear();
+      pendingFilesRef.current.clear();
     };
   }, []);
 
@@ -126,9 +147,25 @@ export function useBookTransfers(options: UseBookTransfersOptions): UseBookTrans
         },
       }));
 
+      let lastProgressAt = 0;
+      let lastPercent = -1;
       const handleProgress = (progress: DriveUploadProgress) => {
         if (controller.signal.aborted) {
           return;
+        }
+        const now = Date.now();
+        const percent = progress.fraction !== null ? Math.round(progress.fraction * 100) : null;
+        const isTerminal = percent === 100;
+        if (
+          !isTerminal &&
+          now - lastProgressAt < PROGRESS_THROTTLE_MS &&
+          (percent === null || percent === lastPercent)
+        ) {
+          return;
+        }
+        lastProgressAt = now;
+        if (percent !== null) {
+          lastPercent = percent;
         }
         setTransfersByBookId((prev) => ({
           ...prev,
@@ -238,22 +275,27 @@ export function useBookTransfers(options: UseBookTransfersOptions): UseBookTrans
       if (!driveConnected) {
         return;
       }
-      for (const book of books) {
-        if (hasGoogleDriveSource(book)) {
-          continue;
+      const candidates = books.filter(
+        (book) => !hasGoogleDriveSource(book) && !controllersRef.current.has(book.publicId),
+      );
+      let cursor = 0;
+      const runWorker = async () => {
+        while (cursor < candidates.length) {
+          const book = candidates[cursor];
+          cursor += 1;
+          if (!book) break;
+          let file = fileStore.get(book.publicId);
+          if (!file && isPersistentFileStore(fileStore)) {
+            file = await fileStore.getFileAsync(book.publicId, { cacheInMemory: false });
+          }
+          if (!file) {
+            continue;
+          }
+          await startUpload(book.publicId, file);
         }
-        if (controllersRef.current.has(book.publicId)) {
-          continue;
-        }
-        let file = fileStore.get(book.publicId);
-        if (!file && isPersistentFileStore(fileStore)) {
-          file = await fileStore.getFileAsync(book.publicId);
-        }
-        if (!file) {
-          continue;
-        }
-        await startUpload(book.publicId, file);
-      }
+      };
+      const workerCount = Math.min(MAX_CONCURRENT_BACKUPS, candidates.length);
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
     },
     [driveConnected, fileStore, startUpload],
   );
@@ -263,6 +305,7 @@ export function useBookTransfers(options: UseBookTransfersOptions): UseBookTrans
   }, []);
 
   const dismiss = useCallback((bookId: string) => {
+    pendingFilesRef.current.delete(bookId);
     setTransfersByBookId((prev) => {
       if (!(bookId in prev)) {
         return prev;

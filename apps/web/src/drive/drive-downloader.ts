@@ -97,6 +97,9 @@ export async function downloadDriveBook(
   const reader = streamResult.stream.getReader();
   const chunks: Uint8Array[] = [];
   let loadedBytes = 0;
+  let lastProgressAt = 0;
+  let lastPercent = -1;
+  const PROGRESS_THROTTLE_MS = 120;
 
   try {
     for (;;) {
@@ -114,14 +117,30 @@ export async function downloadDriveBook(
         );
       }
       chunks.push(value);
-      onProgress?.({
-        loadedBytes,
-        totalBytes: expectedTotal,
-        fraction:
+      if (onProgress) {
+        const fraction =
           expectedTotal !== null && expectedTotal > 0
             ? Math.min(1, loadedBytes / expectedTotal)
-            : null,
-      });
+            : null;
+        const percent = fraction !== null ? Math.round(fraction * 100) : null;
+        const now = Date.now();
+        const isTerminal = expectedTotal !== null && loadedBytes >= expectedTotal;
+        if (
+          isTerminal ||
+          now - lastProgressAt >= PROGRESS_THROTTLE_MS ||
+          (percent !== null && percent !== lastPercent)
+        ) {
+          lastProgressAt = now;
+          if (percent !== null) {
+            lastPercent = percent;
+          }
+          onProgress({
+            loadedBytes,
+            totalBytes: expectedTotal,
+            fraction,
+          });
+        }
+      }
     }
   } catch (err) {
     if (err instanceof DriveDownloadError) {

@@ -1,10 +1,7 @@
 import type { CatalogBookDto, DiscoverySuggestion } from "@lector/contracts";
 import { isSafeHttpsUrl } from "../discover/discover-api.js";
 import { getWebEnv } from "../env.js";
-
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-}
+import { normalizeBaseUrl } from "../lib/http.js";
 
 /**
  * Returns the same-origin API proxy URL for an Open Catalog item's cover art

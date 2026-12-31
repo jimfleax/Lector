@@ -5,10 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { LibraryView } from "./LibraryView.js";
-
-function render(node: ReturnType<typeof createElement>): string {
-  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
-}
 import { LibraryApiError, createLibraryApiClient } from "./api.js";
 import { createSessionFileStore } from "./session-file-store.js";
 import {
@@ -19,6 +15,10 @@ import {
   runBookImportPipeline,
   toSafeImportErrorMessage,
 } from "./useLibrary.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 
 const REQUEST_ID = "11111111-1111-4111-8111-111111111111";
 const BOOK_ID = "44444444-4444-4444-8444-444444444444";
@@ -514,8 +514,12 @@ describe("LibraryView", () => {
     expect(html).toContain('aria-label="Library"');
     expect(html).toContain('aria-label="Collections"');
     expect(html).toContain('aria-label="Books"');
-    expect(html).toContain('id="lector-import-file"');
-    expect(html).toContain('id="lector-new-collection"');
+    expect(html).toMatch(
+      /<label[^>]*for="([^"]+)"[^>]*>.*Import book.*<\/label><input[^>]*id="\1"/,
+    );
+    expect(html).toContain('placeholder="New collection"');
+    expect(html).toContain('aria-label="Open Gitanjali"');
+    expect(html).toContain('aria-label="Delete Gitanjali"');
     expect(html).toContain('data-slot="toggle-group"');
     expect(html).toContain('aria-checked="true"');
     expect(html).toContain('aria-checked="false"');

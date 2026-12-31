@@ -13,13 +13,13 @@ import type {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PersistentFileStore } from "../library/persistent-file-store.js";
 import { type DriveApiClient, DriveApiError, type DriveUploadProgress } from "./api.js";
+import { readDriveAccessHint, writeDriveAccessHint } from "./drive-access-hint.js";
 import {
   DriveDownloadError,
   type DriveDownloadProgress,
   type DriveDownloadResult,
   downloadDriveBook,
 } from "./drive-downloader.js";
-import { readDriveAccessHint, writeDriveAccessHint } from "./drive-access-hint.js";
 import { type DrivePickerLoader, DrivePickerError } from "./picker-loader.js";
 
 export const REVOCATION_PENDING_MESSAGE =
@@ -44,6 +44,8 @@ export function formatDriveStatusMessage(status: DriveStatusData | null): string
 
 export const DRIVE_UNAVAILABLE_MESSAGE =
   "Google Drive isn't available right now. You can keep reading books on this device.";
+
+const DOWNLOAD_PROGRESS_THROTTLE_MS = 120;
 
 function isConfigUnavailableError(err: unknown): boolean {
   return err instanceof DriveApiError && err.code === "CONFIG_UNAVAILABLE";
@@ -164,18 +166,33 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
 
   const downloadAbortRef = useRef<AbortController | null>(null);
   const prevAccountIdRef = useRef<string | null>(accountId);
+  const accountEpochRef = useRef(0);
 
   useEffect(() => {
     if (prevAccountIdRef.current !== accountId) {
       prevAccountIdRef.current = accountId;
+      accountEpochRef.current += 1;
       downloadAbortRef.current?.abort();
       setStatus(null);
       setError(null);
       setRevocationPendingMessage(null);
       setIsConfigured(true);
+      setIsLoading(false);
+      setIsBusy(false);
+      setDownloadProgress(null);
     }
     setHasStoredDriveAccess(readDriveAccessHint(accountId) === true);
   }, [accountId]);
+
+  useEffect(() => {
+    const startEpoch = accountEpochRef.current;
+    return () => {
+      if (accountEpochRef.current === startEpoch) {
+        accountEpochRef.current += 1;
+      }
+      downloadAbortRef.current?.abort();
+    };
+  }, []);
 
   const ensureDriveReady = useCallback((): boolean => {
     if (!isConfigured) {
@@ -189,39 +206,100 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
     return true;
   }, [isConfigured, status]);
 
-  const applyStatus = useCallback(
-    (next: DriveStatusData) => {
-      setIsConfigured(true);
-      setStatus(next);
-      const hasAccess = next.status === "connected" && Boolean(next.hasRequiredScope);
-      setHasStoredDriveAccess(hasAccess);
-      writeDriveAccessHint(accountId, hasAccess);
-      if (next.status === "revocation_pending" || next.revocationPending) {
+  const applyStatus = useCallback((next: DriveStatusData, targetAccountId: string | null) => {
+    setIsConfigured(true);
+    setStatus(next);
+    const hasAccess = next.status === "connected" && Boolean(next.hasRequiredScope);
+    setHasStoredDriveAccess(hasAccess);
+    writeDriveAccessHint(targetAccountId, hasAccess);
+    if (next.status === "revocation_pending" || next.revocationPending) {
+      setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
+    } else {
+      setRevocationPendingMessage(null);
+    }
+  }, []);
+
+  const applyDisconnectResult = useCallback(
+    (result: DriveDisconnectResponseData, targetAccountId: string | null) => {
+      if (result.status === "revocation_pending" || result.revocationPending) {
         setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
       } else {
         setRevocationPendingMessage(null);
       }
+      setHasStoredDriveAccess(false);
+      writeDriveAccessHint(targetAccountId, false);
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: result.status,
+              revocationPending: result.revocationPending,
+            }
+          : null,
+      );
     },
-    [accountId],
+    [],
+  );
+
+  const runBusyAction = useCallback(
+    async <T>(
+      action: (epoch: number) => Promise<T>,
+      actionOptions: { readonly requireReady?: boolean; readonly trackConfigError?: boolean } = {},
+    ): Promise<T | null> => {
+      const { requireReady = true, trackConfigError = true } = actionOptions;
+      if (requireReady && !ensureDriveReady()) {
+        return null;
+      }
+      const epoch = accountEpochRef.current;
+      setIsBusy(true);
+      setError(null);
+      try {
+        return await action(epoch);
+      } catch (err) {
+        if (epoch !== accountEpochRef.current) {
+          return null;
+        }
+        if (trackConfigError && isConfigUnavailableError(err)) {
+          setIsConfigured(false);
+        }
+        setError(toSafeDriveErrorMessage(err));
+        return null;
+      } finally {
+        if (epoch === accountEpochRef.current) {
+          setIsBusy(false);
+        }
+      }
+    },
+    [ensureDriveReady],
   );
 
   const refreshStatus = useCallback(async (): Promise<DriveStatusData | null> => {
+    const epoch = accountEpochRef.current;
+    const targetAccountId = accountId;
     setIsLoading(true);
     setError(null);
     try {
       const next = await driveApi.getStatus();
-      applyStatus(next);
+      if (epoch !== accountEpochRef.current) {
+        return null;
+      }
+      applyStatus(next, targetAccountId);
       return next;
     } catch (err) {
+      if (epoch !== accountEpochRef.current) {
+        return null;
+      }
       if (isConfigUnavailableError(err)) {
         setIsConfigured(false);
       }
       setError(toSafeDriveErrorMessage(err));
       return null;
     } finally {
-      setIsLoading(false);
+      if (epoch === accountEpochRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [applyStatus, driveApi]);
+  }, [accountId, applyStatus, driveApi]);
 
   useEffect(() => {
     if (autoLoad) {
@@ -229,102 +307,70 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
     }
   }, [autoLoad, refreshStatus]);
 
-  useEffect(() => {
-    return () => {
-      downloadAbortRef.current?.abort();
-    };
-  }, []);
-
   const beginConnect = useCallback(
     async (
       input: Omit<DriveConnectBeginRequest, "mode"> = {},
-    ): Promise<DriveConnectBeginResponseData | null> => {
-      setIsBusy(true);
-      setError(null);
-      try {
-        const res = await driveApi.beginConnect(input);
-        setIsConfigured(true);
-        return res;
-      } catch (err) {
-        if (isConfigUnavailableError(err)) {
-          setIsConfigured(false);
-        }
-        setError(toSafeDriveErrorMessage(err));
-        return null;
-      } finally {
-        setIsBusy(false);
-      }
-    },
-    [driveApi],
+    ): Promise<DriveConnectBeginResponseData | null> =>
+      runBusyAction(
+        async (epoch) => {
+          const res = await driveApi.beginConnect(input);
+          if (epoch !== accountEpochRef.current) {
+            return null;
+          }
+          setIsConfigured(true);
+          return res;
+        },
+        { requireReady: false },
+      ),
+    [driveApi, runBusyAction],
   );
 
   const completeConnect = useCallback(
     async (input: Omit<DriveConnectCompleteRequest, "mode">): Promise<DriveStatusData | null> => {
-      setIsBusy(true);
-      setError(null);
-      try {
-        const result = await driveApi.completeConnect(input);
-        applyStatus(result.connection);
-        return result.connection;
-      } catch (err) {
-        setError(toSafeDriveErrorMessage(err));
-        return null;
-      } finally {
-        setIsBusy(false);
-      }
+      const targetAccountId = accountId;
+      return runBusyAction(
+        async (epoch) => {
+          const result = await driveApi.completeConnect(input);
+          if (epoch !== accountEpochRef.current) {
+            return null;
+          }
+          applyStatus(result.connection, targetAccountId);
+          return result.connection;
+        },
+        { requireReady: false, trackConfigError: false },
+      );
     },
-    [applyStatus, driveApi],
+    [accountId, applyStatus, driveApi, runBusyAction],
   );
 
-  const ensureFolder = useCallback(async (): Promise<DriveFolderEnsureData | null> => {
-    if (!ensureDriveReady()) {
-      return null;
-    }
-    setIsBusy(true);
-    setError(null);
-    try {
-      const folder = await driveApi.ensureFolder();
-      setStatus((prev) =>
-        prev
-          ? {
-              ...prev,
-              folderId: folder.rootFolderId,
-              booksFolderId: folder.booksFolderId,
-            }
-          : prev,
-      );
-      return folder;
-    } catch (err) {
-      if (isConfigUnavailableError(err)) {
-        setIsConfigured(false);
-      }
-      setError(toSafeDriveErrorMessage(err));
-      return null;
-    } finally {
-      setIsBusy(false);
-    }
-  }, [driveApi, ensureDriveReady]);
+  const ensureFolder = useCallback(
+    async (): Promise<DriveFolderEnsureData | null> =>
+      runBusyAction(async (epoch) => {
+        const folder = await driveApi.ensureFolder();
+        if (epoch !== accountEpochRef.current) {
+          return null;
+        }
+        setStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                folderId: folder.rootFolderId,
+                booksFolderId: folder.booksFolderId,
+              }
+            : prev,
+        );
+        return folder;
+      }),
+    [driveApi, runBusyAction],
+  );
 
   const importFile = useCallback(
-    async (input: DriveImportRequest): Promise<BookRecord | null> => {
-      if (!ensureDriveReady()) {
-        return null;
-      }
-      setIsBusy(true);
-      setError(null);
-      try {
-        return await driveApi.importFile(input);
-      } catch (err) {
-        if (isConfigUnavailableError(err)) {
-          setIsConfigured(false);
-        }
-        setError(toSafeDriveErrorMessage(err));
-        return null;
-      } finally {
-        setIsBusy(false);
-      }
-    },
-    [driveApi, ensureDriveReady],
+    async (input: DriveImportRequest): Promise<BookRecord | null> =>
+      runBusyAction(async (epoch) => {
+        const book = await driveApi.importFile(input);
+        return epoch === accountEpochRef.current ? book : null;
+      }),
+    [driveApi, runBusyAction],
   );
 
   const importFromPicker = useCallback(
@@ -336,32 +382,26 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
         setError("Choosing files directly from Google Drive isn't set up right now.");
         return null;
       }
-      setIsBusy(true);
-      setError(null);
-      try {
-        const selection = await pickerLoader.pickFile(opts);
-        if (selection.status === "cancelled") {
-          return null;
-        }
-        return await driveApi.importFile({
-          driveFileId: selection.file.driveFileId,
-          fileName: selection.file.name,
-          ...(selection.file.mimeType ? { mimeType: selection.file.mimeType } : {}),
-          ...(selection.file.sizeBytes !== undefined
-            ? { sizeBytes: selection.file.sizeBytes }
-            : {}),
-        });
-      } catch (err) {
-        if (isConfigUnavailableError(err)) {
-          setIsConfigured(false);
-        }
-        setError(toSafeDriveErrorMessage(err));
-        return null;
-      } finally {
-        setIsBusy(false);
-      }
+      return runBusyAction(
+        async (epoch) => {
+          const selection = await pickerLoader.pickFile(opts);
+          if (epoch !== accountEpochRef.current || selection.status === "cancelled") {
+            return null;
+          }
+          const book = await driveApi.importFile({
+            driveFileId: selection.file.driveFileId,
+            fileName: selection.file.name,
+            ...(selection.file.mimeType ? { mimeType: selection.file.mimeType } : {}),
+            ...(selection.file.sizeBytes !== undefined
+              ? { sizeBytes: selection.file.sizeBytes }
+              : {}),
+          });
+          return epoch === accountEpochRef.current ? book : null;
+        },
+        { requireReady: false },
+      );
     },
-    [driveApi, ensureDriveReady, pickerLoader],
+    [driveApi, ensureDriveReady, pickerLoader, runBusyAction],
   );
 
   const cancelDownload = useCallback(() => {
@@ -384,22 +424,48 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
       downloadAbortRef.current?.abort();
       const controller = new AbortController();
       downloadAbortRef.current = controller;
+      const epoch = accountEpochRef.current;
 
       setIsBusy(true);
       setError(null);
       setDownloadProgress({ loadedBytes: 0, totalBytes: null, fraction: null });
 
+      let lastProgressAt = 0;
+      let lastPercent = -1;
+
       try {
-        return await downloadDriveBook({
+        const result = await downloadDriveBook({
           driveApi,
           fileStore,
           bookId: input.bookId,
           fileName: input.fileName,
           ...(input.expectedSha256 !== undefined ? { expectedSha256: input.expectedSha256 } : {}),
           signal: controller.signal,
-          onProgress: (progress) => setDownloadProgress(progress),
+          onProgress: (progress) => {
+            if (epoch !== accountEpochRef.current) {
+              return;
+            }
+            const now = Date.now();
+            const percent = progress.fraction !== null ? Math.round(progress.fraction * 100) : null;
+            if (
+              percent !== 100 &&
+              now - lastProgressAt < DOWNLOAD_PROGRESS_THROTTLE_MS &&
+              (percent === null || percent === lastPercent)
+            ) {
+              return;
+            }
+            lastProgressAt = now;
+            if (percent !== null) {
+              lastPercent = percent;
+            }
+            setDownloadProgress(progress);
+          },
         });
+        return epoch === accountEpochRef.current ? result : null;
       } catch (err) {
+        if (epoch !== accountEpochRef.current) {
+          return null;
+        }
         if (isConfigUnavailableError(err)) {
           setIsConfigured(false);
         }
@@ -409,8 +475,10 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
         if (downloadAbortRef.current === controller) {
           downloadAbortRef.current = null;
         }
-        setIsBusy(false);
-        setDownloadProgress(null);
+        if (epoch === accountEpochRef.current) {
+          setIsBusy(false);
+          setDownloadProgress(null);
+        }
       }
     },
     [driveApi, ensureDriveReady, fileStore],
@@ -425,92 +493,49 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
         readonly signal?: AbortSignal;
         readonly onProgress?: (progress: DriveUploadProgress) => void;
       },
-    ): Promise<DriveUploadResponseData | null> => {
-      if (!ensureDriveReady()) {
-        return null;
-      }
-      setIsBusy(true);
-      setError(null);
-      try {
-        return await driveApi.uploadBook(bookId, file, {
+    ): Promise<DriveUploadResponseData | null> =>
+      runBusyAction(async (epoch) => {
+        const result = await driveApi.uploadBook(bookId, file, {
           ...(fileName !== undefined ? { fileName } : {}),
           ...(uploadOptions?.signal !== undefined ? { signal: uploadOptions.signal } : {}),
           ...(uploadOptions?.onProgress !== undefined
             ? { onProgress: uploadOptions.onProgress }
             : {}),
         });
-      } catch (err) {
-        if (isConfigUnavailableError(err)) {
-          setIsConfigured(false);
-        }
-        setError(toSafeDriveErrorMessage(err));
-        return null;
-      } finally {
-        setIsBusy(false);
-      }
-    },
-    [driveApi, ensureDriveReady],
+        return epoch === accountEpochRef.current ? result : null;
+      }),
+    [driveApi, runBusyAction],
   );
 
   const disconnect = useCallback(async (): Promise<DriveDisconnectResponseData | null> => {
-    setIsBusy(true);
-    setError(null);
-    try {
-      const result = await driveApi.disconnect();
-      if (result.status === "revocation_pending" || result.revocationPending) {
-        setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
-      } else {
-        setRevocationPendingMessage(null);
-      }
-      setHasStoredDriveAccess(false);
-      writeDriveAccessHint(accountId, false);
-      setStatus((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: result.status,
-              revocationPending: result.revocationPending,
-            }
-          : null,
-      );
-      return result;
-    } catch (err) {
-      setError(toSafeDriveErrorMessage(err));
-      return null;
-    } finally {
-      setIsBusy(false);
-    }
-  }, [accountId, driveApi]);
+    const targetAccountId = accountId;
+    return runBusyAction(
+      async (epoch) => {
+        const result = await driveApi.disconnect();
+        if (epoch !== accountEpochRef.current) {
+          return null;
+        }
+        applyDisconnectResult(result, targetAccountId);
+        return result;
+      },
+      { requireReady: false, trackConfigError: false },
+    );
+  }, [accountId, applyDisconnectResult, driveApi, runBusyAction]);
 
   const retryRevoke = useCallback(async (): Promise<DriveDisconnectResponseData | null> => {
-    setIsBusy(true);
-    setError(null);
-    try {
-      const result = await driveApi.retryRevoke();
-      if (result.status === "revocation_pending" || result.revocationPending) {
-        setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
-      } else {
-        setRevocationPendingMessage(null);
-      }
-      setHasStoredDriveAccess(false);
-      writeDriveAccessHint(accountId, false);
-      setStatus((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: result.status,
-              revocationPending: result.revocationPending,
-            }
-          : null,
-      );
-      return result;
-    } catch (err) {
-      setError(toSafeDriveErrorMessage(err));
-      return null;
-    } finally {
-      setIsBusy(false);
-    }
-  }, [accountId, driveApi]);
+    const targetAccountId = accountId;
+    return runBusyAction(
+      async (epoch) => {
+        const result = await driveApi.retryRevoke();
+        if (epoch !== accountEpochRef.current) {
+          return null;
+        }
+        applyDisconnectResult(result, targetAccountId);
+        return result;
+      },
+      { requireReady: false, trackConfigError: false },
+    );
+  }, [accountId, applyDisconnectResult, driveApi, runBusyAction]);
 
   const deleteManagedFile = useCallback(
     async (
@@ -524,21 +549,15 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
         setError("Please check the box to confirm before deleting this copy from Google Drive.");
         return null;
       }
-      setIsBusy(true);
-      setError(null);
-      try {
-        return await driveApi.deleteManagedFile(driveFileId, { confirmed: true });
-      } catch (err) {
-        if (isConfigUnavailableError(err)) {
-          setIsConfigured(false);
-        }
-        setError(toSafeDriveErrorMessage(err));
-        return null;
-      } finally {
-        setIsBusy(false);
-      }
+      return runBusyAction(
+        async (epoch) => {
+          const result = await driveApi.deleteManagedFile(driveFileId, { confirmed: true });
+          return epoch === accountEpochRef.current ? result : null;
+        },
+        { requireReady: false },
+      );
     },
-    [driveApi, ensureDriveReady],
+    [driveApi, ensureDriveReady, runBusyAction],
   );
 
   const clearError = useCallback(() => {
