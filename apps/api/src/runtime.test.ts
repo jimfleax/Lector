@@ -557,6 +557,7 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
       findByResumeTokenHash: vi.fn(),
       update: vi.fn(),
       claimStep: vi.fn().mockResolvedValue(claimedJob),
+      updateStepIfClaimed: vi.fn().mockResolvedValue(claimedJob),
     } as unknown as MongoDeletionJobRepository;
     const deletionAdapter = createMongoDeletionJobAdapter(deletionRepo);
     await expect(
@@ -566,6 +567,22 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
       "del-1",
       "sessions",
       ["pending", "failed"],
+      now,
+    );
+    const nextStep = {
+      name: "sessions" as const,
+      status: "completed" as const,
+      attempts: 1,
+      completedAt: now,
+    };
+    await expect(
+      deletionAdapter.updateStepIfClaimed?.("del-1", "sessions", 1, nextStep, now),
+    ).resolves.toEqual(claimedJob);
+    expect(deletionRepo.updateStepIfClaimed).toHaveBeenCalledWith(
+      "del-1",
+      "sessions",
+      1,
+      nextStep,
       now,
     );
 

@@ -408,6 +408,8 @@ export function createMongoDeletionJobAdapter(
     findByResumeTokenHash: (tokenHash) => repo.findByResumeTokenHash(tokenHash),
     claimStep: (publicId, stepName, fromStatuses, now) =>
       repo.claimStep(publicId, stepName, fromStatuses, now),
+    updateStepIfClaimed: (publicId, stepName, expectedAttempts, nextStep, now) =>
+      repo.updateStepIfClaimed(publicId, stepName, expectedAttempts, nextStep, now),
     async update(job) {
       const updated = await repo.update(job.publicId, {
         state: job.state,
