@@ -353,21 +353,35 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   });
 
   // SEC-01: Global HTTP security headers (resolved lazily so import never fails on missing prod env).
+  const securityHeadersCache = new Map<
+    boolean,
+    ReturnType<typeof buildSecurityHeadersMiddleware>
+  >();
   instance.use("*", async (c, next) => {
     const config = runtime.getConfig();
     const useHsts =
       isStrictProduction(config) ||
       config.apiBaseUrl.startsWith("https://") ||
       config.webOrigin.startsWith("https://");
-    const middleware = buildSecurityHeadersMiddleware(useHsts);
+    let middleware = securityHeadersCache.get(useHsts);
+    if (!middleware) {
+      middleware = buildSecurityHeadersMiddleware(useHsts);
+      securityHeadersCache.set(useHsts, middleware);
+    }
     return middleware(c, next);
   });
 
   // SEC-02: Explicit allowlist CORS middleware (never `*`).
+  const corsMiddlewareCache = new Map<string, ReturnType<typeof buildCorsMiddleware>>();
   instance.use("*", async (c, next) => {
     const config = runtime.getConfig();
     const allowedOrigins = buildAllowedOrigins(config.webOrigin, isStrictProduction(config));
-    const middleware = buildCorsMiddleware(allowedOrigins);
+    const cacheKey = allowedOrigins.join("\0");
+    let middleware = corsMiddlewareCache.get(cacheKey);
+    if (!middleware) {
+      middleware = buildCorsMiddleware(allowedOrigins);
+      corsMiddlewareCache.set(cacheKey, middleware);
+    }
     return middleware(c, next);
   });
 

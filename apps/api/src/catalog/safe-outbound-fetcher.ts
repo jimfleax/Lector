@@ -410,6 +410,7 @@ export function createSafeOutboundFetcher(options?: SafeOutboundFetchOptions): S
         }
 
         if (redirects >= maxRedirects) {
+          await response.body?.cancel().catch(() => {});
           throw new CatalogOutboundError(
             "CATALOG_REDIRECT_LIMIT",
             `Exceeded maximum redirect limit (${maxRedirects})`,
@@ -417,6 +418,7 @@ export function createSafeOutboundFetcher(options?: SafeOutboundFetchOptions): S
           );
         }
 
+        await response.body?.cancel().catch(() => {});
         currentUrl = new URL(location, validatedUrl).toString();
         redirects += 1;
       }

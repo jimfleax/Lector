@@ -1032,21 +1032,12 @@ function createMongoDriveCredentialAdapter(
         schemaVersion: input.schemaVersion,
       }),
     updateFolders: (userId, provider, folders) =>
-      repo.updateStatus(userId, provider, {
-        status: "connected",
+      repo.updateFolders(userId, provider, {
         lectorFolderId: folders.lectorFolderId,
         lectorBooksFolderId: folders.lectorBooksFolderId,
         updatedAt: folders.updatedAt,
       }),
-    async touchLastUsed(userId, provider, usedAt) {
-      const existing = await repo.findByUser(userId, provider);
-      if (existing === null) return;
-      await repo.updateStatus(userId, provider, {
-        status: existing.status,
-        lastUsedAt: usedAt,
-        updatedAt: usedAt,
-      });
-    },
+    touchLastUsed: (userId, provider, usedAt) => repo.touchLastUsed(userId, provider, usedAt),
     markRevocationPending: (userId, provider, requestedAt, errorCode) =>
       repo.updateStatus(userId, provider, {
         status: "revocation_pending",
@@ -1054,16 +1045,8 @@ function createMongoDriveCredentialAdapter(
         ...(errorCode !== undefined ? { lastRevocationErrorCode: errorCode } : {}),
         updatedAt: requestedAt,
       }),
-    async incrementRevocationAttempt(userId, provider, attemptedAt, errorCode) {
-      const existing = await repo.findByUser(userId, provider);
-      if (existing === null) return null;
-      return repo.updateStatus(userId, provider, {
-        status: "revocation_pending",
-        revocationAttempts: existing.revocationAttempts + 1,
-        lastRevocationErrorCode: errorCode,
-        updatedAt: attemptedAt,
-      });
-    },
+    incrementRevocationAttempt: (userId, provider, attemptedAt, errorCode) =>
+      repo.incrementRevocationAttempt(userId, provider, attemptedAt, errorCode),
     markError: (userId, provider, updatedAt, errorCode) =>
       repo.updateStatus(userId, provider, {
         status: "error",
@@ -1326,8 +1309,9 @@ function createGoogleDriveProviderAdapter(config: {
 function parsePositiveInt(raw: string | undefined): number | undefined {
   if (raw === undefined) return undefined;
   const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return undefined;
-  const parsed = Number(trimmed);
+  const match = /^v?(\d+)$/i.exec(trimmed);
+  if (!match?.[1]) return undefined;
+  const parsed = Number(match[1]);
   return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
 }
 

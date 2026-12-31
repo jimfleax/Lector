@@ -99,6 +99,11 @@ describe("http-security", () => {
       expect(classifyRateLimitGroup("POST", "/api/v1/users/me/export")).toBe("export");
       expect(classifyRateLimitGroup("GET", "/api/v1/users/me/export")).toBeNull();
       expect(classifyRateLimitGroup("POST", "/api/v1/users/me/delete")).toBe("deletion");
+      expect(classifyRateLimitGroup("DELETE", "/api/v1/users/me")).toBe("deletion");
+      expect(classifyRateLimitGroup("GET", "/api/v1/users/me")).toBeNull();
+      expect(classifyRateLimitGroup("PATCH", "/api/v1/users/me")).toBeNull();
+      expect(classifyRateLimitGroup("GET", "/api/v1/users/me/deletion")).toBe("deletion");
+      expect(classifyRateLimitGroup("POST", "/api/v1/users/me/deletion/resume")).toBe("deletion");
       expect(
         classifyRateLimitGroup(
           "POST",
