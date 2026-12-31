@@ -40,6 +40,8 @@ export const DRIVE_BOOK_SCHEMA_VERSION = 1;
 export const DRIVE_OAUTH_STATE_TTL_SECONDS = 600;
 export const DRIVE_DOWNLOAD_TICKET_TTL_SECONDS = 120;
 export const DRIVE_DOWNLOAD_PATH_PREFIX = "/api/v1/integrations/google-drive/downloads";
+const DRIVE_DELETE_BOOK_PAGE_SIZE = 100;
+const DRIVE_DELETE_MAX_BOOK_PAGES = 1000;
 
 export interface DriveUseCaseDeps {
   readonly driveCredentialRepo: DriveCredentialRepository;
@@ -116,6 +118,20 @@ export interface DeleteManagedDriveFileResult {
   readonly driveFileId: string;
   readonly deleted: true;
   readonly isLectorManaged: true;
+  readonly cleanupPending?: true | undefined;
+  readonly failedBookIds?: readonly PublicId[] | undefined;
+}
+
+function extractErrorMeta(err: unknown): {
+  readonly errorName: string;
+  readonly errorCode?: string;
+} {
+  const errorName = err instanceof Error ? err.name : typeof err;
+  const code =
+    typeof err === "object" && err !== null && "code" in err && typeof err.code === "string"
+      ? err.code
+      : undefined;
+  return code !== undefined ? { errorName, errorCode: code } : { errorName };
 }
 
 function assertActiveActor(actor: Actor): PublicId {
@@ -618,13 +634,41 @@ export async function uploadBookToDrive(
     newSource,
   ];
 
-  const updatedBook = await deps.bookSourceRepo.updateSources(
-    userId,
-    book.publicId,
-    nextSources,
-    now,
-  );
+  const cleanupUploadedFile = async (reason: "update_failed" | "book_not_found"): Promise<void> => {
+    try {
+      await deps.driveProvider.deleteFile(accessToken, uploaded.fileId);
+      deps.logger.info("drive.file.upload_compensated", {
+        userId,
+        bookId: book.publicId,
+        driveFileId: uploaded.fileId,
+        reason,
+      });
+    } catch (cleanupErr) {
+      deps.logger.error("drive.file.upload_compensation_failed", {
+        userId,
+        bookId: book.publicId,
+        driveFileId: uploaded.fileId,
+        reason,
+        ...extractErrorMeta(cleanupErr),
+      });
+    }
+  };
+
+  let updatedBook: BookRecord | null;
+  try {
+    updatedBook = await deps.bookSourceRepo.updateSources(
+      userId,
+      book.publicId,
+      nextSources,
+      now,
+    );
+  } catch (err) {
+    await cleanupUploadedFile("update_failed");
+    throw err;
+  }
+
   if (updatedBook === null) {
+    await cleanupUploadedFile("book_not_found");
     throw new NotFoundError("Book not found");
   }
 
@@ -800,8 +844,41 @@ export async function deleteManagedDriveFile(
     throw new ForbiddenError("Please confirm before deleting this Google Drive file.");
   }
 
-  const page = await deps.bookRepo.listByOwner(userId, { limit: 1000 });
-  const owningBooks = page.items.filter((book) => isLectorManagedDriveFile(book, normalizedFileId));
+  const owningBooks: BookRecord[] = [];
+  let cursor: string | undefined;
+  let pagesScanned = 0;
+  let scanTruncated = false;
+
+  while (true) {
+    if (pagesScanned >= DRIVE_DELETE_MAX_BOOK_PAGES) {
+      scanTruncated = true;
+      break;
+    }
+
+    const page = await deps.bookRepo.listByOwner(userId, {
+      limit: DRIVE_DELETE_BOOK_PAGE_SIZE,
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
+    pagesScanned += 1;
+
+    for (const book of page.items) {
+      if (isLectorManagedDriveFile(book, normalizedFileId)) {
+        owningBooks.push(book);
+      }
+    }
+
+    if (page.nextCursor === null || page.nextCursor.length === 0 || page.nextCursor === cursor) {
+      break;
+    }
+    cursor = page.nextCursor;
+  }
+
+  if (scanTruncated) {
+    deps.logger.warn("drive.file.delete_scan_capped", {
+      userId,
+      pagesScanned,
+    });
+  }
 
   if (owningBooks.length === 0) {
     throw new ForbiddenError("Only files managed by Lector can be deleted from Google Drive.");
@@ -820,14 +897,60 @@ export async function deleteManagedDriveFile(
   await deps.driveProvider.deleteFile(accessToken, normalizedFileId);
 
   const now = deps.clock.now();
+  const failedBookIds: PublicId[] = [];
   for (const book of owningBooks) {
     const nextSources = book.sources.filter(
       (s) => !(s.kind === "google_drive" && s.driveFileId === normalizedFileId),
     );
-    await deps.bookSourceRepo.updateSources(userId, book.publicId, nextSources, now);
+    try {
+      const updated = await deps.bookSourceRepo.updateSources(
+        userId,
+        book.publicId,
+        nextSources,
+        now,
+      );
+      if (updated === null) {
+        deps.logger.warn("drive.file.delete_source_book_missing", {
+          userId,
+          bookId: book.publicId,
+          driveFileId: normalizedFileId,
+        });
+      }
+    } catch (err) {
+      failedBookIds.push(book.publicId);
+      deps.logger.error("drive.file.delete_source_cleanup_failed", {
+        userId,
+        bookId: book.publicId,
+        driveFileId: normalizedFileId,
+        ...extractErrorMeta(err),
+      });
+    }
   }
 
-  await deps.driveCredentialRepo.touchLastUsed(userId, DRIVE_PROVIDER_GOOGLE, now);
+  try {
+    await deps.driveCredentialRepo.touchLastUsed(userId, DRIVE_PROVIDER_GOOGLE, now);
+  } catch (err) {
+    deps.logger.warn("drive.file.delete_touch_last_used_failed", {
+      userId,
+      ...extractErrorMeta(err),
+    });
+  }
+
+  if (failedBookIds.length > 0) {
+    deps.logger.error("drive.file.deleted_partial_cleanup_failure", {
+      userId,
+      driveFileId: normalizedFileId,
+      affectedBooks: owningBooks.length,
+      failedBooks: failedBookIds.length,
+    });
+    return {
+      driveFileId: normalizedFileId,
+      deleted: true,
+      isLectorManaged: true,
+      cleanupPending: true,
+      failedBookIds,
+    };
+  }
 
   deps.logger.info("drive.file.deleted", {
     userId,
