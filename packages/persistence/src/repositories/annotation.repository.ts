@@ -17,6 +17,14 @@ import {
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+const NOT_DELETED_FILTER = {
+  $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+};
+
+export interface AnnotationUpdateConcurrencyOptions {
+  readonly expectedRevision?: number | undefined;
+  readonly requireNotDeleted?: boolean | undefined;
+}
 
 function normalizeLimit(limit: number | undefined): number {
   if (limit === undefined) {
@@ -129,7 +137,7 @@ export class MongoAnnotationRepository implements AnnotationRepository {
   async update(
     ownerId: PublicId,
     annotationId: PublicId,
-    patch: AnnotationUpdatePatch,
+    patch: AnnotationUpdatePatch & AnnotationUpdateConcurrencyOptions,
   ): Promise<AnnotationRecord | null> {
     const setFields: Record<string, unknown> = {
       revision: patch.revision,
@@ -157,8 +165,16 @@ export class MongoAnnotationRepository implements AnnotationRepository {
       setFields.deletedAt = patch.deletedAt;
     }
 
+    const filter: Record<string, unknown> = { ownerId, publicId: annotationId };
+    if (patch.expectedRevision !== undefined) {
+      filter.revision = patch.expectedRevision;
+    }
+    if (patch.requireNotDeleted === true) {
+      filter.$or = NOT_DELETED_FILTER.$or;
+    }
+
     const updated = await AnnotationModel.findOneAndUpdate(
-      { ownerId, publicId: annotationId },
+      filter,
       { $set: setFields },
       { returnDocument: "after", runValidators: true },
     )

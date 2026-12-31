@@ -117,9 +117,13 @@ function unconfiguredResponse(c: AppContext, resolveRequestId: (c: AppContext) =
   );
 }
 
+function normalizeNonEmptyToken(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : undefined;
+}
+
 function extractResumeTokenHeader(c: AppContext): string | undefined {
-  const raw = c.req.header("x-deletion-resume-token")?.trim();
-  return raw && raw.length > 0 ? raw : undefined;
+  return normalizeNonEmptyToken(c.req.header("x-deletion-resume-token"));
 }
 
 async function resolveOptionalSessionOwnerId(
@@ -266,7 +270,7 @@ export function registerDeletionRoutes(
     }
 
     const body = c.req.valid("json");
-    const resumeToken = extractResumeTokenHeader(c) ?? body?.resumeToken?.trim() ?? undefined;
+    const resumeToken = extractResumeTokenHeader(c) ?? normalizeNonEmptyToken(body?.resumeToken);
     const sessionInfo = await resolveOptionalSessionOwnerId(c, helpers);
 
     if (resumeToken === undefined) {

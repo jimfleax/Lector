@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import {
+  PRIVATE_CATALOG_CACHE,
   PRIVATE_NO_STORE,
   PRIVATE_REVALIDATE,
   PUBLIC_CATALOG_CACHE,
@@ -117,10 +118,39 @@ describe("cache-headers", () => {
       expect(miss.status).toBe(200);
       expect(miss.headers.get("ETag")).toBe(etag);
 
-      // OpenAPI cache control
+      // OpenAPI cache control remains public without forcing Vary: Cookie
       const openapiRes = await app.request("/openapi");
       expect(openapiRes.status).toBe(200);
       expect(openapiRes.headers.get("Cache-Control")).toBe(PUBLIC_OPENAPI_CACHE);
+      expect(openapiRes.headers.get("Vary")).toBeNull();
+    });
+
+    it("appends Vary: Cookie on non-public cache-control responses for both 200 and 304", async () => {
+      const app = new Hono();
+      app.get("/private-catalog", (c) =>
+        respondWithJsonEtag(c, { items: ["secret"] }, PRIVATE_CATALOG_CACHE),
+      );
+      app.get("/private-no-store", (c) =>
+        respondWithJsonEtag(c, { ok: true }, PRIVATE_NO_STORE),
+      );
+
+      const first = await app.request("/private-catalog");
+      expect(first.status).toBe(200);
+      expect(first.headers.get("Cache-Control")).toBe(PRIVATE_CATALOG_CACHE);
+      expect(first.headers.get("Vary")).toBe("Cookie");
+      const etag = first.headers.get("ETag") ?? "";
+
+      const notModified = await app.request("/private-catalog", {
+        headers: { "If-None-Match": etag },
+      });
+      expect(notModified.status).toBe(304);
+      expect(notModified.headers.get("Cache-Control")).toBe(PRIVATE_CATALOG_CACHE);
+      expect(notModified.headers.get("Vary")).toBe("Cookie");
+
+      const noStore = await app.request("/private-no-store");
+      expect(noStore.status).toBe(200);
+      expect(noStore.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+      expect(noStore.headers.get("Vary")).toBe("Cookie");
     });
   });
 });

@@ -97,6 +97,37 @@ export const SYNC_PULL_MAX_LIMIT = 100;
 export const SYNC_SERVER_SCHEMA_VERSION = 1;
 export const SYNC_RECEIPT_RETENTION_DAYS = 90;
 export const SYNC_CONFLICT_RESOLVED_RETENTION_DAYS = 180;
+export const SYNC_RECEIPT_PENDING_REASON = "IN_PROGRESS";
+
+const VALID_READING_STATUSES: ReadonlySet<string> = new Set<ReadingStatus>([
+  "want_to_read",
+  "reading",
+  "finished",
+  "archived",
+]);
+
+const PREF_FONT_SIZE_MIN = 8;
+const PREF_FONT_SIZE_MAX = 72;
+const PREF_LINE_HEIGHT_MIN = 1;
+const PREF_LINE_HEIGHT_MAX = 3;
+const PREF_MARGINS_MIN = 0;
+const PREF_MARGINS_MAX = 200;
+const PREF_PDF_ZOOM_MIN = 0.1;
+const PREF_PDF_ZOOM_MAX = 10;
+
+interface ReservableSyncReceiptRepository extends SyncReceiptRepository {
+  reserve?(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord>;
+  finalize?(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord | null>;
+  releasePending?(ownerId: PublicId, operationId: PublicId): Promise<boolean | void>;
+}
+
+function isReadingStatus(value: unknown): value is ReadingStatus {
+  return typeof value === "string" && VALID_READING_STATUSES.has(value);
+}
+
+function isFiniteInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+}
 
 const DAY_MS = 86_400_000;
 const MAX_CURSOR_LENGTH = 4096;
@@ -936,6 +967,10 @@ async function applyReadingSessionOp(
   op: SyncOperationInput,
   now: Date,
 ): Promise<ApplyOutcome> {
+  if (op.operationType === "delete") {
+    return { status: "rejected", reason: "DELETE_NOT_SUPPORTED" };
+  }
+
   const durationMs =
     typeof op.payload.durationMs === "number" && Number.isFinite(op.payload.durationMs)
       ? op.payload.durationMs
@@ -989,6 +1024,8 @@ async function applyReadingSessionOp(
 
   const bookId = op.payload.bookId;
   if (!isNonEmptyString(bookId)) return { status: "rejected", reason: "MISSING_BOOK_ID" };
+  const book = await deps.books.findByPublicId(ownerId, bookId);
+  if (book === null) return { status: "rejected", reason: "BOOK_NOT_FOUND" };
   const startedAt = parseIsoDate(op.payload.startedAt) ?? now;
   const source = op.payload.source === "desktop" ? "desktop" : "web";
 
@@ -1041,9 +1078,13 @@ async function applyBookOp(
     const authors = Array.isArray(op.payload.authors)
       ? op.payload.authors.filter((a): a is string => typeof a === "string")
       : [];
-    const status = (
-      typeof op.payload.status === "string" ? op.payload.status : "want_to_read"
-    ) as ReadingStatus;
+    let status: ReadingStatus = "want_to_read";
+    if (op.payload.status !== undefined) {
+      if (!isReadingStatus(op.payload.status)) {
+        return { status: "rejected", reason: "INVALID_STATUS" };
+      }
+      status = op.payload.status;
+    }
 
     let contentFingerprint: string | undefined;
     if (op.payload.contentFingerprint !== undefined) {
@@ -1101,8 +1142,13 @@ async function applyBookOp(
   const description =
     typeof op.payload.description === "string" ? op.payload.description : undefined;
   const language = typeof op.payload.language === "string" ? op.payload.language : undefined;
-  const status =
-    typeof op.payload.status === "string" ? (op.payload.status as ReadingStatus) : undefined;
+  let status: ReadingStatus | undefined;
+  if (op.payload.status !== undefined) {
+    if (!isReadingStatus(op.payload.status)) {
+      return { status: "rejected", reason: "INVALID_STATUS" };
+    }
+    status = op.payload.status;
+  }
 
   const patch: BookUpdatePatch = {
     ...(title !== undefined ? { title } : {}),
@@ -1126,9 +1172,45 @@ async function applyBookPreferencesOp(
     await deps.bookPreferences.deleteByBook(ownerId, op.entityPublicId);
     return { status: "applied", serverRevision: 0 };
   }
+  const book = await deps.books.findByPublicId(ownerId, op.entityPublicId);
+  if (book === null) {
+    return { status: "rejected", reason: "BOOK_NOT_FOUND" };
+  }
   const rawFormat = op.payload.format;
   if (typeof rawFormat !== "string" || !isSupportedFormat(rawFormat)) {
     return { status: "rejected", reason: "INVALID_FORMAT" };
+  }
+
+  let fontSize: number | undefined;
+  if (op.payload.fontSize !== undefined) {
+    if (!isFiniteInRange(op.payload.fontSize, PREF_FONT_SIZE_MIN, PREF_FONT_SIZE_MAX)) {
+      return { status: "rejected", reason: "INVALID_FONT_SIZE" };
+    }
+    fontSize = op.payload.fontSize;
+  }
+
+  let lineHeight: number | undefined;
+  if (op.payload.lineHeight !== undefined) {
+    if (!isFiniteInRange(op.payload.lineHeight, PREF_LINE_HEIGHT_MIN, PREF_LINE_HEIGHT_MAX)) {
+      return { status: "rejected", reason: "INVALID_LINE_HEIGHT" };
+    }
+    lineHeight = op.payload.lineHeight;
+  }
+
+  let margins: number | undefined;
+  if (op.payload.margins !== undefined) {
+    if (!isFiniteInRange(op.payload.margins, PREF_MARGINS_MIN, PREF_MARGINS_MAX)) {
+      return { status: "rejected", reason: "INVALID_MARGINS" };
+    }
+    margins = op.payload.margins;
+  }
+
+  let pdfZoom: number | undefined;
+  if (op.payload.pdfZoom !== undefined) {
+    if (!isFiniteInRange(op.payload.pdfZoom, PREF_PDF_ZOOM_MIN, PREF_PDF_ZOOM_MAX)) {
+      return { status: "rejected", reason: "INVALID_PDF_ZOOM" };
+    }
+    pdfZoom = op.payload.pdfZoom;
   }
   let readingSpeedPatch: BookPreferencesUpdatePatch["readingSpeed"];
   if (op.payload.readingSpeed === null) {
@@ -1167,13 +1249,13 @@ async function applyBookPreferencesOp(
       ? { epubLayout: op.payload.epubLayout }
       : {}),
     ...(typeof op.payload.fontFamily === "string" ? { fontFamily: op.payload.fontFamily } : {}),
-    ...(typeof op.payload.fontSize === "number" ? { fontSize: op.payload.fontSize } : {}),
-    ...(typeof op.payload.lineHeight === "number" ? { lineHeight: op.payload.lineHeight } : {}),
-    ...(typeof op.payload.margins === "number" ? { margins: op.payload.margins } : {}),
+    ...(fontSize !== undefined ? { fontSize } : {}),
+    ...(lineHeight !== undefined ? { lineHeight } : {}),
+    ...(margins !== undefined ? { margins } : {}),
     ...(op.payload.theme === "light" || op.payload.theme === "dark" || op.payload.theme === "system"
       ? { theme: op.payload.theme }
       : {}),
-    ...(typeof op.payload.pdfZoom === "number" ? { pdfZoom: op.payload.pdfZoom } : {}),
+    ...(pdfZoom !== undefined ? { pdfZoom } : {}),
     ...(op.payload.pdfPageFit === "width" ||
     op.payload.pdfPageFit === "page" ||
     op.payload.pdfPageFit === "custom"
@@ -1238,13 +1320,24 @@ async function applyCollectionMembershipOp(
     : undefined;
   let bookId = isNonEmptyString(op.payload.bookId) ? op.payload.bookId : undefined;
 
-  if ((!collectionId || !bookId) && op.entityPublicId.includes(":")) {
-    const [cid, bid] = op.entityPublicId.split(":");
-    if (!collectionId && cid) collectionId = cid;
-    if (!bookId && bid) bookId = bid;
-  }
-  if (!collectionId || !bookId) {
+  if (
+    (collectionId !== undefined && collectionId.includes(":")) ||
+    (bookId !== undefined && bookId.includes(":"))
+  ) {
     return { status: "rejected", reason: "INVALID_MEMBERSHIP_IDS" };
+  }
+
+  if (!collectionId || !bookId) {
+    const parts = op.entityPublicId.split(":");
+    if (parts.length !== 2) {
+      return { status: "rejected", reason: "INVALID_MEMBERSHIP_IDS" };
+    }
+    const [cid, bid] = parts;
+    if (!isNonEmptyString(cid) || !isNonEmptyString(bid)) {
+      return { status: "rejected", reason: "INVALID_MEMBERSHIP_IDS" };
+    }
+    if (!collectionId) collectionId = cid;
+    if (!bookId) bookId = bid;
   }
 
   if (op.operationType === "delete") {
@@ -1252,6 +1345,23 @@ async function applyCollectionMembershipOp(
     return { status: "applied", serverRevision: 0 };
   }
 
+  const [collection, book] = await Promise.all([
+    deps.collections.findByPublicId(ownerId, collectionId),
+    deps.books.findByPublicId(ownerId, bookId),
+  ]);
+  if (collection === null) {
+    return { status: "rejected", reason: "COLLECTION_NOT_FOUND" };
+  }
+  if (book === null) {
+    return { status: "rejected", reason: "BOOK_NOT_FOUND" };
+  }
+
+  if (
+    op.payload.order !== undefined &&
+    (typeof op.payload.order !== "number" || !Number.isFinite(op.payload.order))
+  ) {
+    return { status: "rejected", reason: "INVALID_ORDER" };
+  }
   const order = typeof op.payload.order === "number" ? op.payload.order : undefined;
   await deps.memberships.add({
     ownerId,
@@ -1332,6 +1442,102 @@ export async function pushSyncOperations(
       continue;
     }
 
+    const reservableReceipts = deps.receipts as ReservableSyncReceiptRepository;
+    const canReserveAtomically =
+      typeof reservableReceipts.reserve === "function" &&
+      typeof reservableReceipts.finalize === "function";
+
+    if (canReserveAtomically && reservableReceipts.reserve && reservableReceipts.finalize) {
+      const pendingReceipt: SyncReceiptRecord = {
+        ownerId,
+        operationId: op.operationId,
+        deviceId: op.deviceId,
+        sequence: op.sequence,
+        entityType: op.entityType,
+        entityPublicId: op.entityPublicId,
+        operationType: op.operationType,
+        status: "duplicate",
+        errorCode: SYNC_RECEIPT_PENDING_REASON,
+        completedAt: serverTime,
+        expiresAt,
+      };
+
+      try {
+        await reservableReceipts.reserve(pendingReceipt);
+      } catch (err) {
+        if (err instanceof ConflictError) {
+          const winner = await deps.receipts.findByOwnerOperation(ownerId, op.operationId);
+          if (winner !== null) {
+            results.push(receiptToResult(winner));
+            continue;
+          }
+          results.push({
+            operationId: op.operationId,
+            status: "duplicate",
+            reason: SYNC_RECEIPT_PENDING_REASON,
+          });
+          continue;
+        }
+        throw err;
+      }
+
+      let outcome: ApplyOutcome;
+      try {
+        outcome = await applySyncOperation(deps, ownerId, op, serverTime);
+      } catch (applyErr) {
+        if (typeof reservableReceipts.releasePending === "function") {
+          try {
+            await reservableReceipts.releasePending(ownerId, op.operationId);
+          } catch (releaseErr) {
+            deps.logger.error("sync.receipt_release_failed", {
+              ownerId,
+              operationId: op.operationId,
+              error: releaseErr instanceof Error ? releaseErr.message : String(releaseErr),
+            });
+          }
+        }
+        throw applyErr;
+      }
+
+      const finalReceipt: SyncReceiptRecord = {
+        ownerId,
+        operationId: op.operationId,
+        deviceId: op.deviceId,
+        sequence: op.sequence,
+        entityType: op.entityType,
+        entityPublicId: op.entityPublicId,
+        operationType: op.operationType,
+        status: outcome.status,
+        ...(outcome.serverRevision !== undefined ? { resultRevision: outcome.serverRevision } : {}),
+        ...(outcome.conflictId !== undefined ? { conflictId: outcome.conflictId } : {}),
+        ...(outcome.reason !== undefined ? { errorCode: outcome.reason } : {}),
+        completedAt: serverTime,
+        expiresAt,
+      };
+
+      try {
+        await reservableReceipts.finalize(finalReceipt);
+      } catch (finalizeErr) {
+        // Do NOT release the pending receipt after the mutation succeeded;
+        // keeping it prevents double-applying on client retry.
+        deps.logger.error("sync.receipt_finalize_failed", {
+          ownerId,
+          operationId: op.operationId,
+          error: finalizeErr instanceof Error ? finalizeErr.message : String(finalizeErr),
+        });
+      }
+
+      results.push({
+        operationId: op.operationId,
+        status: outcome.status,
+        ...(outcome.serverRevision !== undefined ? { serverRevision: outcome.serverRevision } : {}),
+        ...(outcome.conflictId !== undefined ? { conflictId: outcome.conflictId } : {}),
+        ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
+      });
+      continue;
+    }
+
+    // Fallback compatibility path for legacy SyncReceiptRepository adapters without reserve/finalize.
     const outcome = await applySyncOperation(deps, ownerId, op, serverTime);
 
     const receipt: SyncReceiptRecord = {

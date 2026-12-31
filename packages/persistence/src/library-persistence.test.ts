@@ -7,7 +7,7 @@ import type {
   ReadingProgressRecord,
 } from "@lector/domain";
 import mongoose, { Types } from "mongoose";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectDatabase, disconnectDatabase } from "./connection.js";
 import {
   migration0001IdentityIndexes,
@@ -15,21 +15,31 @@ import {
   runMigrations,
 } from "./migrations/index.js";
 import {
+  AnnotationModel,
   BookModel,
+  BookPreferencesModel,
   bookPreferencesSchema,
   bookSchema,
+  CollectionMembershipModel,
   collectionMembershipSchema,
+  CollectionModel,
   collectionSchema,
+  ReadingProgressModel,
   readingProgressSchema,
+  ReadingSessionModel,
+  ReviewModel,
+  VocabularyEntryModel,
 } from "./models/index.js";
 import {
   decodeCursor,
   encodeCursor,
+  MongoAnnotationRepository,
   MongoBookPreferencesRepository,
   MongoBookRepository,
   MongoCollectionMembershipRepository,
   MongoCollectionRepository,
   MongoReadingProgressRepository,
+  MongoVocabularyEntryRepository,
   toBookPreferencesRecord,
   toBookRecord,
   toCollectionMembershipRecord,
@@ -471,5 +481,235 @@ describe.skipIf(!mongoUri)("library persistence integration (real MongoDB)", () 
     });
     expect(advanced.progress).toBe(0.75);
     expect(advanced.revision).toBe(3);
+  });
+});
+
+describe("library & annotation/vocab persistence safeguards (F-02, F-08, F-15a)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const notDeletedFilter = {
+    $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+  };
+
+  it("MongoBookRepository.delete soft-deletes parent first and cascades all 7 child collections", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const bookFindOneAndUpdate = vi.spyOn(BookModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve({ publicId: "b1", ownerId: "u1" }) }),
+    } as never);
+    const prefsDel = vi
+      .spyOn(BookPreferencesModel, "deleteMany")
+      .mockReturnValue({ exec: () => Promise.resolve({ deletedCount: 1 }) } as never);
+    const memDel = vi
+      .spyOn(CollectionMembershipModel, "deleteMany")
+      .mockReturnValue({ exec: () => Promise.resolve({ deletedCount: 2 }) } as never);
+    const progDel = vi
+      .spyOn(ReadingProgressModel, "deleteMany")
+      .mockReturnValue({ exec: () => Promise.resolve({ deletedCount: 1 }) } as never);
+    const sessDel = vi
+      .spyOn(ReadingSessionModel, "deleteMany")
+      .mockReturnValue({ exec: () => Promise.resolve({ deletedCount: 3 }) } as never);
+    const revDel = vi
+      .spyOn(ReviewModel, "deleteMany")
+      .mockReturnValue({ exec: () => Promise.resolve({ deletedCount: 1 }) } as never);
+    const annUpd = vi
+      .spyOn(AnnotationModel, "updateMany")
+      .mockReturnValue({ exec: () => Promise.resolve({ modifiedCount: 2 }) } as never);
+    const vocabUpd = vi
+      .spyOn(VocabularyEntryModel, "updateMany")
+      .mockReturnValue({ exec: () => Promise.resolve({ modifiedCount: 1 }) } as never);
+
+    const repo = new MongoBookRepository();
+    const deleted = await repo.delete("u1", "b1", { deletedAt: now });
+
+    expect(deleted).toBe(true);
+    expect(bookFindOneAndUpdate).toHaveBeenCalledWith(
+      { ownerId: "u1", publicId: "b1", ...notDeletedFilter },
+      { $set: { deletedAt: now, updatedAt: now }, $inc: { revision: 1 } },
+      { returnDocument: "after", runValidators: true },
+    );
+    expect(prefsDel).toHaveBeenCalledWith({ ownerId: "u1", bookId: "b1" });
+    expect(memDel).toHaveBeenCalledWith({ ownerId: "u1", bookId: "b1" });
+    expect(progDel).toHaveBeenCalledWith({ ownerId: "u1", bookId: "b1" });
+    expect(sessDel).toHaveBeenCalledWith({ ownerId: "u1", bookId: "b1" });
+    expect(revDel).toHaveBeenCalledWith({ ownerId: "u1", bookId: "b1" });
+    expect(annUpd).toHaveBeenCalledWith(
+      { ownerId: "u1", bookId: "b1", ...notDeletedFilter },
+      { $set: { deletedAt: now, updatedAt: now }, $inc: { revision: 1 } },
+    );
+    expect(vocabUpd).toHaveBeenCalledWith(
+      { ownerId: "u1", bookId: "b1", ...notDeletedFilter },
+      { $set: { deletedAt: now, updatedAt: now }, $inc: { revision: 1 } },
+    );
+  });
+
+  it("MongoBookRepository.delete is idempotent and leaves children untouched when already deleted", async () => {
+    vi.spyOn(BookModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve(null) }),
+    } as never);
+    const prefsDel = vi.spyOn(BookPreferencesModel, "deleteMany");
+    const annUpd = vi.spyOn(AnnotationModel, "updateMany");
+
+    const repo = new MongoBookRepository();
+    expect(await repo.delete("u1", "b1")).toBe(false);
+    expect(prefsDel).not.toHaveBeenCalled();
+    expect(annUpd).not.toHaveBeenCalled();
+  });
+
+  it("MongoBookRepository.purgeExpiredDeletedBooks purges children before expired parent tombstones", async () => {
+    const cutoff = new Date("2026-10-01T00:00:00.000Z");
+    const id1 = new Types.ObjectId();
+    const order: string[] = [];
+
+    const findChain = {
+      sort: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      lean: () => ({
+        exec: () => Promise.resolve([{ _id: id1, ownerId: "u1", publicId: "b-expired" }]),
+      }),
+    };
+    vi.spyOn(BookModel, "find").mockReturnValue(findChain as never);
+    const bookDel = vi.spyOn(BookModel, "deleteMany").mockImplementation((() => {
+      order.push("books");
+      return { exec: () => Promise.resolve({ deletedCount: 1 }) };
+    }) as never);
+    for (const [label, model] of [
+      ["prefs", BookPreferencesModel],
+      ["memberships", CollectionMembershipModel],
+      ["progress", ReadingProgressModel],
+      ["annotations", AnnotationModel],
+      ["vocab", VocabularyEntryModel],
+      ["sessions", ReadingSessionModel],
+      ["reviews", ReviewModel],
+    ] as const) {
+      vi.spyOn(model, "deleteMany").mockImplementation((() => {
+        order.push(label);
+        return { exec: () => Promise.resolve({ deletedCount: 2 }) };
+      }) as never);
+    }
+
+    const repo = new MongoBookRepository();
+    await expect(repo.purgeExpiredDeletedBooks(new Date("invalid"))).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+
+    const res = await repo.purgeExpiredDeletedBooks(cutoff, 9999);
+    expect(findChain.limit).toHaveBeenCalledWith(500);
+    expect(order[order.length - 1]).toBe("books");
+    expect(bookDel).toHaveBeenCalledWith({
+      _id: { $in: [id1] },
+      deletedAt: { $lte: cutoff },
+    });
+    expect(res).toEqual({
+      purgedBooks: 1,
+      purgedPreferences: 2,
+      purgedMemberships: 2,
+      purgedProgress: 2,
+      purgedAnnotations: 2,
+      purgedVocabularyEntries: 2,
+      purgedReadingSessions: 2,
+      purgedReviews: 2,
+    });
+  });
+
+  it("MongoCollectionRepository.update guards against soft-deleted docs (F-15a)", async () => {
+    const spy = vi.spyOn(CollectionModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve(null) }),
+    } as never);
+
+    const repo = new MongoCollectionRepository();
+    await repo.update("u1", "c1", { name: "Renamed", updatedAt: new Date() });
+
+    expect(spy.mock.calls[0]?.[0]).toEqual({
+      ownerId: "u1",
+      publicId: "c1",
+      ...notDeletedFilter,
+    });
+  });
+
+  it("MongoCollectionRepository.delete soft-deletes parent and purges expired tombstones safely", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const colUpd = vi.spyOn(CollectionModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve({ publicId: "c1", ownerId: "u1" }) }),
+    } as never);
+    const memDel = vi
+      .spyOn(CollectionMembershipModel, "deleteMany")
+      .mockReturnValue({ exec: () => Promise.resolve({ deletedCount: 2 }) } as never);
+
+    const repo = new MongoCollectionRepository();
+    expect(await repo.delete("u1", "c1", { deletedAt: now })).toBe(true);
+    expect(colUpd).toHaveBeenCalledWith(
+      { ownerId: "u1", publicId: "c1", ...notDeletedFilter },
+      { $set: { deletedAt: now, updatedAt: now }, $inc: { revision: 1 } },
+      { returnDocument: "after", runValidators: true },
+    );
+    expect(memDel).toHaveBeenCalledWith({ ownerId: "u1", collectionId: "c1" });
+
+    // Expired tombstone purge
+    const cutoff = new Date("2026-10-01T00:00:00.000Z");
+    const id1 = new Types.ObjectId();
+    const order: string[] = [];
+    const findChain = {
+      sort: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      lean: () => ({
+        exec: () => Promise.resolve([{ _id: id1, ownerId: "u1", publicId: "c-expired" }]),
+      }),
+    };
+    vi.spyOn(CollectionModel, "find").mockReturnValue(findChain as never);
+    memDel.mockImplementation((() => {
+      order.push("memberships");
+      return { exec: () => Promise.resolve({ deletedCount: 4 }) };
+    }) as never);
+    vi.spyOn(CollectionModel, "deleteMany").mockImplementation((() => {
+      order.push("collections");
+      return { exec: () => Promise.resolve({ deletedCount: 1 }) };
+    }) as never);
+
+    const res = await repo.purgeExpiredDeletedCollections(cutoff, 25);
+    expect(findChain.limit).toHaveBeenCalledWith(25);
+    expect(order).toEqual(["memberships", "collections"]);
+    expect(res).toEqual({ purgedCollections: 1, purgedMemberships: 4 });
+  });
+
+  it("MongoAnnotationRepository.update & MongoVocabularyEntryRepository.update enforce expectedRevision and requireNotDeleted (F-08)", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const annSpy = vi.spyOn(AnnotationModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve(null) }),
+    } as never);
+    const vocabSpy = vi.spyOn(VocabularyEntryModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve(null) }),
+    } as never);
+
+    const annRepo = new MongoAnnotationRepository();
+    await annRepo.update("u1", "a1", {
+      note: "updated",
+      revision: 2,
+      updatedAt: now,
+      expectedRevision: 1,
+      requireNotDeleted: true,
+    });
+    expect(annSpy.mock.calls[0]?.[0]).toEqual({
+      ownerId: "u1",
+      publicId: "a1",
+      revision: 1,
+      ...notDeletedFilter,
+    });
+
+    const vocabRepo = new MongoVocabularyEntryRepository();
+    await vocabRepo.update("u1", "v1", {
+      note: "updated",
+      revision: 3,
+      updatedAt: now,
+      expectedRevision: 2,
+      requireNotDeleted: true,
+    });
+    expect(vocabSpy.mock.calls[0]?.[0]).toEqual({
+      ownerId: "u1",
+      publicId: "v1",
+      revision: 2,
+      ...notDeletedFilter,
+    });
   });
 });

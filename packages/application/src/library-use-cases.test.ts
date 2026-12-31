@@ -104,7 +104,9 @@ class InMemoryBookRepository implements BookRepository {
     ownerId: PublicId,
     options?: ListBooksOptions,
   ): Promise<CursorPage<BookRecord>> {
-    let rows = [...this.items.values()].filter((b) => b.ownerId === ownerId);
+    let rows = [...this.items.values()].filter(
+      (b) => b.ownerId === ownerId && !(b.deletedAt instanceof Date),
+    );
     if (options?.status !== undefined) {
       rows = rows.filter((b) => b.status === options.status);
     }
@@ -125,7 +127,9 @@ class InMemoryBookRepository implements BookRepository {
   }
 
   async findByPublicId(ownerId: PublicId, bookId: PublicId): Promise<BookRecord | null> {
-    return this.items.get(this.key(ownerId, bookId)) ?? null;
+    const book = this.items.get(this.key(ownerId, bookId)) ?? null;
+    if (book === null || book.deletedAt instanceof Date) return null;
+    return book;
   }
 
   async findByContentFingerprint(
@@ -134,7 +138,11 @@ class InMemoryBookRepository implements BookRepository {
   ): Promise<BookRecord | null> {
     const normalized = contentFingerprint.toLowerCase();
     for (const book of this.items.values()) {
-      if (book.ownerId === ownerId && book.contentFingerprint?.toLowerCase() === normalized) {
+      if (
+        book.ownerId === ownerId &&
+        !(book.deletedAt instanceof Date) &&
+        book.contentFingerprint?.toLowerCase() === normalized
+      ) {
         return book;
       }
     }
@@ -152,7 +160,7 @@ class InMemoryBookRepository implements BookRepository {
     patch: BookUpdatePatch,
   ): Promise<BookRecord | null> {
     const existing = this.items.get(this.key(ownerId, bookId));
-    if (existing === undefined) return null;
+    if (existing === undefined || existing.deletedAt instanceof Date) return null;
     const updated: BookRecord = {
       ...existing,
       title: patch.title !== undefined ? patch.title : existing.title,
@@ -168,7 +176,19 @@ class InMemoryBookRepository implements BookRepository {
   }
 
   async delete(ownerId: PublicId, bookId: PublicId): Promise<boolean> {
-    return this.items.delete(this.key(ownerId, bookId));
+    const k = this.key(ownerId, bookId);
+    const existing = this.items.get(k);
+    if (existing === undefined || existing.deletedAt instanceof Date) {
+      return false;
+    }
+    const now = new Date();
+    this.items.set(k, {
+      ...existing,
+      deletedAt: now,
+      updatedAt: now,
+      revision: (existing.revision ?? 1) + 1,
+    });
+    return true;
   }
 }
 
@@ -225,7 +245,7 @@ class InMemoryCollectionRepository implements CollectionRepository {
     options?: ListCollectionsOptions,
   ): Promise<CursorPage<CollectionRecord>> {
     const rows = [...this.items.values()]
-      .filter((c) => c.ownerId === ownerId)
+      .filter((c) => c.ownerId === ownerId && !(c.deletedAt instanceof Date))
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
     const start = options?.cursor !== undefined ? Number(options.cursor) : 0;
     const limit = options?.limit ?? 20;
@@ -238,7 +258,9 @@ class InMemoryCollectionRepository implements CollectionRepository {
     ownerId: PublicId,
     collectionId: PublicId,
   ): Promise<CollectionRecord | null> {
-    return this.items.get(this.key(ownerId, collectionId)) ?? null;
+    const col = this.items.get(this.key(ownerId, collectionId)) ?? null;
+    if (col === null || col.deletedAt instanceof Date) return null;
+    return col;
   }
 
   async create(collection: CollectionRecord): Promise<CollectionRecord> {
@@ -252,7 +274,7 @@ class InMemoryCollectionRepository implements CollectionRepository {
     patch: CollectionUpdatePatch,
   ): Promise<CollectionRecord | null> {
     const existing = this.items.get(this.key(ownerId, collectionId));
-    if (existing === undefined) return null;
+    if (existing === undefined || existing.deletedAt instanceof Date) return null;
     const updated: CollectionRecord = {
       ...existing,
       name: patch.name !== undefined ? patch.name : existing.name,
@@ -264,7 +286,19 @@ class InMemoryCollectionRepository implements CollectionRepository {
   }
 
   async delete(ownerId: PublicId, collectionId: PublicId): Promise<boolean> {
-    return this.items.delete(this.key(ownerId, collectionId));
+    const k = this.key(ownerId, collectionId);
+    const existing = this.items.get(k);
+    if (existing === undefined || existing.deletedAt instanceof Date) {
+      return false;
+    }
+    const now = new Date();
+    this.items.set(k, {
+      ...existing,
+      deletedAt: now,
+      updatedAt: now,
+      revision: (existing.revision ?? 1) + 1,
+    });
+    return true;
   }
 }
 
@@ -835,5 +869,164 @@ describe("library use cases", () => {
         },
       ),
     ).rejects.toThrow(ValidationError);
+  });
+
+  it("deleteBook soft-deletes parent before cascading children and leaves children intact on parent failure", async () => {
+    const h = createHarness();
+    const alice = makeActor("alice");
+    const book = await createBook(
+      { books: h.books, clock: h.clock, idGenerator: h.idGenerator, logger: h.logger },
+      { actor: alice, title: "Protected", format: "epub" },
+    );
+    const col = await createCollection(
+      { collections: h.collections, clock: h.clock, idGenerator: h.idGenerator, logger: h.logger },
+      { actor: alice, name: "Shelf" },
+    );
+    await addBookToCollection(
+      {
+        collections: h.collections,
+        books: h.books,
+        memberships: h.memberships,
+        clock: h.clock,
+        logger: h.logger,
+      },
+      { actor: alice, collectionId: col.publicId, bookId: book.publicId },
+    );
+    await updateBookPreferences(
+      { books: h.books, preferences: h.preferences, clock: h.clock, logger: h.logger },
+      { actor: alice, bookId: book.publicId, fontSize: 18 },
+    );
+    await upsertReadingProgress(
+      { books: h.books, progress: h.progress, clock: h.clock, logger: h.logger },
+      {
+        actor: alice,
+        bookId: book.publicId,
+        progress: 0.3,
+        revision: 1,
+        lastReadAt: new Date("2026-12-27T10:00:00.000Z"),
+      },
+    );
+
+    const failingBooks: BookRepository = {
+      listByOwner: h.books.listByOwner.bind(h.books),
+      findByPublicId: h.books.findByPublicId.bind(h.books),
+      create: h.books.create.bind(h.books),
+      update: h.books.update.bind(h.books),
+      delete: async () => {
+        throw new Error("DB write failed");
+      },
+    };
+    await expect(
+      deleteBook(
+        {
+          books: failingBooks,
+          memberships: h.memberships,
+          progress: h.progress,
+          preferences: h.preferences,
+          logger: h.logger,
+        },
+        { actor: alice, bookId: book.publicId },
+      ),
+    ).rejects.toThrow("DB write failed");
+
+    // Child metadata must remain intact when parent delete fails.
+    expect(await h.books.findByPublicId("alice", book.publicId)).not.toBeNull();
+    expect(await h.preferences.findByBook("alice", book.publicId)).not.toBeNull();
+    expect(await h.progress.findByBook("alice", book.publicId)).not.toBeNull();
+    expect(await h.memberships.listBookIdsByCollection("alice", col.publicId)).toEqual([
+      book.publicId,
+    ]);
+
+    // When concurrent delete already tombstoned parent, delete returns false without touching children.
+    const racedBooks: BookRepository = {
+      listByOwner: h.books.listByOwner.bind(h.books),
+      findByPublicId: h.books.findByPublicId.bind(h.books),
+      create: h.books.create.bind(h.books),
+      update: h.books.update.bind(h.books),
+      delete: async () => false,
+    };
+    const raced = await deleteBook(
+      {
+        books: racedBooks,
+        memberships: h.memberships,
+        progress: h.progress,
+        preferences: h.preferences,
+        logger: h.logger,
+      },
+      { actor: alice, bookId: book.publicId },
+    );
+    expect(raced.deleted).toBe(false);
+    expect(await h.preferences.findByBook("alice", book.publicId)).not.toBeNull();
+    expect(await h.memberships.listBookIdsByCollection("alice", col.publicId)).toEqual([
+      book.publicId,
+    ]);
+
+    // Real soft-delete records deletedAt + bumps revision.
+    const ok = await deleteBook(
+      {
+        books: h.books,
+        memberships: h.memberships,
+        progress: h.progress,
+        preferences: h.preferences,
+        logger: h.logger,
+      },
+      { actor: alice, bookId: book.publicId },
+    );
+    expect(ok.deleted).toBe(true);
+    const tombstone = h.books.items.get(`alice:${book.publicId}`);
+    expect(tombstone?.deletedAt).toBeInstanceOf(Date);
+    expect(tombstone?.revision).toBe(2);
+  });
+
+  it("deleteCollection soft-deletes parent before memberships and leaves memberships intact on parent failure", async () => {
+    const h = createHarness();
+    const alice = makeActor("alice");
+    const book = await createBook(
+      { books: h.books, clock: h.clock, idGenerator: h.idGenerator, logger: h.logger },
+      { actor: alice, title: "Member", format: "epub" },
+    );
+    const col = await createCollection(
+      { collections: h.collections, clock: h.clock, idGenerator: h.idGenerator, logger: h.logger },
+      { actor: alice, name: "Shelf" },
+    );
+    await addBookToCollection(
+      {
+        collections: h.collections,
+        books: h.books,
+        memberships: h.memberships,
+        clock: h.clock,
+        logger: h.logger,
+      },
+      { actor: alice, collectionId: col.publicId, bookId: book.publicId },
+    );
+
+    const failingCollections: CollectionRepository = {
+      listByOwner: h.collections.listByOwner.bind(h.collections),
+      findByPublicId: h.collections.findByPublicId.bind(h.collections),
+      create: h.collections.create.bind(h.collections),
+      update: h.collections.update.bind(h.collections),
+      delete: async () => {
+        throw new Error("DB write failed");
+      },
+    };
+    await expect(
+      deleteCollection(
+        { collections: failingCollections, memberships: h.memberships, logger: h.logger },
+        { actor: alice, collectionId: col.publicId },
+      ),
+    ).rejects.toThrow("DB write failed");
+    expect(await h.memberships.listBookIdsByCollection("alice", col.publicId)).toEqual([
+      book.publicId,
+    ]);
+
+    const ok = await deleteCollection(
+      { collections: h.collections, memberships: h.memberships, logger: h.logger },
+      { actor: alice, collectionId: col.publicId },
+    );
+    expect(ok.deleted).toBe(true);
+    const tombstone = h.collections.items.get(`alice:${col.publicId}`);
+    expect(tombstone?.deletedAt).toBeInstanceOf(Date);
+    expect(tombstone?.revision).toBe(2);
+    expect(await h.books.findByPublicId("alice", book.publicId)).not.toBeNull();
   });
 });

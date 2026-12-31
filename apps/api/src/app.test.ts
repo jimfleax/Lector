@@ -1,3 +1,4 @@
+import { ConflictError, ForbiddenError } from "@lector/application";
 import { ErrorEnvelopeSchema, HealthEnvelopeSchema, PublicIdSchema } from "@lector/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { app, createApp } from "./app.js";
@@ -92,9 +93,12 @@ describe("API A2 envelopes, request ID, and error handling", () => {
     }
   });
 
-  it("serves OpenAPI 3.1 document containing all 3 health paths", async () => {
+  it("serves OpenAPI 3.1 document containing all 3 health paths with public cache headers", async () => {
     const res = await app.request("/api/v1/openapi.json");
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe(
+      "public, max-age=3600, stale-while-revalidate=86400",
+    );
     const doc = (await res.json()) as {
       openapi: string;
       paths: Record<string, { get?: { deprecated?: boolean } }>;
@@ -103,5 +107,64 @@ describe("API A2 envelopes, request ID, and error handling", () => {
     expect(doc.paths["/api/v1/health/live"]?.get).toBeDefined();
     expect(doc.paths["/api/v1/health/ready"]?.get).toBeDefined();
     expect(doc.paths["/api/v1/health"]?.get?.deprecated).toBe(true);
+  });
+
+  it("maps deletion route ForbiddenError and ConflictError using library scope instead of auth", async () => {
+    const testApp = createApp({ rateLimiter: null });
+    testApp.get("/api/v1/users/me/deletion/__forbidden__", () => {
+      throw new ForbiddenError("Denied");
+    });
+    testApp.post("/api/v1/account/delete/__conflict__", () => {
+      throw new ConflictError("Conflict");
+    });
+
+    const forbiddenRes = await testApp.request("/api/v1/users/me/deletion/__forbidden__");
+    expect(forbiddenRes.status).toBe(403);
+    expect(ErrorEnvelopeSchema.parse(await forbiddenRes.json()).error.code).toBe("FORBIDDEN");
+
+    const conflictRes = await testApp.request("/api/v1/account/delete/__conflict__", {
+      method: "POST",
+    });
+    expect(conflictRes.status).toBe(409);
+    expect(ErrorEnvelopeSchema.parse(await conflictRes.json()).error.code).toBe("CONFLICT");
+  });
+
+  it("accepts dev 127.0.0.1 origin on pre-auth CSRF in non-production and rejects it in production", async () => {
+    const devApp = createApp({
+      config: {
+        nodeEnv: "development",
+        webOrigin: "http://localhost:5173",
+      },
+      rateLimiter: null,
+    });
+    const devRes = await devApp.request("/api/v1/auth/google", {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ idToken: "dummy", platform: "web" }),
+    });
+    // Passes CSRF check (reaches 503 CONFIG_UNAVAILABLE since verifier isn't configured)
+    expect(devRes.status).toBe(503);
+
+    const prodApp = createApp({
+      config: {
+        nodeEnv: "production",
+        webOrigin: "https://app.example.com",
+        apiBaseUrl: "https://api.example.com",
+      },
+      rateLimiter: null,
+    });
+    const prodRes = await prodApp.request("/api/v1/auth/google", {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ idToken: "dummy", platform: "web" }),
+    });
+    expect(prodRes.status).toBe(403);
+    expect(ErrorEnvelopeSchema.parse(await prodRes.json()).error.code).toBe("CSRF_REJECTED");
   });
 });

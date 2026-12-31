@@ -52,6 +52,7 @@ import {
   pushSyncOperations,
   resolveSyncConflict,
   SYNC_PUSH_MAX_OPERATIONS,
+  SYNC_RECEIPT_PENDING_REASON,
   type SyncOperationInput,
   type SyncUseCaseDeps,
 } from "./sync-use-cases.js";
@@ -625,7 +626,22 @@ function createHarness() {
     logger,
   };
 
-  return { deps, clock, books, annotations, vocabulary, progress, receipts, conflicts, pull };
+  return {
+    deps,
+    clock,
+    logger,
+    books,
+    bookPreferences,
+    collections,
+    memberships,
+    annotations,
+    vocabulary,
+    progress,
+    sessions,
+    receipts,
+    conflicts,
+    pull,
+  };
 }
 
 async function seedBook(
@@ -1181,5 +1197,559 @@ describe("sync-use-cases", () => {
     expect(dup.results[0]?.status).toBe("rejected");
     expect(dup.results[0]?.reason).toBe("DUPLICATE_CONTENT");
     expect(await books.findByPublicId("user-a", "book-hash-2")).toBeNull();
+  });
+
+  describe("F-06 atomic receipt reserve/apply/finalize", () => {
+    class ReservableInMemoryReceiptRepo extends InMemoryReceiptRepo {
+      readonly pending = new Set<string>();
+      readonly events: string[] = [];
+      finalizeError: Error | null = null;
+      releaseCalledFor: string[] = [];
+
+      private k(ownerId: PublicId, operationId: PublicId): string {
+        return `${ownerId}:${operationId}`;
+      }
+
+      async reserve(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord> {
+        const key = this.k(receipt.ownerId, receipt.operationId);
+        if (this.items.has(key)) {
+          throw new ConflictError("Duplicate receipt");
+        }
+        this.events.push(`reserve:${receipt.operationId}`);
+        this.items.set(key, receipt);
+        this.pending.add(key);
+        return receipt;
+      }
+
+      async finalize(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord | null> {
+        const key = this.k(receipt.ownerId, receipt.operationId);
+        this.events.push(`finalize:${receipt.operationId}:${receipt.status}`);
+        if (this.finalizeError) {
+          throw this.finalizeError;
+        }
+        if (!this.pending.has(key)) return null;
+        this.pending.delete(key);
+        this.items.set(key, receipt);
+        return receipt;
+      }
+
+      async releasePending(ownerId: PublicId, operationId: PublicId): Promise<boolean> {
+        const key = this.k(ownerId, operationId);
+        this.releaseCalledFor.push(operationId);
+        this.events.push(`release:${operationId}`);
+        if (!this.pending.has(key)) return false;
+        this.pending.delete(key);
+        return this.items.delete(key);
+      }
+    }
+
+    it("reserves receipt before mutating and prevents double-apply on concurrent duplicate ops", async () => {
+      const harness = createHarness();
+      const reservable = new ReservableInMemoryReceiptRepo();
+      const deps: SyncUseCaseDeps = { ...harness.deps, receipts: reservable };
+      const actor = makeActor("user-a");
+      await seedBook(harness.books, "user-a", "book-1");
+
+      let applyCount = 0;
+      const origCreate = harness.annotations.create.bind(harness.annotations);
+      harness.annotations.create = async (annotation) => {
+        reservable.events.push(`apply:${annotation.publicId}`);
+        applyCount += 1;
+        await Promise.resolve();
+        return origCreate(annotation);
+      };
+
+      const op: SyncOperationInput = {
+        operationId: "op-concurrent-1",
+        deviceId: "dev-1",
+        sequence: 1,
+        entityType: "annotation",
+        entityPublicId: "ann-concurrent-1",
+        operationType: "create",
+        payload: { bookId: "book-1", type: "note", note: "Once only", location: { p: 1 } },
+        createdAt: "2026-06-01T12:00:00.000Z",
+      };
+
+      const [res1, res2] = await Promise.all([
+        pushSyncOperations(deps, { actor, operations: [op] }),
+        pushSyncOperations(deps, { actor, operations: [op] }),
+      ]);
+
+      expect(applyCount).toBe(1);
+      const statuses = [res1.results[0]?.status, res2.results[0]?.status].sort();
+      expect(statuses).toEqual(["applied", "duplicate"]);
+      expect(reservable.events.indexOf("reserve:op-concurrent-1")).toBeLessThan(
+        reservable.events.indexOf("apply:ann-concurrent-1"),
+      );
+      expect(reservable.events.indexOf("apply:ann-concurrent-1")).toBeLessThan(
+        reservable.events.indexOf("finalize:op-concurrent-1:applied"),
+      );
+      expect(reservable.pending.size).toBe(0);
+    });
+
+    it("returns duplicate IN_PROGRESS without applying when a pending receipt already exists", async () => {
+      const harness = createHarness();
+      const reservable = new ReservableInMemoryReceiptRepo();
+      const deps: SyncUseCaseDeps = { ...harness.deps, receipts: reservable };
+      const actor = makeActor("user-a");
+      await seedBook(harness.books, "user-a", "book-1");
+
+      await reservable.reserve({
+        ownerId: "user-a",
+        operationId: "op-inflight",
+        deviceId: "dev-1",
+        sequence: 1,
+        entityType: "annotation",
+        entityPublicId: "ann-inflight",
+        operationType: "create",
+        status: "duplicate",
+        errorCode: SYNC_RECEIPT_PENDING_REASON,
+        completedAt: harness.clock.now(),
+        expiresAt: new Date(harness.clock.now().getTime() + 90 * 86_400_000),
+      });
+
+      const res = await pushSyncOperations(deps, {
+        actor,
+        operations: [
+          {
+            operationId: "op-inflight",
+            deviceId: "dev-1",
+            sequence: 1,
+            entityType: "annotation",
+            entityPublicId: "ann-inflight",
+            operationType: "create",
+            payload: { bookId: "book-1", type: "note", note: "Should skip", location: { p: 1 } },
+            createdAt: "2026-06-01T12:00:00.000Z",
+          },
+        ],
+      });
+
+      expect(res.results).toEqual([
+        { operationId: "op-inflight", status: "duplicate", reason: SYNC_RECEIPT_PENDING_REASON },
+      ]);
+      expect(harness.annotations.items.size).toBe(0);
+    });
+
+    it("releases pending receipt when apply throws so retry succeeds", async () => {
+      const harness = createHarness();
+      const reservable = new ReservableInMemoryReceiptRepo();
+      const deps: SyncUseCaseDeps = { ...harness.deps, receipts: reservable };
+      const actor = makeActor("user-a");
+      await seedBook(harness.books, "user-a", "book-1");
+
+      const origCreate = harness.annotations.create.bind(harness.annotations);
+      let failOnce = true;
+      harness.annotations.create = async (annotation) => {
+        if (failOnce) {
+          failOnce = false;
+          throw new Error("Transient DB failure");
+        }
+        return origCreate(annotation);
+      };
+
+      const op: SyncOperationInput = {
+        operationId: "op-retry-after-err",
+        deviceId: "dev-1",
+        sequence: 1,
+        entityType: "annotation",
+        entityPublicId: "ann-retry",
+        operationType: "create",
+        payload: { bookId: "book-1", type: "note", note: "Retry me", location: { p: 1 } },
+        createdAt: "2026-06-01T12:00:00.000Z",
+      };
+
+      await expect(pushSyncOperations(deps, { actor, operations: [op] })).rejects.toThrow(
+        "Transient DB failure",
+      );
+      expect(reservable.releaseCalledFor).toEqual(["op-retry-after-err"]);
+      expect(reservable.items.size).toBe(0);
+
+      const retried = await pushSyncOperations(deps, { actor, operations: [op] });
+      expect(retried.results).toEqual([
+        { operationId: "op-retry-after-err", status: "applied", serverRevision: 1 },
+      ]);
+      expect(harness.annotations.items.size).toBe(1);
+    });
+
+    it("does not release pending receipt if finalize fails after mutation succeeded", async () => {
+      const harness = createHarness();
+      const reservable = new ReservableInMemoryReceiptRepo();
+      reservable.finalizeError = new Error("Finalize failed");
+      const deps: SyncUseCaseDeps = { ...harness.deps, receipts: reservable };
+      const actor = makeActor("user-a");
+      await seedBook(harness.books, "user-a", "book-1");
+
+      const op: SyncOperationInput = {
+        operationId: "op-finalize-fail",
+        deviceId: "dev-1",
+        sequence: 1,
+        entityType: "annotation",
+        entityPublicId: "ann-finalize-fail",
+        operationType: "create",
+        payload: { bookId: "book-1", type: "note", note: "Keep pending", location: { p: 1 } },
+        createdAt: "2026-06-01T12:00:00.000Z",
+      };
+
+      const res = await pushSyncOperations(deps, { actor, operations: [op] });
+      expect(res.results).toEqual([
+        { operationId: "op-finalize-fail", status: "applied", serverRevision: 1 },
+      ]);
+      expect(reservable.releaseCalledFor).toEqual([]);
+      expect(reservable.pending.size).toBe(1);
+      expect(
+        harness.logger.events.some(
+          (e) => e.level === "error" && e.event === "sync.receipt_finalize_failed",
+        ),
+      ).toBe(true);
+    });
+  });
+
+  describe("F-07 ownership and input validation", () => {
+    it("verifies bookId ownership and rejects delete in applyReadingSessionOp", async () => {
+      const { deps, books, sessions } = createHarness();
+      const userA = makeActor("user-a", "sess-a");
+      await seedBook(books, "user-b", "book-b");
+      await seedBook(books, "user-a", "book-a");
+
+      const delRes = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-sess-del",
+            deviceId: "dev-a",
+            sequence: 1,
+            entityType: "reading_session",
+            entityPublicId: "sess-1",
+            operationType: "delete",
+            payload: {},
+            createdAt: "2026-06-01T12:00:00.000Z",
+          },
+        ],
+      });
+      expect(delRes.results[0]).toEqual({
+        operationId: "op-sess-del",
+        status: "rejected",
+        reason: "DELETE_NOT_SUPPORTED",
+      });
+
+      const crossOwner = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-sess-cross",
+            deviceId: "dev-a",
+            sequence: 2,
+            entityType: "reading_session",
+            entityPublicId: "sess-cross",
+            operationType: "create",
+            payload: { bookId: "book-b", durationMs: 1000, activeEventCount: 1 },
+            createdAt: "2026-06-01T12:00:00.000Z",
+          },
+        ],
+      });
+      expect(crossOwner.results[0]).toEqual({
+        operationId: "op-sess-cross",
+        status: "rejected",
+        reason: "BOOK_NOT_FOUND",
+      });
+      expect(sessions.items.size).toBe(0);
+
+      const valid = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-sess-ok",
+            deviceId: "dev-a",
+            sequence: 3,
+            entityType: "reading_session",
+            entityPublicId: "sess-ok",
+            operationType: "create",
+            payload: { bookId: "book-a", durationMs: 5000, activeEventCount: 3 },
+            createdAt: "2026-06-01T12:00:00.000Z",
+          },
+        ],
+      });
+      expect(valid.results[0]?.status).toBe("applied");
+      expect(sessions.items.size).toBe(1);
+    });
+
+    it("validates ReadingStatus enum on book create and update", async () => {
+      const { deps, books } = createHarness();
+      const userA = makeActor("user-a");
+
+      const badCreate = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-book-bad-status",
+            deviceId: "dev-a",
+            sequence: 1,
+            entityType: "book",
+            entityPublicId: "book-bad",
+            operationType: "create",
+            payload: { title: "Bad Status", format: "epub", status: "not_a_status" },
+            createdAt: "2026-06-01T12:00:00.000Z",
+          },
+        ],
+      });
+      expect(badCreate.results[0]).toEqual({
+        operationId: "op-book-bad-status",
+        status: "rejected",
+        reason: "INVALID_STATUS",
+      });
+      expect(await books.findByPublicId("user-a", "book-bad")).toBeNull();
+
+      await seedBook(books, "user-a", "book-ok");
+      const badUpdate = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-book-bad-upd",
+            deviceId: "dev-a",
+            sequence: 2,
+            entityType: "book",
+            entityPublicId: "book-ok",
+            operationType: "update",
+            payload: { status: "paused" },
+            createdAt: "2026-06-01T12:00:00.000Z",
+          },
+        ],
+      });
+      expect(badUpdate.results[0]).toEqual({
+        operationId: "op-book-bad-upd",
+        status: "rejected",
+        reason: "INVALID_STATUS",
+      });
+      expect((await books.findByPublicId("user-a", "book-ok"))?.status).toBe("reading");
+    });
+
+    it("verifies book ownership and numeric bounds in applyBookPreferencesOp", async () => {
+      const { deps, books, bookPreferences } = createHarness();
+      const userA = makeActor("user-a");
+      await seedBook(books, "user-b", "book-b");
+      await seedBook(books, "user-a", "book-a");
+
+      const crossOwner = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-pref-cross",
+            deviceId: "dev-a",
+            sequence: 1,
+            entityType: "book_preferences",
+            entityPublicId: "book-b",
+            operationType: "update",
+            payload: { format: "epub", fontSize: 16 },
+            createdAt: "2026-06-01T12:00:00.000Z",
+          },
+        ],
+      });
+      expect(crossOwner.results[0]?.reason).toBe("BOOK_NOT_FOUND");
+
+      const invalidCases: Array<{ id: string; payload: Record<string, unknown>; reason: string }> =
+        [
+          {
+            id: "op-pref-font-nan",
+            payload: { format: "epub", fontSize: Number.NaN },
+            reason: "INVALID_FONT_SIZE",
+          },
+          {
+            id: "op-pref-font-hi",
+            payload: { format: "epub", fontSize: 120 },
+            reason: "INVALID_FONT_SIZE",
+          },
+          {
+            id: "op-pref-font-str",
+            payload: { format: "epub", fontSize: "16" },
+            reason: "INVALID_FONT_SIZE",
+          },
+          {
+            id: "op-pref-lh-inf",
+            payload: { format: "epub", lineHeight: Number.POSITIVE_INFINITY },
+            reason: "INVALID_LINE_HEIGHT",
+          },
+          {
+            id: "op-pref-lh-lo",
+            payload: { format: "epub", lineHeight: 0.5 },
+            reason: "INVALID_LINE_HEIGHT",
+          },
+          {
+            id: "op-pref-margins-neg",
+            payload: { format: "epub", margins: -1 },
+            reason: "INVALID_MARGINS",
+          },
+          {
+            id: "op-pref-zoom-zero",
+            payload: { format: "pdf", pdfZoom: 0 },
+            reason: "INVALID_PDF_ZOOM",
+          },
+          {
+            id: "op-pref-zoom-hi",
+            payload: { format: "pdf", pdfZoom: 50 },
+            reason: "INVALID_PDF_ZOOM",
+          },
+        ];
+
+      for (let i = 0; i < invalidCases.length; i += 1) {
+        const tc = invalidCases[i];
+        if (!tc) continue;
+        const res = await pushSyncOperations(deps, {
+          actor: userA,
+          operations: [
+            {
+              operationId: tc.id,
+              deviceId: "dev-a",
+              sequence: i + 2,
+              entityType: "book_preferences",
+              entityPublicId: "book-a",
+              operationType: "update",
+              payload: tc.payload,
+              createdAt: "2026-06-01T12:00:00.000Z",
+            },
+          ],
+        });
+        expect(res.results[0]).toEqual({
+          operationId: tc.id,
+          status: "rejected",
+          reason: tc.reason,
+        });
+      }
+      expect(bookPreferences.items.size).toBe(0);
+
+      const ok = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-pref-ok",
+            deviceId: "dev-a",
+            sequence: 20,
+            entityType: "book_preferences",
+            entityPublicId: "book-a",
+            operationType: "update",
+            payload: { format: "epub", fontSize: 18, lineHeight: 1.5, margins: 24, pdfZoom: 1.25 },
+            createdAt: "2026-06-01T12:00:00.000Z",
+          },
+        ],
+      });
+      expect(ok.results[0]?.status).toBe("applied");
+      expect(bookPreferences.items.size).toBe(1);
+    });
+
+    it("verifies ownership and rejects malformed IDs in applyCollectionMembershipOp", async () => {
+      const { deps, books, collections, memberships, clock } = createHarness();
+      const userA = makeActor("user-a");
+      const now = clock.now();
+      await seedBook(books, "user-a", "book-a", now);
+      await seedBook(books, "user-b", "book-b", now);
+      await collections.create({
+        publicId: "col-a",
+        ownerId: "user-a",
+        name: "Mine",
+        createdAt: now,
+        updatedAt: now,
+        revision: 1,
+        schemaVersion: 1,
+      });
+      await collections.create({
+        publicId: "col-b",
+        ownerId: "user-b",
+        name: "Theirs",
+        createdAt: now,
+        updatedAt: now,
+        revision: 1,
+        schemaVersion: 1,
+      });
+
+      const malformedIds = ["no-colon", "a:b:c", ":book-a", "col-a:"];
+      for (let i = 0; i < malformedIds.length; i += 1) {
+        const entityPublicId = malformedIds[i] ?? "";
+        const res = await pushSyncOperations(deps, {
+          actor: userA,
+          operations: [
+            {
+              operationId: `op-mem-bad-${i}`,
+              deviceId: "dev-a",
+              sequence: i + 1,
+              entityType: "collection_membership",
+              entityPublicId,
+              operationType: "create",
+              payload: {},
+              createdAt: now.toISOString(),
+            },
+          ],
+        });
+        expect(res.results[0]?.reason).toBe("INVALID_MEMBERSHIP_IDS");
+      }
+
+      const injectedColon = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-mem-colon",
+            deviceId: "dev-a",
+            sequence: 10,
+            entityType: "collection_membership",
+            entityPublicId: "col-a:book-a",
+            operationType: "create",
+            payload: { collectionId: "col:evil", bookId: "book-a" },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(injectedColon.results[0]?.reason).toBe("INVALID_MEMBERSHIP_IDS");
+
+      const wrongColOwner = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-mem-col-b",
+            deviceId: "dev-a",
+            sequence: 11,
+            entityType: "collection_membership",
+            entityPublicId: "col-b:book-a",
+            operationType: "create",
+            payload: {},
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(wrongColOwner.results[0]?.reason).toBe("COLLECTION_NOT_FOUND");
+
+      const wrongBookOwner = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-mem-book-b",
+            deviceId: "dev-a",
+            sequence: 12,
+            entityType: "collection_membership",
+            entityPublicId: "col-a:book-b",
+            operationType: "create",
+            payload: {},
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(wrongBookOwner.results[0]?.reason).toBe("BOOK_NOT_FOUND");
+      expect(memberships.items.size).toBe(0);
+
+      const valid = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-mem-ok",
+            deviceId: "dev-a",
+            sequence: 13,
+            entityType: "collection_membership",
+            entityPublicId: "col-a:book-a",
+            operationType: "create",
+            payload: { order: 0 },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(valid.results[0]?.status).toBe("applied");
+      expect(memberships.items.size).toBe(1);
+    });
   });
 });

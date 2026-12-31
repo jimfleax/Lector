@@ -4,13 +4,18 @@ import {
   type CursorPage,
   DuplicateBookError,
   type ListBooksOptions,
+  ValidationError,
 } from "@lector/application";
 import { normalizeContentFingerprint, type BookRecord, type PublicId } from "@lector/domain";
 import {
+  AnnotationModel,
   BookModel,
   BookPreferencesModel,
   CollectionMembershipModel,
   ReadingProgressModel,
+  ReadingSessionModel,
+  ReviewModel,
+  VocabularyEntryModel,
   type BookDoc,
   type CollectionMembershipDoc,
 } from "../models/index.js";
@@ -19,9 +24,30 @@ import { decodeCursor, encodeCursor, toBookRecord } from "./library-mappers.js";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+export const DEFAULT_BOOK_TOMBSTONE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+export const DEFAULT_TOMBSTONE_PURGE_LIMIT = 100;
+export const MAX_TOMBSTONE_PURGE_LIMIT = 500;
 const NOT_DELETED_FILTER = {
   $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
 };
+
+export interface PurgeExpiredDeletedBooksResult {
+  readonly purgedBooks: number;
+  readonly purgedPreferences: number;
+  readonly purgedMemberships: number;
+  readonly purgedProgress: number;
+  readonly purgedAnnotations: number;
+  readonly purgedVocabularyEntries: number;
+  readonly purgedReadingSessions: number;
+  readonly purgedReviews: number;
+}
+
+function normalizePurgeLimit(limit: number | undefined): number {
+  if (limit === undefined || !Number.isFinite(limit)) {
+    return DEFAULT_TOMBSTONE_PURGE_LIMIT;
+  }
+  return Math.min(Math.max(Math.trunc(limit), 1), MAX_TOMBSTONE_PURGE_LIMIT);
+}
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -185,6 +211,7 @@ export class MongoBookRepository implements BookRepository {
         book.contentFingerprint.toLowerCase();
     }
     payload.deletedAt = book.deletedAt ?? null;
+    payload.revision = book.revision ?? 1;
     if (book.cover !== undefined) {
       const cover: Record<string, unknown> = { source: book.cover.source };
       if (book.cover.driveFileId !== undefined) {
@@ -263,16 +290,127 @@ export class MongoBookRepository implements BookRepository {
     return updated === null ? null : toBookRecord(updated);
   }
 
-  async delete(ownerId: PublicId, bookId: PublicId): Promise<boolean> {
-    const result = await BookModel.deleteOne({ ownerId, publicId: bookId }).exec();
-    if (result.deletedCount === 0) {
+  async delete(
+    ownerId: PublicId,
+    bookId: PublicId,
+    options?: { readonly deletedAt?: Date | undefined },
+  ): Promise<boolean> {
+    const now = options?.deletedAt ?? new Date();
+    const deleted = await BookModel.findOneAndUpdate(
+      { ownerId, publicId: bookId, ...NOT_DELETED_FILTER },
+      {
+        $set: { deletedAt: now, updatedAt: now },
+        $inc: { revision: 1 },
+      },
+      { returnDocument: "after", runValidators: true },
+    )
+      .lean<BookDoc>()
+      .exec();
+    if (deleted === null) {
       return false;
     }
+
     await Promise.all([
       BookPreferencesModel.deleteMany({ ownerId, bookId }).exec(),
       CollectionMembershipModel.deleteMany({ ownerId, bookId }).exec(),
       ReadingProgressModel.deleteMany({ ownerId, bookId }).exec(),
+      ReadingSessionModel.deleteMany({ ownerId, bookId }).exec(),
+      ReviewModel.deleteMany({ ownerId, bookId }).exec(),
+      AnnotationModel.updateMany(
+        { ownerId, bookId, ...NOT_DELETED_FILTER },
+        {
+          $set: { deletedAt: now, updatedAt: now },
+          $inc: { revision: 1 },
+        },
+      ).exec(),
+      VocabularyEntryModel.updateMany(
+        { ownerId, bookId, ...NOT_DELETED_FILTER },
+        {
+          $set: { deletedAt: now, updatedAt: now },
+          $inc: { revision: 1 },
+        },
+      ).exec(),
     ]);
     return true;
+  }
+
+  /**
+   * Permanently removes soft-deleted books with `deletedAt <= olderThan` (bounded by `limit`)
+   * along with any remaining child records for those `(ownerId, bookId)` pairs.
+   *
+   * Child records are deleted before parent tombstones so a partial failure leaves the
+   * tombstones eligible for retry on the next scheduled run.
+   *
+   * Suggested cron/maintenance usage:
+   * `await bookRepo.purgeExpiredDeletedBooks(new Date(Date.now() - DEFAULT_BOOK_TOMBSTONE_RETENTION_MS), 100)`
+   */
+  async purgeExpiredDeletedBooks(
+    olderThan: Date,
+    limit: number = DEFAULT_TOMBSTONE_PURGE_LIMIT,
+  ): Promise<PurgeExpiredDeletedBooksResult> {
+    if (!(olderThan instanceof Date) || !Number.isFinite(olderThan.getTime())) {
+      throw new ValidationError("olderThan must be a valid Date");
+    }
+    const normalizedLimit = normalizePurgeLimit(limit);
+
+    const expiredDocs = await BookModel.find(
+      { deletedAt: { $lte: olderThan } },
+      { _id: 1, ownerId: 1, publicId: 1 },
+    )
+      .sort({ deletedAt: 1, publicId: 1 })
+      .limit(normalizedLimit)
+      .lean<Array<Pick<BookDoc, "_id" | "ownerId" | "publicId">>>()
+      .exec();
+
+    if (expiredDocs.length === 0) {
+      return {
+        purgedBooks: 0,
+        purgedPreferences: 0,
+        purgedMemberships: 0,
+        purgedProgress: 0,
+        purgedAnnotations: 0,
+        purgedVocabularyEntries: 0,
+        purgedReadingSessions: 0,
+        purgedReviews: 0,
+      };
+    }
+
+    const childFilter = {
+      $or: expiredDocs.map((doc) => ({ ownerId: doc.ownerId, bookId: doc.publicId })),
+    };
+
+    const [
+      prefsRes,
+      membershipsRes,
+      progressRes,
+      annotationsRes,
+      vocabRes,
+      sessionsRes,
+      reviewsRes,
+    ] = await Promise.all([
+      BookPreferencesModel.deleteMany(childFilter).exec(),
+      CollectionMembershipModel.deleteMany(childFilter).exec(),
+      ReadingProgressModel.deleteMany(childFilter).exec(),
+      AnnotationModel.deleteMany(childFilter).exec(),
+      VocabularyEntryModel.deleteMany(childFilter).exec(),
+      ReadingSessionModel.deleteMany(childFilter).exec(),
+      ReviewModel.deleteMany(childFilter).exec(),
+    ]);
+
+    const bookRes = await BookModel.deleteMany({
+      _id: { $in: expiredDocs.map((doc) => doc._id) },
+      deletedAt: { $lte: olderThan },
+    }).exec();
+
+    return {
+      purgedBooks: bookRes.deletedCount ?? 0,
+      purgedPreferences: prefsRes.deletedCount ?? 0,
+      purgedMemberships: membershipsRes.deletedCount ?? 0,
+      purgedProgress: progressRes.deletedCount ?? 0,
+      purgedAnnotations: annotationsRes.deletedCount ?? 0,
+      purgedVocabularyEntries: vocabRes.deletedCount ?? 0,
+      purgedReadingSessions: sessionsRes.deletedCount ?? 0,
+      purgedReviews: reviewsRes.deletedCount ?? 0,
+    };
   }
 }

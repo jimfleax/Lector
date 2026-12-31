@@ -110,16 +110,35 @@ class InMemoryUserRepository implements UserRepository {
   async update(ownerId: PublicId, patch: UserUpdatePatch): Promise<UserRecord | null> {
     const existing = this.items.get(ownerId);
     if (!existing) return null;
+    const nextPreferences =
+      patch.preferences !== undefined
+        ? {
+            ...existing.preferences,
+            ...patch.preferences,
+            ...(patch.preferences.privacy !== undefined
+              ? {
+                  privacy: {
+                    ...(existing.preferences.privacy ?? {}),
+                    ...patch.preferences.privacy,
+                  },
+                }
+              : {}),
+          }
+        : existing.preferences;
     const updated: UserRecord = {
       ...existing,
       displayName: patch.displayName !== undefined ? patch.displayName : existing.displayName,
       avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : existing.avatarUrl,
       interests: patch.interests !== undefined ? patch.interests : existing.interests,
-      preferences: patch.preferences !== undefined ? patch.preferences : existing.preferences,
+      preferences: nextPreferences,
       updatedAt: patch.updatedAt,
     };
     this.items.set(ownerId, updated);
     return updated;
+  }
+
+  async delete(ownerId: PublicId): Promise<boolean> {
+    return this.items.delete(ownerId);
   }
 }
 
@@ -428,6 +447,64 @@ describe("signInWithGoogle", () => {
       ForbiddenError,
     );
   });
+
+  it("deletes newly created user when externalIdentities.create throws a non-conflict error", async () => {
+    const h = createHarness({
+      "tok-err": { subject: "google-sub-err", email: "err@example.com", emailVerified: true },
+    });
+    const failingIdentities: ExternalIdentityRepository = {
+      ...h.externalIdentities,
+      async findByProviderSubject(provider, subject) {
+        return h.externalIdentities.findByProviderSubject(provider, subject);
+      },
+      async create() {
+        throw new Error("DB write failed");
+      },
+      async updateMetadata(provider, subject, patch) {
+        return h.externalIdentities.updateMetadata(provider, subject, patch);
+      },
+    };
+
+    await expect(
+      signInWithGoogle({ ...h, externalIdentities: failingIdentities }, { idToken: "tok-err", platform: "web" }),
+    ).rejects.toThrow("DB write failed");
+
+    expect(h.users.items.size).toBe(0);
+    expect(h.sessions.items.size).toBe(0);
+  });
+
+  it("cleans up losing user on concurrent first sign-in ConflictError race and returns raced user", async () => {
+    const h = createHarness({
+      "tok-race": { subject: "google-sub-race", email: "race@example.com", emailVerified: true },
+    });
+    const existing = await signInWithGoogle(h, { idToken: "tok-race", platform: "web" });
+    expect(h.users.items.size).toBe(1);
+
+    let firstFind = true;
+    const racingIdentities: ExternalIdentityRepository = {
+      async findByProviderSubject(provider, subject) {
+        if (firstFind) {
+          firstFind = false;
+          return null;
+        }
+        return h.externalIdentities.findByProviderSubject(provider, subject);
+      },
+      async create() {
+        throw new ConflictError("External identity already exists");
+      },
+      async updateMetadata(provider, subject, patch) {
+        return h.externalIdentities.updateMetadata(provider, subject, patch);
+      },
+    };
+
+    const raced = await signInWithGoogle(
+      { ...h, externalIdentities: racingIdentities },
+      { idToken: "tok-race", platform: "web" },
+    );
+
+    expect(raced.user.publicId).toBe(existing.user.publicId);
+    expect(h.users.items.size).toBe(1);
+  });
 });
 
 describe("getSession, refreshSession, and logout", () => {
@@ -489,6 +566,149 @@ describe("getSession, refreshSession, and logout", () => {
     expect((await getSession(h, refreshed.rawToken))?.session.publicId).toBe(
       refreshed.session.publicId,
     );
+  });
+
+  it("creates rotated session before revoking old session and keeps old session valid if create fails", async () => {
+    const h = createHarness({
+      "tok-1": { subject: "sub-1", emailVerified: true },
+    });
+    const signedIn = await signInWithGoogle(h, { idToken: "tok-1", platform: "web" });
+    const actor: Actor = {
+      userId: signedIn.user.publicId,
+      sessionId: signedIn.session.publicId,
+      status: "active",
+      platform: "web",
+    };
+
+    const failingSessions: SessionRepository = {
+      findByTokenHash: (hash) => h.sessions.findByTokenHash(hash),
+      findByPublicId: (o, s) => h.sessions.findByPublicId(o, s),
+      touchLastUsed: (o, s, t) => h.sessions.touchLastUsed(o, s, t),
+      revoke: (o, s, t) => h.sessions.revoke(o, s, t),
+      revokeAllForUser: (o, t) => h.sessions.revokeAllForUser(o, t),
+      async create() {
+        throw new Error("create failed");
+      },
+    };
+
+    await expect(
+      refreshSession({ ...h, sessions: failingSessions }, { actor }),
+    ).rejects.toThrow("create failed");
+
+    // Old session remains active
+    expect((await getSession(h, signedIn.rawToken))?.session.publicId).toBe(
+      signedIn.session.publicId,
+    );
+
+    // Order check: create happens before revoke
+    const order: string[] = [];
+    const trackedSessions: SessionRepository = {
+      findByTokenHash: (hash) => h.sessions.findByTokenHash(hash),
+      findByPublicId: (o, s) => h.sessions.findByPublicId(o, s),
+      touchLastUsed: (o, s, t) => h.sessions.touchLastUsed(o, s, t),
+      revokeAllForUser: (o, t) => h.sessions.revokeAllForUser(o, t),
+      async create(session) {
+        order.push("create");
+        return h.sessions.create(session);
+      },
+      async revoke(o, s, t) {
+        order.push("revoke");
+        return h.sessions.revoke(o, s, t);
+      },
+    };
+
+    await refreshSession({ ...h, sessions: trackedSessions }, { actor });
+    expect(order).toEqual(["create", "revoke"]);
+  });
+
+  it("ensures concurrent refreshSession loser revokes its minted token and throws UnauthorizedError", async () => {
+    const h = createHarness({
+      "tok-1": { subject: "sub-1", emailVerified: true },
+    });
+    const signedIn = await signInWithGoogle(h, { idToken: "tok-1", platform: "web" });
+    const actor: Actor = {
+      userId: signedIn.user.publicId,
+      sessionId: signedIn.session.publicId,
+      status: "active",
+      platform: "web",
+    };
+
+    let createdCount = 0;
+    let releaseBoth!: () => void;
+    const bothCreated = new Promise<void>((resolve) => {
+      releaseBoth = resolve;
+    });
+
+    const synchronizedSessions: SessionRepository = {
+      findByTokenHash: (hash) => h.sessions.findByTokenHash(hash),
+      findByPublicId: (o, s) => h.sessions.findByPublicId(o, s),
+      touchLastUsed: (o, s, t) => h.sessions.touchLastUsed(o, s, t),
+      revoke: (o, s, t) => h.sessions.revoke(o, s, t),
+      revokeAllForUser: (o, t) => h.sessions.revokeAllForUser(o, t),
+      async create(session) {
+        const created = await h.sessions.create(session);
+        createdCount += 1;
+        if (createdCount === 2) {
+          releaseBoth();
+        }
+        await bothCreated;
+        return created;
+      },
+    };
+
+    const results = await Promise.allSettled([
+      refreshSession({ ...h, sessions: synchronizedSessions }, { actor }),
+      refreshSession({ ...h, sessions: synchronizedSessions }, { actor }),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(UnauthorizedError);
+
+    const activeSessions = Array.from(h.sessions.items.values()).filter(
+      (s) => s.revokedAt === undefined,
+    );
+    expect(activeSessions).toHaveLength(1);
+  });
+
+  it("revokes newly minted session if revoking old session throws", async () => {
+    const h = createHarness({
+      "tok-1": { subject: "sub-1", emailVerified: true },
+    });
+    const signedIn = await signInWithGoogle(h, { idToken: "tok-1", platform: "web" });
+    const actor: Actor = {
+      userId: signedIn.user.publicId,
+      sessionId: signedIn.session.publicId,
+      status: "active",
+      platform: "web",
+    };
+
+    let revokeAttempts = 0;
+    const flakeSessions: SessionRepository = {
+      findByTokenHash: (hash) => h.sessions.findByTokenHash(hash),
+      findByPublicId: (o, s) => h.sessions.findByPublicId(o, s),
+      touchLastUsed: (o, s, t) => h.sessions.touchLastUsed(o, s, t),
+      create: (s) => h.sessions.create(s),
+      revokeAllForUser: (o, t) => h.sessions.revokeAllForUser(o, t),
+      async revoke(o, s, t) {
+        revokeAttempts += 1;
+        if (revokeAttempts === 1) {
+          throw new Error("revoke failed");
+        }
+        return h.sessions.revoke(o, s, t);
+      },
+    };
+
+    await expect(
+      refreshSession({ ...h, sessions: flakeSessions }, { actor }),
+    ).rejects.toThrow("revoke failed");
+
+    const activeSessions = Array.from(h.sessions.items.values()).filter(
+      (s) => s.revokedAt === undefined,
+    );
+    expect(activeSessions.map((s) => s.publicId)).toEqual([signedIn.session.publicId]);
   });
 
   it("revokes session on logout so subsequent getSession returns null", async () => {
@@ -601,5 +821,60 @@ describe("getMyProfile and updateMyProfile", () => {
     });
     expect(preservedTrue.preferences.driveAutoUpload).toBe(true);
     expect(preservedTrue.preferences.language).toBe("en-IN");
+  });
+
+  it("sends only modified preferences keys from updateMyProfile so concurrent privacy updates are not clobbered", async () => {
+    const h = createHarness({
+      "tok-1": { subject: "sub-1", email: "a@example.com", emailVerified: true },
+    });
+    const signedIn = await signInWithGoogle(h, { idToken: "tok-1", platform: "web" });
+    const actor: Actor = {
+      userId: signedIn.user.publicId,
+      sessionId: signedIn.session.publicId,
+      status: "active",
+      platform: "web",
+    };
+
+    await updateMyProfile(h, {
+      actor,
+      preferences: { privacy: { personalizedHome: false } },
+    });
+
+    const patches: UserUpdatePatch[] = [];
+    const spyingUsers: UserRepository = {
+      findByPublicId: (id) => h.users.findByPublicId(id),
+      create: (u) => h.users.create(u),
+      async update(ownerId, patch) {
+        patches.push(patch);
+        // Simulate a concurrent privacy flag flip between read and write.
+        const current = h.users.items.get(ownerId);
+        if (current) {
+          h.users.items.set(ownerId, {
+            ...current,
+            preferences: {
+              ...current.preferences,
+              privacy: {
+                ...(current.preferences.privacy ?? {}),
+                includeAiHistoryInExport: true,
+              },
+            },
+          });
+        }
+        return h.users.update(ownerId, patch);
+      },
+    };
+
+    const updated = await updateMyProfile(
+      { ...h, users: spyingUsers },
+      { actor, preferences: { theme: "dark" } },
+    );
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.preferences).toEqual({ theme: "dark" });
+    expect(updated.preferences.theme).toBe("dark");
+    expect(updated.preferences.privacy).toEqual({
+      personalizedHome: false,
+      includeAiHistoryInExport: true,
+    });
   });
 });
