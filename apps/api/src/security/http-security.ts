@@ -79,7 +79,12 @@ export function classifyRateLimitGroup(method: string, path: string): RateLimitG
   if (path === "/api/v1/users/me/export" && method === "POST") {
     return "export";
   }
-  if (path.startsWith("/api/v1/users/me/delete") || path.startsWith("/api/v1/account/delete")) {
+  if (
+    (method === "DELETE" && path === "/api/v1/users/me") ||
+    path.startsWith("/api/v1/users/me/deletion") ||
+    path.startsWith("/api/v1/users/me/delete") ||
+    path.startsWith("/api/v1/account/delete")
+  ) {
     return "deletion";
   }
   if (

@@ -508,7 +508,9 @@ export class WaterfallAiClient implements AiProvider {
     }
 
     if (candidates.length === 0) {
-      throw new AiUnavailableError("AI isn't available for this right now. Please try again later.");
+      throw new AiUnavailableError(
+        "AI isn't available for this right now. Please try again later.",
+      );
     }
 
     const nowMs = now.getTime();
@@ -563,6 +565,7 @@ export class WaterfallAiClient implements AiProvider {
       }
 
       if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
+        await response.body?.cancel().catch(() => {});
         this.cooldownTracker.recordFailure(
           entry,
           response.status === 429 ? "rate_limit" : "server_error",
@@ -573,10 +576,14 @@ export class WaterfallAiClient implements AiProvider {
       }
 
       if (REJECTED_HTTP_STATUSES.has(response.status)) {
-        throw new AiProviderRejectedError("AI couldn't process that request. Please try a shorter selection.");
+        await response.body?.cancel().catch(() => {});
+        throw new AiProviderRejectedError(
+          "AI couldn't process that request. Please try a shorter selection.",
+        );
       }
 
       if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
         throw new AiProviderError("AI had trouble responding. Please try again.");
       }
 
@@ -638,7 +645,9 @@ export class WaterfallAiClient implements AiProvider {
     }
 
     if (candidates.length === 0) {
-      throw new AiUnavailableError("AI isn't available for this right now. Please try again later.");
+      throw new AiUnavailableError(
+        "AI isn't available for this right now. Please try again later.",
+      );
     }
 
     const nowMs = now.getTime();
@@ -687,6 +696,7 @@ export class WaterfallAiClient implements AiProvider {
         });
 
         if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
+          await response.body?.cancel().catch(() => {});
           this.cooldownTracker.recordFailure(
             entry,
             response.status === 429 ? "rate_limit" : "server_error",
@@ -696,9 +706,13 @@ export class WaterfallAiClient implements AiProvider {
           continue;
         }
         if (REJECTED_HTTP_STATUSES.has(response.status)) {
-          throw new AiProviderRejectedError("AI couldn't process that request. Please try a shorter selection.");
+          await response.body?.cancel().catch(() => {});
+          throw new AiProviderRejectedError(
+            "AI couldn't process that request. Please try a shorter selection.",
+          );
         }
         if (!response.ok) {
+          await response.body?.cancel().catch(() => {});
           throw new AiProviderError("AI had trouble responding. Please try again.");
         }
 
@@ -711,7 +725,9 @@ export class WaterfallAiClient implements AiProvider {
           try {
             rawBody = await response.json();
           } catch {
-            throw new AiProviderRejectedError("AI returned an unexpected response. Please try again.");
+            throw new AiProviderRejectedError(
+              "AI returned an unexpected response. Please try again.",
+            );
           }
           const parsedResult = parseCompletionPayload(rawBody, entry.modelId);
           if (parsedResult.kind === "empty_after_thought") {
@@ -719,7 +735,9 @@ export class WaterfallAiClient implements AiProvider {
             continue;
           }
           if (parsedResult.kind === "invalid") {
-            throw new AiProviderRejectedError("AI didn't return a usable answer. Please try again.");
+            throw new AiProviderRejectedError(
+              "AI didn't return a usable answer. Please try again.",
+            );
           }
           this.cooldownTracker.recordSuccess(entry);
           emittedAnyVisible = true;

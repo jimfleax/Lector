@@ -271,7 +271,7 @@ function estimateTokens(combinedChars: number, maxOutputTokens: number): number 
   return Math.ceil(combinedChars / 4) + maxOutputTokens;
 }
 
-function validateLanguageTag(value: string | undefined, label: string): string | undefined {
+function validateLanguageTag(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const trimmed = value.trim();
   if (trimmed.length === 0) return undefined;
@@ -339,8 +339,8 @@ function validateAndNormalizeInput(input: ExecuteAiRequestInput): {
     );
   }
 
-  const sourceLanguage = validateLanguageTag(input.sourceLanguage, "sourceLanguage");
-  const targetLanguage = validateLanguageTag(input.targetLanguage, "targetLanguage");
+  const sourceLanguage = validateLanguageTag(input.sourceLanguage);
+  const targetLanguage = validateLanguageTag(input.targetLanguage);
 
   if (input.task === "translate" && targetLanguage === undefined) {
     throw new ValidationError("Please choose a language to translate into.");
@@ -522,7 +522,10 @@ export async function executeAiRequest(
       task: validated.task,
       reason: reservation.reason,
     });
-    throw new AiQuotaExceededError("You've reached your AI limit for now. Please try again later.", reservation.retryAfterSeconds);
+    throw new AiQuotaExceededError(
+      "You've reached your AI limit for now. Please try again later.",
+      reservation.retryAfterSeconds,
+    );
   }
 
   const systemInstruction = buildSystemInstruction(validated.task, validated.targetLanguage);
@@ -590,9 +593,7 @@ export async function executeAiRequest(
           providerSlug: entry.providerSlug,
           errorCode: "AI_PROVIDER_REJECTED",
         });
-        throw new AiProviderRejectedError(
-          "AI returned an unexpected response. Please try again.",
-        );
+        throw new AiProviderRejectedError("AI returned an unexpected response. Please try again.");
       }
 
       matchedResult = {

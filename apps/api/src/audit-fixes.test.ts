@@ -13,7 +13,7 @@ import {
 } from "@lector/persistence";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app.js";
-import { createLazyRuntime } from "./runtime.js";
+import { createLazyRuntime, resolveAppConfig } from "./runtime.js";
 import { createSlidingWindowRateLimiter } from "./security/index.js";
 
 function buildTestMongoUri(
@@ -267,5 +267,19 @@ describe("audit fixes (SEC-01, SEC-02, SEC-03, BE-02, BE-05)", () => {
     expect(reviews.limit).toHaveBeenCalledWith(EXPORT_LIMITS.maxReviews + 1);
     expect(goals.limit).toHaveBeenCalledWith(10);
     expect(sessions.limit).toHaveBeenCalledWith(EXPORT_LIMITS.maxSessions + 1);
+  });
+
+  it("parses both numeric and v-prefixed DRIVE_TOKEN_KEY_VERSION values", () => {
+    vi.stubEnv("DRIVE_TOKEN_KEY_VERSION", "v2");
+    expect(resolveAppConfig().driveTokenKeyVersion).toBe(2);
+
+    vi.stubEnv("DRIVE_TOKEN_KEY_VERSION", "V3");
+    expect(resolveAppConfig().driveTokenKeyVersion).toBe(3);
+
+    vi.stubEnv("DRIVE_TOKEN_KEY_VERSION", "4");
+    expect(resolveAppConfig().driveTokenKeyVersion).toBe(4);
+
+    vi.stubEnv("DRIVE_TOKEN_KEY_VERSION", "invalid");
+    expect(resolveAppConfig().driveTokenKeyVersion).toBeUndefined();
   });
 });

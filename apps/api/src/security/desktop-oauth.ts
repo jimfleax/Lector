@@ -116,6 +116,7 @@ export async function exchangeGoogleDesktopAuthCode(
   }
 
   if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
     throw new DesktopOAuthExchangeError(
       "CODE_EXCHANGE_FAILED",
       "Google authorization code exchange failed.",
