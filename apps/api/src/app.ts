@@ -495,7 +495,9 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
           c.req.path.startsWith("/api/v1/interests") ||
           c.req.path.startsWith("/api/v1/discover") ||
           c.req.path.startsWith("/api/v1/users/me/export") ||
-          c.req.path.startsWith("/api/v1/users/me/privacy")
+          c.req.path.startsWith("/api/v1/users/me/privacy") ||
+          c.req.path.startsWith("/api/v1/users/me/deletion") ||
+          c.req.path.startsWith("/api/v1/account/delete")
         ? "library"
         : "auth";
     const mapped = mapErrorToHttp(err, scope);
@@ -679,9 +681,12 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
     isSecure: boolean,
     cookies: Record<string, string>,
   ) => {
+    const config = runtime.getConfig();
+    const allowedOrigins = buildAllowedOrigins(allowedOrigin, isStrictProduction(config));
     return validateCsrf({
       method: c.req.method,
       allowedOrigin,
+      allowedOrigins,
       origin: c.req.header("origin"),
       referer: c.req.header("referer"),
       secFetchSite: c.req.header("sec-fetch-site"),
@@ -693,9 +698,11 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
 
   instance.openapi(authGoogleRoute, async (c) => {
     const config = runtime.getConfig();
+    const allowedOrigins = buildAllowedOrigins(config.webOrigin, isStrictProduction(config));
     const csrfResult = validatePreAuthCsrf({
       method: c.req.method,
       allowedOrigin: config.webOrigin,
+      allowedOrigins,
       origin: c.req.header("origin"),
       referer: c.req.header("referer"),
       secFetchSite: c.req.header("sec-fetch-site"),

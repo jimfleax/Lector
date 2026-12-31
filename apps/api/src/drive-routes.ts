@@ -43,6 +43,7 @@ import {
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toBookDto } from "./mappers.js";
 import type { ResolvedDriveDeps } from "./runtime.js";
+import { setNoStoreHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -499,6 +500,7 @@ export function registerDriveRoutes(
   instance.use("/api/v1/integrations/google-drive/*", driveGuard);
 
   instance.get(DRIVE_CALLBACK_PATH, (c) => {
+    setNoStoreHeaders(c);
     const webOrigin = helpers.runtime.getConfig().webOrigin;
     const target = new URL("/drive", webOrigin);
 

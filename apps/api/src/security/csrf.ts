@@ -22,6 +22,7 @@ export class CsrfError extends Error {
 export interface ValidateCsrfInput {
   readonly method: string;
   readonly allowedOrigin: string;
+  readonly allowedOrigins?: readonly string[] | undefined;
   readonly origin?: string | null | undefined;
   readonly referer?: string | null | undefined;
   readonly secFetchSite?: string | null | undefined;
@@ -70,8 +71,15 @@ export function validateCsrf(input: ValidateCsrfInput): CsrfValidationResult {
     return { ok: true };
   }
 
-  const expectedOrigin = extractOrigin(input.allowedOrigin);
-  if (expectedOrigin === null) {
+  const expectedOrigins = new Set<string>();
+  const rawAllowedOrigins = input.allowedOrigins ?? [input.allowedOrigin];
+  for (const candidate of rawAllowedOrigins) {
+    const normalized = extractOrigin(candidate);
+    if (normalized !== null) {
+      expectedOrigins.add(normalized);
+    }
+  }
+  if (expectedOrigins.size === 0) {
     return { ok: false, reason: "ORIGIN_MISMATCH" };
   }
 
@@ -81,12 +89,12 @@ export function validateCsrf(input: ValidateCsrfInput): CsrfValidationResult {
 
   if (originHeader) {
     const requestOrigin = extractOrigin(originHeader);
-    if (requestOrigin !== expectedOrigin) {
+    if (requestOrigin === null || !expectedOrigins.has(requestOrigin)) {
       return { ok: false, reason: "ORIGIN_MISMATCH" };
     }
   } else if (refererHeader) {
     const refererOrigin = extractOrigin(refererHeader);
-    if (refererOrigin !== expectedOrigin) {
+    if (refererOrigin === null || !expectedOrigins.has(refererOrigin)) {
       return { ok: false, reason: "ORIGIN_MISMATCH" };
     }
   } else if (secFetchSite !== "same-origin") {

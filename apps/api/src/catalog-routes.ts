@@ -36,7 +36,7 @@ import { CatalogOutboundError, verifyMagicBytesPrefix } from "./catalog/safe-out
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toBookDto } from "./mappers.js";
 import type { ResolvedCatalogDeps } from "./runtime.js";
-import { PUBLIC_CATALOG_CACHE, respondWithJsonEtag } from "./security/cache-headers.js";
+import { PRIVATE_CATALOG_CACHE, respondWithJsonEtag } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -415,7 +415,7 @@ export function registerCatalogRoutes(
           nextCursor: result.nextCursor,
         },
       },
-      PUBLIC_CATALOG_CACHE,
+      PRIVATE_CATALOG_CACHE,
     ) as never;
   });
 
@@ -480,7 +480,7 @@ export function registerCatalogRoutes(
           nextCursor: result.nextCursor,
         },
       },
-      PUBLIC_CATALOG_CACHE,
+      PRIVATE_CATALOG_CACHE,
     ) as never;
   });
 

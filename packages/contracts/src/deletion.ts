@@ -62,6 +62,7 @@ export type StartDeletionRequest = z.infer<typeof StartDeletionRequestSchema>;
 export const ResumeDeletionRequestSchema = z
   .object({
     resumeToken: z.string().trim().min(8).max(512).optional(),
+    /** Retained for backward compatibility with existing web client callers; ignored on resume. */
     confirmDeleteManagedDriveFiles: z.boolean().optional(),
   })
   .strict();

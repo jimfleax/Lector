@@ -142,6 +142,43 @@ describe("csrf", () => {
     ).toThrow(CsrfError);
   });
 
+  it("accepts any origin in allowedOrigins list and rejects unlisted origins", () => {
+    const devOrigins = ["http://localhost:5173", "http://127.0.0.1:5173"];
+
+    expect(
+      validateCsrf({
+        method: "POST",
+        origin: "http://127.0.0.1:5173",
+        allowedOrigin: "http://localhost:5173",
+        allowedOrigins: devOrigins,
+        csrfCookie: CSRF_TOKEN,
+        csrfHeader: CSRF_TOKEN,
+      }),
+    ).toEqual({ ok: true });
+
+    expect(
+      validateCsrf({
+        method: "POST",
+        referer: "http://127.0.0.1:5173/settings",
+        allowedOrigin: "http://localhost:5173",
+        allowedOrigins: devOrigins,
+        csrfCookie: CSRF_TOKEN,
+        csrfHeader: CSRF_TOKEN,
+      }),
+    ).toEqual({ ok: true });
+
+    expect(
+      validateCsrf({
+        method: "POST",
+        origin: "http://evil.example:5173",
+        allowedOrigin: "http://localhost:5173",
+        allowedOrigins: devOrigins,
+        csrfCookie: CSRF_TOKEN,
+        csrfHeader: CSRF_TOKEN,
+      }),
+    ).toEqual({ ok: false, reason: "ORIGIN_MISMATCH" });
+  });
+
   it("assertValidCsrf throws typed CsrfError on failure", () => {
     try {
       assertValidCsrf({
