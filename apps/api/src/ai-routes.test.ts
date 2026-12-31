@@ -705,4 +705,38 @@ describe("AI routes", () => {
     expect(dto.aiDefinition).toBe("Lasting for a very short time.");
     expect("ownerId" in dto).toBe(false);
   });
+
+  it("C2A-06b: registers POST /api/v1/ai/requests/stream in OpenAPI and sets private no-store + Vary: Cookie SSE headers", async () => {
+    const { app, authHeaders } = createTestHarness();
+
+    const doc = app.getOpenAPIDocument({
+      openapi: "3.1.0",
+      info: { title: "Lector Test", version: "0.0.0" },
+    });
+    const streamOp = doc.paths?.["/api/v1/ai/requests/stream"]?.post;
+    expect(streamOp).toBeDefined();
+    expect(
+      (streamOp?.responses?.["200"] as { content?: Record<string, unknown> } | undefined)?.content,
+    ).toHaveProperty("text/event-stream");
+
+    const res = await app.request("/api/v1/ai/requests/stream", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        requestId: randomUUID(),
+        task: "define",
+        selectedText: "ephemeral",
+        consentVersion: AI_CONSENT_VERSION,
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    expect(res.headers.get("cache-control")).toBe("private, no-cache, no-store, no-transform");
+    expect(res.headers.get("pragma")).toBe("no-cache");
+    expect(res.headers.get("vary")).toContain("Cookie");
+
+    const bodyText = await res.text();
+    expect(bodyText).toContain("event: chunk");
+    expect(bodyText).toContain("event: done");
+  });
 });

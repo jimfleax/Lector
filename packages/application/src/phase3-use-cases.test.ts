@@ -879,6 +879,33 @@ describe("Phase 3 application use cases", () => {
       expect(second.revision).toBe(2);
       expect(second.dailyTargetMinutes).toBe(45);
       expect(second.dailyTargetPages).toBe(20);
+
+      // C2C-15: expectedRevision mismatch throws ConflictError; null clears target field.
+      await expect(
+        upsertReadingGoals(ctx, {
+          actor: alice,
+          dailyTargetMinutes: 60,
+          expectedRevision: 1,
+        }),
+      ).rejects.toBeInstanceOf(ConflictError);
+
+      await expect(
+        upsertReadingGoals(ctx, {
+          actor: alice,
+          dailyTargetMinutes: 60,
+          expectedRevision: -1,
+        }),
+      ).rejects.toBeInstanceOf(ValidationError);
+
+      const cleared = await upsertReadingGoals(ctx, {
+        actor: alice,
+        dailyTargetMinutes: 60,
+        dailyTargetPages: null,
+        expectedRevision: 2,
+      });
+      expect(cleared.revision).toBe(3);
+      expect(cleared.dailyTargetMinutes).toBe(60);
+      expect(cleared.dailyTargetPages).toBeUndefined();
     });
 
     it("aggregates real-event stats and streaks within bounded <=366-day window", async () => {

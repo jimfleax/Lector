@@ -366,8 +366,9 @@ export interface AiStreamCallbacks {
  * Executes an allowlist-gated AI reading tool request with strict consent validation,
  * two-scope cache isolation, atomic quota reservation, prompt-injection delimiting,
  * route verification, circuit breaking, and metadata-only logging.
- * When `stream` is provided, emits visible text chunks as they arrive (and a single
- * chunk on cache hit).
+ * When `stream` is provided, buffers chunks per attempt and emits them only after
+ * the provider response passes route verification (preventing mixed-model output on
+ * fallback or unauthorized output on rejection).
  */
 export async function executeAiRequest(
   deps: AiUseCaseDeps,
@@ -589,21 +590,26 @@ export async function executeAiRequest(
           timeoutMs,
           ...(stream?.signal !== undefined ? { signal: stream.signal } : {}),
         };
-        let emittedChunk = false;
+        const bufferedChunks: string[] = [];
+        let bufferedLength = 0;
         const response =
           stream !== undefined && typeof deps.aiProvider.generateStream === "function"
             ? await deps.aiProvider.generateStream(providerRequest, (delta) => {
-                emittedChunk = true;
-                stream.onChunk(delta);
+                if (delta.length === 0 || bufferedLength >= MAX_OUTPUT_TEXT_CHARS) {
+                  return;
+                }
+                const remaining = MAX_OUTPUT_TEXT_CHARS - bufferedLength;
+                const bounded = delta.length > remaining ? delta.slice(0, remaining) : delta;
+                bufferedChunks.push(bounded);
+                bufferedLength += bounded.length;
               })
             : await deps.aiProvider.generate(providerRequest);
-        if (stream !== undefined && !emittedChunk && response.text.length > 0) {
-          stream.onChunk(response.text.slice(0, MAX_OUTPUT_TEXT_CHARS));
-        }
 
         // Strict response route verification: accept any approved, verified, eligible route
         // from `sizedEntries` (supports internal waterfall fallback inside the AI provider
         // while still rejecting unauthorized/unverified models).
+        // Streamed chunks are emitted only AFTER this check succeeds so failed attempts
+        // never concatenate two models and rejected routes never leak output.
         const matchedEntry = sizedEntries.find(
           (candidate) =>
             candidate.modelId === response.reportedModelId &&
@@ -621,9 +627,20 @@ export async function executeAiRequest(
           throw new AiProviderRejectedError("AI returned an unexpected response. Please try again.");
         }
 
+        const boundedOutputText = response.text.slice(0, MAX_OUTPUT_TEXT_CHARS);
+        if (stream !== undefined) {
+          if (bufferedChunks.length > 0) {
+            for (const chunk of bufferedChunks) {
+              stream.onChunk(chunk);
+            }
+          } else if (boundedOutputText.length > 0) {
+            stream.onChunk(boundedOutputText);
+          }
+        }
+
         matchedResult = {
           matchedEntry,
-          outputText: response.text.slice(0, MAX_OUTPUT_TEXT_CHARS),
+          outputText: boundedOutputText,
           inputTokens: response.inputTokens ?? 0,
           outputTokens: response.outputTokens ?? 0,
           latencyMs: response.latencyMs,

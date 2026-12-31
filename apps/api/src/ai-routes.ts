@@ -1,4 +1,4 @@
-import { type OpenAPIHono, createRoute } from "@hono/zod-openapi";
+import { type OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
   AiServiceError,
   executeAiRequest,
@@ -56,6 +56,43 @@ const postAiRequestRoute = createRoute({
     200: {
       description: "AI response with cache tier, provider metadata, and remaining daily budget",
       content: { "application/json": { schema: AiResponseEnvelopeSchema } },
+    },
+    400: { description: "Validation error or consent required", content: errorContent },
+    401: { description: "Authentication required", content: errorContent },
+    403: { description: "CSRF rejected or account unavailable", content: errorContent },
+    413: { description: "Payload exceeds AI limits", content: errorContent },
+    429: { description: "AI quota exceeded", content: errorContent },
+    502: { description: "AI provider error or policy rejection", content: errorContent },
+    503: { description: "AI service unavailable", content: errorContent },
+    504: { description: "AI provider timed out", content: errorContent },
+  },
+});
+
+const postAiRequestStreamRoute = createRoute({
+  method: "post",
+  path: "/api/v1/ai/requests/stream",
+  tags: ["AI"],
+  summary:
+    "Stream a contextual AI reading tool response via Server-Sent Events (chunk, done, error)",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: AiRequestSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description:
+        "SSE stream (`text/event-stream`) emitting `chunk`, `done`, and `error` events",
+      content: {
+        "text/event-stream": {
+          schema: z.string(),
+        },
+      },
     },
     400: { description: "Validation error or consent required", content: errorContent },
     401: { description: "Authentication required", content: errorContent },
@@ -240,38 +277,15 @@ export function registerAiRoutes(
   // Streaming SSE endpoint (`POST /api/v1/ai/requests/stream`).
   // Uses `text/event-stream` with proxy buffering disabled (`X-Accel-Buffering: no`)
   // and forwards abort signals cleanly so client cancellation stops upstream generation.
-  instance.post("/api/v1/ai/requests/stream", async (c) => {
+  instance.openapi(postAiRequestStreamRoute, async (c) => {
     const sessionCheck = verifiedSessionByRequest.get(c.req.raw);
     if (sessionCheck === undefined) {
       return unauthResponse(c, resolveRequestId);
     }
 
     const requestId = resolveRequestId(c);
-    let rawJson: unknown;
-    try {
-      rawJson = await c.req.json();
-    } catch {
-      return c.json(
-        { error: { code: "VALIDATION_ERROR" as const, message: "We couldn't read that request. Please try again.", requestId } },
-        400,
-      );
-    }
-    const parsed = AiRequestSchema.safeParse(rawJson);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR" as const,
-            message: "We couldn't process that AI request. Please try again.",
-            requestId,
-          },
-        },
-        400,
-      );
-    }
-
     const aiDeps = await runtime.resolveAiDeps();
-    const body = parsed.data;
+    const body = c.req.valid("json");
     const encoder = new TextEncoder();
     const formatSseEvent = (eventName: string, data: unknown): Uint8Array =>
       encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -397,12 +411,14 @@ export function registerAiRoutes(
       status: 200,
       headers: {
         "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
+        "Cache-Control": "private, no-cache, no-store, no-transform",
+        Pragma: "no-cache",
+        Vary: "Cookie",
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
         "X-Request-Id": requestId,
       },
-    });
+    }) as never;
   });
 
   instance.openapi(getAiCapabilitiesRoute, async (c) => {

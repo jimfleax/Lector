@@ -34,7 +34,13 @@ import {
   getUserInterests,
   updateUserInterests,
 } from "./discovery-use-cases.js";
-import { ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "./errors.js";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+} from "./errors.js";
 import type {
   ExportArchiveBuilderPort,
   ExportDataSourcePort,
@@ -1078,6 +1084,259 @@ describe("Phase 7 deletion use cases", () => {
     for (const [, count] of stepCalls) {
       expect(count).toBe(1);
     }
+  });
+
+  it("C2C-04: rejects startAccountDeletion with ConflictError when an active job exists", async () => {
+    const jobs = makeDeletionJobRepo();
+    const { clock } = makeClock();
+    const idGenerator = makeIdGen("del");
+    const executor: AccountDeletionExecutorPort = {
+      setUserDeleting: vi.fn(async () => {}),
+      runStep: vi.fn(async () => {}),
+    };
+
+    const now = clock.now();
+    await jobs.create({
+      publicId: "active-job-1",
+      accountId: "user-1",
+      state: "in_progress",
+      confirmDeleteManagedDriveFiles: false,
+      steps: [
+        { name: "sessions", status: "in_progress", attempts: 1 },
+        { name: "ai_private_cache", status: "pending", attempts: 0 },
+        { name: "sync_state", status: "pending", attempts: 0 },
+        { name: "drive_managed_files", status: "skipped", attempts: 0 },
+        { name: "drive_revoke", status: "pending", attempts: 0 },
+        { name: "user_data", status: "pending", attempts: 0 },
+        { name: "identity_and_user", status: "pending", attempts: 0 },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await expect(
+      startAccountDeletion({ jobs, executor, tokens, clock, idGenerator }, "user-1", {
+        confirmAccountDeletion: true,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(executor.setUserDeleting).not.toHaveBeenCalled();
+    expect(executor.runStep).not.toHaveBeenCalled();
+  });
+
+  it("C2C-04: fences slow worker completion and failure via updateStepIfClaimed when lease is reclaimed", async () => {
+    const store = new Map<string, DeletionJobRecord>();
+    const { clock } = makeClock();
+    const baseNow = clock.now();
+    store.set("del-fenced", {
+      publicId: "del-fenced",
+      accountId: "user-1",
+      state: "in_progress",
+      confirmDeleteManagedDriveFiles: false,
+      steps: [
+        { name: "sessions", status: "failed", attempts: 1, lastErrorCode: "TEMP" },
+        { name: "ai_private_cache", status: "pending", attempts: 0 },
+        { name: "sync_state", status: "pending", attempts: 0 },
+        { name: "drive_managed_files", status: "skipped", attempts: 0 },
+        { name: "drive_revoke", status: "pending", attempts: 0 },
+        { name: "user_data", status: "pending", attempts: 0 },
+        { name: "identity_and_user", status: "pending", attempts: 0 },
+      ],
+      resumeTokenHash: "hash:tok-fenced",
+      resumeTokenExpiresAt: new Date(baseNow.getTime() + DELETION_RESUME_TOKEN_TTL_MS),
+      createdAt: baseNow,
+      updatedAt: baseNow,
+    });
+
+    const updateSpy = vi.fn(async (job: DeletionJobRecord) => {
+      store.set(job.publicId, job);
+      return job;
+    });
+    const jobs: DeletionJobRepositoryWithClaim = {
+      async create(job) {
+        store.set(job.publicId, job);
+        return job;
+      },
+      async findLatestByAccount(accountId) {
+        return Array.from(store.values()).filter((j) => j.accountId === accountId).at(-1) ?? null;
+      },
+      async findByPublicId(publicId) {
+        return store.get(publicId) ?? null;
+      },
+      async findByResumeTokenHash(tokenHash) {
+        return Array.from(store.values()).find((j) => j.resumeTokenHash === tokenHash) ?? null;
+      },
+      update: updateSpy,
+      async claimStep(publicId, stepName, _fromStatuses, now) {
+        const current = store.get(publicId);
+        if (!current) return null;
+        const nextSteps = current.steps.map((s) =>
+          s.name === stepName
+            ? { name: s.name, status: "in_progress" as const, attempts: s.attempts + 1 }
+            : s,
+        );
+        const updated: DeletionJobRecord = {
+          ...current,
+          steps: nextSteps,
+          state: "in_progress",
+          updatedAt: now,
+        };
+        store.set(publicId, updated);
+        return updated;
+      },
+      async updateStepIfClaimed(publicId, stepName, expectedAttempts, nextStep, now) {
+        const current = store.get(publicId);
+        if (!current) return null;
+        const target = current.steps.find((s) => s.name === stepName);
+        if (!target || target.status !== "in_progress" || target.attempts !== expectedAttempts) {
+          return null;
+        }
+        const nextSteps = current.steps.map((s) => (s.name === stepName ? nextStep : s));
+        const updated: DeletionJobRecord = {
+          ...current,
+          steps: nextSteps,
+          updatedAt: now,
+        };
+        store.set(publicId, updated);
+        return updated;
+      },
+    };
+
+    let releaseWorker1!: () => void;
+    const worker1Gate = new Promise<void>((resolve) => {
+      releaseWorker1 = resolve;
+    });
+    let worker1Started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      worker1Started = resolve;
+    });
+    let sessionsCall = 0;
+
+    const executor: AccountDeletionExecutorPort = {
+      setUserDeleting: async () => {},
+      runStep: async (step) => {
+        if (step === "sessions") {
+          sessionsCall += 1;
+          if (sessionsCall === 1) {
+            worker1Started();
+            await worker1Gate;
+            throw new Error("slow worker failed late");
+          }
+        }
+      },
+    };
+
+    const worker1 = resumeAccountDeletion(
+      { jobs, executor, tokens, clock },
+      { resumeToken: "tok-fenced" },
+    );
+    await startedPromise;
+
+    // Simulate worker 2 reclaiming the lease and completing the job.
+    const worker2 = await resumeAccountDeletion(
+      { jobs, executor, tokens, clock },
+      { resumeToken: "tok-fenced" },
+    );
+    expect(worker2.job.steps.find((s) => s.name === "sessions")?.status).toBe("completed");
+    expect(worker2.job.steps.find((s) => s.name === "sessions")?.attempts).toBe(3);
+
+    // Worker 1 now throws late; lease fencing must prevent overwriting worker 2's completed step.
+    releaseWorker1();
+    const worker1Result = await worker1;
+    expect(worker1Result.job.steps.find((s) => s.name === "sessions")?.status).toBe("completed");
+    expect(worker1Result.job.steps.find((s) => s.name === "sessions")?.attempts).toBe(3);
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it("C2C-04: fences slow worker via re-read guard when updateStepIfClaimed is not wired", async () => {
+    const store = new Map<string, DeletionJobRecord>();
+    const { clock } = makeClock();
+    const baseNow = clock.now();
+    store.set("del-fallback-fence", {
+      publicId: "del-fallback-fence",
+      accountId: "user-1",
+      state: "in_progress",
+      confirmDeleteManagedDriveFiles: false,
+      steps: [
+        { name: "sessions", status: "failed", attempts: 1 },
+        { name: "ai_private_cache", status: "pending", attempts: 0 },
+        { name: "sync_state", status: "pending", attempts: 0 },
+        { name: "drive_managed_files", status: "skipped", attempts: 0 },
+        { name: "drive_revoke", status: "pending", attempts: 0 },
+        { name: "user_data", status: "pending", attempts: 0 },
+        { name: "identity_and_user", status: "pending", attempts: 0 },
+      ],
+      resumeTokenHash: "hash:tok-fb",
+      resumeTokenExpiresAt: new Date(baseNow.getTime() + DELETION_RESUME_TOKEN_TTL_MS),
+      createdAt: baseNow,
+      updatedAt: baseNow,
+    });
+
+    const updateSpy = vi.fn(async (job: DeletionJobRecord) => {
+      store.set(job.publicId, job);
+      return job;
+    });
+    const jobs: DeletionJobRepositoryWithClaim = {
+      async create(job) {
+        store.set(job.publicId, job);
+        return job;
+      },
+      async findLatestByAccount() {
+        return store.get("del-fallback-fence") ?? null;
+      },
+      async findByPublicId(publicId) {
+        return store.get(publicId) ?? null;
+      },
+      async findByResumeTokenHash() {
+        return store.get("del-fallback-fence") ?? null;
+      },
+      update: updateSpy,
+      async claimStep(publicId, stepName, _fromStatuses, now) {
+        const current = store.get(publicId);
+        if (!current) return null;
+        const updated: DeletionJobRecord = {
+          ...current,
+          steps: current.steps.map((s) =>
+            s.name === stepName
+              ? { name: s.name, status: "in_progress" as const, attempts: s.attempts + 1 }
+              : s,
+          ),
+          state: "in_progress",
+          updatedAt: now,
+        };
+        store.set(publicId, updated);
+        return updated;
+      },
+    };
+
+    const result = await resumeAccountDeletion(
+      {
+        jobs,
+        executor: {
+          setUserDeleting: async () => {},
+          runStep: async (step) => {
+            if (step === "sessions") {
+              // Simulate another worker reclaiming with higher attempts before this worker finishes.
+              const cur = store.get("del-fallback-fence");
+              if (cur) {
+                store.set("del-fallback-fence", {
+                  ...cur,
+                  steps: cur.steps.map((s) =>
+                    s.name === "sessions" ? { ...s, status: "in_progress", attempts: 99 } : s,
+                  ),
+                });
+              }
+            }
+          },
+        },
+        tokens,
+        clock,
+      },
+      { resumeToken: "tok-fb" },
+    );
+
+    expect(result.job.steps.find((s) => s.name === "sessions")?.attempts).toBe(99);
+    expect(result.job.steps.find((s) => s.name === "sessions")?.status).toBe("in_progress");
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 });
 

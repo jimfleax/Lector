@@ -30,6 +30,7 @@ function makeOp(overrides: Partial<SyncOperation> = {}): SyncOperation {
 
 class MemoryOutbox implements SyncOutboxStore {
   ops: Map<string, SyncOperation>;
+  recoverInFlight?: () => Promise<number>;
   constructor(initial: readonly SyncOperation[] = []) {
     this.ops = new Map(initial.map((op) => [op.operationId, op]));
   }
@@ -235,5 +236,62 @@ describe("SyncCoordinator", () => {
     expect(updated?.status).toBe("pending");
     expect(updated?.retryCount).toBe(1);
     expect(updated?.nextRetryAt).toBe("2026-12-27T12:00:01.000Z");
+  });
+
+  it("C2C-15: clears stale errorCode/nextRetryAt on acknowledged and conflict outcomes and calls recoverInFlight once", async () => {
+    const outbox = new MemoryOutbox([
+      makeOp({
+        operationId: "op-ack",
+        sequence: 1,
+        errorCode: "NETWORK_ERROR",
+        nextRetryAt: "2026-12-27T11:59:00.000Z",
+      }),
+      makeOp({
+        operationId: "op-conflict",
+        sequence: 2,
+        errorCode: "TIMEOUT",
+        nextRetryAt: "2026-12-27T11:59:00.000Z",
+      }),
+    ]);
+    const recoverInFlight = vi.fn(async () => 1);
+    outbox.recoverInFlight = recoverInFlight;
+
+    const cursorStore = new MemoryCursorStore();
+    const transport: SyncTransportPort = {
+      push: vi.fn(async () => ({
+        ok: true as const,
+        outcomes: [
+          { operationId: "op-ack", status: "applied" as const, resultRevision: 2 },
+          { operationId: "op-conflict", status: "conflict" as const, conflictId: "cf-9" },
+        ],
+      })),
+      pull: vi.fn(async () => ({
+        ok: true as const,
+        changes: [],
+        nextCursor: null,
+        hasMore: false,
+        serverTime: "2026-12-27T12:00:02.000Z",
+      })),
+    };
+
+    const coordinator = new SyncCoordinator({
+      outbox,
+      cursorStore,
+      transport,
+      now: () => new Date("2026-12-27T12:00:02.000Z"),
+    });
+
+    await coordinator.syncOnce();
+    await coordinator.syncOnce();
+
+    expect(recoverInFlight).toHaveBeenCalledTimes(1);
+    const acked = outbox.ops.get("op-ack");
+    expect(acked?.status).toBe("acknowledged");
+    expect(acked?.errorCode).toBeUndefined();
+    expect(acked?.nextRetryAt).toBeUndefined();
+    const conflicted = outbox.ops.get("op-conflict");
+    expect(conflicted?.status).toBe("conflict");
+    expect(conflicted?.errorCode).toBeUndefined();
+    expect(conflicted?.nextRetryAt).toBeUndefined();
   });
 });

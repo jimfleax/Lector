@@ -1,10 +1,11 @@
-import type {
-  DeletionJobRecord,
-  DeletionJobState,
-  DeletionStepName,
-  DeletionStepRecord,
-  DeletionStepStatus,
-  PublicId,
+import {
+  computeDeletionJobState,
+  type DeletionJobRecord,
+  type DeletionJobState,
+  type DeletionStepName,
+  type DeletionStepRecord,
+  type DeletionStepStatus,
+  type PublicId,
 } from "@lector/domain";
 import { DeletionJobModel, type DeletionJobDoc, type DeletionStepDoc } from "../models/index.js";
 import { translatePersistenceError } from "./errors.js";
@@ -116,7 +117,10 @@ export class MongoDeletionJobRepository {
       const created = await DeletionJobModel.create(payload);
       return toDeletionJobRecord(created.toObject());
     } catch (error) {
-      translatePersistenceError(error, "Deletion job with this publicId already exists");
+      translatePersistenceError(
+        error,
+        "An active deletion job already exists for this account or publicId",
+      );
     }
   }
 
@@ -223,6 +227,115 @@ export class MongoDeletionJobRepository {
       .lean<DeletionJobDoc>()
       .exec();
     return reclaimed === null ? null : toDeletionJobRecord(reclaimed);
+  }
+
+  /**
+   * Atomically updates a claimed step only if this worker still holds its lease
+   * (`status === "in_progress"` and `attempts === expectedAttempts`).
+   * Returns `null` if the step was already reclaimed or updated by another worker.
+   */
+  async updateStepIfClaimed(
+    publicId: PublicId,
+    stepName: DeletionStepName,
+    expectedAttempts: number,
+    nextStep: DeletionStepRecord,
+    now: Date,
+  ): Promise<DeletionJobRecord | null> {
+    const setFields: Record<string, unknown> = {
+      "steps.$.status": nextStep.status,
+      updatedAt: now,
+    };
+    const unsetFields: Record<string, 1> = {};
+
+    if (nextStep.completedAt !== undefined) {
+      setFields["steps.$.completedAt"] = nextStep.completedAt;
+    } else {
+      unsetFields["steps.$.completedAt"] = 1;
+    }
+    if (nextStep.lastErrorCode !== undefined) {
+      setFields["steps.$.lastErrorCode"] = nextStep.lastErrorCode;
+    } else {
+      unsetFields["steps.$.lastErrorCode"] = 1;
+    }
+    if (nextStep.status === "failed") {
+      setFields.state = "failed";
+    }
+
+    const updateDoc: Record<string, unknown> = { $set: setFields };
+    if (Object.keys(unsetFields).length > 0) {
+      updateDoc.$unset = unsetFields;
+    }
+
+    const updated = await DeletionJobModel.findOneAndUpdate(
+      {
+        publicId,
+        steps: {
+          $elemMatch: {
+            name: stepName,
+            status: "in_progress",
+            attempts: expectedAttempts,
+          },
+        },
+      },
+      updateDoc,
+      { returnDocument: "after", runValidators: true },
+    )
+      .lean<DeletionJobDoc>()
+      .exec();
+    if (updated === null) {
+      return null;
+    }
+
+    const record = toDeletionJobRecord(updated);
+    const nextState = computeDeletionJobState(record.steps);
+    if (
+      nextState === "completed" &&
+      (record.state !== "completed" || record.completedAt === undefined)
+    ) {
+      const finalized = await DeletionJobModel.findOneAndUpdate(
+        {
+          publicId,
+          steps: {
+            $not: {
+              $elemMatch: { status: { $in: ["pending", "in_progress", "failed"] } },
+            },
+          },
+        },
+        {
+          $set: {
+            state: "completed",
+            completedAt: nextStep.completedAt ?? now,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: "after", runValidators: true },
+      )
+        .lean<DeletionJobDoc>()
+        .exec();
+      return finalized === null ? record : toDeletionJobRecord(finalized);
+    }
+
+    if (nextState === "in_progress" && record.state !== "in_progress") {
+      const transitioned = await DeletionJobModel.findOneAndUpdate(
+        {
+          publicId,
+          state: { $ne: "completed" },
+          steps: { $not: { $elemMatch: { status: "failed" } } },
+        },
+        {
+          $set: {
+            state: "in_progress",
+            updatedAt: now,
+          },
+        },
+        { returnDocument: "after", runValidators: true },
+      )
+        .lean<DeletionJobDoc>()
+        .exec();
+      return transitioned === null ? record : toDeletionJobRecord(transitioned);
+    }
+
+    return record;
   }
 
   async findLatestByAccount(accountId: PublicId): Promise<DeletionJobRecord | null> {

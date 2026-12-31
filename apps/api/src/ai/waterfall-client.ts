@@ -18,8 +18,8 @@ import {
 } from "@lector/domain";
 import { type ResolvedProviderConfig, resolveProviderConfig } from "./allowlist-loader.js";
 
-const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
-const REJECTED_HTTP_STATUSES = new Set([400, 401, 403, 422]);
+const RETRYABLE_HTTP_STATUSES = new Set([401, 429, 500, 502, 503, 504]);
+const REJECTED_HTTP_STATUSES = new Set([400, 403, 422]);
 
 export const FLASH_LITE_TIMEOUT_MS = 4_000;
 export const CLOUDFLARE_TIMEOUT_MS = 4_000;
@@ -35,7 +35,12 @@ export const COOLDOWN_SOFT_EMPTY_MS = 60_000;
 export const COOLDOWN_MIN_RETRY_AFTER_MS = 1_000;
 
 export type ModelCooldownReason =
-  "rate_limit" | "server_error" | "timeout" | "network" | "empty_after_thought";
+  | "auth_error"
+  | "rate_limit"
+  | "server_error"
+  | "timeout"
+  | "network"
+  | "empty_after_thought";
 
 interface ModelCooldownState {
   cooldownUntilMs: number;
@@ -566,9 +571,15 @@ export class WaterfallAiClient implements AiProvider {
 
       if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
         await response.body?.cancel().catch(() => {});
+        const reason: ModelCooldownReason =
+          response.status === 429
+            ? "rate_limit"
+            : response.status === 401
+              ? "auth_error"
+              : "server_error";
         this.cooldownTracker.recordFailure(
           entry,
-          response.status === 429 ? "rate_limit" : "server_error",
+          reason,
           this.now().getTime(),
           response.headers.get("retry-after"),
         );
@@ -697,9 +708,15 @@ export class WaterfallAiClient implements AiProvider {
 
         if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
           await response.body?.cancel().catch(() => {});
+          const reason: ModelCooldownReason =
+            response.status === 429
+              ? "rate_limit"
+              : response.status === 401
+                ? "auth_error"
+                : "server_error";
           this.cooldownTracker.recordFailure(
             entry,
-            response.status === 429 ? "rate_limit" : "server_error",
+            reason,
             this.now().getTime(),
             response.headers.get("retry-after"),
           );
@@ -825,10 +842,12 @@ export class WaterfallAiClient implements AiProvider {
           }
         };
 
+        let streamFinished = false;
         try {
           while (true) {
             const { done, value } = await reader.read();
             if (done) {
+              streamFinished = true;
               break;
             }
             resetTimer(Math.max(attemptTimeoutMs, STREAM_IDLE_TIMEOUT_MS));
@@ -850,6 +869,9 @@ export class WaterfallAiClient implements AiProvider {
             onChunk(trailing);
           }
         } finally {
+          if (!streamFinished) {
+            await reader.cancel().catch(() => {});
+          }
           reader.releaseLock();
         }
 
