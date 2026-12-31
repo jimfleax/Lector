@@ -631,4 +631,52 @@ describe("reading session, activity, and goal routes (T3-07)", () => {
     expect(bobActivity.status).toBe(404);
     expect(ErrorEnvelopeSchema.parse(await bobActivity.json()).error.code).toBe("NOT_FOUND");
   });
+
+  it("clears explicitly null reading goal targets while preserving omitted ones", async () => {
+    const { testApp } = makeTestApp();
+    const alice = await login(testApp, "valid-user-a");
+
+    const createRes = await testApp.request("/api/v1/reading-goals", {
+      method: "PUT",
+      headers: alice.headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        dailyTargetMinutes: 30,
+        weeklyTargetMinutes: 180,
+        dailyTargetPages: 25,
+        weeklyTargetPages: 150,
+        timezone: "UTC",
+      }),
+    });
+    expect(createRes.status).toBe(200);
+    const created = ReadingGoalEnvelopeSchema.parse(await createRes.json()).data;
+    expect(created.revision).toBe(1);
+
+    const clearRes = await testApp.request("/api/v1/reading-goals", {
+      method: "PUT",
+      headers: alice.headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        dailyTargetMinutes: null,
+        weeklyTargetPages: null,
+      }),
+    });
+    expect(clearRes.status).toBe(200);
+    const cleared = ReadingGoalEnvelopeSchema.parse(await clearRes.json()).data;
+    expect(cleared.revision).toBe(2);
+    expect(cleared.dailyTargetMinutes).toBeUndefined();
+    expect(cleared.weeklyTargetPages).toBeUndefined();
+    expect(cleared.weeklyTargetMinutes).toBe(180);
+    expect(cleared.dailyTargetPages).toBe(25);
+    expect(cleared.timezone).toBe("UTC");
+
+    const getRes = await testApp.request("/api/v1/reading-goals", {
+      headers: { Cookie: cookieHeader(alice.cookies) },
+    });
+    expect(getRes.status).toBe(200);
+    const fetched = ReadingGoalEnvelopeSchema.parse(await getRes.json()).data;
+    expect(fetched.dailyTargetMinutes).toBeUndefined();
+    expect(fetched.weeklyTargetPages).toBeUndefined();
+    expect(fetched.weeklyTargetMinutes).toBe(180);
+    expect(fetched.dailyTargetPages).toBe(25);
+    expect(fetched.timezone).toBe("UTC");
+  });
 });
