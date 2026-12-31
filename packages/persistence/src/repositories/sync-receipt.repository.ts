@@ -18,6 +18,7 @@ export interface SyncReceiptRecord {
   readonly serverRevision?: number | null;
   readonly conflictId?: string | null;
   readonly reason?: string | null;
+  readonly pending?: boolean;
   readonly appliedAt: Date;
   readonly expiresAt: Date;
   readonly schemaVersion: number;
@@ -34,9 +35,33 @@ export interface CreateSyncReceiptInput {
   readonly serverRevision?: number | null;
   readonly conflictId?: string | null;
   readonly reason?: string | null;
+  readonly pending?: boolean;
   readonly appliedAt: Date;
   readonly expiresAt?: Date;
   readonly schemaVersion?: number;
+}
+
+export interface ReserveSyncReceiptInput {
+  readonly ownerId: PublicId;
+  readonly operationId: string;
+  readonly deviceId: string;
+  readonly entityType: SyncEntityType;
+  readonly entityPublicId: string;
+  readonly operationType: SyncOperationType;
+  readonly appliedAt: Date;
+  readonly expiresAt?: Date;
+  readonly schemaVersion?: number;
+}
+
+export interface FinalizeSyncReceiptInput {
+  readonly ownerId: PublicId;
+  readonly operationId: string;
+  readonly status: SyncReceiptStatus;
+  readonly serverRevision?: number | null;
+  readonly conflictId?: string | null;
+  readonly reason?: string | null;
+  readonly appliedAt: Date;
+  readonly expiresAt?: Date;
 }
 
 export function toSyncReceiptRecord(
@@ -53,6 +78,7 @@ export function toSyncReceiptRecord(
     serverRevision?: number | null;
     conflictId?: string | null;
     reason?: string | null;
+    pending?: boolean;
     appliedAt: Date;
     expiresAt: Date;
     schemaVersion: number;
@@ -76,6 +102,9 @@ export function toSyncReceiptRecord(
   }
   if (doc.reason !== undefined) {
     record.reason = doc.reason;
+  }
+  if (doc.pending !== undefined) {
+    record.pending = doc.pending;
   }
   return record;
 }
@@ -105,6 +134,7 @@ export class MongoSyncReceiptRepository {
       serverRevision: input.serverRevision ?? null,
       conflictId: input.conflictId ?? null,
       reason: input.reason ?? null,
+      pending: input.pending ?? false,
       appliedAt: input.appliedAt,
       expiresAt,
       schemaVersion: input.schemaVersion ?? 1,
@@ -118,8 +148,74 @@ export class MongoSyncReceiptRepository {
     }
   }
 
+  /** Atomically reserves (ownerId, operationId) as pending before mutating state. */
+  async reserve(input: ReserveSyncReceiptInput): Promise<SyncReceiptRecord> {
+    const expiresAt =
+      input.expiresAt ?? new Date(input.appliedAt.getTime() + SYNC_RECEIPT_DEFAULT_TTL_MS);
+    const payload: Record<string, unknown> = {
+      ownerId: input.ownerId,
+      operationId: input.operationId,
+      deviceId: input.deviceId,
+      entityType: input.entityType,
+      entityPublicId: input.entityPublicId,
+      operationType: input.operationType,
+      status: "duplicate",
+      serverRevision: null,
+      conflictId: null,
+      reason: "IN_PROGRESS",
+      pending: true,
+      appliedAt: input.appliedAt,
+      expiresAt,
+      schemaVersion: input.schemaVersion ?? 1,
+    };
+
+    try {
+      const created = await SyncReceiptModel.create(payload);
+      return toSyncReceiptRecord(created.toObject());
+    } catch (error) {
+      translatePersistenceError(error, "Sync receipt with this operationId already exists");
+    }
+  }
+
+  /** Atomically finalizes a previously reserved pending receipt with its outcome. */
+  async finalize(input: FinalizeSyncReceiptInput): Promise<SyncReceiptRecord | null> {
+    const expiresAt =
+      input.expiresAt ?? new Date(input.appliedAt.getTime() + SYNC_RECEIPT_DEFAULT_TTL_MS);
+    const updated = await SyncReceiptModel.findOneAndUpdate(
+      { ownerId: input.ownerId, operationId: input.operationId, pending: true },
+      {
+        $set: {
+          status: input.status,
+          serverRevision: input.serverRevision ?? null,
+          conflictId: input.conflictId ?? null,
+          reason: input.reason ?? null,
+          pending: false,
+          appliedAt: input.appliedAt,
+          expiresAt,
+        },
+      },
+      { new: true },
+    )
+      .lean<SyncReceiptDoc>()
+      .exec();
+    return updated === null ? null : toSyncReceiptRecord(updated);
+  }
+
+  /** Deletes a pending reservation so a failed operation can be safely retried. */
+  async releasePending(ownerId: PublicId, operationId: string): Promise<boolean> {
+    const deleted = await SyncReceiptModel.deleteOne({
+      ownerId,
+      operationId,
+      pending: true,
+    }).exec();
+    return deleted.deletedCount > 0;
+  }
+
   async findLastAppliedAt(ownerId: PublicId): Promise<Date | null> {
-    const doc = await SyncReceiptModel.findOne({ ownerId }, { appliedAt: 1 })
+    const doc = await SyncReceiptModel.findOne(
+      { ownerId, status: "applied", pending: { $ne: true } },
+      { appliedAt: 1 },
+    )
       .sort({ appliedAt: -1 })
       .lean<Pick<SyncReceiptDoc, "appliedAt">>()
       .exec();

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ConflictError, ValidationError } from "@lector/application";
 import type { BookRecord, CollectionRecord } from "@lector/domain";
 import mongoose from "mongoose";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectDatabase, disconnectDatabase } from "../connection.js";
 import {
   MIGRATIONS,
@@ -13,10 +13,18 @@ import {
   runMigrations,
 } from "../migrations/index.js";
 import {
+  AnnotationModel,
   BookModel,
+  BookPreferencesModel,
+  CollectionMembershipModel,
   CollectionModel,
+  ReadingGoalModel,
+  ReadingProgressModel,
+  ReadingSessionModel,
   SYNC_CONFLICT_RESOLVED_TTL_MS,
   SYNC_RECEIPT_DEFAULT_TTL_MS,
+  SyncReceiptModel,
+  VocabularyEntryModel,
   syncConflictSchema,
   syncReceiptSchema,
 } from "../models/index.js";
@@ -25,7 +33,7 @@ import { MongoCollectionRepository } from "./collection.repository.js";
 import { toBookRecord, toCollectionRecord } from "./library-mappers.js";
 import { decodeSyncCursor, encodeSyncCursor, type SyncCursorWatermark } from "./sync-cursor.js";
 import { MongoSyncConflictRepository, toSyncConflictRecord } from "./sync-conflict.repository.js";
-import { MongoSyncPullRepository } from "./sync-pull.repository.js";
+import { compareCodeUnit, MongoSyncPullRepository } from "./sync-pull.repository.js";
 import { MongoSyncReceiptRepository, toSyncReceiptRecord } from "./sync-receipt.repository.js";
 
 describe("sync Mongoose schemas & indexes", () => {
@@ -151,6 +159,24 @@ describe("sync mappers", () => {
     expect(record.appliedAt).not.toBe(appliedAt);
     expect(record.expiresAt).toEqual(expiresAt);
     expect(record.serverRevision).toBe(1);
+    expect(record.pending).toBeUndefined();
+
+    const pendingRecord = toSyncReceiptRecord({
+      ownerId: "owner-1",
+      operationId: "op-2",
+      deviceId: "dev-1",
+      entityType: "annotation",
+      entityPublicId: "ann-2",
+      operationType: "create",
+      status: "duplicate",
+      reason: "IN_PROGRESS",
+      pending: true,
+      appliedAt,
+      expiresAt,
+      schemaVersion: 1,
+    });
+    expect(pendingRecord.pending).toBe(true);
+    expect(pendingRecord.reason).toBe("IN_PROGRESS");
   });
 
   it("maps open sync conflict without expiresAt", () => {
@@ -209,6 +235,198 @@ describe("sync mappers", () => {
     });
     expect(collection.deletedAt).toEqual(now);
     expect(collection.revision).toBe(2);
+  });
+});
+
+describe("F-06 sync receipt reserve/finalize/releasePending", () => {
+  it("supports F-06 reserve, finalize, releasePending, and excludes pending from findLastAppliedAt", async () => {
+    const repo = new MongoSyncReceiptRepository();
+    const now = new Date("2026-12-27T10:00:00.000Z");
+
+    const createSpy = vi.spyOn(SyncReceiptModel, "create").mockResolvedValueOnce({
+      toObject: () => ({
+        ownerId: "u1",
+        operationId: "op1",
+        deviceId: "d1",
+        entityType: "annotation",
+        entityPublicId: "a1",
+        operationType: "create",
+        status: "duplicate",
+        serverRevision: null,
+        conflictId: null,
+        reason: "IN_PROGRESS",
+        pending: true,
+        appliedAt: now,
+        expiresAt: new Date(now.getTime() + SYNC_RECEIPT_DEFAULT_TTL_MS),
+        schemaVersion: 1,
+      }),
+    } as never);
+
+    const reserved = await repo.reserve({
+      ownerId: "u1",
+      operationId: "op1",
+      deviceId: "d1",
+      entityType: "annotation",
+      entityPublicId: "a1",
+      operationType: "create",
+      appliedAt: now,
+    });
+    expect(reserved.pending).toBe(true);
+    expect(reserved.reason).toBe("IN_PROGRESS");
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: "u1", operationId: "op1", pending: true }),
+    );
+
+    const updateSpy = vi.spyOn(SyncReceiptModel, "findOneAndUpdate").mockReturnValueOnce({
+      lean: () => ({
+        exec: async () => ({
+          ownerId: "u1",
+          operationId: "op1",
+          deviceId: "d1",
+          entityType: "annotation",
+          entityPublicId: "a1",
+          operationType: "create",
+          status: "applied",
+          serverRevision: 1,
+          conflictId: null,
+          reason: null,
+          pending: false,
+          appliedAt: now,
+          expiresAt: new Date(now.getTime() + SYNC_RECEIPT_DEFAULT_TTL_MS),
+          schemaVersion: 1,
+        }),
+      }),
+    } as never);
+
+    const finalized = await repo.finalize({
+      ownerId: "u1",
+      operationId: "op1",
+      status: "applied",
+      serverRevision: 1,
+      appliedAt: now,
+    });
+    expect(finalized?.status).toBe("applied");
+    expect(finalized?.pending).toBe(false);
+    expect(updateSpy).toHaveBeenCalledWith(
+      { ownerId: "u1", operationId: "op1", pending: true },
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: "applied", pending: false, serverRevision: 1 }),
+      }),
+      { new: true },
+    );
+
+    const deleteSpy = vi.spyOn(SyncReceiptModel, "deleteOne").mockReturnValueOnce({
+      exec: async () => ({ deletedCount: 1 }),
+    } as never);
+    expect(await repo.releasePending("u1", "op1")).toBe(true);
+    expect(deleteSpy).toHaveBeenCalledWith({ ownerId: "u1", operationId: "op1", pending: true });
+
+    const findOneSpy = vi.spyOn(SyncReceiptModel, "findOne").mockReturnValueOnce({
+      sort: () => ({
+        lean: () => ({
+          exec: async () => ({ appliedAt: now }),
+        }),
+      }),
+    } as never);
+    expect(await repo.findLastAppliedAt("u1")).toEqual(now);
+    expect(findOneSpy).toHaveBeenCalledWith(
+      { ownerId: "u1", status: "applied", pending: { $ne: true } },
+      { appliedAt: 1 },
+    );
+
+    vi.restoreAllMocks();
+  });
+
+  it("defines pending boolean field on syncReceiptSchema", () => {
+    const pendingPath = syncReceiptSchema.path("pending");
+    expect(pendingPath).toBeDefined();
+    expect(pendingPath.options.default).toBe(false);
+  });
+});
+
+describe("F-11 sync pull code-unit ordering & bounded membership queries", () => {
+  it("compares mixed-case and punctuation IDs using code-unit order matching >", () => {
+    const ids = ["a-2:z", "a:y", "B-1", "a-1:x", "0-item", "_item"];
+    const sorted = [...ids].sort(compareCodeUnit);
+    expect(sorted).toEqual(["0-item", "B-1", "_item", "a-1:x", "a-2:z", "a:y"]);
+    for (let i = 1; i < sorted.length; i += 1) {
+      expect((sorted[i] ?? "") > (sorted[i - 1] ?? "")).toBe(true);
+    }
+  });
+
+  it("bounds same-timestamp collection_membership query with $limit and $expr tie-breaker and sorts by code unit", async () => {
+    const ts = new Date("2026-12-27T10:00:00.000Z");
+    const emptyFind = () => ({
+      sort: () => ({
+        limit: () => ({
+          lean: () => ({
+            exec: async () => [],
+          }),
+        }),
+      }),
+    });
+
+    vi.spyOn(BookModel, "find").mockReturnValue(emptyFind() as never);
+    vi.spyOn(BookPreferencesModel, "find").mockReturnValue(emptyFind() as never);
+    vi.spyOn(CollectionModel, "find").mockReturnValue(emptyFind() as never);
+    vi.spyOn(ReadingProgressModel, "find").mockReturnValue(emptyFind() as never);
+    vi.spyOn(ReadingGoalModel, "find").mockReturnValue(emptyFind() as never);
+    vi.spyOn(ReadingSessionModel, "find").mockReturnValue(emptyFind() as never);
+    vi.spyOn(VocabularyEntryModel, "find").mockReturnValue(emptyFind() as never);
+    vi.spyOn(AnnotationModel, "find").mockReturnValue({
+      sort: () => ({
+        limit: () => ({
+          lean: () => ({
+            exec: async () => [
+              { publicId: "a-1", updatedAt: ts, revision: 1 },
+              { publicId: "B-1", updatedAt: ts, revision: 1 },
+            ],
+          }),
+        }),
+      }),
+    } as never);
+
+    const membershipDocs = [
+      { ownerId: "u1", collectionId: "a", bookId: "y", addedAt: ts },
+      { ownerId: "u1", collectionId: "a-2", bookId: "z", addedAt: ts },
+      { ownerId: "u1", collectionId: "a-1", bookId: "x", addedAt: ts },
+    ];
+    const aggSpy = vi
+      .spyOn(CollectionMembershipModel, "aggregate")
+      .mockReturnValueOnce({ exec: async () => membershipDocs } as never)
+      .mockReturnValueOnce({ exec: async () => [] } as never);
+
+    const repo = new MongoSyncPullRepository();
+    const cursor = encodeSyncCursor({
+      collection_membership: { ts: ts.toISOString(), id: "a-0:start" },
+    });
+    const res = await repo.pull("u1", { cursor, limit: 2 });
+
+    expect(aggSpy).toHaveBeenCalledTimes(2);
+    const sameTsPipeline = aggSpy.mock.calls[0]?.[0] as unknown as Array<Record<string, unknown>>;
+    expect(sameTsPipeline).toContainEqual({ $limit: 3 });
+    expect(sameTsPipeline[0]).toMatchObject({
+      $match: {
+        ownerId: "u1",
+        addedAt: ts,
+        $expr: {
+          $gt: [{ $concat: ["$collectionId", ":", "$bookId"] }, "a-0:start"],
+        },
+      },
+    });
+    const strictlyAfterPipeline = aggSpy.mock.calls[1]?.[0] as unknown as Array<
+      Record<string, unknown>
+    >;
+    expect(strictlyAfterPipeline).toContainEqual({ $limit: 3 });
+
+    // Code-unit order puts "B-1" before "a-1" before "a-2:z" before "a:y"
+    expect(res.items.map((i) => `${i.entityType}:${i.entityPublicId}`)).toEqual([
+      "annotation:B-1",
+      "annotation:a-1",
+    ]);
+    expect(res.hasMore).toBe(true);
+
+    vi.restoreAllMocks();
   });
 });
 

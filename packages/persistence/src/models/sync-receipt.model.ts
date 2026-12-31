@@ -22,6 +22,7 @@ export interface SyncReceiptDoc {
   serverRevision?: number | null;
   conflictId?: string | null;
   reason?: string | null;
+  pending?: boolean;
   appliedAt: Date;
   expiresAt: Date;
   schemaVersion: number;
@@ -43,6 +44,7 @@ export const syncReceiptSchema = new Schema<SyncReceiptDoc>(
     serverRevision: { type: Number, min: 0, default: null },
     conflictId: { type: String, maxlength: 128, default: null },
     reason: { type: String, maxlength: 256, default: null },
+    pending: { type: Boolean, default: false },
     appliedAt: { type: Date, required: true },
     expiresAt: {
       type: Date,
