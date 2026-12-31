@@ -3,6 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { LANDING_HEADLINE, LANDING_SUBTITLE, LandingHero } from "./LandingHero.js";
 import { LandingPage } from "./LandingPage.js";
+import { LandingFormatsSection } from "./LandingFormatsSection.js";
+import { LandingAiSection } from "./LandingAiSection.js";
+import { LandingLibrarySection } from "./LandingLibrarySection.js";
+import { LandingPortabilitySection } from "./LandingPortabilitySection.js";
+import { LandingClosingSection } from "./LandingClosingSection.js";
+import { LandingOwnershipSection } from "./LandingOwnershipSection.js";
 import { LandingPreviewSection } from "./LandingPreviewSection.js";
 import {
   GITANJALI_HIGHLIGHT_LINE,
@@ -26,6 +32,9 @@ describe("LandingHero", () => {
       expect(html).toContain("<h1");
       expect(html).toContain('data-slot="button"');
       expect(html).toContain("Sign in");
+      expect(html).toContain("Open your library");
+      expect(html).toContain('href="#preview"');
+      expect(html).toContain("See how it works");
       expect(html).toContain('aria-hidden="true"');
       expect(html).toContain("open-book-light-v1.webp");
       expect(html).toContain("open-book-dark-v1.webp");
@@ -49,6 +58,7 @@ describe("LandingPage and LandingPreviewSection", () => {
       const html = renderToStaticMarkup(createElement(LandingPage, { isRevealed: true }));
 
       expect(html).toContain(LANDING_HEADLINE);
+      expect(html).toContain('class="landing-scroll-progress"');
       expect(html).toContain(PREVIEW_SECTION_HEADING);
       expect(html).toContain('role="tablist"');
       expect(html).toContain(">Read<");
@@ -58,6 +68,18 @@ describe("LandingPage and LandingPreviewSection", () => {
       expect(html).toContain("Where the mind is without fear");
       expect(html).toContain(GITANJALI_HIGHLIGHT_LINE);
       expect(html).toContain('role="progressbar"');
+      expect(html).toContain("One calm desk, built for each format.");
+      expect(html).toContain("Reflowable text");
+      expect(html).toContain("Fixed page layout");
+      expect(html).toContain("DRM-protected files and scanned-PDF OCR are not supported.");
+    expect(html).toContain("Your books live with you, not on our servers.");
+    expect(html).toContain("My Drive / Lector / Books /");
+    expect(html).toContain("Reading data saved locally");
+    expect(html).toContain("Clear the book copy. Keep the annotation.");
+    expect(html).toContain("Help when you ask. Blindfolded when you don’t.");
+    expect(html).toContain("Nothing is sent by default");
+    expect(html).toContain("Verified no-training policy");
+    expect(html).toContain("No surprise charges");
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = originalFetch;
@@ -88,5 +110,78 @@ describe("LandingPage and LandingPreviewSection", () => {
     }
     expect(shelfHtml).toContain("lector-book-poster");
     expect(shelfHtml).toContain('role="progressbar"');
+  });
+
+  it("renders honest EPUB/PDF previews with shared tools and format boundaries", () => {
+    const html = renderToStaticMarkup(createElement(LandingFormatsSection));
+
+    expect(html).toContain('aria-label="Lector reader format showcase"');
+    expect(html).toContain('aria-label="Format showcase progress"');
+    expect(html).toContain('aria-label="Showcase slide 1"');
+    expect(html).toContain('data-slot="reader-top-bar"');
+    expect(html).toContain('data-slot="reader-bottom-bar"');
+    expect(html).toContain("Warm Paper");
+    expect(html).toContain("DRM-free DOCX, RTF, FB2, MOBI, and AZW3");
+  });
+
+  it("renders the ownership section as three plain-language columns", () => {
+    const html = renderToStaticMarkup(createElement(LandingOwnershipSection));
+
+    expect(html).toContain("Your Google Drive, strictly scoped");
+    expect(html).toContain("Truly offline-first");
+    expect(html).toContain("Notes outlive local copies");
+    expect(html).toContain("Only selected files are available to Lector");
+    expect(html).toContain("Reconnect later to sync changes automatically.");
+  });
+
+  it("renders the contextual AI preview with grounded actions and consent boundaries", () => {
+    const html = renderToStaticMarkup(createElement(LandingAiSection));
+
+    expect(html).toContain('aria-label="Selection actions"');
+    expect(html).toContain("Define");
+    expect(html).toContain("This is the real reader popover");
+    expect(html).toContain("Review the exact context");
+  });
+
+  it("renders the reader-first library ecosystem section", () => {
+    const html = renderToStaticMarkup(createElement(LandingLibrarySection));
+
+    expect(html).toContain("Built for readers, not algorithms.");
+    expect(html).toContain("Flexible organization");
+    expect(html).toContain("Honest reading statistics");
+    expect(html).toContain("Calm discovery &amp; private reviews");
+    expect(html).toContain("One book, multiple collections");
+    expect(html).toContain("42 min average");
+    expect(html).toContain("Private to you");
+  });
+
+  it("renders portability guarantees and the web-first roadmap", () => {
+    const html = renderToStaticMarkup(createElement(LandingPortabilitySection));
+
+    expect(html).toContain("No lock-in. Treated like real data from day one.");
+    expect(html).toContain("Export &amp; exit on your terms");
+    expect(html).toContain("lector-export.zip");
+    expect(html).toContain("Markdown + HTML");
+    expect(html).toContain("records.json");
+    expect(html).toContain("Daily automated backups");
+    expect(html).toContain("Web first, Desktop next");
+    expect(html).toContain("Windows · macOS · Linux");
+  });
+
+  it("renders the practical FAQ, closing CTA, and minimal footer", () => {
+    const html = renderToStaticMarkup(createElement(LandingClosingSection));
+
+    expect(html).toContain("Does Lector read my whole Google Drive?");
+    expect(html).toContain("Can I import DRM-protected Kindle books?");
+    expect(html).toContain("Is Lector free, and why might AI occasionally be unavailable?");
+    expect(html).toContain("Can I join Lector today?");
+    expect(html).toContain("What happens to my notes if I leave?");
+    expect(html).toContain("Open a book. Leave the noise outside.");
+    expect(html).toContain("Continue with Google");
+    expect(html).toContain("Free to start · Your library, your data");
+    expect(html).toContain("Privacy Policy");
+    expect(html).toContain("Terms of Service");
+    expect(html).toContain("Supported Formats");
+    expect(html).toContain("Feedback / Contact");
   });
 });

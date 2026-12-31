@@ -59,7 +59,7 @@ const AUTO_ADVANCE_MS = 5500;
 export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSectionProps) {
   const reducedMotion = useReducedMotion() === true;
   const sectionRef = useRef<HTMLElement | null>(null);
-  const isInView = useInView(sectionRef, { amount: 0.25 });
+  const isInView = useInView(sectionRef, { amount: 0.2 });
 
   const [activeTab, setActiveTab] = useState<PreviewTabId>(defaultTab);
   const [highlightColor, setHighlightColor] = useState<SelectableHighlightColor>(
@@ -142,16 +142,16 @@ export function LandingPreviewSection({ defaultTab = "read" }: LandingPreviewSec
       ref={sectionRef}
       id="preview"
       aria-labelledby="landing-preview-heading"
-      className="relative z-10 w-full bg-[var(--surface-soft)] px-5 py-20 sm:px-10 sm:py-28 lg:py-32"
+      className="relative z-10 w-full border-t border-[var(--border)] bg-[#F7F4EE] px-5 py-20 sm:px-10 sm:py-28 lg:py-32 dark:bg-[var(--surface-soft)]"
     >
       <motion.div
         initial={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
         whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.18 }}
+        viewport={{ once: true, amount: 0.2 }}
         transition={reducedMotion ? { duration: 0 } : { duration: 0.52, ease: NEO_SWISS_EASE }}
         className="mx-auto flex w-full max-w-[920px] flex-col items-center gap-8 sm:gap-10"
       >
-        <div className="flex max-w-[62ch] flex-col items-center text-center">
+        <div className="flex max-w-[62ch] flex-col items-start text-left">
           <h2
             id="landing-preview-heading"
             className="m-0 text-balance font-display text-[clamp(1.85rem,3.6vw,2.85rem)] font-normal leading-[1.1] tracking-[-0.02em] text-[var(--foreground)]"

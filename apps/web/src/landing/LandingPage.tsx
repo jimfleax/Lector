@@ -1,6 +1,12 @@
-import { useReducedMotion, useScroll, useTransform } from "motion/react";
+import { domAnimation, LazyMotion, MotionConfig, useReducedMotion, useScroll, useTransform } from "motion/react";
 import { useRef } from "react";
 import { LandingHero } from "./LandingHero.js";
+import { LandingFormatsSection } from "./LandingFormatsSection.js";
+import { LandingAiSection } from "./LandingAiSection.js";
+import { LandingLibrarySection } from "./LandingLibrarySection.js";
+import { LandingPortabilitySection } from "./LandingPortabilitySection.js";
+import { LandingClosingSection } from "./LandingClosingSection.js";
+import { LandingOwnershipSection } from "./LandingOwnershipSection.js";
 import { LandingPreviewSection } from "./LandingPreviewSection.js";
 
 export interface LandingPageProps {
@@ -24,15 +30,26 @@ export function LandingPage({ isRevealed = true }: LandingPageProps) {
   const bookOpacity = useTransform(scrollYProgress, [0, 0.9], [1, 0.25]);
 
   return (
-    <div className="w-full overflow-x-clip bg-[var(--background)] text-[var(--foreground)]">
-      <div ref={heroContainerRef} className="relative">
-        <LandingHero
-          isRevealed={isRevealed}
-          {...(reducedMotion ? {} : { bookScrollStyle: { y: bookY, opacity: bookOpacity } })}
-        />
-      </div>
+    <LazyMotion features={domAnimation}>
+      <MotionConfig reducedMotion="user">
+        <div className="w-full overflow-x-clip bg-[var(--background)] text-[var(--foreground)]">
+          <div className="landing-scroll-progress" aria-hidden="true" />
+          <div ref={heroContainerRef} className="relative">
+            <LandingHero
+              isRevealed={isRevealed}
+              {...(reducedMotion ? {} : { bookScrollStyle: { y: bookY, opacity: bookOpacity } })}
+            />
+          </div>
 
-      <LandingPreviewSection />
-    </div>
+          <LandingPreviewSection />
+          <LandingFormatsSection />
+          <LandingOwnershipSection />
+          <LandingAiSection />
+          <LandingLibrarySection />
+          <LandingPortabilitySection />
+          <LandingClosingSection />
+        </div>
+      </MotionConfig>
+    </LazyMotion>
   );
 }

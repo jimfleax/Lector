@@ -58,6 +58,37 @@ export function LandingHero({ isRevealed = true, bookScrollStyle }: LandingHeroP
           >
             {LANDING_SUBTITLE}
           </motion.p>
+
+          <motion.div
+            initial={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
+            animate={isRevealed ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
+            transition={
+              reducedMotion
+                ? { duration: 0 }
+                : { duration: 0.48, delay: 0.48, ease: NEO_SWISS_EASE }
+            }
+            className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-3"
+          >
+            <Button
+              variant="default"
+              size="lg"
+              onClick={() => navigateToRouteState({ kind: "signin" })}
+            >
+              Open your library
+            </Button>
+            <a
+              href="#preview"
+              onClick={(event) => {
+                const preview = document.getElementById("preview");
+                if (!preview) return;
+                event.preventDefault();
+                preview.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
+              }}
+              className="touch-hit rounded-sm px-1 py-2 font-sans text-[0.875rem] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-4 transition-colors duration-150 hover:text-[var(--foreground)] hover:decoration-[var(--ns-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]"
+            >
+              See how it works
+            </a>
+          </motion.div>
         </section>
 
         <div className="relative flex w-full shrink-0 items-end justify-center sm:min-h-0 sm:flex-1 sm:shrink sm:pt-2">
