@@ -85,6 +85,7 @@ describe("sync Mongoose schemas & indexes", () => {
       "0010_reading_metrics_preferences",
       "0011_desktop_auth_handoff_indexes",
       "0012_catalog_receipts_and_tombstone_indexes",
+      "0013_c2_indexes",
     ]);
   });
 });
@@ -356,7 +357,7 @@ describe("F-06 sync receipt reserve/finalize/releasePending", () => {
       expect.objectContaining({
         $set: expect.objectContaining({ status: "applied", pending: false, serverRevision: 1 }),
       }),
-      { new: true },
+      { returnDocument: "after" },
     );
 
     const deleteSpy = vi.spyOn(SyncReceiptModel, "deleteOne").mockReturnValueOnce({
@@ -448,7 +449,7 @@ describe("F-06 sync receipt reserve/finalize/releasePending", () => {
           expiresAt,
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     const freshOrMissing = await repo.reclaimStalePending(
@@ -476,7 +477,7 @@ describe("F-06 sync receipt reserve/finalize/releasePending", () => {
           expiresAt,
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     vi.restoreAllMocks();

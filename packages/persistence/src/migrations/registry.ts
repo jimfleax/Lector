@@ -10,6 +10,7 @@ import { migration0009BookContentFingerprintIndex } from "./0009_book_content_fi
 import { migration0010ReadingMetricsPreferences } from "./0010_reading_metrics_preferences.js";
 import { migration0011DesktopAuthHandoffIndexes } from "./0011_desktop_auth_handoff_indexes.js";
 import { migration0012CatalogReceiptsAndTombstoneIndexes } from "./0012_catalog_receipts_and_tombstone_indexes.js";
+import { migration0013C2Indexes } from "./0013_c2_indexes.js";
 import type { MigrationDefinition } from "./types.js";
 
 export const MIGRATIONS: readonly MigrationDefinition[] = [
@@ -25,4 +26,5 @@ export const MIGRATIONS: readonly MigrationDefinition[] = [
   migration0010ReadingMetricsPreferences,
   migration0011DesktopAuthHandoffIndexes,
   migration0012CatalogReceiptsAndTombstoneIndexes,
+  migration0013C2Indexes,
 ];
