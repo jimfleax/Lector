@@ -20,6 +20,7 @@ import {
   AnnotationModel,
   BookModel,
   BookPreferencesModel,
+  CatalogImportReceiptModel,
   CollectionMembershipModel,
   CollectionModel,
   DeletionJobModel,
@@ -277,10 +278,32 @@ describe("Phase 7 mappers and fail-closed guards", () => {
 
     expect(await purgeUserAiPrivateCache("user.123")).toEqual({ deletedCount: 3 });
     expect(aiCacheDelete).toHaveBeenCalledWith({ scope: "user_private", ownerId: "user.123" });
-    const usageFilter = aiUsageDelete.mock.calls[0]?.[0] as { bucketKey: RegExp };
+    const usageFilter = aiUsageDelete.mock.calls[0]?.[0] as unknown as { bucketKey: RegExp };
     expect(usageFilter.bucketKey.test("user:user.123:day:2026-12-31:tokens")).toBe(true);
     expect(usageFilter.bucketKey.test("user:userX123:day:2026-12-31:tokens")).toBe(false);
     expect(usageFilter.bucketKey.test("system:day:2026-12-31")).toBe(false);
+    vi.restoreAllMocks();
+  });
+
+  it("purges catalog import receipts alongside sync conflicts and sync receipts", async () => {
+    const conflictDelete = vi
+      .spyOn(SyncConflictModel, "deleteMany")
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ deletedCount: 2 }) } as never);
+    const receiptDelete = vi
+      .spyOn(SyncReceiptModel, "deleteMany")
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ deletedCount: 3 }) } as never);
+    const catalogReceiptDelete = vi
+      .spyOn(CatalogImportReceiptModel, "deleteMany")
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ deletedCount: 4 }) } as never);
+
+    expect(await purgeUserSyncState("user-123")).toEqual({
+      deletedConflicts: 2,
+      deletedReceipts: 3,
+      deletedCatalogImportReceipts: 4,
+    });
+    expect(conflictDelete).toHaveBeenCalledWith({ ownerId: "user-123" });
+    expect(receiptDelete).toHaveBeenCalledWith({ ownerId: "user-123" });
+    expect(catalogReceiptDelete).toHaveBeenCalledWith({ ownerId: "user-123" });
     vi.restoreAllMocks();
   });
 });
@@ -708,6 +731,25 @@ describe.skipIf(!mongoUri)("Phase 7 persistence integration (MongoDB)", () => {
       },
     ]);
 
+    await CatalogImportReceiptModel.create([
+      {
+        ownerId: userAPub,
+        operationId: randomUUID(),
+        catalogId: "gutenberg:1001",
+        sha256: "sha-a",
+        bookPublicId: randomUUID(),
+        status: "applied",
+      },
+      {
+        ownerId: userBPub,
+        operationId: randomUUID(),
+        catalogId: "gutenberg:1002",
+        sha256: "sha-b",
+        bookPublicId: randomUUID(),
+        status: "applied",
+      },
+    ]);
+
     const bookAId = randomUUID();
     const bookBId = randomUUID();
     for (const [ownerId, bookId] of [
@@ -839,6 +881,7 @@ describe.skipIf(!mongoUri)("Phase 7 persistence integration (MongoDB)", () => {
     expect(await purgeUserSyncState(userAPub)).toEqual({
       deletedConflicts: 1,
       deletedReceipts: 1,
+      deletedCatalogImportReceipts: 1,
     });
     expect(await purgeUserData(userAPub)).toEqual({
       books: 1,
@@ -868,6 +911,7 @@ describe.skipIf(!mongoUri)("Phase 7 persistence integration (MongoDB)", () => {
     expect(await AiCacheModel.countDocuments({ scope: "shared_public" })).toBe(1);
     expect(await SyncConflictModel.countDocuments({ ownerId: userBPub })).toBe(1);
     expect(await SyncReceiptModel.countDocuments({ ownerId: userBPub })).toBe(1);
+    expect(await CatalogImportReceiptModel.countDocuments({ ownerId: userBPub })).toBe(1);
     expect(await BookModel.countDocuments({ ownerId: userBPub })).toBe(1);
     expect(await CollectionModel.countDocuments({ ownerId: userBPub })).toBe(1);
     expect(await CollectionMembershipModel.countDocuments({ ownerId: userBPub })).toBe(1);

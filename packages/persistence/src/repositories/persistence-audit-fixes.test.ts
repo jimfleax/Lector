@@ -13,7 +13,10 @@ import {
 } from "../models/index.js";
 import { MongoAiUsageRepository } from "./ai-usage.repository.js";
 import { MongoBookRepository } from "./book.repository.js";
-import { MongoDeletionJobRepository } from "./deletion-job.repository.js";
+import {
+  DELETION_STEP_LEASE_MS,
+  MongoDeletionJobRepository,
+} from "./deletion-job.repository.js";
 import { MongoDriveCredentialRepository } from "./drive-credential.repository.js";
 import { MongoUserRepository } from "./user.repository.js";
 
@@ -286,9 +289,16 @@ describe("persistence audit fixes", () => {
     const claimed = await repo.claimStep("del-1", "sessions", ["pending", "failed"], now);
     expect(claimed?.steps[0]?.status).toBe("in_progress");
     expect(claimed?.steps[0]?.attempts).toBe(1);
+    const defaultStaleBefore = new Date(now.getTime() - DELETION_STEP_LEASE_MS);
     expect(spy.mock.calls[0]?.[0]).toEqual({
       publicId: "del-1",
-      steps: { $elemMatch: { name: "sessions", status: { $in: ["pending", "failed"] } } },
+      $or: [
+        { steps: { $elemMatch: { name: "sessions", status: { $in: ["pending", "failed"] } } } },
+        {
+          updatedAt: { $lte: defaultStaleBefore },
+          steps: { $elemMatch: { name: "sessions", status: "in_progress" } },
+        },
+      ],
     });
     expect(spy.mock.calls[0]?.[1]).toEqual({
       $set: {
@@ -299,6 +309,107 @@ describe("persistence audit fixes", () => {
       $inc: { "steps.$.attempts": 1 },
       $unset: { "steps.$.lastErrorCode": 1 },
     });
+  });
+
+  it("reclaims stale in_progress deletion steps after lease expiry and rejects fresh in_progress steps", async () => {
+    const now = new Date("2026-12-31T01:00:00.000Z");
+    const staleBefore = new Date(now.getTime() - DELETION_STEP_LEASE_MS);
+
+    type StepState = { name: "sessions"; status: "pending" | "failed" | "in_progress" | "completed"; attempts: number };
+    type JobState = {
+      publicId: string;
+      accountId: string;
+      state: "in_progress" | "pending";
+      confirmDeleteManagedDriveFiles: boolean;
+      steps: StepState[];
+      createdAt: Date;
+      updatedAt: Date;
+    };
+
+    const evaluateFilter = (doc: JobState, filter: Record<string, unknown>): boolean => {
+      if (doc.publicId !== filter.publicId) return false;
+      const branches = filter.$or as Array<Record<string, unknown>>;
+      return branches.some((branch) => {
+        if (branch.updatedAt !== undefined) {
+          const lte = (branch.updatedAt as { $lte: Date }).$lte;
+          if (doc.updatedAt.getTime() > lte.getTime()) return false;
+        }
+        const elemMatch = (branch.steps as { $elemMatch: { name: string; status: unknown } })
+          .$elemMatch;
+        return doc.steps.some((step) => {
+          if (step.name !== elemMatch.name) return false;
+          if (typeof elemMatch.status === "string") {
+            return step.status === elemMatch.status;
+          }
+          const inList = (elemMatch.status as { $in: string[] }).$in;
+          return inList.includes(step.status);
+        });
+      });
+    };
+
+    const makeJob = (status: StepState["status"], updatedAt: Date): JobState => ({
+      publicId: "del-1",
+      accountId: "u1",
+      state: status === "in_progress" ? "in_progress" : "pending",
+      confirmDeleteManagedDriveFiles: false,
+      steps: [{ name: "sessions", status, attempts: status === "pending" ? 0 : 1 }],
+      createdAt: new Date(now.getTime() - 60 * 60 * 1000),
+      updatedAt,
+    });
+
+    let storedJob = makeJob("in_progress", new Date(staleBefore.getTime() - 1000));
+    vi.spyOn(DeletionJobModel, "findOneAndUpdate").mockImplementation(((
+      filter: Record<string, unknown>,
+      update: { $set: { updatedAt: Date }; $inc: { "steps.$.attempts": number } },
+    ) => ({
+      lean: () => ({
+        exec: async () => {
+          if (!evaluateFilter(storedJob, filter)) return null;
+          storedJob = {
+            ...storedJob,
+            state: "in_progress",
+            updatedAt: update.$set.updatedAt,
+            steps: storedJob.steps.map((s) => ({
+              ...s,
+              status: "in_progress",
+              attempts: s.attempts + update.$inc["steps.$.attempts"],
+            })),
+          };
+          return storedJob;
+        },
+      }),
+    })) as never);
+
+    const repo = new MongoDeletionJobRepository();
+
+    // Crashed in_progress step older than lease expiry is reclaimed.
+    const reclaimed = await repo.claimStep("del-1", "sessions", ["pending", "failed"], now);
+    expect(reclaimed?.steps[0]?.status).toBe("in_progress");
+    expect(reclaimed?.steps[0]?.attempts).toBe(2);
+    expect(reclaimed?.updatedAt).toEqual(now);
+
+    // Fresh in_progress step (updatedAt > staleBefore) is rejected.
+    storedJob = makeJob("in_progress", new Date(staleBefore.getTime() + 1000));
+    const rejectedFresh = await repo.claimStep("del-1", "sessions", ["pending", "failed"], now);
+    expect(rejectedFresh).toBeNull();
+    expect(storedJob.steps[0]?.attempts).toBe(1);
+
+    // Explicit staleBefore cutoff allows reclaiming at exact boundary (updatedAt <= staleBefore).
+    const customCutoff = new Date(now.getTime() - 60_000);
+    storedJob = makeJob("in_progress", customCutoff);
+    const reclaimedCustom = await repo.claimStep(
+      "del-1",
+      "sessions",
+      ["pending", "failed"],
+      now,
+      customCutoff,
+    );
+    expect(reclaimedCustom?.steps[0]?.attempts).toBe(2);
+    expect(reclaimedCustom?.updatedAt).toEqual(now);
+
+    // Completed step is never reclaimed even when stale.
+    storedJob = makeJob("completed", new Date(staleBefore.getTime() - 60_000));
+    expect(await repo.claimStep("del-1", "sessions", ["pending", "failed"], now)).toBeNull();
   });
 
   it("uses dot-notation $set for individual preferences.privacy keys and supports delete in MongoUserRepository", async () => {
