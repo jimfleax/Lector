@@ -163,7 +163,13 @@ const putReadingGoalsRoute = createRoute({
 function unauthResponse(c: AppContext, resolveRequestId: (c: AppContext) => string) {
   const requestId = resolveRequestId(c);
   return c.json(
-    { error: { code: "UNAUTHENTICATED" as const, message: "Please sign in to continue.", requestId } },
+    {
+      error: {
+        code: "UNAUTHENTICATED" as const,
+        message: "Please sign in to continue.",
+        requestId,
+      },
+    },
     401,
   );
 }
@@ -429,11 +435,10 @@ export function registerActivityRoutes(
       },
       {
         actor: ctx.session.active.actor,
-        dailyTargetMinutes: body.dailyTargetMinutes === null ? undefined : body.dailyTargetMinutes,
-        weeklyTargetMinutes:
-          body.weeklyTargetMinutes === null ? undefined : body.weeklyTargetMinutes,
-        dailyTargetPages: body.dailyTargetPages === null ? undefined : body.dailyTargetPages,
-        weeklyTargetPages: body.weeklyTargetPages === null ? undefined : body.weeklyTargetPages,
+        dailyTargetMinutes: body.dailyTargetMinutes,
+        weeklyTargetMinutes: body.weeklyTargetMinutes,
+        dailyTargetPages: body.dailyTargetPages,
+        weeklyTargetPages: body.weeklyTargetPages,
         timezone: body.timezone,
       },
     );
