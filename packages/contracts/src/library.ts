@@ -55,6 +55,12 @@ export const BookLayoutSchema = z.enum(["paginated", "scroll"]);
 
 export type BookLayout = z.infer<typeof BookLayoutSchema>;
 
+/**
+ * Persisted reader theme enum.
+ *
+ * Note: `"sepia"` is retained here for client compatibility (e.g., reader theme mapping),
+ * but `PUT /api/v1/books/{bookId}/preferences` currently rejects `"sepia"` with `VALIDATION_ERROR`.
+ */
 export const BookThemeSchema = z.enum(["light", "dark", "sepia", "system"]);
 
 export type BookTheme = z.infer<typeof BookThemeSchema>;

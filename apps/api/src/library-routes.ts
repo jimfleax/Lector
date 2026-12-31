@@ -798,6 +798,7 @@ export function registerLibraryRoutes(
     const { bookId } = c.req.valid("param");
     const body = c.req.valid("json");
     if (body.theme === "sepia") {
+      // Intentionally kept for backward compatibility; BookThemeSchema retains "sepia" for client mapping.
       throw new ValidationError("That theme isn't supported.");
     }
 
@@ -1079,32 +1080,61 @@ export function registerLibraryRoutes(
     const lastReadAt =
       body.clientTimestamp !== undefined ? new Date(body.clientTimestamp) : runtime.clock.now();
 
-    let revision = body.revision;
-    if (revision === undefined) {
-      const existing = await getReadingProgress(
-        { books: ctx.library.books, progress: ctx.library.progress },
-        { actor: ctx.session.active.actor, bookId },
+    let result: Awaited<ReturnType<typeof upsertReadingProgress>>;
+    if (body.revision !== undefined) {
+      result = await upsertReadingProgress(
+        {
+          books: ctx.library.books,
+          progress: ctx.library.progress,
+          clock: runtime.clock,
+          logger: runtime.logger,
+        },
+        {
+          actor: ctx.session.active.actor,
+          bookId,
+          progress: body.progress,
+          location: body.anchor as Readonly<Record<string, unknown>> | undefined,
+          lastReadAt,
+          sourceDeviceId: body.sourceDeviceId,
+          revision: body.revision,
+        },
       );
-      revision = existing === null ? 0 : existing.revision + 1;
+    } else {
+      // Bound retry loop for concurrent revisionless updates (true atomic increment lives in persistence).
+      const MAX_AUTO_REVISION_ATTEMPTS = 3;
+      let latestResult: Awaited<ReturnType<typeof upsertReadingProgress>> | undefined;
+      for (let attempt = 0; attempt < MAX_AUTO_REVISION_ATTEMPTS; attempt += 1) {
+        const existing = await getReadingProgress(
+          { books: ctx.library.books, progress: ctx.library.progress },
+          { actor: ctx.session.active.actor, bookId },
+        );
+        const candidateRevision = existing === null ? 0 : existing.revision + 1;
+        latestResult = await upsertReadingProgress(
+          {
+            books: ctx.library.books,
+            progress: ctx.library.progress,
+            clock: runtime.clock,
+            logger: runtime.logger,
+          },
+          {
+            actor: ctx.session.active.actor,
+            bookId,
+            progress: body.progress,
+            location: body.anchor as Readonly<Record<string, unknown>> | undefined,
+            lastReadAt,
+            sourceDeviceId: body.sourceDeviceId,
+            revision: candidateRevision,
+          },
+        );
+        if (latestResult.applied || latestResult.progress.revision < candidateRevision) {
+          break;
+        }
+      }
+      if (latestResult === undefined) {
+        throw new Error("Reading progress update did not execute");
+      }
+      result = latestResult;
     }
-
-    const result = await upsertReadingProgress(
-      {
-        books: ctx.library.books,
-        progress: ctx.library.progress,
-        clock: runtime.clock,
-        logger: runtime.logger,
-      },
-      {
-        actor: ctx.session.active.actor,
-        bookId,
-        progress: body.progress,
-        location: body.anchor as Readonly<Record<string, unknown>> | undefined,
-        lastReadAt,
-        sourceDeviceId: body.sourceDeviceId,
-        revision,
-      },
-    );
 
     const requestId = resolveRequestId(c);
     return c.json(

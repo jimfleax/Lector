@@ -1,6 +1,7 @@
 import { type OpenAPIHono, createRoute } from "@hono/zod-openapi";
 import {
   getDiscoverySuggestions,
+  getSession,
   getSuggestedCatalogBooks,
   getUserInterests,
   updateUserInterests,
@@ -18,8 +19,9 @@ import type { Context, Next } from "hono";
 import { toDiscoverySuggestionsFromCatalog } from "./catalog-mappers.js";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toDiscoverySuggestionsDataDto, toInterestsDataDto } from "./phase7-mappers.js";
-import type { ResolvedPhase7Deps } from "./runtime.js";
-import { setPrivateRevalidateHeaders } from "./security/cache-headers.js";
+import { type ResolvedPhase7Deps, shouldUseSecureCookies } from "./runtime.js";
+import { setNoStoreHeaders, setPrivateRevalidateHeaders } from "./security/cache-headers.js";
+import { getSessionCookieName, parseCookies } from "./security/index.js";
 
 type AppVariables = {
   requestId: string;
@@ -183,14 +185,39 @@ export function registerDiscoveryRoutes(
 
   instance.openapi(getDiscoverQuoteRoute, async (c) => {
     const query = c.req.valid("query");
-    const quote = await runtime.getReadingQuoteService().getQuote({ refresh: query.refresh });
+    // Only authenticated sessions may bypass the daily cache via ?refresh=true.
+    let allowRefresh = false;
+    if (query.refresh) {
+      const config = runtime.getConfig();
+      const isSecure = shouldUseSecureCookies(config);
+      const cookies = parseCookies(c.req.header("cookie"));
+      const rawToken = cookies[getSessionCookieName(isSecure)] ?? "";
+      if (rawToken.length > 0) {
+        const authDeps = await runtime.resolveAuthDeps();
+        if (authDeps !== null) {
+          const active = await getSession(
+            {
+              users: authDeps.users,
+              sessions: authDeps.sessions,
+              sessionTokens: authDeps.sessionTokens,
+              clock: runtime.clock,
+            },
+            rawToken,
+          );
+          allowRefresh = active !== null;
+        }
+      }
+    }
+    const quote = await runtime.getReadingQuoteService().getQuote({ refresh: allowRefresh });
     const requestId = resolveRequestId(c);
-    c.header(
-      "Cache-Control",
-      query.refresh
-        ? "private, no-store"
-        : "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400",
-    );
+    if (allowRefresh) {
+      setNoStoreHeaders(c);
+    } else {
+      c.header(
+        "Cache-Control",
+        "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400",
+      );
+    }
     return c.json({ data: quote, meta: { requestId } }, 200);
   });
 

@@ -170,6 +170,7 @@ export function registerDesktopAuthRoutes(
   // It is initiated by the Electron main process (no browser origin) and does
   // NOT require a pre-auth browser CSRF cookie or Origin header.
   instance.openapi(desktopGoogleExchangeRoute, async (c) => {
+    setNoStoreHeaders(c);
     const desktopDeps = await runtime.resolveDesktopGoogleAuthDeps();
     if (desktopDeps === null) {
       const requestId = resolveRequestId(c);

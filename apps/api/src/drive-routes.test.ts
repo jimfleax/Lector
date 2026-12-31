@@ -506,6 +506,9 @@ describe("Google Drive API routes", () => {
       headers: { ...alice.authHeaders, "content-type": "application/json" },
       body: JSON.stringify({ mode: "begin" }),
     });
+    expect(beginRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(beginRes.headers.get("pragma")).toBe("no-cache");
+    expect(beginRes.headers.get("vary")).toContain("Cookie");
     const beginBody = DriveConnectResponseEnvelopeSchema.parse(await beginRes.json());
     if (beginBody.data.mode !== "begin") throw new Error("expected begin mode");
 
@@ -541,6 +544,9 @@ describe("Google Drive API routes", () => {
       headers: { cookie: alice.cookieHeader },
     });
     expect(statusRes.status).toBe(200);
+    expect(statusRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(statusRes.headers.get("pragma")).toBe("no-cache");
+    expect(statusRes.headers.get("vary")).toContain("Cookie");
     const statusText = await statusRes.text();
     assertNoGoogleTokenLeak(statusText);
     const statusBody = DriveStatusEnvelopeSchema.parse(JSON.parse(statusText));
@@ -584,6 +590,9 @@ describe("Google Drive API routes", () => {
       },
     );
     expect(ticketRes.status).toBe(200);
+    expect(ticketRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(ticketRes.headers.get("pragma")).toBe("no-cache");
+    expect(ticketRes.headers.get("vary")).toContain("Cookie");
     const ticketText = await ticketRes.text();
     assertNoGoogleTokenLeak(ticketText);
     const ticketBody = DriveDownloadTicketEnvelopeSchema.parse(JSON.parse(ticketText));
@@ -595,7 +604,9 @@ describe("Google Drive API routes", () => {
       headers: { cookie: alice.cookieHeader },
     });
     expect(streamRes.status).toBe(200);
-    expect(streamRes.headers.get("cache-control")).toBe("no-store");
+    expect(streamRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(streamRes.headers.get("pragma")).toBe("no-cache");
+    expect(streamRes.headers.get("vary")).toContain("Cookie");
     expect(streamRes.headers.get("x-content-type-options")).toBe("nosniff");
     expect(streamRes.headers.get("content-type")).toBe("application/epub+zip");
     const streamedText = await streamRes.text();

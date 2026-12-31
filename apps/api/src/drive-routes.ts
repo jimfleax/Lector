@@ -43,7 +43,7 @@ import {
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toBookDto } from "./mappers.js";
 import type { ResolvedDriveDeps } from "./runtime.js";
-import { setNoStoreHeaders } from "./security/cache-headers.js";
+import { PRIVATE_NO_STORE, setNoStoreHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
   requestId: string;
@@ -537,6 +537,7 @@ export function registerDriveRoutes(
   );
 
   instance.openapi(connectDriveRoute, async (c) => {
+    setNoStoreHeaders(c);
     const ctx = await requireDriveContext(c, helpers);
     if (!ctx.ok) {
       return ctx.status === 401
@@ -575,6 +576,7 @@ export function registerDriveRoutes(
   });
 
   instance.openapi(getDriveStatusRoute, async (c) => {
+    setNoStoreHeaders(c);
     const ctx = await requireDriveContext(c, helpers);
     if (!ctx.ok) {
       return ctx.status === 401
@@ -642,6 +644,7 @@ export function registerDriveRoutes(
   });
 
   instance.openapi(createDownloadTicketRoute, async (c) => {
+    setNoStoreHeaders(c);
     const ctx = await requireDriveContext(c, helpers);
     if (!ctx.ok) {
       return ctx.status === 401
@@ -662,6 +665,7 @@ export function registerDriveRoutes(
   });
 
   instance.openapi(streamDownloadRoute, async (c) => {
+    setNoStoreHeaders(c);
     const ctx = await requireDriveContext(c, helpers);
     if (!ctx.ok) {
       return ctx.status === 401
@@ -675,7 +679,9 @@ export function registerDriveRoutes(
 
     const headers = new Headers();
     headers.set("Content-Type", sanitizeContentType(download.contentType));
-    headers.set("Cache-Control", "no-store");
+    headers.set("Cache-Control", PRIVATE_NO_STORE);
+    headers.set("Pragma", "no-cache");
+    headers.set("Vary", "Cookie");
     headers.set("X-Content-Type-Options", "nosniff");
     headers.set("X-Request-Id", requestId);
     if (download.contentLength !== undefined) {

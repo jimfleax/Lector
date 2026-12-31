@@ -22,6 +22,7 @@ import {
   UserProfileEnvelopeSchema,
 } from "@lector/contracts";
 import type { Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { registerActivityRoutes } from "./activity-routes.js";
 import { registerAiRoutes } from "./ai-routes.js";
 import { registerAnnotationRoutes } from "./annotation-routes.js";
@@ -74,6 +75,8 @@ import {
 const SERVICE_NAME = "lector-api" as const;
 const API_VERSION = "0.1.0";
 const DB_PING_TIMEOUT_MS = 5000;
+const DEFAULT_MAX_BODY_BYTES = 512 * 1024; // 512 KiB default for JSON endpoints
+const DRIVE_UPLOAD_PATH_RE = /^\/api\/v1\/integrations\/google-drive\/books\/[^/]+\/upload$/;
 
 export type { AppConfig } from "./runtime.js";
 export type {
@@ -120,7 +123,7 @@ function resolveRequestId(c: AppContext): string {
   return requestId;
 }
 
-function errorResponse<S extends 400 | 401 | 403 | 404 | 409 | 500 | 503>(
+function errorResponse<S extends 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503>(
   c: AppContext,
   status: S,
   code:
@@ -132,6 +135,7 @@ function errorResponse<S extends 400 | 401 | 403 | 404 | 409 | 500 | 503>(
     | "ACCOUNT_UNAVAILABLE"
     | "CONFIG_UNAVAILABLE"
     | "NOT_FOUND"
+    | "PAYLOAD_TOO_LARGE"
     | "INTERNAL_ERROR",
   message: string,
 ) {
@@ -431,6 +435,25 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
     });
   }
 
+  // C2A-06a: Default body size limit for JSON endpoints; larger specialized routes enforce their own limits.
+  const defaultBodyLimit = bodyLimit({
+    maxSize: DEFAULT_MAX_BODY_BYTES,
+    onError: (c) =>
+      errorResponse(c as AppContext, 413, "PAYLOAD_TOO_LARGE", "Request body is too large."),
+  });
+  instance.use("*", async (c, next) => {
+    if (
+      c.req.method === "GET" ||
+      c.req.method === "HEAD" ||
+      c.req.method === "OPTIONS" ||
+      c.req.path === "/api/v1/sync/push" ||
+      DRIVE_UPLOAD_PATH_RE.test(c.req.path)
+    ) {
+      return next();
+    }
+    return defaultBodyLimit(c, next);
+  });
+
   instance.notFound((c) => {
     const requestId = resolveRequestId(c);
     return c.json(
@@ -509,6 +532,8 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
           c.req.path.startsWith("/api/v1/reading-sessions") ||
           c.req.path.startsWith("/api/v1/reading-activity") ||
           c.req.path.startsWith("/api/v1/reading-goals") ||
+          c.req.path.startsWith("/api/v1/ai") ||
+          c.req.path.startsWith("/api/v1/catalog") ||
           c.req.path.startsWith("/api/v1/sync") ||
           c.req.path.startsWith("/api/v1/interests") ||
           c.req.path.startsWith("/api/v1/discover") ||
@@ -716,6 +741,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   };
 
   instance.openapi(authGoogleRoute, async (c) => {
+    setNoStoreHeaders(c);
     const config = runtime.getConfig();
     const allowedOrigins = buildAllowedOrigins(config.webOrigin, isStrictProduction(config));
     const csrfResult = validatePreAuthCsrf({
@@ -856,6 +882,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   });
 
   instance.openapi(authSessionRefreshRoute, async (c) => {
+    setNoStoreHeaders(c);
     const sessionCheck = await requireActiveSession(c);
     if (!sessionCheck.ok) {
       return sessionCheck.response;

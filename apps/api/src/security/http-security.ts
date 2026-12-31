@@ -2,7 +2,15 @@ import type { Context, MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 
-export type RateLimitGroup = "auth" | "export" | "deletion" | "upload" | "sync";
+export type RateLimitGroup =
+  | "auth"
+  | "export"
+  | "deletion"
+  | "upload"
+  | "sync"
+  | "ai"
+  | "catalog"
+  | "maintenance";
 
 export interface RateLimitRule {
   readonly maxRequests: number;
@@ -25,6 +33,9 @@ export const DEFAULT_RATE_LIMITS: RateLimitConfig = {
   deletion: { maxRequests: 10, windowMs: 60_000 },
   upload: { maxRequests: 30, windowMs: 60_000 },
   sync: { maxRequests: 120, windowMs: 60_000 },
+  ai: { maxRequests: 60, windowMs: 60_000 },
+  catalog: { maxRequests: 120, windowMs: 60_000 },
+  maintenance: { maxRequests: 30, windowMs: 60_000 },
 };
 
 const DEV_LOCAL_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"] as const;
@@ -96,6 +107,15 @@ export function classifyRateLimitGroup(method: string, path: string): RateLimitG
   if (path.startsWith("/api/v1/sync/")) {
     return "sync";
   }
+  if (path.startsWith("/api/v1/ai/")) {
+    return "ai";
+  }
+  if (path.startsWith("/api/v1/catalog/")) {
+    return "catalog";
+  }
+  if (path.startsWith("/api/v1/internal/maintenance/")) {
+    return "maintenance";
+  }
   return null;
 }
 
@@ -143,6 +163,9 @@ export function createSlidingWindowRateLimiter(
     deletion: options.limits?.deletion ?? DEFAULT_RATE_LIMITS.deletion,
     upload: options.limits?.upload ?? DEFAULT_RATE_LIMITS.upload,
     sync: options.limits?.sync ?? DEFAULT_RATE_LIMITS.sync,
+    ai: options.limits?.ai ?? DEFAULT_RATE_LIMITS.ai,
+    catalog: options.limits?.catalog ?? DEFAULT_RATE_LIMITS.catalog,
+    maintenance: options.limits?.maintenance ?? DEFAULT_RATE_LIMITS.maintenance,
   };
   const nowFn = options.now ?? (() => Date.now());
   const maxBuckets = options.maxBuckets ?? MAX_BUCKETS;

@@ -203,6 +203,7 @@ export function registerDeletionRoutes(
   );
 
   instance.openapi(startDeletionRoute, async (c) => {
+    setNoStoreHeaders(c);
     const sessionCheck = verifiedDeleteSession.get(c.req.raw);
     if (sessionCheck === undefined) {
       return unauthResponse(c, resolveRequestId);
@@ -264,6 +265,7 @@ export function registerDeletionRoutes(
   });
 
   instance.openapi(resumeDeletionRoute, async (c) => {
+    setNoStoreHeaders(c);
     const deps = await runtime.resolvePhase7Deps();
     if (deps === null) {
       return unconfiguredResponse(c, resolveRequestId);

@@ -141,6 +141,7 @@ export const UpsertReadingProgressRequestSchema = z
     sourceDeviceId: z.string().trim().min(1).max(128).optional(),
     revision: z.number().int().min(0).optional(),
     clientTimestamp: z.string().datetime().optional(),
+    /** Accepted for backward compatibility; currently ignored by `PUT /api/v1/books/{bookId}/progress`. Use `/api/v1/sync/push` for idempotent `operationId` deduplication. */
     operationId: PublicIdSchema.optional(),
   })
   .strict();

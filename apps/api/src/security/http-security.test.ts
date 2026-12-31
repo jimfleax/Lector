@@ -111,6 +111,18 @@ describe("http-security", () => {
         ),
       ).toBe("upload");
       expect(classifyRateLimitGroup("POST", "/api/v1/sync/push")).toBe("sync");
+      expect(classifyRateLimitGroup("POST", "/api/v1/ai/requests")).toBe("ai");
+      expect(classifyRateLimitGroup("POST", "/api/v1/ai/requests/stream")).toBe("ai");
+      expect(classifyRateLimitGroup("GET", "/api/v1/catalog/search")).toBe("catalog");
+      expect(
+        classifyRateLimitGroup("GET", "/api/v1/catalog/items/gutenberg:123/cover"),
+      ).toBe("catalog");
+      expect(
+        classifyRateLimitGroup("GET", "/api/v1/internal/maintenance/purge-tombstones"),
+      ).toBe("maintenance");
+      expect(
+        classifyRateLimitGroup("POST", "/api/v1/internal/maintenance/purge-tombstones"),
+      ).toBe("maintenance");
       expect(classifyRateLimitGroup("GET", "/api/v1/health/live")).toBeNull();
     });
   });
@@ -161,6 +173,25 @@ describe("http-security", () => {
       // After first request ages out of window, next request is allowed.
       nowMs += 9_001;
       expect(limiter.check("1.2.3.4", "auth").allowed).toBe(true);
+    });
+
+    it("enforces limits independently for ai, catalog, and maintenance groups", () => {
+      const nowMs = 2_000_000;
+      const limiter = createSlidingWindowRateLimiter({
+        limits: {
+          ai: { maxRequests: 1, windowMs: 60_000 },
+          catalog: { maxRequests: 1, windowMs: 60_000 },
+          maintenance: { maxRequests: 1, windowMs: 60_000 },
+        },
+        now: () => nowMs,
+      });
+
+      expect(limiter.check("10.0.0.1", "ai").allowed).toBe(true);
+      expect(limiter.check("10.0.0.1", "ai").allowed).toBe(false);
+      expect(limiter.check("10.0.0.1", "catalog").allowed).toBe(true);
+      expect(limiter.check("10.0.0.1", "catalog").allowed).toBe(false);
+      expect(limiter.check("10.0.0.1", "maintenance").allowed).toBe(true);
+      expect(limiter.check("10.0.0.1", "maintenance").allowed).toBe(false);
     });
   });
 });

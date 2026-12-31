@@ -223,5 +223,32 @@ describe("deletion-routes resumeToken hardening", () => {
       body: JSON.stringify({}),
     });
     expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("pragma")).toBe("no-cache");
+    expect(res.headers.get("vary")).toContain("Cookie");
+  });
+
+  it("sets private, no-store, Pragma, and Vary: Cookie on DELETE /api/v1/users/me", async () => {
+    const app = createDeletionHarness("active");
+    const sessionCookie = getSessionCookieName(false);
+    const csrfCookie = getCsrfCookieName(false);
+
+    const res = await app.request("/api/v1/users/me", {
+      method: "DELETE",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: WEB_ORIGIN,
+        Cookie: `${sessionCookie}=sess-1; ${csrfCookie}=csrf-123`,
+        "X-CSRF-Token": "csrf-123",
+      },
+      body: JSON.stringify({
+        confirmAccountDeletion: true,
+        confirmDeleteManagedDriveFiles: false,
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("pragma")).toBe("no-cache");
+    expect(res.headers.get("vary")).toContain("Cookie");
   });
 });

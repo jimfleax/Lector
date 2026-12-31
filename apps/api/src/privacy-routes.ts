@@ -134,6 +134,7 @@ export function registerPrivacyRoutes(
   instance.use("/api/v1/users/me/privacy", privacyGuard);
 
   instance.openapi(getPrivacyRoute, async (c) => {
+    setNoStoreHeaders(c);
     const ctx = await requirePhase7Context(c, helpers);
     if (!ctx.ok) {
       return ctx.status === 401
@@ -147,11 +148,11 @@ export function registerPrivacyRoutes(
     );
 
     const requestId = resolveRequestId(c);
-    setNoStoreHeaders(c);
     return c.json({ data: privacy, meta: { requestId } }, 200);
   });
 
   instance.openapi(patchPrivacyRoute, async (c) => {
+    setNoStoreHeaders(c);
     const ctx = await requirePhase7Context(c, helpers);
     if (!ctx.ok) {
       return ctx.status === 401
