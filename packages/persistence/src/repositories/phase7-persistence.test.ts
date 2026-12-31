@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createInitialDeletionSteps } from "@lector/domain";
 import mongoose from "mongoose";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectDatabase, disconnectDatabase } from "../connection.js";
 import {
   MIGRATIONS,
@@ -16,12 +16,14 @@ import {
 } from "../migrations/index.js";
 import {
   AiCacheModel,
+  AiUsageModel,
   AnnotationModel,
   BookModel,
   BookPreferencesModel,
   CollectionMembershipModel,
   CollectionModel,
   DeletionJobModel,
+  DesktopAuthHandoffModel,
   DriveCredentialModel,
   ExportJobModel,
   ExternalIdentityModel,
@@ -245,6 +247,40 @@ describe("Phase 7 mappers and fail-closed guards", () => {
 
     const deletionRepo = new MongoDeletionJobRepository();
     expect(await deletionRepo.findByResumeTokenHash("   ")).toBeNull();
+  });
+
+  it("purges desktop auth handoffs with sessions and user-scoped AI usage buckets with AI cache", async () => {
+    const userObjectId = new mongoose.Types.ObjectId();
+    vi.spyOn(UserModel, "findOne").mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      lean: vi.fn().mockReturnThis(),
+      exec: vi.fn().mockResolvedValue({ _id: userObjectId }),
+    } as never);
+    const sessionDelete = vi
+      .spyOn(SessionModel, "deleteMany")
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ deletedCount: 2 }) } as never);
+    const handoffDelete = vi
+      .spyOn(DesktopAuthHandoffModel, "deleteMany")
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ deletedCount: 1 }) } as never);
+
+    expect(await purgeUserSessions("user-123")).toEqual({ deletedCount: 2 });
+    expect(sessionDelete).toHaveBeenCalledWith({ userId: userObjectId });
+    expect(handoffDelete).toHaveBeenCalledWith({ userId: userObjectId });
+
+    const aiCacheDelete = vi
+      .spyOn(AiCacheModel, "deleteMany")
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ deletedCount: 3 }) } as never);
+    const aiUsageDelete = vi
+      .spyOn(AiUsageModel, "deleteMany")
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ deletedCount: 4 }) } as never);
+
+    expect(await purgeUserAiPrivateCache("user.123")).toEqual({ deletedCount: 3 });
+    expect(aiCacheDelete).toHaveBeenCalledWith({ scope: "user_private", ownerId: "user.123" });
+    const usageFilter = aiUsageDelete.mock.calls[0]?.[0] as { bucketKey: RegExp };
+    expect(usageFilter.bucketKey.test("user:user.123:day:2026-12-31:tokens")).toBe(true);
+    expect(usageFilter.bucketKey.test("user:userX123:day:2026-12-31:tokens")).toBe(false);
+    expect(usageFilter.bucketKey.test("system:day:2026-12-31")).toBe(false);
+    vi.restoreAllMocks();
   });
 });
 

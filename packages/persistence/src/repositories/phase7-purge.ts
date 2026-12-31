@@ -1,11 +1,13 @@
 import type { PublicId } from "@lector/domain";
 import {
   AiCacheModel,
+  AiUsageModel,
   AnnotationModel,
   BookModel,
   BookPreferencesModel,
   CollectionMembershipModel,
   CollectionModel,
+  DesktopAuthHandoffModel,
   DriveCredentialModel,
   ExportJobModel,
   ExternalIdentityModel,
@@ -40,6 +42,10 @@ export interface UserDataPurgeCounts {
   readonly exportJobs: number;
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export async function purgeUserSessions(
   ownerId: PublicId,
 ): Promise<{ readonly deletedCount: number }> {
@@ -48,23 +54,30 @@ export async function purgeUserSessions(
   if (user === null) {
     return { deletedCount: 0 };
   }
-  const result = await SessionModel.deleteMany({ userId: user._id }).exec();
-  return { deletedCount: result.deletedCount ?? 0 };
+  const [sessions] = await Promise.all([
+    SessionModel.deleteMany({ userId: user._id }).exec(),
+    DesktopAuthHandoffModel.deleteMany({ userId: user._id }).exec(),
+  ]);
+  return { deletedCount: sessions.deletedCount ?? 0 };
 }
 
 /**
- * Deletes only `user_private` AI cache entries owned by `ownerId`.
+ * Deletes only `user_private` AI cache entries and user-scoped AI usage buckets owned by `ownerId`.
  * NEVER touches `shared_public` entries or other users' entries.
  */
 export async function purgeUserAiPrivateCache(
   ownerId: PublicId,
 ): Promise<{ readonly deletedCount: number }> {
   assertNonEmptyOwnerId(ownerId);
-  const result = await AiCacheModel.deleteMany({
-    scope: "user_private",
-    ownerId,
-  }).exec();
-  return { deletedCount: result.deletedCount ?? 0 };
+  const usagePrefix = new RegExp(`^user:${escapeRegex(ownerId)}:`);
+  const [cacheResult] = await Promise.all([
+    AiCacheModel.deleteMany({
+      scope: "user_private",
+      ownerId,
+    }).exec(),
+    AiUsageModel.deleteMany({ bucketKey: usagePrefix }).exec(),
+  ]);
+  return { deletedCount: cacheResult.deletedCount ?? 0 };
 }
 
 export async function purgeUserSyncState(ownerId: PublicId): Promise<{
