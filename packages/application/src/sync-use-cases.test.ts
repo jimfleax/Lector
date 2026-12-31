@@ -293,6 +293,12 @@ class InMemoryAnnotationRepo implements AnnotationRepository {
   ): Promise<AnnotationRecord | null> {
     const existing = this.items.get(this.key(ownerId, annotationId));
     if (!existing) return null;
+    if (patch.expectedRevision !== undefined && existing.revision !== patch.expectedRevision) {
+      return null;
+    }
+    if (patch.requireNotDeleted === true && existing.deletedAt != null) {
+      return null;
+    }
     const updated: AnnotationRecord = {
       ...existing,
       ...(patch.selectedText !== undefined ? { selectedText: patch.selectedText } : {}),
@@ -342,6 +348,12 @@ class InMemoryVocabularyRepo implements VocabularyEntryRepository {
   ): Promise<VocabularyEntryRecord | null> {
     const existing = this.items.get(this.key(ownerId, entryId));
     if (!existing) return null;
+    if (patch.expectedRevision !== undefined && existing.revision !== patch.expectedRevision) {
+      return null;
+    }
+    if (patch.requireNotDeleted === true && existing.deletedAt != null) {
+      return null;
+    }
     const updated: VocabularyEntryRecord = {
       ...existing,
       ...(patch.bookId !== undefined ? { bookId: patch.bookId } : {}),
@@ -1951,6 +1963,677 @@ describe("sync-use-cases", () => {
       });
       expect(valid.results[0]?.status).toBe("applied");
       expect(memberships.items.size).toBe(1);
+    });
+  });
+
+  describe("Cycle 2 Slice A regression tests (C2C-01, C2C-02, C2C-05, C2C-12)", () => {
+    it("C2C-01: passes expectedRevision/requireNotDeleted and preserves conflict on concurrent edit/delete races", async () => {
+      const { deps, books, annotations, vocabulary, conflicts, clock } = createHarness();
+      const userA = makeActor("user-a");
+      const now = clock.now();
+      await seedBook(books, "user-a", "book-a", now);
+
+      await annotations.create({
+        publicId: "ann-occ",
+        ownerId: "user-a",
+        bookId: "book-a",
+        type: "note",
+        note: "Initial",
+        location: { p: 1 },
+        color: "none",
+        anchorState: "resolved",
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        revision: 1,
+        schemaVersion: 1,
+      });
+
+      const recordedAnnotationPatches: AnnotationUpdatePatch[] = [];
+      const origAnnUpdate = annotations.update.bind(annotations);
+      annotations.update = async (ownerId, id, patch) => {
+        recordedAnnotationPatches.push(patch);
+        // Simulate a concurrent edit advancing revision between read and write
+        if (id === "ann-occ" && patch.note === "Racy edit") {
+          const cur = annotations.items.get(`${ownerId}:${id}`);
+          if (cur) {
+            annotations.items.set(`${ownerId}:${id}`, {
+              ...cur,
+              note: "Concurrent winner",
+              revision: 2,
+            });
+          }
+        }
+        return origAnnUpdate(ownerId, id, patch);
+      };
+
+      const annRace = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-ann-occ-race",
+            deviceId: "dev-a",
+            sequence: 1,
+            entityType: "annotation",
+            entityPublicId: "ann-occ",
+            operationType: "update",
+            baseRevision: 1,
+            payload: { note: "Racy edit" },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(annRace.results[0]?.status).toBe("conflict");
+      expect(recordedAnnotationPatches[0]?.expectedRevision).toBe(1);
+      expect(recordedAnnotationPatches[0]?.requireNotDeleted).toBe(true);
+      expect((await annotations.findByPublicId("user-a", "ann-occ"))?.note).toBe(
+        "Concurrent winner",
+      );
+
+      // Vocabulary delete race: concurrent tombstone returns applied with winning revision
+      await vocabulary.create({
+        publicId: "voc-occ",
+        ownerId: "user-a",
+        bookId: "book-a",
+        term: "alpha",
+        normalizedTerm: "alpha",
+        reviewStatus: "new",
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        revision: 1,
+        schemaVersion: 1,
+      });
+
+      const recordedVocabPatches: VocabularyEntryUpdatePatch[] = [];
+      const origVocUpdate = vocabulary.update.bind(vocabulary);
+      vocabulary.update = async (ownerId, id, patch) => {
+        recordedVocabPatches.push(patch);
+        if (id === "voc-occ" && patch.deletedAt instanceof Date) {
+          const cur = vocabulary.items.get(`${ownerId}:${id}`);
+          if (cur) {
+            vocabulary.items.set(`${ownerId}:${id}`, {
+              ...cur,
+              deletedAt: now,
+              revision: 2,
+            });
+          }
+        }
+        return origVocUpdate(ownerId, id, patch);
+      };
+
+      const vocDelRace = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-voc-occ-del",
+            deviceId: "dev-a",
+            sequence: 2,
+            entityType: "vocabulary_entry",
+            entityPublicId: "voc-occ",
+            operationType: "delete",
+            baseRevision: 1,
+            payload: {},
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(vocDelRace.results[0]).toEqual({
+        operationId: "op-voc-occ-del",
+        status: "applied",
+        serverRevision: 2,
+      });
+      expect(recordedVocabPatches[0]?.expectedRevision).toBe(1);
+      expect(recordedVocabPatches[0]?.requireNotDeleted).toBe(true);
+
+      // Conflict resolution race: concurrent markResolved returning null raises ConflictError
+      const conflictId = annRace.results[0]?.conflictId ?? "";
+      const origMarkResolved = conflicts.markResolved.bind(conflicts);
+      conflicts.markResolved = async () => null;
+      await expect(
+        resolveSyncConflict(deps, {
+          actor: userA,
+          conflictId,
+          choice: "manual_merge",
+          expectedServerRevision: 2,
+          mergedPayload: { note: "Merged" },
+        }),
+      ).rejects.toBeInstanceOf(ConflictError);
+      conflicts.markResolved = origMarkResolved;
+
+      // Conflict resolution OCC failure on entity update raises ConflictError
+      const origAnnUpdate2 = annotations.update.bind(annotations);
+      annotations.update = async (ownerId, id, patch) => {
+        const cur = annotations.items.get(`${ownerId}:${id}`);
+        if (cur) {
+          annotations.items.set(`${ownerId}:${id}`, { ...cur, revision: 99 });
+        }
+        return origAnnUpdate2(ownerId, id, patch);
+      };
+      await expect(
+        resolveSyncConflict(deps, {
+          actor: userA,
+          conflictId,
+          choice: "manual_merge",
+          expectedServerRevision: 2,
+          mergedPayload: { note: "Should fail OCC" },
+        }),
+      ).rejects.toBeInstanceOf(ConflictError);
+    });
+
+    it("C2C-02: verifies ownership of sourceAnnotationId (create/update) and bookId (update) in vocabulary sync & conflict resolve", async () => {
+      const { deps, books, annotations, vocabulary, conflicts, clock } = createHarness();
+      const userA = makeActor("user-a");
+      const now = clock.now();
+      await seedBook(books, "user-a", "book-a", now);
+      await seedBook(books, "user-b", "book-b", now);
+
+      await annotations.create({
+        publicId: "ann-a",
+        ownerId: "user-a",
+        bookId: "book-a",
+        type: "highlight",
+        selectedText: "word",
+        location: { p: 1 },
+        color: "yellow",
+        anchorState: "resolved",
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        revision: 1,
+        schemaVersion: 1,
+      });
+      await annotations.create({
+        publicId: "ann-b",
+        ownerId: "user-b",
+        bookId: "book-b",
+        type: "highlight",
+        selectedText: "secret",
+        location: { p: 1 },
+        color: "yellow",
+        anchorState: "resolved",
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        revision: 1,
+        schemaVersion: 1,
+      });
+      await annotations.create({
+        publicId: "ann-a-deleted",
+        ownerId: "user-a",
+        bookId: "book-a",
+        type: "highlight",
+        selectedText: "gone",
+        location: { p: 2 },
+        color: "yellow",
+        anchorState: "resolved",
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: now,
+        revision: 2,
+        schemaVersion: 1,
+      });
+
+      // Create with foreign, missing, or deleted sourceAnnotationId -> rejected
+      for (const [i, ref] of ["ann-b", "ann-missing", "ann-a-deleted"].entries()) {
+        const res = await pushSyncOperations(deps, {
+          actor: userA,
+          operations: [
+            {
+              operationId: `op-voc-c-bad-${i}`,
+              deviceId: "dev-a",
+              sequence: i + 1,
+              entityType: "vocabulary_entry",
+              entityPublicId: `voc-bad-${i}`,
+              operationType: "create",
+              payload: { term: "hello", bookId: "book-a", sourceAnnotationId: ref },
+              createdAt: now.toISOString(),
+            },
+          ],
+        });
+        expect(res.results[0]).toEqual({
+          operationId: `op-voc-c-bad-${i}`,
+          status: "rejected",
+          reason: "SOURCE_ANNOTATION_NOT_FOUND",
+        });
+      }
+
+      // Create with valid owned bookId & sourceAnnotationId succeeds
+      const okCreate = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-voc-c-ok",
+            deviceId: "dev-a",
+            sequence: 10,
+            entityType: "vocabulary_entry",
+            entityPublicId: "voc-ok",
+            operationType: "create",
+            payload: { term: "hello", bookId: "book-a", sourceAnnotationId: "ann-a" },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(okCreate.results[0]?.status).toBe("applied");
+
+      // Update with foreign bookId -> rejected
+      const badBookUpd = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-voc-u-bad-book",
+            deviceId: "dev-a",
+            sequence: 11,
+            entityType: "vocabulary_entry",
+            entityPublicId: "voc-ok",
+            operationType: "update",
+            baseRevision: 1,
+            payload: { bookId: "book-b" },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(badBookUpd.results[0]).toEqual({
+        operationId: "op-voc-u-bad-book",
+        status: "rejected",
+        reason: "BOOK_NOT_FOUND",
+      });
+
+      // Update with foreign sourceAnnotationId -> rejected
+      const badAnnUpd = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-voc-u-bad-ann",
+            deviceId: "dev-a",
+            sequence: 12,
+            entityType: "vocabulary_entry",
+            entityPublicId: "voc-ok",
+            operationType: "update",
+            baseRevision: 1,
+            payload: { sourceAnnotationId: "ann-b" },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(badAnnUpd.results[0]).toEqual({
+        operationId: "op-voc-u-bad-ann",
+        status: "rejected",
+        reason: "SOURCE_ANNOTATION_NOT_FOUND",
+      });
+      expect((await vocabulary.findByPublicId("user-a", "voc-ok"))?.sourceAnnotationId).toBe(
+        "ann-a",
+      );
+
+      // Resolving a vocab conflict with foreign sourceAnnotationId throws NotFoundError
+      await conflicts.create({
+        conflictId: "conf-voc-ref",
+        ownerId: "user-a",
+        entityType: "vocabulary_entry",
+        entityPublicId: "voc-ok",
+        operationId: "op-voc-conflict",
+        deviceId: "dev-a",
+        baseRevision: 0,
+        serverRevision: 1,
+        serverSnapshot: { term: "hello" },
+        clientPayload: { sourceAnnotationId: "ann-b" },
+        clientCreatedAt: now,
+        status: "open",
+        createdAt: now,
+        updatedAt: now,
+      });
+      await expect(
+        resolveSyncConflict(deps, {
+          actor: userA,
+          conflictId: "conf-voc-ref",
+          choice: "keep_device",
+          expectedServerRevision: 1,
+        }),
+      ).rejects.toThrow(/Source annotation not found/);
+    });
+
+    it("C2C-05: rejects invalid goal targets, reading session bounds/source/skew, collection names, annotation anchorConfidence, and bookPreferences", async () => {
+      const { deps, books, collections, sessions, clock } = createHarness();
+      const userA = makeActor("user-a");
+      const now = clock.now();
+      await seedBook(books, "user-a", "book-a", now);
+
+      // Reading goals
+      const goalCases: Array<{ payload: Record<string, unknown>; reason: string }> = [
+        { payload: { dailyTargetMinutes: 0 }, reason: "INVALID_GOAL_TARGET" },
+        { payload: { dailyTargetMinutes: 1441 }, reason: "INVALID_GOAL_TARGET" },
+        { payload: { weeklyTargetMinutes: 10.5 }, reason: "INVALID_GOAL_TARGET" },
+        { payload: { dailyTargetPages: -5 }, reason: "INVALID_GOAL_TARGET" },
+        { payload: { weeklyTargetPages: 35001 }, reason: "INVALID_GOAL_TARGET" },
+        { payload: { timezone: "" }, reason: "INVALID_TIMEZONE" },
+        { payload: { timezone: "A".repeat(65) }, reason: "INVALID_TIMEZONE" },
+      ];
+      for (const [i, tc] of goalCases.entries()) {
+        const res = await pushSyncOperations(deps, {
+          actor: userA,
+          operations: [
+            {
+              operationId: `op-goal-bad-${i}`,
+              deviceId: "dev-a",
+              sequence: i + 1,
+              entityType: "reading_goal",
+              entityPublicId: "goal-a",
+              operationType: "update",
+              payload: tc.payload,
+              createdAt: now.toISOString(),
+            },
+          ],
+        });
+        expect(res.results[0]).toEqual({
+          operationId: `op-goal-bad-${i}`,
+          status: "rejected",
+          reason: tc.reason,
+        });
+      }
+
+      const futureIso = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+      const earlierIso = new Date(now.getTime() - 60 * 1000).toISOString();
+
+      // Reading sessions
+      const sessionCases: Array<{ payload: Record<string, unknown>; reason: string }> = [
+        {
+          payload: { bookId: "book-a", durationMs: 1000, activeEventCount: 1, startProgress: 1.5 },
+          reason: "INVALID_PROGRESS",
+        },
+        {
+          payload: { bookId: "book-a", durationMs: 1000, activeEventCount: 1, endProgress: -0.1 },
+          reason: "INVALID_PROGRESS",
+        },
+        {
+          payload: { bookId: "book-a", durationMs: 1000, activeEventCount: 1, idleCapSeconds: 0 },
+          reason: "INVALID_IDLE_CAP_SECONDS",
+        },
+        {
+          payload: { bookId: "book-a", durationMs: 1000, activeEventCount: 1, idleCapSeconds: 3601 },
+          reason: "INVALID_IDLE_CAP_SECONDS",
+        },
+        {
+          payload: { bookId: "book-a", durationMs: 1000, activeEventCount: 1, pagesRead: -1 },
+          reason: "INVALID_PAGES_READ",
+        },
+        {
+          payload: {
+            bookId: "book-a",
+            durationMs: 1000,
+            activeEventCount: 1,
+            startedAt: now.toISOString(),
+            endedAt: earlierIso,
+          },
+          reason: "INVALID_ENDED_AT",
+        },
+        {
+          payload: {
+            bookId: "book-a",
+            durationMs: 1000,
+            activeEventCount: 1,
+            startedAt: futureIso,
+          },
+          reason: "FUTURE_TIMESTAMP",
+        },
+        {
+          payload: {
+            bookId: "book-a",
+            durationMs: 1000,
+            activeEventCount: 1,
+            source: "mobile_invalid",
+          },
+          reason: "INVALID_SESSION_SOURCE",
+        },
+      ];
+      for (const [i, tc] of sessionCases.entries()) {
+        const res = await pushSyncOperations(deps, {
+          actor: userA,
+          operations: [
+            {
+              operationId: `op-sess-bad-${i}`,
+              deviceId: "dev-a",
+              sequence: i + 20,
+              entityType: "reading_session",
+              entityPublicId: `sess-bad-${i}`,
+              operationType: "create",
+              payload: tc.payload,
+              createdAt: now.toISOString(),
+            },
+          ],
+        });
+        expect(res.results[0]).toEqual({
+          operationId: `op-sess-bad-${i}`,
+          status: "rejected",
+          reason: tc.reason,
+        });
+      }
+      expect(sessions.items.size).toBe(0);
+
+      // Collection name > 200 and control chars
+      const colCases: Array<{ payload: Record<string, unknown>; reason: string }> = [
+        { payload: { name: "x".repeat(201) }, reason: "INVALID_NAME" },
+        { payload: { name: "Bad\u0007Name" }, reason: "INVALID_NAME" },
+        { payload: { name: "Valid", description: "d".repeat(2001) }, reason: "INVALID_DESCRIPTION" },
+      ];
+      for (const [i, tc] of colCases.entries()) {
+        const res = await pushSyncOperations(deps, {
+          actor: userA,
+          operations: [
+            {
+              operationId: `op-col-bad-${i}`,
+              deviceId: "dev-a",
+              sequence: i + 40,
+              entityType: "collection",
+              entityPublicId: `col-bad-${i}`,
+              operationType: "create",
+              payload: tc.payload,
+              createdAt: now.toISOString(),
+            },
+          ],
+        });
+        expect(res.results[0]).toEqual({
+          operationId: `op-col-bad-${i}`,
+          status: "rejected",
+          reason: tc.reason,
+        });
+      }
+      expect(collections.items.size).toBe(0);
+
+      // Annotation create out-of-range anchorConfidence
+      const badAnnConf = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-ann-bad-conf",
+            deviceId: "dev-a",
+            sequence: 50,
+            entityType: "annotation",
+            entityPublicId: "ann-bad-conf",
+            operationType: "create",
+            payload: {
+              bookId: "book-a",
+              type: "highlight",
+              location: { p: 1 },
+              anchorConfidence: 1.5,
+            },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(badAnnConf.results[0]).toEqual({
+        operationId: "op-ann-bad-conf",
+        status: "rejected",
+        reason: "INVALID_ANCHOR_CONFIDENCE",
+      });
+
+      // BookPreferences fontFamily > 128 and malformed readingSpeed
+      const prefCases: Array<{ payload: Record<string, unknown>; reason: string }> = [
+        { payload: { format: "epub", fontFamily: "f".repeat(129) }, reason: "INVALID_FONT_FAMILY" },
+        { payload: { format: "epub", readingSpeed: "fast" }, reason: "INVALID_READING_SPEED" },
+        {
+          payload: { format: "epub", readingSpeed: { emaWpm: 9999, sampleCount: -1 } },
+          reason: "INVALID_READING_SPEED",
+        },
+      ];
+      for (const [i, tc] of prefCases.entries()) {
+        const res = await pushSyncOperations(deps, {
+          actor: userA,
+          operations: [
+            {
+              operationId: `op-pref-c2-${i}`,
+              deviceId: "dev-a",
+              sequence: i + 60,
+              entityType: "book_preferences",
+              entityPublicId: "book-a",
+              operationType: "update",
+              payload: tc.payload,
+              createdAt: now.toISOString(),
+            },
+          ],
+        });
+        expect(res.results[0]).toEqual({
+          operationId: `op-pref-c2-${i}`,
+          status: "rejected",
+          reason: tc.reason,
+        });
+      }
+    });
+
+    it("C2C-12: avoids spurious conflicts when reclaiming a stale pending receipt after crash post-mutation", async () => {
+      const harness = createHarness();
+      const pending = new Set<string>();
+      const receiptItems = new Map<string, SyncReceiptRecord>();
+      const reservable: SyncReceiptRepository = {
+        async findByOwnerOperation(ownerId, opId) {
+          return receiptItems.get(`${ownerId}:${opId}`) ?? null;
+        },
+        async create(r) {
+          receiptItems.set(`${r.ownerId}:${r.operationId}`, r);
+          return r;
+        },
+        async getLatestAppliedAt() {
+          return null;
+        },
+        async reserve(r) {
+          const k = `${r.ownerId}:${r.operationId}`;
+          if (receiptItems.has(k)) throw new ConflictError("dup");
+          receiptItems.set(k, r);
+          pending.add(k);
+          return r;
+        },
+        async finalize(r) {
+          const k = `${r.ownerId}:${r.operationId}`;
+          if (!pending.has(k)) return null;
+          pending.delete(k);
+          receiptItems.set(k, r);
+          return r;
+        },
+        async releasePending(ownerId, opId) {
+          const k = `${ownerId}:${opId}`;
+          pending.delete(k);
+          return receiptItems.delete(k);
+        },
+        async reclaimStalePending(r, staleBefore) {
+          const k = `${r.ownerId}:${r.operationId}`;
+          const existing = receiptItems.get(k);
+          if (!existing || !pending.has(k)) return null;
+          if (existing.completedAt.getTime() > staleBefore.getTime()) return null;
+          receiptItems.set(k, r);
+          return r;
+        },
+      };
+
+      const deps: SyncUseCaseDeps = { ...harness.deps, receipts: reservable };
+      const userA = makeActor("user-a");
+      const startedAt = harness.clock.now();
+      await seedBook(harness.books, "user-a", "book-a", startedAt);
+
+      // Simulate worker A creating annotation & leaving pending receipt behind (crashed before finalize)
+      await harness.annotations.create({
+        publicId: "ann-crash",
+        ownerId: "user-a",
+        bookId: "book-a",
+        type: "note",
+        note: "Already landed",
+        location: { p: 1 },
+        color: "none",
+        anchorState: "resolved",
+        createdAt: startedAt,
+        updatedAt: startedAt,
+        deletedAt: null,
+        revision: 1,
+        schemaVersion: 1,
+      });
+      await reservable.reserve?.({
+        ownerId: "user-a",
+        operationId: "op-crash-create",
+        deviceId: "dev-a",
+        sequence: 1,
+        entityType: "annotation",
+        entityPublicId: "ann-crash",
+        operationType: "create",
+        status: "duplicate",
+        errorCode: SYNC_RECEIPT_PENDING_REASON,
+        completedAt: startedAt,
+        expiresAt: new Date(startedAt.getTime() + 90 * 86_400_000),
+      });
+
+      harness.clock.advanceMs(STALE_PENDING_RECEIPT_MS);
+      const retryCreate = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-crash-create",
+            deviceId: "dev-a",
+            sequence: 1,
+            entityType: "annotation",
+            entityPublicId: "ann-crash",
+            operationType: "create",
+            payload: { bookId: "book-a", type: "note", note: "Already landed", location: { p: 1 } },
+            createdAt: startedAt.toISOString(),
+          },
+        ],
+      });
+      expect(retryCreate.results[0]).toEqual({
+        operationId: "op-crash-create",
+        status: "applied",
+        serverRevision: 1,
+      });
+      expect(harness.conflicts.items.size).toBe(0);
+
+      // Non-matching payload on stale reclaim MUST still record a conflict
+      const startedAt2 = harness.clock.now();
+      await reservable.reserve?.({
+        ownerId: "user-a",
+        operationId: "op-crash-mismatch",
+        deviceId: "dev-a",
+        sequence: 2,
+        entityType: "annotation",
+        entityPublicId: "ann-crash",
+        operationType: "create",
+        status: "duplicate",
+        errorCode: SYNC_RECEIPT_PENDING_REASON,
+        completedAt: startedAt2,
+        expiresAt: new Date(startedAt2.getTime() + 90 * 86_400_000),
+      });
+      harness.clock.advanceMs(STALE_PENDING_RECEIPT_MS);
+      const mismatchRes = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-crash-mismatch",
+            deviceId: "dev-a",
+            sequence: 2,
+            entityType: "annotation",
+            entityPublicId: "ann-crash",
+            operationType: "create",
+            payload: { bookId: "book-a", type: "note", note: "Different text", location: { p: 1 } },
+            createdAt: startedAt2.toISOString(),
+          },
+        ],
+      });
+      expect(mismatchRes.results[0]?.status).toBe("conflict");
+      expect(harness.conflicts.items.size).toBe(1);
     });
   });
 });

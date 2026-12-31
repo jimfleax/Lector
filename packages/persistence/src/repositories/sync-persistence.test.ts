@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ConflictError, ValidationError } from "@lector/application";
+import { ConflictError, MAX_CURSOR_LENGTH, ValidationError } from "@lector/application";
 import type { BookRecord, CollectionRecord } from "@lector/domain";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +23,7 @@ import {
   ReadingSessionModel,
   SYNC_CONFLICT_RESOLVED_TTL_MS,
   SYNC_RECEIPT_DEFAULT_TTL_MS,
+  SyncConflictModel,
   SyncReceiptModel,
   VocabularyEntryModel,
   syncConflictSchema,
@@ -30,7 +31,8 @@ import {
 } from "../models/index.js";
 import { MongoBookRepository } from "./book.repository.js";
 import { MongoCollectionRepository } from "./collection.repository.js";
-import { toBookRecord, toCollectionRecord } from "./library-mappers.js";
+import { decodeCursor, toBookRecord, toCollectionRecord } from "./library-mappers.js";
+import { decodeTimestampCursor } from "./phase3-mappers.js";
 import { decodeSyncCursor, encodeSyncCursor, type SyncCursorWatermark } from "./sync-cursor.js";
 import { MongoSyncConflictRepository, toSyncConflictRecord } from "./sync-conflict.repository.js";
 import { compareCodeUnit, MongoSyncPullRepository } from "./sync-pull.repository.js";
@@ -66,7 +68,7 @@ describe("sync Mongoose schemas & indexes", () => {
       { expiresAt: 1 },
       expect.objectContaining({ expireAfterSeconds: 0, name: "ttl_sync_conflicts_expires_at" }),
     ]);
-    expect(SYNC_CONFLICT_RESOLVED_TTL_MS).toBe(90 * 24 * 60 * 60 * 1000);
+    expect(SYNC_CONFLICT_RESOLVED_TTL_MS).toBe(180 * 24 * 60 * 60 * 1000);
   });
 
   it("registers migration 0004 in MIGRATIONS after 0001, 0002, and 0003", () => {
@@ -136,6 +138,47 @@ describe("sync cursor watermark codec", () => {
       "utf8",
     ).toString("base64url");
     expect(() => decodeSyncCursor(emptyId)).toThrow(ValidationError);
+  });
+
+  it("rejects oversized cursors exceeding MAX_CURSOR_LENGTH across all persistence decoders (C2C-13)", () => {
+    const oversized = "a".repeat(MAX_CURSOR_LENGTH + 1);
+    expect(() => decodeSyncCursor(oversized)).toThrow(ValidationError);
+    expect(() => decodeCursor(oversized)).toThrow(ValidationError);
+    expect(() => decodeTimestampCursor(oversized)).toThrow(ValidationError);
+    expect(() => decodeCursor("   ")).toThrow(ValidationError);
+    expect(() => decodeTimestampCursor("   ")).toThrow(ValidationError);
+  });
+});
+
+describe("C2C-01 MongoSyncConflictRepository.resolve status guard", () => {
+  it("filters status: open atomically and returns null when conflict is already resolved", async () => {
+    const repo = new MongoSyncConflictRepository();
+    const resolvedAt = new Date("2026-12-27T11:00:00.000Z");
+    const spy = vi.spyOn(SyncConflictModel, "findOneAndUpdate").mockReturnValueOnce({
+      lean: () => ({
+        exec: async () => null,
+      }),
+    } as never);
+
+    const result = await repo.resolve("owner-1", "conf-1", {
+      resolution: "keep_server",
+      resolvedAt,
+    });
+    expect(result).toBeNull();
+    expect(spy).toHaveBeenCalledWith(
+      { ownerId: "owner-1", conflictId: "conf-1", status: "open" },
+      {
+        $set: {
+          status: "resolved",
+          resolution: "keep_server",
+          resolvedAt,
+          expiresAt: new Date(resolvedAt.getTime() + SYNC_CONFLICT_RESOLVED_TTL_MS),
+        },
+      },
+      { returnDocument: "after", runValidators: true },
+    );
+
+    vi.restoreAllMocks();
   });
 });
 

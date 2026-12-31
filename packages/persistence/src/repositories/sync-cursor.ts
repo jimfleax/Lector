@@ -1,4 +1,4 @@
-import { ValidationError } from "@lector/application";
+import { MAX_CURSOR_LENGTH, ValidationError } from "@lector/application";
 import { isSyncEntityType, type SyncEntityType } from "@lector/domain";
 
 export interface SyncEntityWatermark {
@@ -36,7 +36,11 @@ export function encodeSyncCursor(watermarks: SyncEntityWatermarks): string {
 }
 
 export function decodeSyncCursor(cursor: string): SyncCursorWatermark {
-  if (cursor.trim().length === 0) {
+  if (
+    typeof cursor !== "string" ||
+    cursor.trim().length === 0 ||
+    cursor.length > MAX_CURSOR_LENGTH
+  ) {
     throw new ValidationError("Invalid sync cursor");
   }
 

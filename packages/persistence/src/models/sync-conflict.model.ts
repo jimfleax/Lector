@@ -4,7 +4,8 @@ import {
 } from "@lector/domain";
 import mongoose, { Schema, type Model, type Types } from "mongoose";
 
-export const SYNC_CONFLICT_RESOLVED_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+/** Matches ADR 0012 and SYNC_CONFLICT_RESOLVED_RETENTION_DAYS (180 days) in @lector/application. */
+export const SYNC_CONFLICT_RESOLVED_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 
 export type SyncConflictEntityType = "annotation" | "vocabulary_entry";
 export type SyncConflictStatus = "open" | "resolved";
