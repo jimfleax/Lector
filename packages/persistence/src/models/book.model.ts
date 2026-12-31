@@ -153,6 +153,13 @@ bookSchema.index(
   { ownerId: 1, "catalogProvenance.catalogId": 1 },
   { sparse: true, name: "idx_books_owner_catalog_id" },
 );
+bookSchema.index(
+  { deletedAt: 1 },
+  {
+    name: "idx_books_deleted_at_partial",
+    partialFilterExpression: { deletedAt: { $type: "date" } },
+  },
+);
 
 export const BookModel: Model<BookDoc> =
   (mongoose.models.Book as Model<BookDoc> | undefined) ??

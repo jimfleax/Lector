@@ -266,7 +266,7 @@ describe("persistence audit fixes", () => {
     expect(findOneAndUpdate.mock.calls[2]?.[2]).toMatchObject({ upsert: false });
   });
 
-  it("claims deletion steps atomically with $elemMatch in MongoDeletionJobRepository.claimStep", async () => {
+  it("claims deletion steps atomically with $elemMatch and no $or in MongoDeletionJobRepository.claimStep", async () => {
     const now = new Date("2026-12-31T00:00:00.000Z");
     const returnedDoc = {
       publicId: "del-1",
@@ -289,16 +289,11 @@ describe("persistence audit fixes", () => {
     const claimed = await repo.claimStep("del-1", "sessions", ["pending", "failed"], now);
     expect(claimed?.steps[0]?.status).toBe("in_progress");
     expect(claimed?.steps[0]?.attempts).toBe(1);
-    const defaultStaleBefore = new Date(now.getTime() - DELETION_STEP_LEASE_MS);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]?.[0]).not.toHaveProperty("$or");
     expect(spy.mock.calls[0]?.[0]).toEqual({
       publicId: "del-1",
-      $or: [
-        { steps: { $elemMatch: { name: "sessions", status: { $in: ["pending", "failed"] } } } },
-        {
-          updatedAt: { $lte: defaultStaleBefore },
-          steps: { $elemMatch: { name: "sessions", status: "in_progress" } },
-        },
-      ],
+      steps: { $elemMatch: { name: "sessions", status: { $in: ["pending", "failed"] } } },
     });
     expect(spy.mock.calls[0]?.[1]).toEqual({
       $set: {
@@ -311,11 +306,15 @@ describe("persistence audit fixes", () => {
     });
   });
 
-  it("reclaims stale in_progress deletion steps after lease expiry and rejects fresh in_progress steps", async () => {
+  it("reclaims stale in_progress deletion steps in a second query without $or and rejects fresh/completed steps", async () => {
     const now = new Date("2026-12-31T01:00:00.000Z");
     const staleBefore = new Date(now.getTime() - DELETION_STEP_LEASE_MS);
 
-    type StepState = { name: "sessions"; status: "pending" | "failed" | "in_progress" | "completed"; attempts: number };
+    type StepState = {
+      name: "sessions";
+      status: "pending" | "failed" | "in_progress" | "completed";
+      attempts: number;
+    };
     type JobState = {
       publicId: string;
       accountId: string;
@@ -327,23 +326,24 @@ describe("persistence audit fixes", () => {
     };
 
     const evaluateFilter = (doc: JobState, filter: Record<string, unknown>): boolean => {
+      // MongoDB rejects positional `$` updates combined with top-level `$or`.
+      if ("$or" in filter) {
+        throw new Error("Unexpected $or in claimStep filter");
+      }
       if (doc.publicId !== filter.publicId) return false;
-      const branches = filter.$or as Array<Record<string, unknown>>;
-      return branches.some((branch) => {
-        if (branch.updatedAt !== undefined) {
-          const lte = (branch.updatedAt as { $lte: Date }).$lte;
-          if (doc.updatedAt.getTime() > lte.getTime()) return false;
+      if (filter.updatedAt !== undefined) {
+        const lte = (filter.updatedAt as { $lte: Date }).$lte;
+        if (doc.updatedAt.getTime() > lte.getTime()) return false;
+      }
+      const elemMatch = (filter.steps as { $elemMatch: { name: string; status: unknown } })
+        .$elemMatch;
+      return doc.steps.some((step) => {
+        if (step.name !== elemMatch.name) return false;
+        if (typeof elemMatch.status === "string") {
+          return step.status === elemMatch.status;
         }
-        const elemMatch = (branch.steps as { $elemMatch: { name: string; status: unknown } })
-          .$elemMatch;
-        return doc.steps.some((step) => {
-          if (step.name !== elemMatch.name) return false;
-          if (typeof elemMatch.status === "string") {
-            return step.status === elemMatch.status;
-          }
-          const inList = (elemMatch.status as { $in: string[] }).$in;
-          return inList.includes(step.status);
-        });
+        const inList = (elemMatch.status as { $in: string[] }).$in;
+        return inList.includes(step.status);
       });
     };
 
@@ -358,7 +358,7 @@ describe("persistence audit fixes", () => {
     });
 
     let storedJob = makeJob("in_progress", new Date(staleBefore.getTime() - 1000));
-    vi.spyOn(DeletionJobModel, "findOneAndUpdate").mockImplementation(((
+    const spy = vi.spyOn(DeletionJobModel, "findOneAndUpdate").mockImplementation(((
       filter: Record<string, unknown>,
       update: { $set: { updatedAt: Date }; $inc: { "steps.$.attempts": number } },
     ) => ({
@@ -382,19 +382,31 @@ describe("persistence audit fixes", () => {
 
     const repo = new MongoDeletionJobRepository();
 
-    // Crashed in_progress step older than lease expiry is reclaimed.
+    // Crashed in_progress step older than lease expiry: 1st query misses, 2nd query reclaims.
     const reclaimed = await repo.claimStep("del-1", "sessions", ["pending", "failed"], now);
     expect(reclaimed?.steps[0]?.status).toBe("in_progress");
     expect(reclaimed?.steps[0]?.attempts).toBe(2);
     expect(reclaimed?.updatedAt).toEqual(now);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[0]?.[0]).not.toHaveProperty("$or");
+    expect(spy.mock.calls[1]?.[0]).not.toHaveProperty("$or");
+    expect(spy.mock.calls[1]?.[0]).toEqual({
+      publicId: "del-1",
+      updatedAt: { $lte: staleBefore },
+      steps: { $elemMatch: { name: "sessions", status: "in_progress" } },
+    });
+    expect(spy.mock.calls[1]?.[1]).toEqual(spy.mock.calls[0]?.[1]);
 
-    // Fresh in_progress step (updatedAt > staleBefore) is rejected.
+    // Fresh in_progress step (updatedAt > staleBefore) returns null after 2 calls.
+    spy.mockClear();
     storedJob = makeJob("in_progress", new Date(staleBefore.getTime() + 1000));
     const rejectedFresh = await repo.claimStep("del-1", "sessions", ["pending", "failed"], now);
     expect(rejectedFresh).toBeNull();
+    expect(spy).toHaveBeenCalledTimes(2);
     expect(storedJob.steps[0]?.attempts).toBe(1);
 
     // Explicit staleBefore cutoff allows reclaiming at exact boundary (updatedAt <= staleBefore).
+    spy.mockClear();
     const customCutoff = new Date(now.getTime() - 60_000);
     storedJob = makeJob("in_progress", customCutoff);
     const reclaimedCustom = await repo.claimStep(
@@ -406,10 +418,18 @@ describe("persistence audit fixes", () => {
     );
     expect(reclaimedCustom?.steps[0]?.attempts).toBe(2);
     expect(reclaimedCustom?.updatedAt).toEqual(now);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1]?.[0]).toEqual({
+      publicId: "del-1",
+      updatedAt: { $lte: customCutoff },
+      steps: { $elemMatch: { name: "sessions", status: "in_progress" } },
+    });
 
     // Completed step is never reclaimed even when stale.
+    spy.mockClear();
     storedJob = makeJob("completed", new Date(staleBefore.getTime() - 60_000));
     expect(await repo.claimStep("del-1", "sessions", ["pending", "failed"], now)).toBeNull();
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 
   it("uses dot-notation $set for individual preferences.privacy keys and supports delete in MongoUserRepository", async () => {
