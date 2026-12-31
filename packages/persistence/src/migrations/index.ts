@@ -9,6 +9,7 @@ export { migration0008OpenCatalogIndexes } from "./0008_open_catalog_indexes.js"
 export { migration0009BookContentFingerprintIndex } from "./0009_book_content_fingerprint_index.js";
 export { migration0010ReadingMetricsPreferences } from "./0010_reading_metrics_preferences.js";
 export { migration0011DesktopAuthHandoffIndexes } from "./0011_desktop_auth_handoff_indexes.js";
+export { migration0012CatalogReceiptsAndTombstoneIndexes } from "./0012_catalog_receipts_and_tombstone_indexes.js";
 export { computeMigrationChecksum } from "./checksum.js";
 export { MIGRATIONS } from "./registry.js";
 export {

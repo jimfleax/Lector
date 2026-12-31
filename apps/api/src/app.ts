@@ -32,6 +32,10 @@ import { registerDiscoveryRoutes } from "./discovery-routes.js";
 import { registerDriveRoutes } from "./drive-routes.js";
 import { registerExportRoutes } from "./export-routes.js";
 import { registerLibraryRoutes } from "./library-routes.js";
+import {
+  type MaintenancePurgeTombstonesFn,
+  registerMaintenanceRoutes,
+} from "./maintenance-routes.js";
 import { mapErrorToHttp, toSessionSummary, toUserProfile } from "./mappers.js";
 import { registerPrivacyRoutes } from "./privacy-routes.js";
 import { registerReviewRoutes } from "./review-routes.js";
@@ -43,7 +47,7 @@ import {
   setNoStoreHeaders,
 } from "./security/cache-headers.js";
 import {
-  type CreateAppDeps,
+  type CreateAppDeps as BaseCreateAppDeps,
   createLazyRuntime,
   isStrictProduction,
   shouldUseSecureCookies,
@@ -71,7 +75,21 @@ const SERVICE_NAME = "lector-api" as const;
 const API_VERSION = "0.1.0";
 const DB_PING_TIMEOUT_MS = 5000;
 
-export type { AppConfig, CreateAppDeps } from "./runtime.js";
+export type { AppConfig } from "./runtime.js";
+export type {
+  MaintenancePurgeBooksCounts,
+  MaintenancePurgeCollectionsCounts,
+  MaintenancePurgeTombstonesFn,
+  MaintenancePurgeTombstonesInput,
+  MaintenancePurgeTombstonesResult,
+} from "./maintenance-routes.js";
+
+export interface CreateAppDeps extends BaseCreateAppDeps {
+  /** Optional CRON_SECRET override for `/api/v1/internal/maintenance/*` routes. */
+  readonly cronSecret?: string | undefined;
+  /** Optional tombstone purge handler for `/api/v1/internal/maintenance/purge-tombstones`. */
+  readonly purgeTombstones?: MaintenancePurgeTombstonesFn | undefined;
+}
 
 export const OPENAPI_DOCUMENT_CONFIG = {
   openapi: "3.1.0",
@@ -497,7 +515,8 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
           c.req.path.startsWith("/api/v1/users/me/export") ||
           c.req.path.startsWith("/api/v1/users/me/privacy") ||
           c.req.path.startsWith("/api/v1/users/me/deletion") ||
-          c.req.path.startsWith("/api/v1/account/delete")
+          c.req.path.startsWith("/api/v1/account/delete") ||
+          c.req.path.startsWith("/api/v1/internal/maintenance")
         ? "library"
         : "auth";
     const mapped = mapErrorToHttp(err, scope);
@@ -1039,6 +1058,12 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
   registerExportRoutes(instance, routeHelpers);
   registerDeletionRoutes(instance, routeHelpers);
   registerPrivacyRoutes(instance, routeHelpers);
+  registerMaintenanceRoutes(instance, {
+    clock: runtime.clock,
+    resolveRequestId,
+    cronSecret: deps?.cronSecret,
+    purgeTombstones: deps?.purgeTombstones,
+  });
 
   instance.get("/api/v1/openapi.json", (c) => {
     const doc = instance.getOpenAPI31Document(OPENAPI_DOCUMENT_CONFIG);
