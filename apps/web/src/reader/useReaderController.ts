@@ -1,9 +1,8 @@
-import type { BookRecord, ReadingProgress, UpsertReadingProgressRequest } from "@lector/contracts";
+import type { BookRecord, UpsertReadingProgressRequest } from "@lector/contracts";
 import {
   type BookMetricsIndex,
   type DecoratableReaderEngine,
   type MetricsCapableReaderEngine,
-  type NavigableReaderEngine,
   type PdfZoomMode,
   type PositionMetrics,
   type ReadableReaderContent,
@@ -16,51 +15,46 @@ import {
   type ReaderPresentationSettings,
   type ReaderReferencePreview,
   type ReaderSelection,
-  type ReadingSpeedEstimator,
   type ReadingSpeedSnapshot,
   type ReadingSpeedState,
   type TocItem,
   ONE_COLUMN_LAYOUT_SCALE,
   TWO_COLUMN_LAYOUT_SCALE,
-  type ZoomableReaderEngine,
   adaptPresentationForColumnChange,
-  createReadingSpeedEstimator,
 } from "@lector/reader-core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { LibraryApiClient } from "../library/api.js";
 import type { DriveDownloadProgress } from "../drive/drive-downloader.js";
 import type { PersistentFileStore } from "../library/persistent-file-store.js";
 import type { SessionFileStore } from "../library/session-file-store.js";
 import { hasGoogleDriveSource, isPersistentFileStore } from "../library/useBookTransfers.js";
 import { toSafeImportErrorMessage } from "../library/useLibrary.js";
-import { fromContractAnchor, toContractAnchor } from "./anchor-adapters.js";
+import { toContractAnchor } from "./anchor-adapters.js";
 import {
   isBrowserOffline,
   isReadingProgressRecord,
   markLocalProgressSynced,
   readLocalProgress,
-  reconcileServerProgress,
-  toUpsertProgressPayload,
   writeLocalProgress,
 } from "./progress-store.js";
 import {
-  clearBookReadingSpeed,
-  readBookReadingSpeed,
-  readGlobalReadingSpeedWpm,
-  writeBookReadingSpeed,
-  writeGlobalReadingSpeedWpm,
-} from "./reading-speed-store.js";
-import {
   type CloudProgressConflict,
   type ReturnAnchor,
-  detectCloudProgressConflict,
   resolveProgressToPersist,
 } from "./return-anchor-store.js";
+import type { CreateEngineForFormatOptions } from "./createEngineForFormat.js";
 import {
-  type CreateEngineForFormatOptions,
-  createEngineForFormat,
-  createReadableBinarySourceFromFile,
-} from "./createEngineForFormat.js";
+  useReaderEngineLifecycle,
+  isZoomableEngine,
+} from "./controller/useReaderEngineLifecycle.js";
+import { useReaderFileResolver } from "./controller/useReaderFileResolver.js";
+import { useReaderReadingSpeed } from "./controller/useReaderReadingSpeed.js";
+import { READER_THEMES } from "./reader-themes.js";
+import {
+  clearAllReaderTextSelections,
+  isFontCapableEngine,
+  isStepPageEngine,
+} from "./reader-ui-constants.js";
 import {
   readPrefersDark,
   readStoredColumnCount,
@@ -142,8 +136,6 @@ export interface BindReaderEngineEventsOptions {
   readonly getReturnAnchor?: (() => ReturnAnchor | null | undefined) | undefined;
 }
 
-const LIVE_PROGRESS_TIMEOUT_MS = 3000;
-
 function isMetricsCapableEngine(engine: ReaderEngine): engine is MetricsCapableReaderEngine {
   return (
     "getMetricsIndex" in engine &&
@@ -202,10 +194,7 @@ export function bindReaderEngineEvents(options: BindReaderEngineEventsOptions): 
             onReadingSpeedPosition?.(metrics, nowMs);
           }
           const activeReturn = getReturnAnchor?.();
-          const guardedProgress = resolveProgressToPersist(
-            event.locator.progression,
-            activeReturn,
-          );
+          const guardedProgress = resolveProgressToPersist(event.locator.progression, activeReturn);
           if (!activeReturn) {
             const payload: UpsertReadingProgressRequest = {
               progress: guardedProgress,
@@ -362,14 +351,6 @@ export function resolveSessionBookFile(
   };
 }
 
-function isNavigableEngine(engine: ReaderEngine): engine is NavigableReaderEngine {
-  return "getToc" in engine && typeof (engine as NavigableReaderEngine).getToc === "function";
-}
-
-function isZoomableEngine(engine: ReaderEngine): engine is ZoomableReaderEngine {
-  return "setZoom" in engine && typeof (engine as ZoomableReaderEngine).setZoom === "function";
-}
-
 export interface UseReaderControllerOptions {
   readonly book: BookRecord;
   readonly accountId?: string | null;
@@ -400,16 +381,18 @@ export interface UseReaderControllerOptions {
   readonly getReturnAnchor?: (() => ReturnAnchor | null | undefined) | undefined;
 }
 
+export type ReaderStatus =
+  | "idle"
+  | "loading"
+  | "waiting_for_drive"
+  | "downloading"
+  | "download_error"
+  | "ready"
+  | "missing_file"
+  | "error";
+
 export interface UseReaderControllerResult {
-  readonly status:
-    | "idle"
-    | "loading"
-    | "waiting_for_drive"
-    | "downloading"
-    | "download_error"
-    | "ready"
-    | "missing_file"
-    | "error";
+  readonly status: ReaderStatus;
   readonly missingFile: boolean;
   readonly downloadProgress: DriveDownloadProgress | null;
   readonly capabilities: ReaderCapabilities;
@@ -461,7 +444,7 @@ export function useReaderController(
     api,
     fileStore,
     debounceMs = DEFAULT_PROGRESS_DEBOUNCE_MS,
-    engineFactory = createEngineForFormat,
+    engineFactory,
     pdfWorkerSrc,
     onActivityEvent,
     driveConnected = false,
@@ -473,41 +456,14 @@ export function useReaderController(
     remoteGlobalReadingSpeedWpm,
     onReadingSpeedUpdated,
     onReadingSpeedReset,
+    getReturnAnchor,
   } = options;
 
-  const onReadingSpeedUpdatedRef = useRef(onReadingSpeedUpdated);
-  onReadingSpeedUpdatedRef.current = onReadingSpeedUpdated;
-  const onReadingSpeedResetRef = useRef(onReadingSpeedReset);
-  onReadingSpeedResetRef.current = onReadingSpeedReset;
-  const remoteGlobalWpmRef = useRef(remoteGlobalReadingSpeedWpm);
-  remoteGlobalWpmRef.current = remoteGlobalReadingSpeedWpm;
-
-  const engineRef = useRef<ReaderEngine | null>(null);
-  const unsubscribeRef = useRef<(() => void) | null>(null);
   const mountElRef = useRef<HTMLElement | null>(null);
-  const schedulerRef = useRef<ProgressSyncScheduler | null>(null);
-  const downloadAbortRef = useRef<AbortController | null>(null);
-  const isRestoringProgressRef = useRef(false);
-  const openSeqRef = useRef(0);
-  const hasResolvedLocalFileRef = useRef(false);
-  const onActivityEventRef = useRef(onActivityEvent);
-  onActivityEventRef.current = onActivityEvent;
-  const onDownloadFromDriveRef = useRef(onDownloadFromDrive);
-  onDownloadFromDriveRef.current = onDownloadFromDrive;
-  const onBookOpenedRef = useRef(onBookOpened);
-  onBookOpenedRef.current = onBookOpened;
-  const getReturnAnchorRef = useRef(options.getReturnAnchor);
-  getReturnAnchorRef.current = options.getReturnAnchor;
   const onFileAttachedRef = useRef(onFileAttached);
   onFileAttachedRef.current = onFileAttached;
-  const driveConnectedRef = useRef(driveConnected);
-  driveConnectedRef.current = driveConnected;
-  const driveLoadingRef = useRef(driveLoading);
-  driveLoadingRef.current = driveLoading;
-  const driveErrorRef = useRef(driveError);
-  driveErrorRef.current = driveError;
 
-  const [status, setStatus] = useState<UseReaderControllerResult["status"]>(() => {
+  const [status, setStatus] = useState<ReaderStatus>(() => {
     if (!resolveSessionBookFile(book.publicId, fileStore).missingFile) {
       return "idle";
     }
@@ -527,39 +483,13 @@ export function useReaderController(
   const [downloadProgress, setDownloadProgress] = useState<DriveDownloadProgress | null>(null);
   const [capabilities, setCapabilities] = useState<ReaderCapabilities>(EMPTY_CAPABILITIES);
   const [locator, setLocator] = useState<ReaderLocator | null>(null);
+  const locatorRef = useRef<ReaderLocator | null>(locator);
+  locatorRef.current = locator;
   const [progress, setProgress] = useState(
     () => readLocalProgress(book.publicId, accountId)?.progress ?? 0,
   );
   const [metricsIndex, setMetricsIndex] = useState<BookMetricsIndex | null>(null);
   const [positionMetrics, setPositionMetrics] = useState<PositionMetrics | null>(null);
-  const speedEstimatorRef = useRef<ReadingSpeedEstimator | null>(null);
-  const speedEstimatorKeyRef = useRef<string | null>(null);
-  const estimatorKey = `${accountId ?? ""}:${book.publicId}`;
-  const createEstimatorForBook = useCallback(() => {
-    const snapshot = readBookReadingSpeed(book.publicId, accountId);
-    const localGlobal = readGlobalReadingSpeedWpm(accountId);
-    const globalBaselineWpm = localGlobal ?? remoteGlobalWpmRef.current;
-    return createReadingSpeedEstimator({
-      ...(snapshot ? { snapshot } : {}),
-      ...(globalBaselineWpm !== undefined ? { globalBaselineWpm } : {}),
-    });
-  }, [accountId, book.publicId]);
-  if (speedEstimatorRef.current === null) {
-    speedEstimatorRef.current = createEstimatorForBook();
-    speedEstimatorKeyRef.current = estimatorKey;
-  }
-  const [readingSpeed, setReadingSpeed] = useState<ReadingSpeedState>(() =>
-    (speedEstimatorRef.current as ReadingSpeedEstimator).getState(),
-  );
-  useEffect(() => {
-    if (speedEstimatorKeyRef.current === estimatorKey && speedEstimatorRef.current !== null) {
-      return;
-    }
-    const nextEstimator = createEstimatorForBook();
-    speedEstimatorRef.current = nextEstimator;
-    speedEstimatorKeyRef.current = estimatorKey;
-    setReadingSpeed(nextEstimator.getState());
-  }, [createEstimatorForBook, estimatorKey]);
   const [toc, setToc] = useState<readonly TocItem[]>([]);
   const [selection, setSelection] = useState<ReaderSelection | null>(null);
   const [activeDecorationClick, setActiveDecorationClick] = useState<ReaderDecorationClick | null>(
@@ -597,486 +527,164 @@ export function useReaderController(
   const presentationRef = useRef(presentation);
   presentationRef.current = presentation;
 
+  const fileResolver = useReaderFileResolver();
+  const speed = useReaderReadingSpeed({
+    bookId: book.publicId,
+    accountId,
+    remoteGlobalReadingSpeedWpm,
+    onReadingSpeedUpdated,
+    onReadingSpeedReset,
+  });
+
+  const { engineRef, open, close } = useReaderEngineLifecycle({
+    book,
+    accountId,
+    api,
+    fileStore,
+    debounceMs,
+    engineFactory,
+    pdfWorkerSrc,
+    driveConnected,
+    driveLoading,
+    driveError,
+    onDownloadFromDrive,
+    onBookOpened,
+    onActivityEvent,
+    getReturnAnchor,
+    onReadingSpeedPosition: speed.recordPosition,
+    seedInitialPosition: speed.seedInitialPosition,
+    pauseEstimator: speed.pauseEstimator,
+    fileResolver,
+    mountElRef,
+    presentationRef,
+    zoomRef,
+    emptyCapabilities: EMPTY_CAPABILITIES,
+    status,
+    setStatus,
+    setDownloadProgress,
+    setCapabilities,
+    setLocator,
+    setProgress,
+    setMetricsIndex,
+    setPositionMetrics,
+    setToc,
+    setSelection,
+    setActiveDecorationClick,
+    setActiveReference,
+    setCloudSyncConflict,
+    setErrorMessage,
+    createScheduler: createProgressSyncScheduler,
+    bindEvents: bindReaderEngineEvents,
+  });
+
   const mountRef = useCallback((element: HTMLElement | null) => {
     mountElRef.current = element;
   }, []);
 
-  const cancelDownload = useCallback(() => {
-    downloadAbortRef.current?.abort();
-  }, []);
-
-  const close = useCallback(async () => {
-    downloadAbortRef.current?.abort();
-    downloadAbortRef.current = null;
-    await schedulerRef.current?.flush();
-    unsubscribeRef.current?.();
-    unsubscribeRef.current = null;
-    const engine = engineRef.current;
-    engineRef.current = null;
-    if (engine) {
-      await engine.close().catch(() => {});
-    }
-  }, []);
-
-  const open = useCallback(async () => {
-    const seq = ++openSeqRef.current;
-    await close();
-    if (seq !== openSeqRef.current) {
-      return;
-    }
-    setErrorMessage(null);
-    setDownloadProgress(null);
-
-    // 1. Check in-memory session cache first.
-    let resolvedFile: File | null = fileStore.get(book.publicId) ?? null;
-
-    // 2. Check OPFS persistent storage next (survives reloads).
-    if (!resolvedFile && isPersistentFileStore(fileStore)) {
-      setStatus("loading");
-      resolvedFile = (await fileStore.getFileAsync(book.publicId).catch(() => undefined)) ?? null;
-    }
-
-    // 3. Wait for Google Drive connection if still loading asynchronously.
-    if (
-      !resolvedFile &&
-      hasGoogleDriveSource(book) &&
-      onDownloadFromDriveRef.current &&
-      driveLoadingRef.current
-    ) {
-      hasResolvedLocalFileRef.current = false;
-      setStatus("waiting_for_drive");
-      setCapabilities(EMPTY_CAPABILITIES);
-      return;
-    }
-
-    // 4. Auto-download from Google Drive when missing locally.
-    if (
-      !resolvedFile &&
-      driveConnectedRef.current &&
-      hasGoogleDriveSource(book) &&
-      onDownloadFromDriveRef.current
-    ) {
-      const controller = new AbortController();
-      downloadAbortRef.current = controller;
-      setStatus("downloading");
-      setDownloadProgress({ loadedBytes: 0, totalBytes: book.fileSizeBytes ?? null, fraction: 0 });
-      try {
-        resolvedFile = await onDownloadFromDriveRef.current(book, controller.signal, (progress) => {
-          if (!controller.signal.aborted && seq === openSeqRef.current) {
-            setDownloadProgress(progress);
-          }
-        });
-      } catch (err) {
-        if (seq !== openSeqRef.current) {
-          return;
-        }
-        if (controller.signal.aborted) {
-          setDownloadProgress(null);
-          setStatus("missing_file");
-          setCapabilities(EMPTY_CAPABILITIES);
-          return;
-        }
-        setDownloadProgress(null);
-        setStatus("download_error");
-        setErrorMessage(
-          err instanceof Error && err.message
-            ? err.message
-            : "Couldn't download this book from Google Drive. Check your connection and try again.",
-        );
-        return;
-      } finally {
-        if (downloadAbortRef.current === controller) {
-          downloadAbortRef.current = null;
-        }
-        if (seq === openSeqRef.current) {
-          setDownloadProgress(null);
-        }
-      }
-      if (seq !== openSeqRef.current) {
-        return;
-      }
-      if (controller.signal.aborted) {
-        setStatus("missing_file");
-        setCapabilities(EMPTY_CAPABILITIES);
-        return;
-      }
-    }
-
-    if (!resolvedFile) {
-      hasResolvedLocalFileRef.current = false;
-      setStatus("missing_file");
-      setCapabilities(EMPTY_CAPABILITIES);
-      return;
-    }
-
-    hasResolvedLocalFileRef.current = true;
-    setStatus("loading");
-
-    const scheduler = createProgressSyncScheduler(api, debounceMs, undefined, accountId);
-    schedulerRef.current = scheduler;
-
-    const mountEl = mountElRef.current ?? undefined;
-    const engineOptions: CreateEngineForFormatOptions = {
-      ...(pdfWorkerSrc !== undefined ? { pdfWorkerSrc } : {}),
-      ...(mountEl
-        ? {
-            txtOptions: { container: mountEl as unknown as { textContent: string | null } },
-            htmlOptions: { container: mountEl as unknown as { innerHTML: string } },
-            epubOptions: { container: mountEl },
-          }
-        : {}),
-    };
-
-    const engine = engineFactory(book.format, engineOptions);
-    engineRef.current = engine;
-
-    isRestoringProgressRef.current = true;
-    unsubscribeRef.current = bindReaderEngineEvents({
-      bookId: book.publicId,
-      accountId,
-      engine,
-      scheduler,
-      onCapabilitiesChange: setCapabilities,
-      onLocatorChange: setLocator,
-      onProgressChange: setProgress,
-      onSelectionChange: setSelection,
-      onDecorationClick: setActiveDecorationClick,
-      onReferenceClick: setActiveReference,
-      onError: setErrorMessage,
-      onMetricsChange: setPositionMetrics,
-      onReadingSpeedPosition: (metrics, timestampMs) => {
-        const estimator = speedEstimatorRef.current;
-        if (!estimator) return;
-        const result = estimator.recordPosition({
-          timestampMs,
-          wordOffset: metrics.wordOffset,
-          sectionIndex: metrics.sectionIndex,
-        });
-        if (!result.accepted) return;
-        const nextState = estimator.getState();
-        const snapshot = estimator.toSnapshot();
-        writeBookReadingSpeed(book.publicId, snapshot, accountId);
-        let calibratedGlobalWpm: number | undefined;
-        if (nextState.status === "calibrated") {
-          const prevGlobal = readGlobalReadingSpeedWpm(accountId);
-          calibratedGlobalWpm =
-            prevGlobal !== null
-              ? Math.round(prevGlobal * 0.7 + nextState.effectiveWpm * 0.3)
-              : nextState.effectiveWpm;
-          writeGlobalReadingSpeedWpm(calibratedGlobalWpm, accountId);
-        }
-        setReadingSpeed(nextState);
-        onReadingSpeedUpdatedRef.current?.(snapshot, calibratedGlobalWpm);
-      },
-      shouldSyncProgress: () => !isRestoringProgressRef.current,
-      getReturnAnchor: () => getReturnAnchorRef.current?.(),
-      onActivityEvent: (event) => {
-        onActivityEventRef.current?.(event);
-      },
-    });
-
-    try {
-      const source = createReadableBinarySourceFromFile(resolvedFile, book.contentFingerprint);
-      const localSaved = readLocalProgress(book.publicId, accountId);
-      if (localSaved) {
-        setProgress(localSaved.progress);
-      }
-
-      // Start live fetch in parallel with engine open so both settle together.
-      const liveFetchPromise: Promise<
-        { readonly ok: true; readonly record: ReadingProgress | null } | { readonly ok: false }
-      > = isBrowserOffline()
-        ? Promise.resolve({ ok: false })
-        : api.getProgress(book.publicId).then(
-            (record) => ({ ok: true as const, record }),
-            () => ({ ok: false as const }),
-          );
-
-      await engine.open(source);
-      if (seq !== openSeqRef.current) {
-        await engine.close().catch(() => {});
-        return;
-      }
-      setCapabilities(engine.capabilities);
-      setMetricsIndex(isMetricsCapableEngine(engine) ? engine.getMetricsIndex() : null);
-
-      if (isNavigableEngine(engine)) {
-        const nextToc = await engine.getToc().catch(() => []);
-        if (seq !== openSeqRef.current) {
-          void engine.close().catch(() => {});
-          return;
-        }
-        setToc(nextToc);
-      } else {
-        setToc([]);
-      }
-
-      let liveOutcome:
-        | { readonly ok: true; readonly record: ReadingProgress | null }
-        | { readonly ok: false };
-      if (localSaved?.anchor !== undefined) {
-        let timeoutId: ReturnType<typeof setTimeout> | undefined;
-        liveOutcome = await Promise.race([
-          liveFetchPromise,
-          new Promise<{ readonly ok: false }>((resolve) => {
-            timeoutId = setTimeout(() => resolve({ ok: false }), LIVE_PROGRESS_TIMEOUT_MS);
-          }),
-        ]);
-        if (timeoutId !== undefined) {
-          clearTimeout(timeoutId);
-        }
-        // If we timed out and fell back to local, still reconcile in the background
-        // when the live fetch resolves (timestamp-guarded so newer turns aren't clobbered).
-        if (!liveOutcome.ok && !isBrowserOffline()) {
-          void liveFetchPromise.then((late) => {
-            if (!late.ok || seq !== openSeqRef.current) {
-              return;
-            }
-            const reconciledLate = reconcileServerProgress(book.publicId, late.record, accountId);
-            if (reconciledLate.winner === "local" && reconciledLate.shouldPush) {
-              scheduler.schedule(book.publicId, toUpsertProgressPayload(reconciledLate.snapshot));
-            }
-          });
-        }
-      } else {
-        liveOutcome = await liveFetchPromise;
-      }
-      if (seq !== openSeqRef.current) return;
-
-      let anchorToRestore = localSaved?.anchor;
-      let progressToRestore = localSaved?.progress;
-      setCloudSyncConflict(null);
-      if (liveOutcome.ok) {
-        const reconciled = reconcileServerProgress(book.publicId, liveOutcome.record, accountId);
-        if (
-          reconciled.winner === "server" &&
-          reconciled.snapshot &&
-          localSaved &&
-          localSaved.progress > 0
-        ) {
-          const conflict = detectCloudProgressConflict(
-            {
-              progress: localSaved.progress,
-              locator: localSaved.anchor ? JSON.stringify(localSaved.anchor) : undefined,
-            },
-            {
-              progress: reconciled.snapshot.progress,
-              locator: reconciled.snapshot.anchor
-                ? JSON.stringify(reconciled.snapshot.anchor)
-                : undefined,
-            },
-          );
-          if (conflict) {
-            setCloudSyncConflict(conflict);
-          } else {
-            anchorToRestore = reconciled.snapshot?.anchor;
-            progressToRestore = reconciled.snapshot?.progress;
-          }
-        } else {
-          anchorToRestore = reconciled.snapshot?.anchor;
-          progressToRestore = reconciled.snapshot?.progress;
-          if (reconciled.winner === "local" && reconciled.shouldPush) {
-            scheduler.schedule(book.publicId, toUpsertProgressPayload(reconciled.snapshot));
-          }
-        }
-      }
-
-      // Apply presentation (font size, line height, margins, theme) BEFORE restoring anchor
-      // so page breaks match the saved fraction and reopen lands on the exact page.
-      await engine.applyPresentation(presentationRef.current);
-      if (isZoomableEngine(engine)) {
-        await engine.setZoom(zoomRef.current).catch(() => {});
-      }
-
-      if (anchorToRestore) {
-        await engine.goTo(fromContractAnchor(anchorToRestore)).catch(() => {});
-      }
-
-      const current = await engine.getCurrentLocation();
-      setLocator(current);
-      const initialMetrics = current ? resolveEnginePositionMetrics(engine, current) : null;
-      setPositionMetrics(initialMetrics);
-      if (initialMetrics?.hasWordCounts && speedEstimatorRef.current) {
-        speedEstimatorRef.current.pause();
-        speedEstimatorRef.current.recordPosition({
-          timestampMs: Date.now(),
-          wordOffset: initialMetrics.wordOffset,
-          sectionIndex: initialMetrics.sectionIndex,
-        });
-      }
-      setProgress(progressToRestore ?? current?.progression ?? 0);
-      isRestoringProgressRef.current = false;
-      setStatus("ready");
-      if (isPersistentFileStore(fileStore)) {
-        void fileStore.touchLastOpened(book.publicId).catch(() => {});
-      }
-      onBookOpenedRef.current?.(book);
-    } catch (error) {
-      if (seq !== openSeqRef.current) {
-        return;
-      }
-      isRestoringProgressRef.current = false;
-      setStatus("error");
-      setErrorMessage(toSafeImportErrorMessage(error));
-    }
-  }, [accountId, api, book, close, debounceMs, engineFactory, fileStore, pdfWorkerSrc]);
-
-  // When Google Drive finishes loading asynchronously and the book has no local copy,
-  // automatically re-run open() so it downloads and opens seamlessly.
-  const statusRef = useRef(status);
-  statusRef.current = status;
-  useEffect(() => {
-    if (hasResolvedLocalFileRef.current) {
-      return;
-    }
-    if (!hasGoogleDriveSource(book) || !onDownloadFromDriveRef.current) {
-      return;
-    }
-    const currentStatus = statusRef.current;
-    if (currentStatus === "waiting_for_drive" && !driveLoading) {
-      void open();
-    } else if (
-      driveConnected &&
-      (currentStatus === "missing_file" || currentStatus === "download_error")
-    ) {
-      void open();
-    }
-  }, [book, driveConnected, driveError, driveLoading, open]);
-
-  useEffect(() => {
-    void open();
-    const handleFlush = () => {
-      void schedulerRef.current?.flush();
-    };
-    const handleVisibilityChange = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        speedEstimatorRef.current?.pause();
-        handleFlush();
-      }
-    };
-    if (typeof window !== "undefined") {
-      window.addEventListener("pagehide", handleFlush);
-    }
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", handleVisibilityChange);
-    }
-    return () => {
-      if (typeof window !== "undefined") {
-        window.removeEventListener("pagehide", handleFlush);
-      }
-      if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
-      }
-      openSeqRef.current += 1;
-      downloadAbortRef.current?.abort();
-      downloadAbortRef.current = null;
-      void schedulerRef.current?.flush();
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
-      const engine = engineRef.current;
-      engineRef.current = null;
-      if (engine) {
-        void engine.close().catch(() => {});
-      }
-    };
-  }, [open]);
+  const fileStoreRef = useRef(fileStore);
+  fileStoreRef.current = fileStore;
+  const bookRef = useRef(book);
+  bookRef.current = book;
 
   const reselectFile = useCallback(
     async (file: File) => {
-      if (isPersistentFileStore(fileStore)) {
-        await fileStore.saveFile(book.publicId, file);
+      const store = fileStoreRef.current;
+      const activeBook = bookRef.current;
+      if (isPersistentFileStore(store)) {
+        await store.saveFile(activeBook.publicId, file);
       } else {
-        fileStore.set(book.publicId, file);
+        store.set(activeBook.publicId, file);
       }
-      onFileAttachedRef.current?.(book, file);
+      onFileAttachedRef.current?.(activeBook, file);
       await open();
     },
-    [book, fileStore, open],
+    [open],
   );
 
-  const goTo = useCallback(async (anchor: ReaderAnchor) => {
-    const engine = engineRef.current;
-    if (!engine) {
-      return;
-    }
-    speedEstimatorRef.current?.notifyJump();
-    try {
-      await engine.goTo(anchor);
-    } catch (error) {
-      setErrorMessage(toSafeImportErrorMessage(error));
-    }
-  }, []);
+  const goTo = useCallback(
+    async (anchor: ReaderAnchor) => {
+      const engine = engineRef.current;
+      if (!engine) {
+        return;
+      }
+      speed.notifyJump();
+      try {
+        await engine.goTo(anchor);
+      } catch (error) {
+        setErrorMessage(toSafeImportErrorMessage(error));
+      }
+    },
+    [engineRef, speed],
+  );
 
-  const applyPresentation = useCallback(async (settings: ReaderPresentationSettings) => {
-    const nextSettings = adaptPresentationForColumnChange(presentationRef.current, settings);
-    presentationRef.current = nextSettings;
-    setPresentation(nextSettings);
-    writeStoredPresentation(nextSettings);
-    if (nextSettings.columnCount === 1 || nextSettings.columnCount === 2) {
-      writeStoredColumnCount(nextSettings.columnCount);
-    }
-    if (
-      nextSettings.theme === "warm-paper" ||
-      nextSettings.theme === "crisp-daylight" ||
-      nextSettings.theme === "sepia-paper" ||
-      nextSettings.theme === "soft-sage" ||
-      nextSettings.theme === "matte-charcoal" ||
-      nextSettings.theme === "night-amber"
-    ) {
-      writeStoredTheme(nextSettings.theme);
-    }
-    const engine = engineRef.current;
-    if (!engine) {
-      return;
-    }
-    speedEstimatorRef.current?.notifyReflow();
-    try {
-      await engine.applyPresentation(nextSettings);
-    } catch (error) {
-      setErrorMessage(toSafeImportErrorMessage(error));
-    }
-  }, []);
+  const applyPresentation = useCallback(
+    async (settings: ReaderPresentationSettings) => {
+      const nextSettings = adaptPresentationForColumnChange(presentationRef.current, settings);
+      presentationRef.current = nextSettings;
+      setPresentation(nextSettings);
+      writeStoredPresentation(nextSettings);
+      if (nextSettings.columnCount === 1 || nextSettings.columnCount === 2) {
+        writeStoredColumnCount(nextSettings.columnCount);
+      }
+      if (typeof nextSettings.theme === "string" && nextSettings.theme in READER_THEMES) {
+        writeStoredTheme(nextSettings.theme as keyof typeof READER_THEMES);
+      }
+      const engine = engineRef.current;
+      if (!engine) {
+        return;
+      }
+      speed.notifyReflow();
+      try {
+        await engine.applyPresentation(nextSettings);
+      } catch (error) {
+        setErrorMessage(toSafeImportErrorMessage(error));
+      }
+    },
+    [engineRef, speed],
+  );
 
-  const setZoom = useCallback(async (nextZoom: PdfZoomMode) => {
-    zoomRef.current = nextZoom;
-    setZoomState(nextZoom);
-    writeStoredZoom(nextZoom);
-    const engine = engineRef.current;
-    if (!engine || !isZoomableEngine(engine)) {
-      return;
-    }
-    try {
-      await engine.setZoom(nextZoom);
-    } catch (error) {
-      setErrorMessage(toSafeImportErrorMessage(error));
-    }
-  }, []);
+  const setZoom = useCallback(
+    async (nextZoom: PdfZoomMode) => {
+      zoomRef.current = nextZoom;
+      setZoomState(nextZoom);
+      writeStoredZoom(nextZoom);
+      const engine = engineRef.current;
+      if (!engine || !isZoomableEngine(engine)) {
+        return;
+      }
+      try {
+        await engine.setZoom(nextZoom);
+      } catch (error) {
+        setErrorMessage(toSafeImportErrorMessage(error));
+      }
+    },
+    [engineRef],
+  );
 
+  // Mirror locator in ref so stepPage maintains a stable identity across page turns (RD-14).
   const stepPage = useCallback(
     async (delta: -1 | 1) => {
       const engine = engineRef.current;
       if (!engine) {
         return;
       }
-      if (
-        "stepPage" in engine &&
-        typeof (engine as { stepPage?: (d: -1 | 1) => Promise<void> }).stepPage === "function"
-      ) {
+      if (isStepPageEngine(engine)) {
         try {
-          await (engine as { stepPage: (d: -1 | 1) => Promise<void> }).stepPage(delta);
+          await engine.stepPage(delta);
         } catch (error) {
           setErrorMessage(toSafeImportErrorMessage(error));
         }
         return;
       }
-      if (!locator) {
+      const currentLocator = locatorRef.current;
+      if (!currentLocator) {
         return;
       }
-      if (locator.native.kind === "pdf") {
-        const nextPage = Math.max(1, locator.native.page + delta);
+      if (currentLocator.native.kind === "pdf") {
+        const nextPage = Math.max(1, currentLocator.native.page + delta);
         await goTo({ format: "pdf", version: 1, payload: { kind: "pdf", page: nextPage } });
-      } else if (locator.native.kind === "epub") {
-        const nextProg = Math.max(0, Math.min(1, locator.progression + delta * 0.05));
+      } else if (currentLocator.native.kind === "epub") {
+        const nextProg = Math.max(0, Math.min(1, currentLocator.progression + delta * 0.05));
         await goTo({
           format: "epub",
           version: 1,
@@ -1084,40 +692,11 @@ export function useReaderController(
         });
       }
     },
-    [goTo, locator],
+    [engineRef, goTo],
   );
 
   const clearSelection = useCallback(() => {
-    if (typeof window !== "undefined") {
-      try {
-        window.getSelection?.()?.removeAllRanges();
-      } catch {
-        // Ignore selection errors.
-      }
-    }
-    const host = mountElRef.current;
-    if (host) {
-      const visit = (node: ParentNode) => {
-        const iframes = node.querySelectorAll?.("iframe") ?? [];
-        for (let i = 0; i < iframes.length; i += 1) {
-          const iframe = iframes[i] as HTMLIFrameElement | undefined;
-          try {
-            iframe?.contentDocument?.getSelection?.()?.removeAllRanges();
-          } catch {
-            // Ignore sandboxed / opaque-origin iframe errors.
-          }
-        }
-        const elements = node.querySelectorAll?.("*") ?? [];
-        for (let i = 0; i < elements.length; i += 1) {
-          const shadow = (elements[i] as { shadowRoot?: ShadowRoot | null } | undefined)
-            ?.shadowRoot;
-          if (shadow) {
-            visit(shadow);
-          }
-        }
-      };
-      visit(host);
-    }
+    clearAllReaderTextSelections(mountElRef.current);
     setSelection(null);
   }, []);
 
@@ -1129,34 +708,30 @@ export function useReaderController(
     setActiveReference(null);
   }, []);
 
-  const applyDecorations = useCallback(async (decorations: readonly ReaderDecoration[]) => {
-    try {
-      await applyEngineDecorations(engineRef.current, decorations);
-    } catch (error) {
-      setErrorMessage(toSafeImportErrorMessage(error));
-    }
+  const clearCloudSyncConflict = useCallback(() => {
+    setCloudSyncConflict(null);
   }, []);
+
+  const applyDecorations = useCallback(
+    async (decorations: readonly ReaderDecoration[]) => {
+      try {
+        await applyEngineDecorations(engineRef.current, decorations);
+      } catch (error) {
+        setErrorMessage(toSafeImportErrorMessage(error));
+      }
+    },
+    [engineRef],
+  );
 
   const registerFontFace = useCallback(
     async (family: string, data: Blob | ArrayBuffer, descriptors?: FontFaceDescriptors) => {
       const engine = engineRef.current;
-      if (!engine || !("registerFontFace" in engine)) {
+      if (!isFontCapableEngine(engine)) {
         return;
       }
-      const fn = (
-        engine as {
-          registerFontFace?: (
-            family: string,
-            data: Blob | ArrayBuffer,
-            descriptors?: FontFaceDescriptors,
-          ) => Promise<void>;
-        }
-      ).registerFontFace;
-      if (typeof fn === "function") {
-        await fn.call(engine, family, data, descriptors);
-      }
+      await engine.registerFontFace(family, data, descriptors);
     },
-    [],
+    [engineRef],
   );
 
   const getReadableContent = useCallback(async (): Promise<ReadableReaderContent | null> => {
@@ -1177,89 +752,109 @@ export function useReaderController(
     } catch {
       return null;
     }
-  }, []);
+  }, [engineRef]);
 
-  const revealReadableRange = useCallback(async (range: unknown): Promise<void> => {
-    const engine = engineRef.current;
-    if (!engine || !("revealReadableRange" in engine)) {
-      return;
-    }
-    const fn = (
-      engine as {
-        revealReadableRange?: (r: unknown) => Promise<void>;
+  const revealReadableRange = useCallback(
+    async (range: unknown): Promise<void> => {
+      const engine = engineRef.current;
+      if (!engine || !("revealReadableRange" in engine)) {
+        return;
       }
-    ).revealReadableRange;
-    if (typeof fn === "function") {
-      try {
-        await fn.call(engine, range);
-      } catch {
-        // Ignore reveal errors on detached docs.
+      const fn = (
+        engine as {
+          revealReadableRange?: (r: unknown) => Promise<void>;
+        }
+      ).revealReadableRange;
+      if (typeof fn === "function") {
+        try {
+          await fn.call(engine, range);
+        } catch {
+          // Ignore reveal errors on detached docs.
+        }
       }
-    }
-  }, []);
-
-  const resetReadingSpeed = useCallback(() => {
-    clearBookReadingSpeed(book.publicId, accountId);
-    const estimator = speedEstimatorRef.current;
-    if (estimator) {
-      estimator.reset();
-      setReadingSpeed(estimator.getState());
-    }
-    onReadingSpeedResetRef.current?.();
-  }, [accountId, book.publicId]);
-
-  const applyReadingSpeedSnapshot = useCallback(
-    (snapshot: ReadingSpeedSnapshot) => {
-      writeBookReadingSpeed(book.publicId, snapshot, accountId);
-      const nextEstimator = createReadingSpeedEstimator({
-        snapshot,
-        ...(snapshot.globalBaselineWpm !== null
-          ? { globalBaselineWpm: snapshot.globalBaselineWpm }
-          : {}),
-      });
-      speedEstimatorRef.current = nextEstimator;
-      setReadingSpeed(nextEstimator.getState());
     },
-    [accountId, book.publicId],
+    [engineRef],
   );
 
-  return {
-    status,
-    missingFile: status === "missing_file" || status === "download_error",
-    downloadProgress,
-    capabilities,
-    controls: deriveControlVisibility(capabilities),
-    locator,
-    progress,
-    metricsIndex,
-    positionMetrics,
-    readingSpeed,
-    resetReadingSpeed,
-    applyReadingSpeedSnapshot,
-    toc,
-    selection,
-    activeDecorationClick,
-    activeReference,
-    cloudSyncConflict,
-    presentation,
-    zoom,
-    errorMessage,
-    mountRef,
-    open,
-    close,
-    cancelDownload,
-    reselectFile,
-    goTo,
-    applyPresentation,
-    setZoom,
-    stepPage,
-    clearSelection,
-    clearActiveDecorationClick,
-    clearActiveReference,
-    clearCloudSyncConflict: () => setCloudSyncConflict(null),
-    applyDecorations,
-    registerFontFace,
-    getReadableContent,
-    revealReadableRange,
-  };
+  const controls = useMemo(() => deriveControlVisibility(capabilities), [capabilities]);
+
+  return useMemo(
+    () => ({
+      status,
+      missingFile: status === "missing_file" || status === "download_error",
+      downloadProgress,
+      capabilities,
+      controls,
+      locator,
+      progress,
+      metricsIndex,
+      positionMetrics,
+      readingSpeed: speed.readingSpeed,
+      resetReadingSpeed: speed.resetReadingSpeed,
+      applyReadingSpeedSnapshot: speed.applyReadingSpeedSnapshot,
+      toc,
+      selection,
+      activeDecorationClick,
+      activeReference,
+      cloudSyncConflict,
+      presentation,
+      zoom,
+      errorMessage,
+      mountRef,
+      open,
+      close,
+      cancelDownload: fileResolver.cancelDownload,
+      reselectFile,
+      goTo,
+      applyPresentation,
+      setZoom,
+      stepPage,
+      clearSelection,
+      clearActiveDecorationClick,
+      clearActiveReference,
+      clearCloudSyncConflict,
+      applyDecorations,
+      registerFontFace,
+      getReadableContent,
+      revealReadableRange,
+    }),
+    [
+      activeDecorationClick,
+      activeReference,
+      applyDecorations,
+      applyPresentation,
+      capabilities,
+      clearActiveDecorationClick,
+      clearActiveReference,
+      clearCloudSyncConflict,
+      clearSelection,
+      close,
+      cloudSyncConflict,
+      controls,
+      downloadProgress,
+      errorMessage,
+      fileResolver.cancelDownload,
+      getReadableContent,
+      goTo,
+      locator,
+      metricsIndex,
+      mountRef,
+      open,
+      positionMetrics,
+      presentation,
+      progress,
+      registerFontFace,
+      reselectFile,
+      revealReadableRange,
+      selection,
+      setZoom,
+      speed.applyReadingSpeedSnapshot,
+      speed.readingSpeed,
+      speed.resetReadingSpeed,
+      status,
+      stepPage,
+      toc,
+      zoom,
+    ],
+  );
 }

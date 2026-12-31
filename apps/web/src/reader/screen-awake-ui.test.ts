@@ -90,7 +90,7 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
 
     expect(html).toContain('aria-label="Screen"');
     expect(html).toContain("Not available on this device or browser.");
-    expect(html).not.toContain('id="screen-awake-enabled"');
+    expect(html).not.toContain("Keep screen on");
   });
 
   it("shows only the master switch when supported and disabled", () => {
@@ -102,9 +102,8 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
       }),
     );
 
-    expect(html).toContain('id="screen-awake-enabled"');
     expect(html).toContain("Keep screen on");
-    expect(html).not.toContain('id="screen-awake-auto-release"');
+    expect(html).not.toContain("Pause when idle");
     expect(html).not.toContain('aria-label="Pause after"');
   });
 
@@ -119,7 +118,6 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
     );
 
     expect(html).toContain("Staying awake while you read");
-    expect(html).toContain('id="screen-awake-auto-release"');
     expect(html).toContain("Pause when idle");
     expect(html).toContain("Lets your screen sleep if you step away.");
     expect(html).toContain('aria-label="Pause after"');
@@ -139,7 +137,7 @@ describe("ReaderDisplayPanelBody Screen controls", () => {
     );
 
     expect(html).toContain("Pause when idle");
-    expect(html).toMatch(/aria-checked="false"[^>]*id="screen-awake-auto-release"/);
+    expect(html).toMatch(/aria-checked="false"[^>]*id="[^"]+"/);
     expect(html).toContain('aria-label="Pause after"');
     expect(html).toContain("Indefinite");
     expect(html).not.toContain('aria-label="Custom pause time in minutes"');

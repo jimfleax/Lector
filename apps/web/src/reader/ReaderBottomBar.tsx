@@ -17,6 +17,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip.js";
 import { cn } from "@/lib/utils.js";
+import {
+  READER_MARKER_HIT_TARGET_CLASS,
+  READER_TOUCH_HIT_TARGET_CLASS,
+  clampProgress,
+} from "./reader-ui-constants.js";
 import { ReturnPositionPill } from "./ReturnPositionPill.js";
 import {
   type JumpDot,
@@ -50,15 +55,10 @@ export interface ReaderBottomBarProps {
   readonly className?: string | undefined;
 }
 
-function clampProgress(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-  return Math.max(0, Math.min(1, value));
-}
-
-const BOTTOM_ICON_BUTTON_CLASS =
-  "relative size-7 rounded-[8px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)] [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11";
+const BOTTOM_ICON_BUTTON_CLASS = cn(
+  "size-7 rounded-[8px] text-[var(--reader-muted)] hover:bg-[var(--reader-surface)] hover:text-[var(--reader-ink)] focus-visible:outline-[var(--reader-accent)]",
+  READER_TOUCH_HIT_TARGET_CLASS,
+);
 
 export function ReaderBottomBar({
   progress,
@@ -118,7 +118,7 @@ export function ReaderBottomBar({
             onClick={onPrevPage}
             className={BOTTOM_ICON_BUTTON_CLASS}
           >
-            <ChevronLeft className="size-4" strokeWidth={1.75} />
+            <ChevronLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
           </Button>
           <Button
             type="button"
@@ -129,7 +129,7 @@ export function ReaderBottomBar({
             onClick={onNextPage}
             className={BOTTOM_ICON_BUTTON_CLASS}
           >
-            <ChevronRight className="size-4" strokeWidth={1.75} />
+            <ChevronRight className="size-4" strokeWidth={1.75} aria-hidden="true" />
           </Button>
         </div>
       ) : null}
@@ -188,7 +188,10 @@ export function ReaderBottomBar({
                       title={dotAriaLabel}
                       onClick={() => onJumpToDot(dot)}
                       style={{ left: dotLeft }}
-                      className="pointer-events-auto absolute top-0 size-2 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full bg-[var(--reader-muted)]/45 ring-1 ring-[var(--reader-canvas)] transition-transform hover:scale-125 hover:bg-[var(--reader-accent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
+                      className={cn(
+                        "pointer-events-auto absolute top-0 size-2 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full bg-[var(--reader-muted)] ring-1 ring-[var(--reader-canvas)] transition-transform hover:scale-125 hover:bg-[var(--reader-accent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
+                        READER_MARKER_HIT_TARGET_CLASS,
+                      )}
                     />
                   ) : (
                     <span
@@ -198,7 +201,7 @@ export function ReaderBottomBar({
                       aria-label={dotAriaLabel}
                       title={dotAriaLabel}
                       style={{ left: dotLeft }}
-                      className="pointer-events-auto absolute top-0 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--reader-muted)]/45 ring-1 ring-[var(--reader-canvas)]"
+                      className="pointer-events-auto absolute top-0 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--reader-muted)] ring-1 ring-[var(--reader-canvas)]"
                     />
                   );
                 })}
@@ -219,7 +222,10 @@ export function ReaderBottomBar({
                           title={anchorAriaLabel}
                           onClick={onReturnToPrevious}
                           style={{ left: anchorLeft }}
-                          className="pointer-events-auto absolute top-0 size-3 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 border-[var(--reader-accent)] bg-[var(--reader-canvas)] shadow-xs transition-transform hover:scale-125 hover:bg-[var(--reader-accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]"
+                          className={cn(
+                            "pointer-events-auto absolute top-0 size-3 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 border-[var(--reader-accent)] bg-[var(--reader-canvas)] shadow-xs transition-transform hover:scale-125 hover:bg-[var(--reader-accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--reader-accent)]",
+                            READER_MARKER_HIT_TARGET_CLASS,
+                          )}
                         />
                       ) : (
                         <span
@@ -364,7 +370,7 @@ export function ReaderBottomBar({
                 "shrink-0 [@media(hover:none)_and_(pointer:coarse)]:hidden",
               )}
             >
-              <CircleHelp className="size-3.5" strokeWidth={1.75} />
+              <CircleHelp className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="top">Keyboard shortcuts (?)</TooltipContent>

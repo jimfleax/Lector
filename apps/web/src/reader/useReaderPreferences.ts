@@ -8,6 +8,12 @@ import {
 } from "@lector/reader-core";
 import { useCallback, useEffect, useState } from "react";
 import { readStoredAutoLookup, writeStoredAutoLookup } from "@/ai/auto-lookup.js";
+import {
+  READER_PRESENTATION_BOUNDS,
+  clampNumber,
+  getSafeLocalStorage,
+  subscribeMediaQuery,
+} from "./reader-ui-constants.js";
 import { READER_THEMES, type ReaderThemeId } from "./reader-themes.js";
 import {
   DEFAULT_EDGE_TAP_THRESHOLD,
@@ -39,17 +45,6 @@ export const DEFAULT_READER_PIN_PREFS: ReaderPinPrefs = {
   pinQuickActions: false,
 };
 
-function getSafeStorage(): Storage | null {
-  try {
-    if (typeof window === "undefined" || !window.localStorage) {
-      return null;
-    }
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 export function readPrefersDark(): boolean {
   try {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -61,7 +56,9 @@ export function readPrefersDark(): boolean {
   }
 }
 
-export function readStoredPinPrefs(storage: Storage | null = getSafeStorage()): ReaderPinPrefs {
+export function readStoredPinPrefs(
+  storage: Storage | null = getSafeLocalStorage(),
+): ReaderPinPrefs {
   if (!storage) {
     return DEFAULT_READER_PIN_PREFS;
   }
@@ -87,7 +84,7 @@ export function readStoredPinPrefs(storage: Storage | null = getSafeStorage()): 
 
 export function writeStoredPinPrefs(
   prefs: ReaderPinPrefs,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!storage) {
     return;
@@ -101,7 +98,7 @@ export function writeStoredPinPrefs(
 
 export function readStoredTheme(
   prefersDark: boolean,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): ReaderThemeId {
   const fallback: ReaderThemeId = prefersDark ? "matte-charcoal" : "warm-paper";
   if (!storage) {
@@ -120,7 +117,7 @@ export function readStoredTheme(
 
 export function writeStoredTheme(
   theme: ReaderThemeId,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!storage) {
     return;
@@ -133,7 +130,7 @@ export function writeStoredTheme(
 }
 
 export function readStoredColumnCount(
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): ReaderColumnCount {
   if (!storage) {
     return DEFAULT_READER_COLUMN_COUNT;
@@ -154,7 +151,7 @@ export function readStoredColumnCount(
 
 export function writeStoredColumnCount(
   columnCount: ReaderColumnCount,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!storage) {
     return;
@@ -170,11 +167,11 @@ function clampFinite(value: unknown, min: number, max: number): number | undefin
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return undefined;
   }
-  return Math.max(min, Math.min(max, value));
+  return clampNumber(value, min, max);
 }
 
 export function readStoredPresentation(
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): Partial<ReaderPresentationSettings> {
   if (!storage) {
     return {};
@@ -197,11 +194,31 @@ export function readStoredPresentation(
       candidate.columnCount === 1 || candidate.columnCount === 2
         ? candidate.columnCount
         : undefined;
-    const fontSize = clampFinite(candidate.fontSize, 10, 40);
-    const lineHeight = clampFinite(candidate.lineHeight, 1.0, 2.4);
-    const margins = clampFinite(candidate.margins, 0, 96);
-    const measureCh = clampFinite(candidate.measureCh, 40, 90);
-    const letterSpacing = clampFinite(candidate.letterSpacing, -0.05, 0.2);
+    const fontSize = clampFinite(
+      candidate.fontSize,
+      READER_PRESENTATION_BOUNDS.fontSize.min,
+      READER_PRESENTATION_BOUNDS.fontSize.max,
+    );
+    const lineHeight = clampFinite(
+      candidate.lineHeight,
+      READER_PRESENTATION_BOUNDS.lineHeight.min,
+      READER_PRESENTATION_BOUNDS.lineHeight.max,
+    );
+    const margins = clampFinite(
+      candidate.margins,
+      READER_PRESENTATION_BOUNDS.margins.min,
+      READER_PRESENTATION_BOUNDS.margins.max,
+    );
+    const measureCh = clampFinite(
+      candidate.measureCh,
+      READER_PRESENTATION_BOUNDS.measureCh.min,
+      READER_PRESENTATION_BOUNDS.measureCh.max,
+    );
+    const letterSpacing = clampFinite(
+      candidate.letterSpacing,
+      READER_PRESENTATION_BOUNDS.letterSpacing.min,
+      READER_PRESENTATION_BOUNDS.letterSpacing.max,
+    );
     const textAlign =
       candidate.textAlign === "left" || candidate.textAlign === "justify"
         ? candidate.textAlign
@@ -229,7 +246,7 @@ export function readStoredPresentation(
 
 export function writeStoredPresentation(
   settings: ReaderPresentationSettings,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!storage) {
     return;
@@ -245,15 +262,35 @@ export function writeStoredPresentation(
     if (typeof settings.theme === "string" && settings.theme in READER_THEMES) {
       payload.theme = settings.theme;
     }
-    const fontSize = clampFinite(settings.fontSize, 10, 40);
+    const fontSize = clampFinite(
+      settings.fontSize,
+      READER_PRESENTATION_BOUNDS.fontSize.min,
+      READER_PRESENTATION_BOUNDS.fontSize.max,
+    );
     if (fontSize !== undefined) payload.fontSize = fontSize;
-    const lineHeight = clampFinite(settings.lineHeight, 1.0, 2.4);
+    const lineHeight = clampFinite(
+      settings.lineHeight,
+      READER_PRESENTATION_BOUNDS.lineHeight.min,
+      READER_PRESENTATION_BOUNDS.lineHeight.max,
+    );
     if (lineHeight !== undefined) payload.lineHeight = lineHeight;
-    const margins = clampFinite(settings.margins, 0, 96);
+    const margins = clampFinite(
+      settings.margins,
+      READER_PRESENTATION_BOUNDS.margins.min,
+      READER_PRESENTATION_BOUNDS.margins.max,
+    );
     if (margins !== undefined) payload.margins = margins;
-    const measureCh = clampFinite(settings.measureCh, 40, 90);
+    const measureCh = clampFinite(
+      settings.measureCh,
+      READER_PRESENTATION_BOUNDS.measureCh.min,
+      READER_PRESENTATION_BOUNDS.measureCh.max,
+    );
     if (measureCh !== undefined) payload.measureCh = measureCh;
-    const letterSpacing = clampFinite(settings.letterSpacing, -0.05, 0.2);
+    const letterSpacing = clampFinite(
+      settings.letterSpacing,
+      READER_PRESENTATION_BOUNDS.letterSpacing.min,
+      READER_PRESENTATION_BOUNDS.letterSpacing.max,
+    );
     if (letterSpacing !== undefined) payload.letterSpacing = letterSpacing;
     if (settings.textAlign === "left" || settings.textAlign === "justify") {
       payload.textAlign = settings.textAlign;
@@ -264,7 +301,7 @@ export function writeStoredPresentation(
   }
 }
 
-export function readStoredZoom(storage: Storage | null = getSafeStorage()): PdfZoomMode {
+export function readStoredZoom(storage: Storage | null = getSafeLocalStorage()): PdfZoomMode {
   if (!storage) {
     return { mode: "fit-width" };
   }
@@ -298,7 +335,7 @@ export function readStoredZoom(storage: Storage | null = getSafeStorage()): PdfZ
 
 export function writeStoredZoom(
   zoom: PdfZoomMode,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!storage) {
     return;
@@ -311,7 +348,7 @@ export function writeStoredZoom(
 }
 
 export function readStoredProgressMetric(
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): ProgressDisplayMetric {
   if (!storage) {
     return DEFAULT_PROGRESS_DISPLAY_METRIC;
@@ -326,7 +363,7 @@ export function readStoredProgressMetric(
 
 export function writeStoredProgressMetric(
   metric: ProgressDisplayMetric,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!storage || !isProgressDisplayMetric(metric)) {
     return;
@@ -339,7 +376,7 @@ export function writeStoredProgressMetric(
 }
 
 export function readStoredEdgeTapThreshold(
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): EdgeTapThreshold {
   if (!storage) {
     return DEFAULT_EDGE_TAP_THRESHOLD;
@@ -354,7 +391,7 @@ export function readStoredEdgeTapThreshold(
 
 export function writeStoredEdgeTapThreshold(
   threshold: EdgeTapThreshold,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!storage || !isEdgeTapThreshold(threshold)) {
     return;
@@ -408,14 +445,43 @@ export function useReaderPreferences(): UseReaderPreferencesResult {
       }
       const media = window.matchMedia("(prefers-color-scheme: dark)");
       setPrefersDark(media.matches);
-      const handleChange = (event: MediaQueryListEvent) => {
+      return subscribeMediaQuery(media, (event) => {
         setPrefersDark(event.matches);
-      };
-      media.addEventListener("change", handleChange);
-      return () => media.removeEventListener("change", handleChange);
+      });
     } catch {
       return undefined;
     }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+      return undefined;
+    }
+    const handleStorage = (event: StorageEvent) => {
+      if (event.storageArea !== undefined && event.storageArea !== null) {
+        const storage = getSafeLocalStorage();
+        if (storage && event.storageArea !== storage) {
+          return;
+        }
+      }
+      if (event.key === null || event.key === READER_MODE_PREFS_STORAGE_KEY) {
+        setPinPrefsState(readStoredPinPrefs());
+      }
+      if (event.key === null || event.key === READER_THEME_STORAGE_KEY) {
+        setThemeState(readStoredTheme(readPrefersDark()));
+      }
+      if (event.key === null || event.key === READER_COLUMN_COUNT_STORAGE_KEY) {
+        setColumnCountState(readStoredColumnCount());
+      }
+      if (event.key === null || event.key === PROGRESS_METRIC_STORAGE_KEY) {
+        setProgressMetricState(readStoredProgressMetric());
+      }
+      if (event.key === null || event.key === READER_EDGE_TAP_THRESHOLD_STORAGE_KEY) {
+        setEdgeTapThresholdState(readStoredEdgeTapThreshold());
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
   const setReaderMode = useCallback((enabled: boolean) => {

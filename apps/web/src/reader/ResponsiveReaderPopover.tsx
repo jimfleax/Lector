@@ -1,8 +1,9 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { type CSSProperties, type ReactElement, type ReactNode, useEffect, useState } from "react";
+import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { usePortalContainer } from "@/components/ui/portal-container.js";
 import { cn } from "@/lib/utils.js";
+import { useReaderMediaQuery } from "./reader-ui-constants.js";
 
 /**
  * Viewport breakpoint at which reader preference popovers convert to a bottom sheet.
@@ -29,34 +30,7 @@ export function isMobileReaderViewport(): boolean {
  * Subscribes to `(max-width: 767px)` changes in an SSR-safe manner.
  */
 export function useIsMobileReaderViewport(): boolean {
-  const [isMobile, setIsMobile] = useState<boolean>(isMobileReaderViewport);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const media = window.matchMedia(MOBILE_READER_SHEET_MEDIA_QUERY);
-    setIsMobile(media.matches);
-
-    const onChange = (event: MediaQueryListEvent) => {
-      setIsMobile(event.matches);
-    };
-
-    if (typeof media.addEventListener === "function") {
-      media.addEventListener("change", onChange);
-      return () => {
-        media.removeEventListener("change", onChange);
-      };
-    }
-
-    // Legacy Safari < 14 fallback
-    media.addListener(onChange);
-    return () => {
-      media.removeListener(onChange);
-    };
-  }, []);
-
-  return isMobile;
+  return useReaderMediaQuery(MOBILE_READER_SHEET_MEDIA_QUERY, false);
 }
 
 export type ResponsiveReaderPopoverMode = "auto" | "popover" | "sheet";

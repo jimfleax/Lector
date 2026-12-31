@@ -383,6 +383,7 @@ describe("reader chrome SSR rendering", () => {
         zoom: { mode: "fit-width" },
         theme: "warm-paper",
         pinPrefs: DEFAULT_READER_PIN_PREFS,
+        defaultTab: "controls",
         progressMetric: "time-left-in-chapter",
         availableProgressMetrics: [
           "percentage",
@@ -424,6 +425,7 @@ describe("reader chrome SSR rendering", () => {
         zoom: { mode: "fit-width" },
         theme: "warm-paper",
         pinPrefs: DEFAULT_READER_PIN_PREFS,
+        defaultTab: "controls",
         edgeTapThreshold: "wide",
         onChangeEdgeTapThreshold: vi.fn(),
         onChangePresentation: vi.fn(),
@@ -443,6 +445,7 @@ describe("reader chrome SSR rendering", () => {
         zoom: { mode: "fit-width" },
         theme: "warm-paper",
         pinPrefs: DEFAULT_READER_PIN_PREFS,
+        defaultTab: "controls",
         edgeTapThreshold: "wide",
         onChangeEdgeTapThreshold: vi.fn(),
         onChangePresentation: vi.fn(),
@@ -491,6 +494,48 @@ describe("reader chrome SSR rendering", () => {
         onChangePinPref: vi.fn(),
       }),
     );
+    const epubTextHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: {
+          fontSize: 18,
+          lineHeight: 1.5,
+          margins: 24,
+          measureCh: 56,
+          layout: "paginated",
+          columnCount: 2,
+        },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        defaultTab: "text",
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    const epubControlsHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: epubCapabilities,
+        presentation: {
+          fontSize: 18,
+          lineHeight: 1.5,
+          margins: 24,
+          measureCh: 56,
+          layout: "paginated",
+          columnCount: 2,
+        },
+        zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: DEFAULT_READER_PIN_PREFS,
+        defaultTab: "controls",
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
     expect(epubBodyHtml).toContain('data-slot="tabs"');
     expect(epubBodyHtml).toContain('data-slot="tabs-list"');
     expect(epubBodyHtml).toContain('data-slot="tabs-trigger"');
@@ -521,29 +566,27 @@ describe("reader chrome SSR rendering", () => {
         zoom: { mode: "fit-width" },
         theme: "warm-paper",
         pinPrefs: DEFAULT_READER_PIN_PREFS,
+        defaultTab: "text",
         onChangePresentation: vi.fn(),
         onChangeZoom: vi.fn(),
         onChangeTheme: vi.fn(),
         onChangePinPref: vi.fn(),
       }),
     );
-    expect(epubOneColHtml).toContain(
-      "Margins, line width, and spacing adapt to single-column view.",
-    );
     expect(epubOneColHtml).toContain('aria-valuemax="96"');
     expect(epubOneColHtml).toContain('aria-valuemax="90"');
-    expect(epubBodyHtml).toContain('aria-valuemax="48"');
-    expect(epubBodyHtml).toContain('aria-valuemax="72"');
+    expect(epubTextHtml).toContain('aria-valuemax="48"');
+    expect(epubTextHtml).toContain('aria-valuemax="72"');
     for (const id of READER_THEME_IDS) {
       expect(epubBodyHtml).toContain(READER_THEMES[id].label);
       expect(epubBodyHtml).toContain(READER_THEMES[id].contrast);
     }
-    expect(epubBodyHtml).toContain("Font size");
-    expect(epubBodyHtml).toContain("Line height");
-    expect(epubBodyHtml).toContain("Margins");
-    expect(epubBodyHtml).toContain("Line width");
-    expect(epubBodyHtml).toContain("Letter spacing");
-    expect(epubBodyHtml).toContain("Text align");
+    expect(epubTextHtml).toContain("Font size");
+    expect(epubTextHtml).toContain("Line height");
+    expect(epubTextHtml).toContain("Margins");
+    expect(epubTextHtml).toContain("Line width");
+    expect(epubTextHtml).toContain("Letter spacing");
+    expect(epubTextHtml).toContain("Text align");
     expect(epubBodyHtml).toContain("Paginated");
     expect(epubBodyHtml).toContain("Scroll");
     expect(epubBodyHtml).toContain("Columns");
@@ -554,9 +597,9 @@ describe("reader chrome SSR rendering", () => {
     expect(epubBodyHtml).not.toContain("ring-[var(--reader-accent-ring)]");
     expect(epubBodyHtml).not.toContain("border-[var(--reader-accent)]");
     expect(epubBodyHtml).not.toContain('aria-label="Zoom"');
-    expect(epubBodyHtml).toContain("Pin top bar");
-    expect(epubBodyHtml).toContain("Pin bottom bar");
-    expect(epubBodyHtml).toContain("Pin quick actions");
+    expect(epubControlsHtml).toContain("Pin top bar");
+    expect(epubControlsHtml).toContain("Pin bottom bar");
+    expect(epubControlsHtml).toContain("Pin quick actions");
 
     const epubScrollHtml = renderToStaticMarkup(
       createElement(ReaderDisplayPanelBody, {
@@ -580,20 +623,36 @@ describe("reader chrome SSR rendering", () => {
         zoom: { mode: "custom", scale: 1.25 },
         theme: "matte-charcoal",
         pinPrefs: { pinTopBar: true, pinBottomBar: false, pinQuickActions: false },
+        defaultTab: "controls",
         onChangePresentation: vi.fn(),
         onChangeZoom: vi.fn(),
         onChangeTheme: vi.fn(),
         onChangePinPref: vi.fn(),
       }),
     );
-    expect(pdfBodyHtml).toContain('aria-label="Zoom"');
     expect(pdfBodyHtml).toContain(">Theme<");
     expect(pdfBodyHtml).not.toContain(">Text<");
     expect(pdfBodyHtml).toContain(">Controls<");
-    expect(pdfBodyHtml).toContain("125%");
     expect(pdfBodyHtml).not.toContain("Font size");
     expect(pdfBodyHtml).not.toContain('aria-label="One column"');
     expect(pdfBodyHtml).toContain("Pin top bar");
+
+    const pdfThemeHtml = renderToStaticMarkup(
+      createElement(ReaderDisplayPanelBody, {
+        capabilities: pdfCapabilities,
+        presentation: {},
+        zoom: { mode: "custom", scale: 1.25 },
+        theme: "matte-charcoal",
+        pinPrefs: { pinTopBar: true, pinBottomBar: false, pinQuickActions: false },
+        defaultTab: "theme",
+        onChangePresentation: vi.fn(),
+        onChangeZoom: vi.fn(),
+        onChangeTheme: vi.fn(),
+        onChangePinPref: vi.fn(),
+      }),
+    );
+    expect(pdfThemeHtml).toContain('aria-label="Zoom"');
+    expect(pdfThemeHtml).toContain("125%");
   });
 
   it("renders ReaderShortcutsDialog and ReaderShortcutsList with <kbd> badges", () => {

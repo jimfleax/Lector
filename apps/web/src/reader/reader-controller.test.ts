@@ -8,9 +8,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { createSessionFileStore } from "../library/session-file-store.js";
-import { ReaderSettingsPanel } from "./ReaderSettingsPanel.js";
+import { ReaderDisplayPanelBody } from "./ReaderDisplayPopover.js";
 import { ReaderShell } from "./ReaderShell.js";
-import { createEngineForFormat, defaultPdfWorkerUrl } from "./createEngineForFormat.js";
+import {
+  createEngineForFormat,
+  createEngineForFormatAsync,
+  defaultPdfWorkerUrl,
+} from "./createEngineForFormat.js";
 import {
   EMPTY_CAPABILITIES,
   type ReaderActivityEvent,
@@ -52,6 +56,15 @@ describe("createEngineForFormat", () => {
       "pdf",
     );
     expect(createEngineForFormat("epub").format).toBe("epub");
+  });
+
+  it("dispatches async reader engines dynamically for txt, html, pdf, and epub", async () => {
+    expect((await createEngineForFormatAsync("txt")).format).toBe("txt");
+    expect((await createEngineForFormatAsync("html")).format).toBe("html");
+    expect(
+      (await createEngineForFormatAsync("pdf", { pdfWorkerSrc: "/assets/pdf.worker.mjs" })).format,
+    ).toBe("pdf");
+    expect((await createEngineForFormatAsync("epub")).format).toBe("epub");
   });
 
   it("uses a local bundled PDF.js worker asset URL (never external http(s) CDN)", () => {
@@ -181,22 +194,24 @@ describe("capability-driven control gating", () => {
     });
 
     const html = renderToStaticMarkup(
-      createElement(ReaderSettingsPanel, {
+      createElement(ReaderDisplayPanelBody, {
         capabilities: textCapabilities,
-        presentation: { theme: "light", fontSize: 16, lineHeight: 1.5, margins: 16 },
+        presentation: { theme: "warm-paper", fontSize: 16, lineHeight: 1.5, margins: 16 },
         zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: { pinTopBar: false, pinBottomBar: false, pinQuickActions: false },
+        defaultTab: "text",
         onChangePresentation: () => {},
         onChangeZoom: () => {},
+        onChangeTheme: () => {},
+        onChangePinPref: () => {},
       }),
     );
 
     expect(html).toContain("Font size");
     expect(html).toContain("Theme");
-    expect(html).toContain('role="combobox"');
-    expect(html).toContain('data-slot="input"');
-    expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
-    expect(html).not.toContain("Zoom");
-    expect(html).not.toContain("Layout");
+    expect(html).not.toContain('aria-label="Zoom"');
+    expect(html).not.toContain('aria-label="Layout"');
   });
 
   it("gates PDF settings to zoom + theme + pagination + TOC (no font controls or layout toggle)", () => {
@@ -212,19 +227,24 @@ describe("capability-driven control gating", () => {
     });
 
     const html = renderToStaticMarkup(
-      createElement(ReaderSettingsPanel, {
+      createElement(ReaderDisplayPanelBody, {
         capabilities: pdfCapabilities,
-        presentation: { theme: "light" },
+        presentation: { theme: "warm-paper" },
         zoom: { mode: "fit-width" },
+        theme: "warm-paper",
+        pinPrefs: { pinTopBar: false, pinBottomBar: false, pinQuickActions: false },
+        defaultTab: "theme",
         onChangePresentation: () => {},
         onChangeZoom: () => {},
+        onChangeTheme: () => {},
+        onChangePinPref: () => {},
       }),
     );
 
     expect(html).toContain("Zoom");
     expect(html).toContain("Theme");
     expect(html).not.toContain("Font size");
-    expect(html).not.toContain("Layout");
+    expect(html).not.toContain('aria-label="Layout"');
   });
 
   it("gates EPUB settings to layout + font + theme + pagination + TOC (no zoom)", () => {
@@ -240,19 +260,23 @@ describe("capability-driven control gating", () => {
     });
 
     const html = renderToStaticMarkup(
-      createElement(ReaderSettingsPanel, {
+      createElement(ReaderDisplayPanelBody, {
         capabilities: epubCapabilities,
-        presentation: { layout: "paginated", theme: "sepia", fontSize: 18 },
+        presentation: { layout: "paginated", theme: "sepia-paper", fontSize: 18 },
         zoom: { mode: "fit-width" },
+        theme: "sepia-paper",
+        pinPrefs: { pinTopBar: false, pinBottomBar: false, pinQuickActions: false },
+        defaultTab: "theme",
         onChangePresentation: () => {},
         onChangeZoom: () => {},
+        onChangeTheme: () => {},
+        onChangePinPref: () => {},
       }),
     );
 
     expect(html).toContain("Layout");
-    expect(html).toContain("Font size");
     expect(html).toContain("Theme");
-    expect(html).not.toContain("Zoom");
+    expect(html).not.toContain('aria-label="Zoom"');
   });
 });
 

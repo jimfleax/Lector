@@ -48,12 +48,17 @@ function isEditableTarget(target: ReaderKeyEventLike["target"]): boolean {
   if (el.isContentEditable === true) {
     return true;
   }
-  if (typeof el.getAttribute === "function" && el.getAttribute("contenteditable") === "true") {
-    return true;
+  if (typeof el.getAttribute === "function") {
+    const attr = el.getAttribute("contenteditable");
+    if (attr === "" || attr === "true" || attr === "plaintext-only") {
+      return true;
+    }
   }
   if (
     typeof el.closest === "function" &&
-    el.closest('input, textarea, select, [contenteditable="true"]')
+    el.closest(
+      'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]',
+    )
   ) {
     return true;
   }

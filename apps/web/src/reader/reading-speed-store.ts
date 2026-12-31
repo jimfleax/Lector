@@ -1,4 +1,5 @@
-import { MAX_VALID_WPM, MIN_VALID_WPM, type ReadingSpeedSnapshot } from "@lector/reader-core";
+import type { ReadingSpeedSnapshot } from "@lector/reader-core";
+import { getSafeLocalStorage, isValidWpm } from "./reader-ui-constants.js";
 
 export const READING_SPEED_STORAGE_PREFIX = "lector:reading-speed:v1";
 
@@ -7,29 +8,9 @@ interface StoredSpeedState {
   readonly books: Record<string, ReadingSpeedSnapshot>;
 }
 
-function getSafeStorage(): Storage | null {
-  try {
-    if (typeof window === "undefined" || !window.localStorage) {
-      return null;
-    }
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 function buildStorageKey(accountId?: string | null): string {
   const scope = accountId && accountId.trim().length > 0 ? accountId.trim() : "local";
   return `${READING_SPEED_STORAGE_PREFIX}:${scope}`;
-}
-
-function isValidWpm(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isFinite(value) &&
-    value >= MIN_VALID_WPM &&
-    value <= MAX_VALID_WPM
-  );
 }
 
 function sanitizeSnapshot(raw: unknown): ReadingSpeedSnapshot | null {
@@ -67,7 +48,7 @@ function sanitizeSnapshot(raw: unknown): ReadingSpeedSnapshot | null {
 
 function readState(
   accountId?: string | null,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): StoredSpeedState {
   if (!storage) {
     return { globalBaselineWpm: null, books: {} };
@@ -103,7 +84,7 @@ function readState(
 function writeState(
   state: StoredSpeedState,
   accountId?: string | null,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!storage) {
     return;
@@ -118,7 +99,7 @@ function writeState(
 export function readBookReadingSpeed(
   bookId: string,
   accountId?: string | null,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): ReadingSpeedSnapshot | null {
   if (!bookId) return null;
   const state = readState(accountId, storage);
@@ -127,7 +108,7 @@ export function readBookReadingSpeed(
 
 export function readAllBookReadingSpeeds(
   accountId?: string | null,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): Record<string, ReadingSpeedSnapshot> {
   return { ...readState(accountId, storage).books };
 }
@@ -136,7 +117,7 @@ export function writeBookReadingSpeed(
   bookId: string,
   snapshot: ReadingSpeedSnapshot,
   accountId?: string | null,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!bookId) return;
   const sanitized = sanitizeSnapshot(snapshot);
@@ -151,7 +132,7 @@ export function writeBookReadingSpeed(
 
 export function readGlobalReadingSpeedWpm(
   accountId?: string | null,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): number | null {
   return readState(accountId, storage).globalBaselineWpm;
 }
@@ -159,7 +140,7 @@ export function readGlobalReadingSpeedWpm(
 export function writeGlobalReadingSpeedWpm(
   wpm: number,
   accountId?: string | null,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!isValidWpm(wpm)) {
     return;
@@ -171,7 +152,7 @@ export function writeGlobalReadingSpeedWpm(
 export function clearBookReadingSpeed(
   bookId: string,
   accountId?: string | null,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!bookId) return;
   const state = readState(accountId, storage);
@@ -185,7 +166,7 @@ export function clearBookReadingSpeed(
 
 export function clearAllReadingSpeed(
   accountId?: string | null,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   if (!storage) return;
   try {

@@ -8,7 +8,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Separator } from "@/components/ui/separator.js";
@@ -77,6 +77,37 @@ function getCategoryLabel(category: GlossaryCategory): string {
   return GLOSSARY_CATEGORIES.find((item) => item.id === category)?.label ?? "Other";
 }
 
+function GlossaryCategoryPills({
+  value,
+  onChange,
+  legend,
+}: {
+  readonly value: GlossaryCategory;
+  readonly onChange: (next: GlossaryCategory) => void;
+  readonly legend: string;
+}) {
+  return (
+    <fieldset aria-label={legend} className="m-0 flex flex-wrap gap-1 border-0 p-0">
+      {GLOSSARY_CATEGORIES.map((cat) => (
+        <button
+          key={cat.id}
+          type="button"
+          aria-pressed={value === cat.id}
+          onClick={() => onChange(cat.id)}
+          className={cn(
+            "cursor-pointer rounded-full border px-2 py-0.5 text-[0.6875rem]",
+            value === cat.id
+              ? "border-[var(--reader-accent-ring,var(--border))] bg-[var(--reader-accent-soft)] text-[var(--reader-accent)]"
+              : "border-[var(--reader-border)] bg-transparent text-[var(--reader-muted)]",
+          )}
+        >
+          {cat.label}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
 export function CatchUpPanel({
   bookId,
   currentProgress,
@@ -92,7 +123,40 @@ export function CatchUpPanel({
 
   const [query, setQuery] = useState(initialQuery);
   const [categoryFilter, setCategoryFilter] = useState<GlossaryCategory | "all">("all");
-  const [glossaryVersion, setGlossaryVersion] = useState(0);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [entries, setEntries] = useState<GlossaryEntry[]>(() =>
+    listGlossaryEntries(bookId, {
+      maxProgress: safeProgress,
+      excludeEqualProgress,
+      category: "all",
+      query: "",
+      storage,
+    }),
+  );
+
+  useEffect(() => {
+    setEntries(
+      listGlossaryEntries(bookId, {
+        maxProgress: safeProgress,
+        excludeEqualProgress,
+        category: categoryFilter,
+        query: "",
+        storage,
+      }),
+    );
+  }, [bookId, safeProgress, excludeEqualProgress, categoryFilter, storage]);
+
+  const reloadEntries = () => {
+    setEntries(
+      listGlossaryEntries(bookId, {
+        maxProgress: safeProgress,
+        excludeEqualProgress,
+        category: categoryFilter,
+        query: "",
+        storage,
+      }),
+    );
+  };
 
   const [isAdding, setIsAdding] = useState(false);
   const [draftTerm, setDraftTerm] = useState("");
@@ -118,20 +182,8 @@ export function CatchUpPanel({
     [segments, query, safeProgress, excludeEqualProgress],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: glossaryVersion triggers reload after localStorage mutations
-  const entries = useMemo(
-    () =>
-      listGlossaryEntries(bookId, {
-        maxProgress: safeProgress,
-        excludeEqualProgress,
-        category: categoryFilter,
-        query: "",
-        storage,
-      }),
-    [bookId, safeProgress, excludeEqualProgress, categoryFilter, storage, glossaryVersion],
-  );
-
   const openAddForm = (prefill?: { term?: string; label?: string; progress?: number }) => {
+    setStorageError(null);
     setEditingId(null);
     setDraftTerm(prefill?.term ?? query.trim());
     setDraftCategory("character");
@@ -143,6 +195,7 @@ export function CatchUpPanel({
 
   const handleAddSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setStorageError(null);
     const created = addGlossaryEntry(
       {
         bookId,
@@ -160,11 +213,16 @@ export function CatchUpPanel({
       setDraftNote("");
       setDraftFirstSeenLabel(undefined);
       setDraftFirstSeenProgress(undefined);
-      setGlossaryVersion((v) => v + 1);
+      reloadEntries();
+      return;
     }
+    setStorageError(
+      "Couldn’t save glossary entry on this device. Storage may be full or disabled.",
+    );
   };
 
   const startEdit = (entry: GlossaryEntry) => {
+    setStorageError(null);
     setIsAdding(false);
     setEditingId(entry.id);
     setEditTerm(entry.term);
@@ -175,6 +233,7 @@ export function CatchUpPanel({
   const handleEditSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!editingId) return;
+    setStorageError(null);
     const updated = updateGlossaryEntry(
       bookId,
       editingId,
@@ -187,17 +246,26 @@ export function CatchUpPanel({
     );
     if (updated) {
       setEditingId(null);
-      setGlossaryVersion((v) => v + 1);
+      reloadEntries();
+      return;
     }
+    setStorageError(
+      "Couldn’t update glossary entry on this device. Storage may be full or disabled.",
+    );
   };
 
   const handleDelete = (id: string) => {
+    setStorageError(null);
     if (deleteGlossaryEntry(bookId, id, storage)) {
       if (editingId === id) {
         setEditingId(null);
       }
-      setGlossaryVersion((v) => v + 1);
+      reloadEntries();
+      return;
     }
+    setStorageError(
+      "Couldn’t remove glossary entry on this device. Storage may be full or disabled.",
+    );
   };
 
   const hasQuery = searchResult.query.length > 0;
@@ -408,6 +476,15 @@ export function CatchUpPanel({
           })}
         </fieldset>
 
+        {storageError && (
+          <p
+            role="alert"
+            className="m-0 rounded-[10px] bg-[var(--destructive-soft)] px-2.5 py-2 text-[0.75rem] text-[var(--destructive)]"
+          >
+            {storageError}
+          </p>
+        )}
+
         {/* Inline Add form */}
         {isAdding && (
           <form
@@ -422,24 +499,11 @@ export function CatchUpPanel({
               required
               className="h-8 rounded-[8px] border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[0.8125rem]"
             />
-            <div className="flex flex-wrap gap-1">
-              {GLOSSARY_CATEGORIES.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  aria-pressed={draftCategory === cat.id}
-                  onClick={() => setDraftCategory(cat.id)}
-                  className={cn(
-                    "cursor-pointer rounded-full border px-2 py-0.5 text-[0.6875rem]",
-                    draftCategory === cat.id
-                      ? "border-[var(--reader-accent-ring,var(--border))] bg-[var(--reader-accent-soft)] text-[var(--reader-accent)]"
-                      : "border-[var(--reader-border)] bg-transparent text-[var(--reader-muted)]",
-                  )}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
+            <GlossaryCategoryPills
+              value={draftCategory}
+              onChange={setDraftCategory}
+              legend="Entry category"
+            />
             <Textarea
               value={draftNote}
               onChange={(event) => setDraftNote(event.target.value)}
@@ -492,24 +556,11 @@ export function CatchUpPanel({
                       required
                       className="h-8 rounded-[8px] border-[var(--reader-border)] bg-[var(--reader-canvas)] text-[0.8125rem]"
                     />
-                    <div className="flex flex-wrap gap-1">
-                      {GLOSSARY_CATEGORIES.map((cat) => (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          aria-pressed={editCategory === cat.id}
-                          onClick={() => setEditCategory(cat.id)}
-                          className={cn(
-                            "cursor-pointer rounded-full border px-2 py-0.5 text-[0.6875rem]",
-                            editCategory === cat.id
-                              ? "border-[var(--reader-accent-ring,var(--border))] bg-[var(--reader-accent-soft)] text-[var(--reader-accent)]"
-                              : "border-[var(--reader-border)] bg-transparent text-[var(--reader-muted)]",
-                          )}
-                        >
-                          {cat.label}
-                        </button>
-                      ))}
-                    </div>
+                    <GlossaryCategoryPills
+                      value={editCategory}
+                      onChange={setEditCategory}
+                      legend="Edit entry category"
+                    />
                     <Textarea
                       value={editNote}
                       onChange={(event) => setEditNote(event.target.value)}

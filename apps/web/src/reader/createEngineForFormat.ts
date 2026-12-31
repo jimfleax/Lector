@@ -41,6 +41,33 @@ export function createEngineForFormat(
   }
 }
 
+export async function createEngineForFormatAsync(
+  format: BookFormat,
+  options: CreateEngineForFormatOptions = {},
+): Promise<ReaderEngine> {
+  switch (format) {
+    case "txt": {
+      const { TxtReaderEngine: DynamicTxtEngine } = await import("@lector/reader-text");
+      return new DynamicTxtEngine(options.txtOptions);
+    }
+    case "html": {
+      const { HtmlReaderEngine: DynamicHtmlEngine } = await import("@lector/reader-text");
+      return new DynamicHtmlEngine(options.htmlOptions);
+    }
+    case "pdf": {
+      const { PdfReaderEngine: DynamicPdfEngine } = await import("@lector/reader-pdf");
+      return new DynamicPdfEngine({
+        workerSrc: options.pdfWorkerSrc ?? defaultPdfWorkerUrl,
+        ...options.pdfOptions,
+      });
+    }
+    case "epub": {
+      const { FoliateEpubEngine: DynamicEpubEngine } = await import("@lector/reader-epub");
+      return new DynamicEpubEngine(options.epubOptions);
+    }
+  }
+}
+
 export function createReadableBinarySourceFromFile(
   file: File,
   contentFingerprint?: string,

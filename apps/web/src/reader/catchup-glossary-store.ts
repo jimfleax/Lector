@@ -1,3 +1,7 @@
+import { clampProgress, getSafeLocalStorage } from "./reader-ui-constants.js";
+
+export { clampProgress };
+
 export type GlossaryCategory = "character" | "concept" | "place" | "other";
 
 export const GLOSSARY_CATEGORIES: ReadonlyArray<{
@@ -50,26 +54,6 @@ export interface ListGlossaryOptions {
 export const GLOSSARY_STORAGE_PREFIX = "lector:catchup-glossary:v1";
 
 const VALID_CATEGORIES = new Set<string>(["character", "concept", "place", "other"]);
-
-export function clampProgress(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-  if (value < 0) return 0;
-  if (value > 1) return 1;
-  return value;
-}
-
-function getSafeStorage(): Storage | null {
-  try {
-    if (typeof window === "undefined" || !window.localStorage) {
-      return null;
-    }
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 function buildStorageKey(bookId: string): string {
   return `${GLOSSARY_STORAGE_PREFIX}:${bookId.trim()}`;
@@ -134,7 +118,7 @@ function sanitizeEntry(raw: unknown, expectedBookId: string): GlossaryEntry | nu
 
 function readRawEntries(
   bookId: string,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): GlossaryEntry[] {
   const normalizedBookId = bookId.trim();
   if (!normalizedBookId || !storage) {
@@ -165,7 +149,7 @@ function readRawEntries(
 function writeRawEntries(
   bookId: string,
   entries: ReadonlyArray<GlossaryEntry>,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): boolean {
   const normalizedBookId = bookId.trim();
   if (!normalizedBookId || !storage) {
@@ -193,7 +177,7 @@ export function listGlossaryEntries(
   bookId: string,
   options: ListGlossaryOptions = {},
 ): GlossaryEntry[] {
-  const storage = options.storage === undefined ? getSafeStorage() : options.storage;
+  const storage = options.storage === undefined ? getSafeLocalStorage() : options.storage;
   const entries = readRawEntries(bookId, storage);
   const maxProgress =
     options.maxProgress !== undefined ? clampProgress(options.maxProgress) : undefined;
@@ -227,7 +211,7 @@ export function listGlossaryEntries(
 
 export function addGlossaryEntry(
   input: CreateGlossaryEntryInput,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): GlossaryEntry | null {
   const bookId = input.bookId.trim();
   const term = input.term.trim();
@@ -256,7 +240,9 @@ export function addGlossaryEntry(
   };
 
   const existing = readRawEntries(bookId, storage);
-  writeRawEntries(bookId, [...existing, entry], storage);
+  if (!writeRawEntries(bookId, [...existing, entry], storage)) {
+    return null;
+  }
   return entry;
 }
 
@@ -264,7 +250,7 @@ export function updateGlossaryEntry(
   bookId: string,
   id: string,
   patch: UpdateGlossaryEntryInput,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): GlossaryEntry | null {
   const normalizedBookId = bookId.trim();
   if (!normalizedBookId || !id) {
@@ -314,14 +300,16 @@ export function updateGlossaryEntry(
 
   const next = [...existing];
   next[index] = updated;
-  writeRawEntries(normalizedBookId, next, storage);
+  if (!writeRawEntries(normalizedBookId, next, storage)) {
+    return null;
+  }
   return updated;
 }
 
 export function deleteGlossaryEntry(
   bookId: string,
   id: string,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): boolean {
   const normalizedBookId = bookId.trim();
   if (!normalizedBookId || !id) {
@@ -332,13 +320,12 @@ export function deleteGlossaryEntry(
   if (next.length === existing.length) {
     return false;
   }
-  writeRawEntries(normalizedBookId, next, storage);
-  return true;
+  return writeRawEntries(normalizedBookId, next, storage);
 }
 
 export function clearBookGlossary(
   bookId: string,
-  storage: Storage | null = getSafeStorage(),
+  storage: Storage | null = getSafeLocalStorage(),
 ): void {
   const normalizedBookId = bookId.trim();
   if (!normalizedBookId || !storage) {

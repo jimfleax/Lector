@@ -1,6 +1,6 @@
 import { sanitizeFontFamily } from "@lector/reader-core";
-import { Check, Loader2, Search, Trash2, Type, WifiOff } from "lucide-react";
-import { useId, useState } from "react";
+import { Check, Loader2, Search, Trash2, Type, WifiOff, X } from "lucide-react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
@@ -12,6 +12,7 @@ import {
   type ResponsiveReaderPopoverMode,
 } from "./ResponsiveReaderPopover.js";
 import { BUNDLED_DEFAULT_FONT, type FontCatalogEntry } from "./font-catalog-service.js";
+import { READER_TOUCH_HIT_TARGET_CLASS } from "./reader-ui-constants.js";
 import type { ReaderThemeCssProperties } from "./reader-themes.js";
 import {
   type FontCategoryFilter,
@@ -46,6 +47,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
   const [previewItalic, setPreviewItalic] = useState(false);
   const recommendedHeadingId = useId();
   const otherHeadingId = useId();
+  const listboxRef = useRef<HTMLDivElement | null>(null);
 
   const safePreviewFamily = sanitizeFontFamily(fonts.previewReadyFamily);
   const previewFontCss = safePreviewFamily
@@ -54,6 +56,32 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
 
   const isPreviewApplied = fonts.selectedFont.id === fonts.previewFont.id;
   const isDefaultSelected = fonts.selectedFont.id === BUNDLED_DEFAULT_FONT.id;
+
+  const handleListboxKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const key = event.key;
+    if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") {
+      return;
+    }
+    const container = listboxRef.current;
+    if (!container) {
+      return;
+    }
+    const options = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    if (options.length === 0) {
+      return;
+    }
+    const activeIndex = options.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIndex = 0;
+    if (key === "ArrowDown") {
+      nextIndex = activeIndex < 0 ? 0 : (activeIndex + 1) % options.length;
+    } else if (key === "ArrowUp") {
+      nextIndex = activeIndex <= 0 ? options.length - 1 : activeIndex - 1;
+    } else if (key === "End") {
+      nextIndex = options.length - 1;
+    }
+    event.preventDefault();
+    options[nextIndex]?.focus();
+  };
 
   const renderFontRow = (entry: FontCatalogEntry) => {
     const isSelected = fonts.previewFont.id === entry.id;
@@ -64,6 +92,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
     return (
       <div
         key={entry.id}
+        role="presentation"
         className={cn(
           "flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 transition-colors",
           isSelected
@@ -75,6 +104,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
           type="button"
           role="option"
           aria-selected={isSelected}
+          tabIndex={isSelected ? 0 : -1}
           onClick={() => void fonts.selectForPreview(entry)}
           className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-inherit outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] [@media(pointer:coarse)]:min-h-10"
         >
@@ -84,7 +114,11 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
               {entry.category}
             </span>
             {isApplied ? (
-              <Check className="size-3.5 text-[var(--ns-accent)]" strokeWidth={2} />
+              <Check
+                className="size-3.5 text-[var(--ns-accent)]"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
             ) : isCached ? (
               <Badge variant="neutral" className="px-1.5 py-0 text-[0.625rem]">
                 Saved
@@ -97,9 +131,12 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
             type="button"
             aria-label={`Remove saved font ${entry.family}`}
             onClick={() => void fonts.removeFont(entry.id)}
-            className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[var(--muted-foreground)] transition-colors hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)] [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:min-w-9 [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11"
+            className={cn(
+              "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[var(--muted-foreground)] transition-colors hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]",
+              READER_TOUCH_HIT_TARGET_CLASS,
+            )}
           >
-            <Trash2 className="size-3" strokeWidth={1.75} />
+            <Trash2 className="size-3" strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -118,7 +155,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
           role="status"
           className="flex items-center gap-2 rounded-[10px] bg-[var(--warning-soft)] px-3 py-2 text-[0.75rem] font-medium text-[var(--warning)]"
         >
-          <WifiOff className="size-3.5 shrink-0" strokeWidth={1.75} />
+          <WifiOff className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span>You're offline — showing fonts saved on this device.</span>
         </div>
       )}
@@ -139,14 +176,28 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
             <Search
               className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[var(--muted-foreground)]"
               strokeWidth={1.75}
+              aria-hidden="true"
             />
             <Input
               aria-label="Search fonts"
               placeholder="Search fonts..."
               value={fonts.query}
               onChange={(event) => fonts.setQuery(event.target.value)}
-              className="h-8.5 rounded-[10px] pl-8 text-[0.8125rem]"
+              className={cn(
+                "h-8.5 rounded-[10px] pl-8 text-[0.8125rem]",
+                fonts.query.length > 0 && "pr-8",
+              )}
             />
+            {fonts.query.length > 0 && (
+              <button
+                type="button"
+                aria-label="Clear font search"
+                onClick={() => fonts.setQuery("")}
+                className="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              >
+                <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           <ToggleGroup
@@ -190,13 +241,15 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
           )}
 
           <div
+            ref={listboxRef}
             role="listbox"
             aria-label="Font families"
+            onKeyDown={handleListboxKeyDown}
             className="flex max-h-[220px] min-h-[160px] flex-col gap-1 overflow-y-auto pr-1 sm:max-h-[260px]"
           >
             {fonts.catalogLoading && fonts.filteredFonts.length <= 1 ? (
               <div className="flex items-center justify-center gap-2 py-8 text-[0.8125rem] text-[var(--muted-foreground)]">
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                 <span>Loading fonts…</span>
               </div>
             ) : fonts.recommendedFonts.length === 0 && fonts.otherFonts.length === 0 ? (
@@ -206,7 +259,9 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
             ) : (
               <>
                 {fonts.recommendedFonts.length > 0 && (
-                  <fieldset
+                  // biome-ignore lint/a11y/useSemanticElements: ARIA 1.2 listbox allows role="group" children, not fieldset
+                  <div
+                    role="group"
                     aria-labelledby={recommendedHeadingId}
                     className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0"
                   >
@@ -218,11 +273,13 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
                       Recommended
                     </div>
                     {fonts.recommendedFonts.map(renderFontRow)}
-                  </fieldset>
+                  </div>
                 )}
 
                 {fonts.otherFonts.length > 0 && (
-                  <fieldset
+                  // biome-ignore lint/a11y/useSemanticElements: ARIA 1.2 listbox allows role="group" children, not fieldset
+                  <div
+                    role="group"
                     aria-labelledby={fonts.recommendedFonts.length > 0 ? otherHeadingId : undefined}
                     className={cn(
                       "m-0 flex min-w-0 flex-col gap-1 border-0 p-0",
@@ -239,7 +296,7 @@ export function FontPickerPanel({ fonts, onApplied, className }: FontPickerPanel
                       </div>
                     )}
                     {fonts.otherFonts.map(renderFontRow)}
-                  </fieldset>
+                  </div>
                 )}
               </>
             )}
@@ -372,23 +429,25 @@ export interface FontPickerPopoverProps {
   readonly themeVars?: ReaderThemeCssProperties | undefined;
 }
 
+export interface ControlledFontPickerPopoverProps
+  extends Omit<FontPickerPopoverProps, "fontsState"> {
+  readonly fontsState: UseReaderFontsResult;
+}
+
 /**
- * Accessible reader font picker wrapped in a Radix Popover (desktop) or bottom Sheet (mobile).
+ * Controlled variant that never mounts an internal `useReaderFonts()` hook.
  */
-export function FontPickerPopover({
+export function ControlledFontPickerPopover({
   currentFontFamily,
-  onApplyFont,
   mode = "auto",
   open,
   defaultOpen,
   onOpenChange,
   align = "end",
   triggerClassName,
-  fontsState,
+  fontsState: fonts,
   themeVars,
-}: FontPickerPopoverProps) {
-  const internalFonts = useReaderFonts(onApplyFont ? { onApplyFont } : {});
-  const fonts = fontsState ?? internalFonts;
+}: ControlledFontPickerPopoverProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(Boolean(defaultOpen));
 
   const isControlled = open !== undefined;
@@ -441,6 +500,25 @@ export function FontPickerPopover({
       <FontPickerPanel fonts={fonts} onApplied={() => setIsOpen(false)} />
     </ResponsiveReaderPopover>
   );
+}
+
+function UncontrolledFontPickerPopover({
+  onApplyFont,
+  ...rest
+}: Omit<FontPickerPopoverProps, "fontsState">) {
+  const internalFonts = useReaderFonts(onApplyFont ? { onApplyFont } : {});
+  return <ControlledFontPickerPopover {...rest} fontsState={internalFonts} />;
+}
+
+/**
+ * Accessible reader font picker wrapped in a Radix Popover (desktop) or bottom Sheet (mobile).
+ * Only mounts `useReaderFonts()` when `fontsState` is omitted.
+ */
+export function FontPickerPopover({ fontsState, ...rest }: FontPickerPopoverProps) {
+  if (fontsState !== undefined) {
+    return <ControlledFontPickerPopover {...rest} fontsState={fontsState} />;
+  }
+  return <UncontrolledFontPickerPopover {...rest} />;
 }
 
 export type { FontCatalogEntry };

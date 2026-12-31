@@ -1,6 +1,6 @@
 import type { BookFormat } from "@lector/contracts";
 import { type BookMetricsIndex, type ReaderAnchor, locationToPosition } from "@lector/reader-core";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -149,6 +149,8 @@ export function JumpToLocationDialog({
 
   const [rawValue, setRawValue] = useState(String(currentValue));
   const [submittedError, setSubmittedError] = useState<string | null>(null);
+  const inputId = useId();
+  const errorId = useId();
 
   useEffect(() => {
     if (open) {
@@ -164,6 +166,7 @@ export function JumpToLocationDialog({
     const num = Number(trimmed);
     return resolveJumpTarget({ format, metricsIndex, targetValue: num, textLength });
   }, [format, metricsIndex, rawValue, textLength]);
+  const hasInvalidPreview = Boolean(submittedError || (preview && !preview.ok));
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -199,19 +202,21 @@ export function JumpToLocationDialog({
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <label
-              htmlFor="lector-jump-location-input"
+              htmlFor={inputId}
               className="font-sans text-[0.75rem] font-medium text-[var(--reader-muted)]"
             >
               {unitLabel} number (1–{maxValue.toLocaleString("en-US")})
             </label>
             <Input
-              id="lector-jump-location-input"
+              id={inputId}
               type="number"
               inputMode="numeric"
               min={1}
               max={maxValue}
               step={1}
               value={rawValue}
+              aria-invalid={hasInvalidPreview || undefined}
+              aria-describedby={hasInvalidPreview ? errorId : undefined}
               onChange={(event) => {
                 setRawValue(event.target.value);
                 setSubmittedError(null);
@@ -220,7 +225,7 @@ export function JumpToLocationDialog({
               className="border-[var(--reader-border)] bg-[var(--reader-surface)] tabular-nums text-[var(--reader-ink)] focus-visible:border-[var(--reader-accent)]"
             />
             {submittedError ? (
-              <p role="alert" className="m-0 text-[0.75rem] text-[var(--destructive)]">
+              <p id={errorId} role="alert" className="m-0 text-[0.75rem] text-[var(--destructive)]">
                 {submittedError}
               </p>
             ) : preview?.ok ? (
@@ -228,7 +233,9 @@ export function JumpToLocationDialog({
                 ~{preview.percentage}%{preview.chapterLabel ? ` · ${preview.chapterLabel}` : ""}
               </p>
             ) : preview && !preview.ok ? (
-              <p className="m-0 text-[0.75rem] text-[var(--destructive)]">{preview.error}</p>
+              <p id={errorId} className="m-0 text-[0.75rem] text-[var(--destructive)]">
+                {preview.error}
+              </p>
             ) : null}
           </div>
           <DialogFooter className="gap-2">

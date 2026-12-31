@@ -106,6 +106,12 @@ export function detectFootnoteLink(hint: FootnoteLinkHint): FootnoteDetectionRes
   return { isReference: false, kind: "reference" };
 }
 
+function isValidUnicodeScalar(code: number): boolean {
+  return (
+    Number.isInteger(code) && code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+  );
+}
+
 export function normalizeReferenceSnippet(
   raw: string,
   maxLength = MAX_FOOTNOTE_SNIPPET_LENGTH,
@@ -118,11 +124,11 @@ export function normalizeReferenceSnippet(
     }
     if (lower.startsWith("&#x")) {
       const code = Number.parseInt(lower.slice(3, -1), 16);
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : "";
+      return isValidUnicodeScalar(code) ? String.fromCodePoint(code) : "";
     }
     if (lower.startsWith("&#")) {
       const code = Number.parseInt(lower.slice(2, -1), 10);
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : "";
+      return isValidUnicodeScalar(code) ? String.fromCodePoint(code) : "";
     }
     return entity;
   });

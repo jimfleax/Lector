@@ -59,9 +59,9 @@ describe("book-preferences-sync", () => {
     );
 
     expect(clamped).toEqual({
-      fontSize: 72,
+      fontSize: 40,
       lineHeight: 1,
-      margin: 120,
+      margin: 96,
       theme: "dark",
     });
   });

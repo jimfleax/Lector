@@ -302,9 +302,9 @@ describe("useReaderController stale seq guards", () => {
     const ctrl = harness.render(() => useReaderController(opts));
     const open1 = ctrl.open();
     // Flush microtasks so engine1.open resolves and engine1.getToc is awaiting
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let i = 0; i < 8; i += 1) {
+      await Promise.resolve();
+    }
 
     const open2 = ctrl.open();
     await open2;

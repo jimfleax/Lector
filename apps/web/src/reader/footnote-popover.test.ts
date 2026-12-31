@@ -50,6 +50,9 @@ describe("footnote-detector", () => {
     const bounded = normalizeReferenceSnippet(long, 80);
     expect(bounded.length).toBeLessThanOrEqual(80);
     expect(bounded.endsWith("…")).toBe(true);
+    expect(normalizeReferenceSnippet("A &#9999999; &#x110000; &#xD800; &#xDFFF; &#65; B")).toBe(
+      "A A B",
+    );
   });
 
   it("derives readable labels from link text, fragment, or kind", () => {
