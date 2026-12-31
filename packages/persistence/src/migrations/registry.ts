@@ -8,6 +8,7 @@ import { migration0007Phase7Indexes } from "./0007_phase7_indexes.js";
 import { migration0008OpenCatalogIndexes } from "./0008_open_catalog_indexes.js";
 import { migration0009BookContentFingerprintIndex } from "./0009_book_content_fingerprint_index.js";
 import { migration0010ReadingMetricsPreferences } from "./0010_reading_metrics_preferences.js";
+import { migration0011DesktopAuthHandoffIndexes } from "./0011_desktop_auth_handoff_indexes.js";
 import type { MigrationDefinition } from "./types.js";
 
 export const MIGRATIONS: readonly MigrationDefinition[] = [
@@ -21,4 +22,5 @@ export const MIGRATIONS: readonly MigrationDefinition[] = [
   migration0008OpenCatalogIndexes,
   migration0009BookContentFingerprintIndex,
   migration0010ReadingMetricsPreferences,
+  migration0011DesktopAuthHandoffIndexes,
 ];

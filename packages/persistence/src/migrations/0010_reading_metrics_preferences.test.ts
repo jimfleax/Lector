@@ -176,8 +176,9 @@ function createFakeMongoDb(seed: Record<string, Doc[]>): {
 describe("migration 0010_reading_metrics_preferences", () => {
   it("is registered after 0009 with a stable deterministic checksum", () => {
     const ids = MIGRATIONS.map((m) => m.id);
-    expect(ids[ids.length - 1]).toBe("0010_reading_metrics_preferences");
-    expect(ids[ids.length - 2]).toBe("0009_book_content_fingerprint_index");
+    const idx = ids.indexOf("0010_reading_metrics_preferences");
+    expect(idx).toBeGreaterThan(0);
+    expect(ids[idx - 1]).toBe("0009_book_content_fingerprint_index");
     expect(computeMigrationChecksum(migration0010ReadingMetricsPreferences.checksumSource)).toBe(
       computeMigrationChecksum(migration0010ReadingMetricsPreferences.checksumSource),
     );

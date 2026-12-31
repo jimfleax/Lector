@@ -77,6 +77,7 @@ describe("drive_credentials Mongoose schema & indexes", () => {
       "0008_open_catalog_indexes",
       "0009_book_content_fingerprint_index",
       "0010_reading_metrics_preferences",
+      "0011_desktop_auth_handoff_indexes",
     ]);
   });
 });

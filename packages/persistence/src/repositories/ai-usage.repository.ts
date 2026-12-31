@@ -47,6 +47,10 @@ export class MongoAiUsageRepository {
   /**
    * Atomically reserves quota in `bucketKey` if `requestCount + requestIncrement <= maxRequests`.
    * Returns `null` when the quota cap would be exceeded.
+   *
+   * On first-write upsert races (two concurrent requests creating the same bucket),
+   * Mongo throws E11000 for the losing upsert; retrying once without `upsert` lets
+   * the loser succeed atomically if capacity remains, or return `null` if capped.
    */
   async tryReserveQuota(input: ReserveAiUsageInput): Promise<AiUsageRecord | null> {
     const requestIncrement = input.requestIncrement ?? 1;
@@ -57,24 +61,40 @@ export class MongoAiUsageRepository {
       return null;
     }
 
+    const filter = {
+      bucketKey: input.bucketKey,
+      requestCount: { $lte: input.maxRequests - requestIncrement },
+    };
+    const update = {
+      $inc: {
+        requestCount: requestIncrement,
+        tokenCount: tokenIncrement,
+        cacheHitCount: cacheHitIncrement,
+      },
+      $setOnInsert: {
+        expiresAt: input.expiresAt,
+      },
+    };
+
     try {
-      const updated = await AiUsageModel.findOneAndUpdate(
+      const updated = await AiUsageModel.findOneAndUpdate(filter, update, {
+        upsert: true,
+        returnDocument: "after",
+        runValidators: true,
+      })
+        .lean<AiUsageDoc>()
+        .exec();
+
+      return updated === null ? null : toAiUsageRecord(updated);
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) {
+        throw error;
+      }
+      const retried = await AiUsageModel.findOneAndUpdate(
+        filter,
+        { $inc: update.$inc },
         {
-          bucketKey: input.bucketKey,
-          requestCount: { $lte: input.maxRequests - requestIncrement },
-        },
-        {
-          $inc: {
-            requestCount: requestIncrement,
-            tokenCount: tokenIncrement,
-            cacheHitCount: cacheHitIncrement,
-          },
-          $setOnInsert: {
-            expiresAt: input.expiresAt,
-          },
-        },
-        {
-          upsert: true,
+          upsert: false,
           returnDocument: "after",
           runValidators: true,
         },
@@ -82,12 +102,7 @@ export class MongoAiUsageRepository {
         .lean<AiUsageDoc>()
         .exec();
 
-      return updated === null ? null : toAiUsageRecord(updated);
-    } catch (error) {
-      if (isDuplicateKeyError(error)) {
-        return null;
-      }
-      throw error;
+      return retried === null ? null : toAiUsageRecord(retried);
     }
   }
 

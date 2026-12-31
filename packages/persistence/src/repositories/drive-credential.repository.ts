@@ -211,6 +211,62 @@ export class MongoDriveCredentialRepository {
     return updated === null ? null : toDriveCredentialRecord(updated);
   }
 
+  async updateFolders(
+    userId: PublicId,
+    provider: DriveProvider,
+    folders: {
+      readonly lectorFolderId: string;
+      readonly lectorBooksFolderId: string;
+      readonly updatedAt: Date;
+    },
+  ): Promise<DriveCredentialRecord | null> {
+    const updated = await DriveCredentialModel.findOneAndUpdate(
+      { userId, provider, status: "connected" },
+      {
+        $set: {
+          lectorFolderId: folders.lectorFolderId,
+          lectorBooksFolderId: folders.lectorBooksFolderId,
+          updatedAt: folders.updatedAt,
+        },
+      },
+      { new: true, runValidators: true },
+    )
+      .lean<DriveCredentialDoc>()
+      .exec();
+
+    return updated === null ? null : toDriveCredentialRecord(updated);
+  }
+
+  async touchLastUsed(userId: PublicId, provider: DriveProvider, usedAt: Date): Promise<void> {
+    await DriveCredentialModel.updateOne(
+      { userId, provider },
+      { $set: { lastUsedAt: usedAt, updatedAt: usedAt } },
+    ).exec();
+  }
+
+  async incrementRevocationAttempt(
+    userId: PublicId,
+    provider: DriveProvider,
+    attemptedAt: Date,
+    errorCode: string,
+  ): Promise<DriveCredentialRecord | null> {
+    const updated = await DriveCredentialModel.findOneAndUpdate(
+      { userId, provider, status: "revocation_pending" },
+      {
+        $inc: { revocationAttempts: 1 },
+        $set: {
+          lastRevocationErrorCode: errorCode,
+          updatedAt: attemptedAt,
+        },
+      },
+      { new: true, runValidators: true },
+    )
+      .lean<DriveCredentialDoc>()
+      .exec();
+
+    return updated === null ? null : toDriveCredentialRecord(updated);
+  }
+
   async deleteByUser(
     userId: PublicId,
     provider: DriveProvider = DRIVE_PROVIDER_GOOGLE,
