@@ -53,6 +53,7 @@ export interface MaintenanceRouteHelpers {
   readonly resolveRequestId: (c: AppContext) => string;
   readonly cronSecret?: string | undefined;
   readonly purgeTombstones?: MaintenancePurgeTombstonesFn | undefined;
+  readonly resolvePurgeTombstones?: (() => Promise<MaintenancePurgeTombstonesFn | null>) | undefined;
 }
 
 const errorContent = {
@@ -193,7 +194,11 @@ export function registerMaintenanceRoutes(
       );
     }
 
-    if (!helpers.purgeTombstones) {
+    const purgeHandler =
+      helpers.purgeTombstones ??
+      (helpers.resolvePurgeTombstones ? await helpers.resolvePurgeTombstones() : null);
+
+    if (!purgeHandler) {
       return c.json(
         {
           error: {
@@ -226,7 +231,7 @@ export function registerMaintenanceRoutes(
     }
 
     const limit = query.limit ?? DEFAULT_TOMBSTONE_PURGE_LIMIT;
-    const result = await helpers.purgeTombstones({ olderThan, limit });
+    const result = await purgeHandler({ olderThan, limit });
 
     return c.json(
       {

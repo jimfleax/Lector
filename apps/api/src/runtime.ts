@@ -166,6 +166,7 @@ import {
 } from "./discovery/reading-quote-service.js";
 import { GoogleDriveClientError, createGoogleDriveClient } from "./drive/google-drive-client.js";
 import { createFflateZipAdapter } from "./export/fflate-zip-adapter.js";
+import { type MaintenancePurgeTombstonesFn } from "./maintenance-routes.js";
 import {
   type DesktopCodeExchanger,
   exchangeGoogleDesktopAuthCode,
@@ -1459,6 +1460,10 @@ export function createMongoSyncReceiptAdapter(
   reserve(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord>;
   finalize(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord | null>;
   releasePending(ownerId: PublicId, operationId: PublicId): Promise<boolean>;
+  reclaimStalePending(
+    receipt: SyncReceiptRecord,
+    staleBefore: Date,
+  ): Promise<SyncReceiptRecord | null>;
 } {
   return {
     async findByOwnerOperation(ownerId, operationId) {
@@ -1521,6 +1526,21 @@ export function createMongoSyncReceiptAdapter(
     },
     async releasePending(ownerId, operationId) {
       return repo.releasePending(ownerId, operationId);
+    },
+    async reclaimStalePending(receipt, staleBefore) {
+      const reclaimed = await repo.reclaimStalePending(
+        receipt.ownerId,
+        receipt.operationId,
+        staleBefore,
+        receipt.completedAt,
+        receipt.expiresAt,
+      );
+      return reclaimed === null
+        ? null
+        : {
+            ...adaptPersistedReceipt(reclaimed),
+            sequence: receipt.sequence,
+          };
     },
     async getLatestAppliedAt(ownerId) {
       return repo.findLastAppliedAt(ownerId);
@@ -2108,6 +2128,7 @@ export interface LazyRuntime {
   readonly resolveAiDeps: () => Promise<ResolvedAiDeps>;
   readonly resolveCatalogDeps: () => Promise<ResolvedCatalogDeps | null>;
   readonly resolvePhase7Deps: () => Promise<ResolvedPhase7Deps | null>;
+  readonly resolvePurgeTombstones: () => Promise<MaintenancePurgeTombstonesFn | null>;
   readonly getReadingQuoteService: () => ReadingQuoteService;
   readonly checkDatabaseHealth: (
     timeoutMs: number,
@@ -3035,6 +3056,30 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     };
   };
 
+  let cachedTombstonePurgeHandler: MaintenancePurgeTombstonesFn | undefined;
+
+  const resolvePurgeTombstones = async (): Promise<MaintenancePurgeTombstonesFn | null> => {
+    const config = getConfig();
+    if (config.mongodbUri === undefined) {
+      return null;
+    }
+    await ensureDbConnected(config.mongodbUri);
+    cachedTombstonePurgeHandler ??= async ({ olderThan, limit }) => {
+      const bookRepo =
+        cachedMongoBookRepo instanceof MongoBookRepository
+          ? cachedMongoBookRepo
+          : new MongoBookRepository();
+      const collectionRepo =
+        cachedMongoCollectionRepo instanceof MongoCollectionRepository
+          ? cachedMongoCollectionRepo
+          : new MongoCollectionRepository();
+      const books = await bookRepo.purgeExpiredDeletedBooks(olderThan, limit);
+      const collections = await collectionRepo.purgeExpiredDeletedCollections(olderThan, limit);
+      return { books, collections };
+    };
+    return cachedTombstonePurgeHandler;
+  };
+
   const checkDatabaseHealth = async (
     timeoutMs: number,
   ): Promise<"ok" | "unavailable" | "unconfigured"> => {
@@ -3096,6 +3141,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
     resolveAiDeps,
     resolveCatalogDeps,
     resolvePhase7Deps,
+    resolvePurgeTombstones,
     getReadingQuoteService,
     checkDatabaseHealth,
   };

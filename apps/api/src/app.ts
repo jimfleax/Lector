@@ -1063,6 +1063,7 @@ export function createApp(deps?: CreateAppDeps): OpenAPIHono<{ Variables: AppVar
     resolveRequestId,
     cronSecret: deps?.cronSecret,
     purgeTombstones: deps?.purgeTombstones,
+    resolvePurgeTombstones: runtime.resolvePurgeTombstones,
   });
 
   instance.get("/api/v1/openapi.json", (c) => {
