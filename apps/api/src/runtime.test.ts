@@ -6,6 +6,8 @@ import {
   CatalogImportReceiptModel,
   CollectionMembershipModel,
   CollectionModel,
+  MongoBookRepository,
+  MongoCollectionRepository,
   ReadingGoalModel,
   ReadingProgressModel,
   ReadingSessionModel,
@@ -795,5 +797,110 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
 
     expect(createSpy).toHaveBeenCalledTimes(5);
     expect(findOneSpy).toHaveBeenCalledTimes(4);
+  });
+
+  it("R2-02: delegates reclaimStalePending on createMongoSyncReceiptAdapter", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const staleBefore = new Date("2026-12-30T23:55:00.000Z");
+    const expiresAt = new Date("2027-01-30T00:00:00.000Z");
+    const persisted = {
+      ownerId: "user-1",
+      operationId: "op-stale",
+      deviceId: "dev-1",
+      entityType: "book" as const,
+      entityPublicId: "book-1",
+      operationType: "update" as const,
+      status: "duplicate" as const,
+      serverRevision: null,
+      conflictId: null,
+      reason: "IN_PROGRESS",
+      appliedAt: now,
+      expiresAt,
+    };
+    const receiptRepo = {
+      findByOperationId: vi.fn(),
+      create: vi.fn(),
+      reserve: vi.fn(),
+      finalize: vi.fn(),
+      releasePending: vi.fn(),
+      reclaimStalePending: vi.fn().mockResolvedValueOnce(persisted).mockResolvedValueOnce(null),
+      findLastAppliedAt: vi.fn(),
+    } as unknown as MongoSyncReceiptRepository;
+
+    const adapter = createMongoSyncReceiptAdapter(receiptRepo);
+    const pendingReceipt = {
+      ownerId: "user-1",
+      operationId: "op-stale",
+      deviceId: "dev-1",
+      sequence: 12,
+      entityType: "book" as const,
+      entityPublicId: "book-1",
+      operationType: "update" as const,
+      status: "duplicate" as const,
+      errorCode: "IN_PROGRESS",
+      completedAt: now,
+      expiresAt,
+    };
+
+    const reclaimed = await adapter.reclaimStalePending(pendingReceipt, staleBefore);
+    expect(receiptRepo.reclaimStalePending).toHaveBeenCalledWith(
+      "user-1",
+      "op-stale",
+      staleBefore,
+      now,
+      expiresAt,
+    );
+    expect(reclaimed).toMatchObject({
+      ownerId: "user-1",
+      operationId: "op-stale",
+      sequence: 12,
+      status: "duplicate",
+      errorCode: "IN_PROGRESS",
+    });
+
+    await expect(adapter.reclaimStalePending(pendingReceipt, staleBefore)).resolves.toBeNull();
+  });
+
+  it("R2-08: resolves tombstone purge handler only when mongodbUri is configured and delegates to repos", async () => {
+    const olderThan = new Date("2026-10-01T00:00:00.000Z");
+    const unconfiguredRuntime = createLazyRuntime({
+      config: { nodeEnv: "test", mongodbUri: undefined },
+    });
+    await expect(unconfiguredRuntime.resolvePurgeTombstones()).resolves.toBeNull();
+
+    const ensureDbConnected = vi.fn().mockResolvedValue(undefined);
+    const bookCounts = {
+      purgedBooks: 1,
+      purgedPreferences: 1,
+      purgedMemberships: 2,
+      purgedProgress: 1,
+      purgedAnnotations: 3,
+      purgedVocabularyEntries: 0,
+      purgedReadingSessions: 2,
+      purgedReviews: 0,
+    };
+    const collectionCounts = {
+      purgedCollections: 1,
+      purgedMemberships: 1,
+    };
+    const purgeBooksSpy = vi
+      .spyOn(MongoBookRepository.prototype, "purgeExpiredDeletedBooks")
+      .mockResolvedValue(bookCounts);
+    const purgeCollectionsSpy = vi
+      .spyOn(MongoCollectionRepository.prototype, "purgeExpiredDeletedCollections")
+      .mockResolvedValue(collectionCounts);
+
+    const configuredRuntime = createLazyRuntime({
+      config: { nodeEnv: "test", mongodbUri: "mongodb://localhost:27017/lector-test" },
+      ensureDbConnected,
+    });
+    const handler = await configuredRuntime.resolvePurgeTombstones();
+    expect(handler).not.toBeNull();
+    expect(ensureDbConnected).toHaveBeenCalledWith("mongodb://localhost:27017/lector-test");
+
+    const result = await handler?.({ olderThan, limit: 50 });
+    expect(purgeBooksSpy).toHaveBeenCalledWith(olderThan, 50);
+    expect(purgeCollectionsSpy).toHaveBeenCalledWith(olderThan, 50);
+    expect(result).toEqual({ books: bookCounts, collections: collectionCounts });
   });
 });
