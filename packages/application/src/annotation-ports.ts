@@ -28,6 +28,8 @@ export interface AnnotationUpdatePatch {
   readonly deletedAt?: Date | null | undefined;
   readonly revision: number;
   readonly updatedAt: Date;
+  readonly expectedRevision?: number | undefined;
+  readonly requireNotDeleted?: boolean | undefined;
 }
 
 export interface FindAnnotationOptions {

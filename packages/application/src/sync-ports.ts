@@ -55,6 +55,17 @@ export interface SyncReceiptRepository {
   /** Must throw ConflictError when (ownerId, operationId) already exists. */
   create(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord>;
   getLatestAppliedAt(ownerId: PublicId): Promise<Date | null>;
+  /** Optional atomic reservation before mutating state; must throw ConflictError on duplicate (ownerId, operationId). */
+  reserve?(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord>;
+  /** Optional atomic finalization of a previously reserved pending receipt. */
+  finalize?(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord | null>;
+  /** Optional release of a pending reservation after a failed mutation so retries can proceed. */
+  releasePending?(ownerId: PublicId, operationId: PublicId): Promise<boolean | void>;
+  /** Optional atomic takeover of a stale pending reservation (appliedAt <= staleBefore); returns null if not reclaimable. */
+  reclaimStalePending?(
+    receipt: SyncReceiptRecord,
+    staleBefore: Date,
+  ): Promise<SyncReceiptRecord | null>;
 }
 
 export interface ListSyncConflictsOptions {

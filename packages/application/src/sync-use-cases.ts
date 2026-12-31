@@ -98,6 +98,7 @@ export const SYNC_SERVER_SCHEMA_VERSION = 1;
 export const SYNC_RECEIPT_RETENTION_DAYS = 90;
 export const SYNC_CONFLICT_RESOLVED_RETENTION_DAYS = 180;
 export const SYNC_RECEIPT_PENDING_REASON = "IN_PROGRESS";
+export const STALE_PENDING_RECEIPT_MS = 5 * 60 * 1000;
 
 const VALID_READING_STATUSES: ReadonlySet<string> = new Set<ReadingStatus>([
   "want_to_read",
@@ -114,12 +115,6 @@ const PREF_MARGINS_MIN = 0;
 const PREF_MARGINS_MAX = 200;
 const PREF_PDF_ZOOM_MIN = 0.1;
 const PREF_PDF_ZOOM_MAX = 10;
-
-interface ReservableSyncReceiptRepository extends SyncReceiptRepository {
-  reserve?(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord>;
-  finalize?(receipt: SyncReceiptRecord): Promise<SyncReceiptRecord | null>;
-  releasePending?(ownerId: PublicId, operationId: PublicId): Promise<boolean | void>;
-}
 
 function isReadingStatus(value: unknown): value is ReadingStatus {
   return typeof value === "string" && VALID_READING_STATUSES.has(value);
@@ -430,6 +425,10 @@ function receiptToResult(receipt: SyncReceiptRecord): SyncPushResultItem {
     ...(receipt.conflictId !== undefined ? { conflictId: receipt.conflictId } : {}),
     ...(receipt.errorCode !== undefined ? { reason: receipt.errorCode } : {}),
   };
+}
+
+function isPendingReceipt(receipt: SyncReceiptRecord): boolean {
+  return receipt.status === "duplicate" && receipt.errorCode === SYNC_RECEIPT_PENDING_REASON;
 }
 
 function buildAnnotationPatchFromPayload(
@@ -1437,17 +1436,11 @@ export async function pushSyncOperations(
     }
 
     const existingReceipt = await deps.receipts.findByOwnerOperation(ownerId, op.operationId);
-    if (existingReceipt !== null) {
-      results.push(receiptToResult(existingReceipt));
-      continue;
-    }
-
-    const reservableReceipts = deps.receipts as ReservableSyncReceiptRepository;
     const canReserveAtomically =
-      typeof reservableReceipts.reserve === "function" &&
-      typeof reservableReceipts.finalize === "function";
+      typeof deps.receipts.reserve === "function" && typeof deps.receipts.finalize === "function";
+    const staleBefore = new Date(serverTime.getTime() - STALE_PENDING_RECEIPT_MS);
 
-    if (canReserveAtomically && reservableReceipts.reserve && reservableReceipts.finalize) {
+    if (canReserveAtomically) {
       const pendingReceipt: SyncReceiptRecord = {
         ownerId,
         operationId: op.operationId,
@@ -1462,32 +1455,60 @@ export async function pushSyncOperations(
         expiresAt,
       };
 
-      try {
-        await reservableReceipts.reserve(pendingReceipt);
-      } catch (err) {
-        if (err instanceof ConflictError) {
-          const winner = await deps.receipts.findByOwnerOperation(ownerId, op.operationId);
-          if (winner !== null) {
-            results.push(receiptToResult(winner));
-            continue;
-          }
-          results.push({
-            operationId: op.operationId,
-            status: "duplicate",
-            reason: SYNC_RECEIPT_PENDING_REASON,
-          });
+      let reserved = false;
+      if (existingReceipt !== null) {
+        const canReclaimExisting =
+          isPendingReceipt(existingReceipt) &&
+          typeof deps.receipts.reclaimStalePending === "function" &&
+          existingReceipt.completedAt.getTime() <= staleBefore.getTime();
+        if (!canReclaimExisting) {
+          results.push(receiptToResult(existingReceipt));
           continue;
         }
-        throw err;
+        const reclaimed = await deps.receipts.reclaimStalePending?.(pendingReceipt, staleBefore);
+        if (reclaimed === null || reclaimed === undefined) {
+          const winner = await deps.receipts.findByOwnerOperation(ownerId, op.operationId);
+          results.push(receiptToResult(winner ?? existingReceipt));
+          continue;
+        }
+        reserved = true;
+      }
+
+      if (!reserved) {
+        try {
+          await deps.receipts.reserve?.(pendingReceipt);
+        } catch (err) {
+          if (err instanceof ConflictError) {
+            let reclaimed: SyncReceiptRecord | null = null;
+            if (typeof deps.receipts.reclaimStalePending === "function") {
+              reclaimed = await deps.receipts.reclaimStalePending(pendingReceipt, staleBefore);
+            }
+            if (reclaimed === null) {
+              const winner = await deps.receipts.findByOwnerOperation(ownerId, op.operationId);
+              if (winner !== null) {
+                results.push(receiptToResult(winner));
+                continue;
+              }
+              results.push({
+                operationId: op.operationId,
+                status: "duplicate",
+                reason: SYNC_RECEIPT_PENDING_REASON,
+              });
+              continue;
+            }
+          } else {
+            throw err;
+          }
+        }
       }
 
       let outcome: ApplyOutcome;
       try {
         outcome = await applySyncOperation(deps, ownerId, op, serverTime);
       } catch (applyErr) {
-        if (typeof reservableReceipts.releasePending === "function") {
+        if (typeof deps.receipts.releasePending === "function") {
           try {
-            await reservableReceipts.releasePending(ownerId, op.operationId);
+            await deps.receipts.releasePending(ownerId, op.operationId);
           } catch (releaseErr) {
             deps.logger.error("sync.receipt_release_failed", {
               ownerId,
@@ -1516,7 +1537,7 @@ export async function pushSyncOperations(
       };
 
       try {
-        await reservableReceipts.finalize(finalReceipt);
+        await deps.receipts.finalize?.(finalReceipt);
       } catch (finalizeErr) {
         // Do NOT release the pending receipt after the mutation succeeded;
         // keeping it prevents double-applying on client retry.
@@ -1534,6 +1555,11 @@ export async function pushSyncOperations(
         ...(outcome.conflictId !== undefined ? { conflictId: outcome.conflictId } : {}),
         ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
       });
+      continue;
+    }
+
+    if (existingReceipt !== null) {
+      results.push(receiptToResult(existingReceipt));
       continue;
     }
 
