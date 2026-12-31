@@ -209,7 +209,7 @@ export class MongoSyncConflictRepository {
     const expiresAt =
       input.expiresAt ?? new Date(input.resolvedAt.getTime() + SYNC_CONFLICT_RESOLVED_TTL_MS);
     const updated = await SyncConflictModel.findOneAndUpdate(
-      { ownerId, conflictId },
+      { ownerId, conflictId, status: "open" },
       {
         $set: {
           status: "resolved",

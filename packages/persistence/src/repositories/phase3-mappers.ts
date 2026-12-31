@@ -1,4 +1,4 @@
-import { ValidationError } from "@lector/application";
+import { MAX_CURSOR_LENGTH, ValidationError } from "@lector/application";
 import type {
   AnnotationRecord,
   PublicId,
@@ -32,6 +32,13 @@ export function encodeTimestampCursor(timestamp: Date, publicId: PublicId): stri
 }
 
 export function decodeTimestampCursor(cursor: string): DecodedTimestampCursor {
+  if (
+    typeof cursor !== "string" ||
+    cursor.trim().length === 0 ||
+    cursor.length > MAX_CURSOR_LENGTH
+  ) {
+    throw new ValidationError("Invalid pagination cursor");
+  }
   let parsed: unknown;
   try {
     const raw = Buffer.from(cursor, "base64url").toString("utf8");

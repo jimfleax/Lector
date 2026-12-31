@@ -22,6 +22,7 @@ import {
   isSyncOperationType,
   isValidReadingSpeedWpm,
   isVocabReviewStatus,
+  MAX_CLIENT_CLOCK_SKEW_MS,
   MAX_READING_SPEED_SAMPLES,
   nextRevision,
   normalizeContentFingerprint,
@@ -76,6 +77,7 @@ import type {
   CursorPage,
   ReadingProgressRepository,
 } from "./library-ports.js";
+import { MAX_COLLECTION_NAME_LENGTH } from "./library-use-cases.js";
 import type { Clock, IdGenerator, LoggerPort } from "./ports.js";
 import type {
   SyncConflictEntityType,
@@ -109,12 +111,54 @@ const VALID_READING_STATUSES: ReadonlySet<string> = new Set<ReadingStatus>([
 
 const PREF_FONT_SIZE_MIN = 8;
 const PREF_FONT_SIZE_MAX = 72;
+const PREF_FONT_FAMILY_MAX = 128;
 const PREF_LINE_HEIGHT_MIN = 1;
 const PREF_LINE_HEIGHT_MAX = 3;
 const PREF_MARGINS_MIN = 0;
 const PREF_MARGINS_MAX = 200;
 const PREF_PDF_ZOOM_MIN = 0.1;
 const PREF_PDF_ZOOM_MAX = 10;
+const MAX_TIMEZONE_LENGTH = 64;
+const MAX_COLLECTION_DESCRIPTION_LENGTH = 2000;
+const SESSION_IDLE_CAP_MIN = 1;
+const SESSION_IDLE_CAP_MAX = 3600;
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function validateGoalTarget(
+  value: unknown,
+  min: number,
+  max: number,
+): { readonly ok: true; readonly value: number | undefined } | { readonly ok: false } {
+  if (value === undefined || value === null) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    return { ok: false };
+  }
+  return { ok: true, value };
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    return a.every((item, idx) => valuesEqual(item, b[idx]));
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every((key) => key in b && valuesEqual(a[key], b[key]));
+  }
+  return false;
+}
 
 function isReadingStatus(value: unknown): value is ReadingStatus {
   return typeof value === "string" && VALID_READING_STATUSES.has(value);
@@ -125,7 +169,7 @@ function isFiniteInRange(value: unknown, min: number, max: number): value is num
 }
 
 const DAY_MS = 86_400_000;
-const MAX_CURSOR_LENGTH = 4096;
+export const MAX_CURSOR_LENGTH = 4096;
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 function addDays(date: Date, days: number): Date {
@@ -469,8 +513,9 @@ function buildAnnotationPatchFromPayload(
   }
 
   let anchorConfidence: number | undefined;
-  if (typeof payload.anchorConfidence === "number") {
+  if (payload.anchorConfidence !== undefined && payload.anchorConfidence !== null) {
     if (
+      typeof payload.anchorConfidence !== "number" ||
       !Number.isFinite(payload.anchorConfidence) ||
       payload.anchorConfidence < 0 ||
       payload.anchorConfidence > 1
@@ -527,10 +572,16 @@ function buildVocabularyPatchFromPayload(
   }
 
   const language = typeof payload.language === "string" ? payload.language : undefined;
-  const bookId = isNonEmptyString(payload.bookId) ? payload.bookId : undefined;
-  const sourceAnnotationId = isNonEmptyString(payload.sourceAnnotationId)
-    ? payload.sourceAnnotationId
-    : undefined;
+  let bookId: PublicId | undefined;
+  if (payload.bookId !== undefined && payload.bookId !== null) {
+    if (!isNonEmptyString(payload.bookId)) return "INVALID_BOOK_ID";
+    bookId = payload.bookId;
+  }
+  let sourceAnnotationId: PublicId | undefined;
+  if (payload.sourceAnnotationId !== undefined && payload.sourceAnnotationId !== null) {
+    if (!isNonEmptyString(payload.sourceAnnotationId)) return "INVALID_SOURCE_ANNOTATION_ID";
+    sourceAnnotationId = payload.sourceAnnotationId;
+  }
 
   return {
     ...(bookId !== undefined ? { bookId } : {}),
@@ -544,6 +595,118 @@ function buildVocabularyPatchFromPayload(
     revision,
     updatedAt: now,
   };
+}
+
+async function verifyVocabularyRefs(
+  deps: SyncUseCaseDeps,
+  ownerId: PublicId,
+  bookId: PublicId | undefined,
+  sourceAnnotationId: PublicId | undefined,
+): Promise<string | null> {
+  if (bookId !== undefined) {
+    const book = await deps.books.findByPublicId(ownerId, bookId);
+    if (book === null) return "BOOK_NOT_FOUND";
+  }
+  if (sourceAnnotationId !== undefined) {
+    const annotation = await deps.annotations.findByPublicId(ownerId, sourceAnnotationId, {
+      includeDeleted: false,
+    });
+    if (annotation === null) return "SOURCE_ANNOTATION_NOT_FOUND";
+  }
+  return null;
+}
+
+function annotationMatchesPayload(existing: AnnotationRecord, op: SyncOperationInput): boolean {
+  const p = op.payload;
+  if (op.operationType === "create") {
+    if (existing.revision !== 1 || existing.deletedAt != null) return false;
+    if (existing.bookId !== p.bookId || existing.type !== p.type) return false;
+    if (!valuesEqual(existing.location, p.location)) return false;
+    const expectedColor =
+      typeof p.color === "string"
+        ? p.color
+        : isAnnotationType(existing.type)
+          ? defaultColorForAnnotationType(existing.type)
+          : existing.color;
+    if (existing.color !== expectedColor) return false;
+    const expectedAnchorState = typeof p.anchorState === "string" ? p.anchorState : "resolved";
+    if (existing.anchorState !== expectedAnchorState) return false;
+  } else if (op.operationType === "update") {
+    if (
+      op.baseRevision === undefined ||
+      op.baseRevision === null ||
+      existing.revision !== nextRevision(op.baseRevision) ||
+      existing.deletedAt != null
+    ) {
+      return false;
+    }
+    if (p.location !== undefined && !valuesEqual(existing.location, p.location)) return false;
+    if (typeof p.color === "string" && existing.color !== p.color) return false;
+    if (typeof p.anchorState === "string" && existing.anchorState !== p.anchorState) return false;
+  } else {
+    return false;
+  }
+
+  if (typeof p.selectedText === "string") {
+    const res = validateAnnotationSelectedText(p.selectedText);
+    if (!res.ok || existing.selectedText !== res.value) return false;
+  }
+  if (typeof p.note === "string") {
+    const res = validateAnnotationNote(p.note);
+    if (!res.ok || existing.note !== res.value) return false;
+  }
+  if (typeof p.anchorConfidence === "number" && existing.anchorConfidence !== p.anchorConfidence) {
+    return false;
+  }
+  return true;
+}
+
+function vocabularyMatchesPayload(
+  existing: VocabularyEntryRecord,
+  op: SyncOperationInput,
+): boolean {
+  const p = op.payload;
+  if (op.operationType === "create") {
+    if (existing.revision !== 1 || existing.deletedAt != null) return false;
+    const expectedReviewStatus = typeof p.reviewStatus === "string" ? p.reviewStatus : "new";
+    if (existing.reviewStatus !== expectedReviewStatus) return false;
+  } else if (op.operationType === "update") {
+    if (
+      op.baseRevision === undefined ||
+      op.baseRevision === null ||
+      existing.revision !== nextRevision(op.baseRevision) ||
+      existing.deletedAt != null
+    ) {
+      return false;
+    }
+    if (typeof p.reviewStatus === "string" && existing.reviewStatus !== p.reviewStatus) {
+      return false;
+    }
+  } else {
+    return false;
+  }
+
+  if (typeof p.term === "string") {
+    const res = validateVocabTerm(p.term);
+    if (!res.ok || existing.term !== res.value) return false;
+  }
+  if (isNonEmptyString(p.bookId) && existing.bookId !== p.bookId) return false;
+  if (typeof p.language === "string" && existing.language !== p.language) return false;
+  if (typeof p.context === "string") {
+    const res = validateVocabContext(p.context);
+    if (!res.ok || existing.context !== res.value) return false;
+  }
+  if (typeof p.note === "string") {
+    const res = validateVocabNote(p.note);
+    if (!res.ok || existing.note !== res.value) return false;
+  }
+  if (
+    isNonEmptyString(p.sourceAnnotationId) &&
+    existing.sourceAnnotationId !== p.sourceAnnotationId
+  ) {
+    return false;
+  }
+  return true;
 }
 
 async function persistConflict(
@@ -582,6 +745,7 @@ async function applyAnnotationOp(
   ownerId: PublicId,
   op: SyncOperationInput,
   now: Date,
+  reclaimedFromStale = false,
 ): Promise<ApplyOutcome> {
   const existing = await deps.annotations.findByPublicId(ownerId, op.entityPublicId, {
     includeDeleted: true,
@@ -589,6 +753,9 @@ async function applyAnnotationOp(
 
   if (op.operationType === "create") {
     if (existing !== null) {
+      if (reclaimedFromStale && annotationMatchesPayload(existing, op)) {
+        return { status: "applied", serverRevision: existing.revision };
+      }
       return persistConflict(
         deps,
         ownerId,
@@ -644,13 +811,18 @@ async function applyAnnotationOp(
       anchorState = op.payload.anchorState;
     }
 
-    const anchorConfidence =
-      typeof op.payload.anchorConfidence === "number" &&
-      Number.isFinite(op.payload.anchorConfidence) &&
-      op.payload.anchorConfidence >= 0 &&
-      op.payload.anchorConfidence <= 1
-        ? op.payload.anchorConfidence
-        : undefined;
+    let anchorConfidence: number | undefined;
+    if (op.payload.anchorConfidence !== undefined && op.payload.anchorConfidence !== null) {
+      if (
+        typeof op.payload.anchorConfidence !== "number" ||
+        !Number.isFinite(op.payload.anchorConfidence) ||
+        op.payload.anchorConfidence < 0 ||
+        op.payload.anchorConfidence > 1
+      ) {
+        return { status: "rejected", reason: "INVALID_ANCHOR_CONFIDENCE" };
+      }
+      anchorConfidence = op.payload.anchorConfidence;
+    }
 
     const created = await deps.annotations.create({
       publicId: op.entityPublicId,
@@ -690,6 +862,9 @@ async function applyAnnotationOp(
     return { status: "applied", serverRevision: existing.revision };
   }
   if (classification.conflict) {
+    if (reclaimedFromStale && annotationMatchesPayload(existing, op)) {
+      return { status: "applied", serverRevision: existing.revision };
+    }
     return persistConflict(
       deps,
       ownerId,
@@ -707,16 +882,59 @@ async function applyAnnotationOp(
       deletedAt: now,
       revision: rev,
       updatedAt: now,
+      expectedRevision: existing.revision,
+      requireNotDeleted: true,
     });
-    return { status: "applied", serverRevision: deleted?.revision ?? rev };
+    if (deleted === null) {
+      const latest = await deps.annotations.findByPublicId(ownerId, op.entityPublicId, {
+        includeDeleted: true,
+      });
+      if (latest === null) {
+        return { status: "applied", serverRevision: 0 };
+      }
+      if (latest.deletedAt instanceof Date) {
+        return { status: "applied", serverRevision: latest.revision };
+      }
+      return persistConflict(
+        deps,
+        ownerId,
+        "annotation",
+        op,
+        latest.revision,
+        serializeAnnotation(latest),
+        now,
+      );
+    }
+    return { status: "applied", serverRevision: deleted.revision };
   }
 
   const patchOrErr = buildAnnotationPatchFromPayload(op.payload, rev, now);
   if (typeof patchOrErr === "string") {
     return { status: "rejected", reason: patchOrErr };
   }
-  const updated = await deps.annotations.update(ownerId, op.entityPublicId, patchOrErr);
-  return { status: "applied", serverRevision: updated?.revision ?? rev };
+  const updated = await deps.annotations.update(ownerId, op.entityPublicId, {
+    ...patchOrErr,
+    expectedRevision: existing.revision,
+    requireNotDeleted: true,
+  });
+  if (updated === null) {
+    const latest = await deps.annotations.findByPublicId(ownerId, op.entityPublicId, {
+      includeDeleted: true,
+    });
+    if (latest === null) {
+      return { status: "rejected", reason: "NOT_FOUND" };
+    }
+    return persistConflict(
+      deps,
+      ownerId,
+      "annotation",
+      op,
+      latest.revision,
+      serializeAnnotation(latest),
+      now,
+    );
+  }
+  return { status: "applied", serverRevision: updated.revision };
 }
 
 async function applyVocabularyOp(
@@ -724,6 +942,7 @@ async function applyVocabularyOp(
   ownerId: PublicId,
   op: SyncOperationInput,
   now: Date,
+  reclaimedFromStale = false,
 ): Promise<ApplyOutcome> {
   const existing = await deps.vocabulary.findByPublicId(ownerId, op.entityPublicId, {
     includeDeleted: true,
@@ -731,6 +950,9 @@ async function applyVocabularyOp(
 
   if (op.operationType === "create") {
     if (existing !== null) {
+      if (reclaimedFromStale && vocabularyMatchesPayload(existing, op)) {
+        return { status: "applied", serverRevision: existing.revision };
+      }
       return persistConflict(
         deps,
         ownerId,
@@ -748,10 +970,24 @@ async function applyVocabularyOp(
     if (!termRes.ok) return { status: "rejected", reason: "INVALID_TERM" };
 
     let bookId: PublicId | undefined;
-    if (isNonEmptyString(op.payload.bookId)) {
-      const book = await deps.books.findByPublicId(ownerId, op.payload.bookId);
-      if (book === null) return { status: "rejected", reason: "BOOK_NOT_FOUND" };
+    if (op.payload.bookId !== undefined && op.payload.bookId !== null) {
+      if (!isNonEmptyString(op.payload.bookId)) {
+        return { status: "rejected", reason: "INVALID_BOOK_ID" };
+      }
       bookId = op.payload.bookId;
+    }
+
+    let sourceAnnotationId: PublicId | undefined;
+    if (op.payload.sourceAnnotationId !== undefined && op.payload.sourceAnnotationId !== null) {
+      if (!isNonEmptyString(op.payload.sourceAnnotationId)) {
+        return { status: "rejected", reason: "INVALID_SOURCE_ANNOTATION_ID" };
+      }
+      sourceAnnotationId = op.payload.sourceAnnotationId;
+    }
+
+    const refError = await verifyVocabularyRefs(deps, ownerId, bookId, sourceAnnotationId);
+    if (refError !== null) {
+      return { status: "rejected", reason: refError };
     }
 
     let context: string | undefined;
@@ -777,9 +1013,6 @@ async function applyVocabularyOp(
     }
 
     const language = typeof op.payload.language === "string" ? op.payload.language : undefined;
-    const sourceAnnotationId = isNonEmptyString(op.payload.sourceAnnotationId)
-      ? op.payload.sourceAnnotationId
-      : undefined;
 
     const created = await deps.vocabulary.create({
       publicId: op.entityPublicId,
@@ -819,6 +1052,9 @@ async function applyVocabularyOp(
     return { status: "applied", serverRevision: existing.revision };
   }
   if (classification.conflict) {
+    if (reclaimedFromStale && vocabularyMatchesPayload(existing, op)) {
+      return { status: "applied", serverRevision: existing.revision };
+    }
     return persistConflict(
       deps,
       ownerId,
@@ -836,16 +1072,68 @@ async function applyVocabularyOp(
       deletedAt: now,
       revision: rev,
       updatedAt: now,
+      expectedRevision: existing.revision,
+      requireNotDeleted: true,
     });
-    return { status: "applied", serverRevision: deleted?.revision ?? rev };
+    if (deleted === null) {
+      const latest = await deps.vocabulary.findByPublicId(ownerId, op.entityPublicId, {
+        includeDeleted: true,
+      });
+      if (latest === null) {
+        return { status: "applied", serverRevision: 0 };
+      }
+      if (latest.deletedAt instanceof Date) {
+        return { status: "applied", serverRevision: latest.revision };
+      }
+      return persistConflict(
+        deps,
+        ownerId,
+        "vocabulary_entry",
+        op,
+        latest.revision,
+        serializeVocabulary(latest),
+        now,
+      );
+    }
+    return { status: "applied", serverRevision: deleted.revision };
   }
 
   const patchOrErr = buildVocabularyPatchFromPayload(op.payload, rev, now);
   if (typeof patchOrErr === "string") {
     return { status: "rejected", reason: patchOrErr };
   }
-  const updated = await deps.vocabulary.update(ownerId, op.entityPublicId, patchOrErr);
-  return { status: "applied", serverRevision: updated?.revision ?? rev };
+  const refError = await verifyVocabularyRefs(
+    deps,
+    ownerId,
+    patchOrErr.bookId,
+    patchOrErr.sourceAnnotationId,
+  );
+  if (refError !== null) {
+    return { status: "rejected", reason: refError };
+  }
+  const updated = await deps.vocabulary.update(ownerId, op.entityPublicId, {
+    ...patchOrErr,
+    expectedRevision: existing.revision,
+    requireNotDeleted: true,
+  });
+  if (updated === null) {
+    const latest = await deps.vocabulary.findByPublicId(ownerId, op.entityPublicId, {
+      includeDeleted: true,
+    });
+    if (latest === null) {
+      return { status: "rejected", reason: "NOT_FOUND" };
+    }
+    return persistConflict(
+      deps,
+      ownerId,
+      "vocabulary_entry",
+      op,
+      latest.revision,
+      serializeVocabulary(latest),
+      now,
+    );
+  }
+  return { status: "applied", serverRevision: updated.revision };
 }
 
 async function applyReadingProgressOp(
@@ -932,25 +1220,36 @@ async function applyReadingGoalOp(
   op: SyncOperationInput,
   now: Date,
 ): Promise<ApplyOutcome> {
+  const dailyMinRes = validateGoalTarget(op.payload.dailyTargetMinutes, 1, 1440);
+  if (!dailyMinRes.ok) return { status: "rejected", reason: "INVALID_GOAL_TARGET" };
+  const weeklyMinRes = validateGoalTarget(op.payload.weeklyTargetMinutes, 1, 10080);
+  if (!weeklyMinRes.ok) return { status: "rejected", reason: "INVALID_GOAL_TARGET" };
+  const dailyPagesRes = validateGoalTarget(op.payload.dailyTargetPages, 1, 5000);
+  if (!dailyPagesRes.ok) return { status: "rejected", reason: "INVALID_GOAL_TARGET" };
+  const weeklyPagesRes = validateGoalTarget(op.payload.weeklyTargetPages, 1, 35000);
+  if (!weeklyPagesRes.ok) return { status: "rejected", reason: "INVALID_GOAL_TARGET" };
+
+  let timezone: string | undefined;
+  if (op.payload.timezone !== undefined && op.payload.timezone !== null) {
+    if (typeof op.payload.timezone !== "string") {
+      return { status: "rejected", reason: "INVALID_TIMEZONE" };
+    }
+    const trimmed = op.payload.timezone.trim();
+    if (trimmed.length === 0 || trimmed.length > MAX_TIMEZONE_LENGTH) {
+      return { status: "rejected", reason: "INVALID_TIMEZONE" };
+    }
+    timezone = trimmed;
+  }
+
   const existing = await deps.goals.findByOwner(ownerId);
   const nextRev = existing ? nextRevision(existing.revision) : 1;
 
-  const numOrUndef = (key: string): number | undefined => {
-    const v = op.payload[key];
-    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
-  };
-  const dailyTargetMinutes = numOrUndef("dailyTargetMinutes");
-  const weeklyTargetMinutes = numOrUndef("weeklyTargetMinutes");
-  const dailyTargetPages = numOrUndef("dailyTargetPages");
-  const weeklyTargetPages = numOrUndef("weeklyTargetPages");
-  const timezone = typeof op.payload.timezone === "string" ? op.payload.timezone : undefined;
-
   const goal: ReadingGoalRecord = {
     ownerId,
-    ...(dailyTargetMinutes !== undefined ? { dailyTargetMinutes } : {}),
-    ...(weeklyTargetMinutes !== undefined ? { weeklyTargetMinutes } : {}),
-    ...(dailyTargetPages !== undefined ? { dailyTargetPages } : {}),
-    ...(weeklyTargetPages !== undefined ? { weeklyTargetPages } : {}),
+    ...(dailyMinRes.value !== undefined ? { dailyTargetMinutes: dailyMinRes.value } : {}),
+    ...(weeklyMinRes.value !== undefined ? { weeklyTargetMinutes: weeklyMinRes.value } : {}),
+    ...(dailyPagesRes.value !== undefined ? { dailyTargetPages: dailyPagesRes.value } : {}),
+    ...(weeklyPagesRes.value !== undefined ? { weeklyTargetPages: weeklyPagesRes.value } : {}),
     ...(timezone !== undefined ? { timezone } : {}),
     updatedAt: now,
     revision: nextRev,
@@ -971,42 +1270,84 @@ async function applyReadingSessionOp(
   }
 
   const durationMs =
-    typeof op.payload.durationMs === "number" && Number.isFinite(op.payload.durationMs)
+    typeof op.payload.durationMs === "number" && Number.isInteger(op.payload.durationMs)
       ? op.payload.durationMs
       : NaN;
   const activeEventCount =
-    typeof op.payload.activeEventCount === "number" && Number.isFinite(op.payload.activeEventCount)
+    typeof op.payload.activeEventCount === "number" && Number.isInteger(op.payload.activeEventCount)
       ? op.payload.activeEventCount
       : NaN;
   if (
-    !Number.isFinite(durationMs) ||
+    !Number.isInteger(durationMs) ||
     durationMs < 0 ||
-    !Number.isFinite(activeEventCount) ||
+    !Number.isInteger(activeEventCount) ||
     activeEventCount < 0
   ) {
     return { status: "rejected", reason: "INVALID_SESSION_METRICS" };
   }
 
-  const endedAt = op.payload.endedAt !== undefined ? parseIsoDate(op.payload.endedAt) : undefined;
-  const idleCapSeconds =
-    typeof op.payload.idleCapSeconds === "number" && Number.isFinite(op.payload.idleCapSeconds)
-      ? op.payload.idleCapSeconds
-      : undefined;
-  const startProgress =
-    typeof op.payload.startProgress === "number" && Number.isFinite(op.payload.startProgress)
-      ? op.payload.startProgress
-      : undefined;
-  const endProgress =
-    typeof op.payload.endProgress === "number" && Number.isFinite(op.payload.endProgress)
-      ? op.payload.endProgress
-      : undefined;
-  const pagesRead =
-    typeof op.payload.pagesRead === "number" && Number.isFinite(op.payload.pagesRead)
-      ? op.payload.pagesRead
-      : undefined;
+  const maxAllowedMs = now.getTime() + MAX_CLIENT_CLOCK_SKEW_MS;
+
+  let endedAt: Date | null | undefined;
+  if (op.payload.endedAt === null) {
+    endedAt = null;
+  } else if (op.payload.endedAt !== undefined) {
+    const parsedEndedAt = parseIsoDate(op.payload.endedAt);
+    if (parsedEndedAt === null) {
+      return { status: "rejected", reason: "INVALID_ENDED_AT" };
+    }
+    if (parsedEndedAt.getTime() > maxAllowedMs) {
+      return { status: "rejected", reason: "FUTURE_TIMESTAMP" };
+    }
+    endedAt = parsedEndedAt;
+  }
+
+  let idleCapSeconds: number | undefined;
+  if (op.payload.idleCapSeconds !== undefined && op.payload.idleCapSeconds !== null) {
+    if (
+      typeof op.payload.idleCapSeconds !== "number" ||
+      !Number.isInteger(op.payload.idleCapSeconds) ||
+      op.payload.idleCapSeconds < SESSION_IDLE_CAP_MIN ||
+      op.payload.idleCapSeconds > SESSION_IDLE_CAP_MAX
+    ) {
+      return { status: "rejected", reason: "INVALID_IDLE_CAP_SECONDS" };
+    }
+    idleCapSeconds = op.payload.idleCapSeconds;
+  }
+
+  let startProgress: number | undefined;
+  if (op.payload.startProgress !== undefined && op.payload.startProgress !== null) {
+    if (!isFiniteInRange(op.payload.startProgress, 0, 1)) {
+      return { status: "rejected", reason: "INVALID_PROGRESS" };
+    }
+    startProgress = op.payload.startProgress;
+  }
+
+  let endProgress: number | undefined;
+  if (op.payload.endProgress !== undefined && op.payload.endProgress !== null) {
+    if (!isFiniteInRange(op.payload.endProgress, 0, 1)) {
+      return { status: "rejected", reason: "INVALID_PROGRESS" };
+    }
+    endProgress = op.payload.endProgress;
+  }
+
+  let pagesRead: number | undefined;
+  if (op.payload.pagesRead !== undefined && op.payload.pagesRead !== null) {
+    if (
+      typeof op.payload.pagesRead !== "number" ||
+      !Number.isInteger(op.payload.pagesRead) ||
+      op.payload.pagesRead < 0
+    ) {
+      return { status: "rejected", reason: "INVALID_PAGES_READ" };
+    }
+    pagesRead = op.payload.pagesRead;
+  }
 
   const existing = await deps.sessions.findByPublicId(ownerId, op.entityPublicId);
   if (existing !== null) {
+    if (endedAt instanceof Date && endedAt.getTime() < existing.startedAt.getTime()) {
+      return { status: "rejected", reason: "INVALID_ENDED_AT" };
+    }
     const patch: ReadingSessionUpdatePatch = {
       ...(endedAt !== undefined ? { endedAt } : {}),
       durationMs,
@@ -1025,8 +1366,29 @@ async function applyReadingSessionOp(
   if (!isNonEmptyString(bookId)) return { status: "rejected", reason: "MISSING_BOOK_ID" };
   const book = await deps.books.findByPublicId(ownerId, bookId);
   if (book === null) return { status: "rejected", reason: "BOOK_NOT_FOUND" };
-  const startedAt = parseIsoDate(op.payload.startedAt) ?? now;
-  const source = op.payload.source === "desktop" ? "desktop" : "web";
+
+  let startedAt = now;
+  if (op.payload.startedAt !== undefined && op.payload.startedAt !== null) {
+    const parsedStartedAt = parseIsoDate(op.payload.startedAt);
+    if (parsedStartedAt === null) {
+      return { status: "rejected", reason: "INVALID_STARTED_AT" };
+    }
+    if (parsedStartedAt.getTime() > maxAllowedMs) {
+      return { status: "rejected", reason: "FUTURE_TIMESTAMP" };
+    }
+    startedAt = parsedStartedAt;
+  }
+  if (endedAt instanceof Date && endedAt.getTime() < startedAt.getTime()) {
+    return { status: "rejected", reason: "INVALID_ENDED_AT" };
+  }
+
+  let source: "web" | "desktop" = "web";
+  if (op.payload.source !== undefined) {
+    if (op.payload.source !== "web" && op.payload.source !== "desktop") {
+      return { status: "rejected", reason: "INVALID_SESSION_SOURCE" };
+    }
+    source = op.payload.source;
+  }
 
   const created: ReadingSessionRecord = {
     publicId: op.entityPublicId,
@@ -1211,11 +1573,25 @@ async function applyBookPreferencesOp(
     }
     pdfZoom = op.payload.pdfZoom;
   }
+  let fontFamily: string | undefined;
+  if (op.payload.fontFamily !== undefined && op.payload.fontFamily !== null) {
+    if (
+      typeof op.payload.fontFamily !== "string" ||
+      op.payload.fontFamily.length > PREF_FONT_FAMILY_MAX
+    ) {
+      return { status: "rejected", reason: "INVALID_FONT_FAMILY" };
+    }
+    fontFamily = op.payload.fontFamily;
+  }
+
   let readingSpeedPatch: BookPreferencesUpdatePatch["readingSpeed"];
   if (op.payload.readingSpeed === null) {
     readingSpeedPatch = null;
-  } else if (op.payload.readingSpeed && typeof op.payload.readingSpeed === "object") {
-    const rs = op.payload.readingSpeed as Record<string, unknown>;
+  } else if (op.payload.readingSpeed !== undefined) {
+    if (!isPlainObject(op.payload.readingSpeed)) {
+      return { status: "rejected", reason: "INVALID_READING_SPEED" };
+    }
+    const rs = op.payload.readingSpeed;
     const emaOk = rs.emaWpm === null || isValidReadingSpeedWpm(rs.emaWpm);
     const globalOk = rs.globalBaselineWpm === null || isValidReadingSpeedWpm(rs.globalBaselineWpm);
     const recentOk =
@@ -1224,30 +1600,24 @@ async function applyBookPreferencesOp(
       rs.recentWpms.every(isValidReadingSpeedWpm);
     const countOk =
       typeof rs.sampleCount === "number" && Number.isInteger(rs.sampleCount) && rs.sampleCount >= 0;
-    const parsedUpdatedAt = typeof rs.updatedAt === "string" ? new Date(rs.updatedAt) : null;
-    if (
-      emaOk &&
-      globalOk &&
-      recentOk &&
-      countOk &&
-      parsedUpdatedAt !== null &&
-      Number.isFinite(parsedUpdatedAt.getTime())
-    ) {
-      readingSpeedPatch = {
-        emaWpm: rs.emaWpm as number | null,
-        recentWpms: [...(rs.recentWpms as number[])],
-        sampleCount: rs.sampleCount as number,
-        globalBaselineWpm: rs.globalBaselineWpm as number | null,
-        updatedAt: parsedUpdatedAt,
-      };
+    const parsedUpdatedAt = typeof rs.updatedAt === "string" ? parseIsoDate(rs.updatedAt) : null;
+    if (!emaOk || !globalOk || !recentOk || !countOk || parsedUpdatedAt === null) {
+      return { status: "rejected", reason: "INVALID_READING_SPEED" };
     }
+    readingSpeedPatch = {
+      emaWpm: rs.emaWpm as number | null,
+      recentWpms: [...(rs.recentWpms as number[])],
+      sampleCount: rs.sampleCount as number,
+      globalBaselineWpm: rs.globalBaselineWpm as number | null,
+      updatedAt: parsedUpdatedAt,
+    };
   }
   const patch: BookPreferencesUpdatePatch = {
     format: rawFormat,
     ...(op.payload.epubLayout === "paginated" || op.payload.epubLayout === "scroll"
       ? { epubLayout: op.payload.epubLayout }
       : {}),
-    ...(typeof op.payload.fontFamily === "string" ? { fontFamily: op.payload.fontFamily } : {}),
+    ...(fontFamily !== undefined ? { fontFamily } : {}),
     ...(fontSize !== undefined ? { fontSize } : {}),
     ...(lineHeight !== undefined ? { lineHeight } : {}),
     ...(margins !== undefined ? { margins } : {}),
@@ -1277,19 +1647,33 @@ async function applyCollectionOp(
     await deps.collections.delete(ownerId, op.entityPublicId);
     return { status: "applied", serverRevision: 1 };
   }
+  const description =
+    typeof op.payload.description === "string" ? op.payload.description : undefined;
+  if (description !== undefined && description.length > MAX_COLLECTION_DESCRIPTION_LENGTH) {
+    return { status: "rejected", reason: "INVALID_DESCRIPTION" };
+  }
+
   const existing = await deps.collections.findByPublicId(ownerId, op.entityPublicId);
   if (existing === null) {
     if (op.operationType !== "create") return { status: "rejected", reason: "NOT_FOUND" };
-    if (!isNonEmptyString(op.payload.name)) {
+    if (typeof op.payload.name !== "string") {
       return { status: "rejected", reason: "MISSING_NAME" };
+    }
+    if (hasControlChars(op.payload.name)) {
+      return { status: "rejected", reason: "INVALID_NAME" };
+    }
+    const trimmedName = op.payload.name.trim();
+    if (trimmedName.length === 0) {
+      return { status: "rejected", reason: "MISSING_NAME" };
+    }
+    if (trimmedName.length > MAX_COLLECTION_NAME_LENGTH) {
+      return { status: "rejected", reason: "INVALID_NAME" };
     }
     const created: CollectionRecord = {
       publicId: op.entityPublicId,
       ownerId,
-      name: op.payload.name.trim(),
-      ...(typeof op.payload.description === "string"
-        ? { description: op.payload.description }
-        : {}),
+      name: trimmedName,
+      ...(description !== undefined ? { description } : {}),
       createdAt: now,
       updatedAt: now,
       revision: 1,
@@ -1299,9 +1683,21 @@ async function applyCollectionOp(
     return { status: "applied", serverRevision: 1 };
   }
 
+  let name: string | undefined;
+  if (op.payload.name !== undefined) {
+    if (typeof op.payload.name !== "string" || hasControlChars(op.payload.name)) {
+      return { status: "rejected", reason: "INVALID_NAME" };
+    }
+    const trimmedName = op.payload.name.trim();
+    if (trimmedName.length === 0 || trimmedName.length > MAX_COLLECTION_NAME_LENGTH) {
+      return { status: "rejected", reason: "INVALID_NAME" };
+    }
+    name = trimmedName;
+  }
+
   const patch: CollectionUpdatePatch = {
-    ...(isNonEmptyString(op.payload.name) ? { name: op.payload.name.trim() } : {}),
-    ...(typeof op.payload.description === "string" ? { description: op.payload.description } : {}),
+    ...(name !== undefined ? { name } : {}),
+    ...(description !== undefined ? { description } : {}),
     updatedAt: now,
   };
   await deps.collections.update(ownerId, op.entityPublicId, patch);
@@ -1377,12 +1773,13 @@ async function applySyncOperation(
   ownerId: PublicId,
   op: SyncOperationInput,
   now: Date,
+  reclaimedFromStale = false,
 ): Promise<ApplyOutcome> {
   switch (op.entityType) {
     case "annotation":
-      return applyAnnotationOp(deps, ownerId, op, now);
+      return applyAnnotationOp(deps, ownerId, op, now, reclaimedFromStale);
     case "vocabulary_entry":
-      return applyVocabularyOp(deps, ownerId, op, now);
+      return applyVocabularyOp(deps, ownerId, op, now, reclaimedFromStale);
     case "reading_progress":
       return applyReadingProgressOp(deps, ownerId, op, now);
     case "reading_goal":
@@ -1456,6 +1853,7 @@ export async function pushSyncOperations(
       };
 
       let reserved = false;
+      let reclaimedFromStale = false;
       if (existingReceipt !== null) {
         const canReclaimExisting =
           isPendingReceipt(existingReceipt) &&
@@ -1472,6 +1870,7 @@ export async function pushSyncOperations(
           continue;
         }
         reserved = true;
+        reclaimedFromStale = true;
       }
 
       if (!reserved) {
@@ -1496,6 +1895,7 @@ export async function pushSyncOperations(
               });
               continue;
             }
+            reclaimedFromStale = true;
           } else {
             throw err;
           }
@@ -1504,7 +1904,7 @@ export async function pushSyncOperations(
 
       let outcome: ApplyOutcome;
       try {
-        outcome = await applySyncOperation(deps, ownerId, op, serverTime);
+        outcome = await applySyncOperation(deps, ownerId, op, serverTime, reclaimedFromStale);
       } catch (applyErr) {
         if (typeof deps.receipts.releasePending === "function") {
           try {
@@ -1770,8 +2170,15 @@ export async function resolveSyncConflict(
       const updated = await deps.annotations.update(ownerId, conflict.entityPublicId, {
         ...patchOrErr,
         deletedAt: null,
+        expectedRevision: current.revision,
+        ...(current.deletedAt == null ? { requireNotDeleted: true } : {}),
       });
-      resolvedRevision = updated?.revision ?? rev;
+      if (updated === null) {
+        throw new ConflictError(
+          "This item was updated on another device. Please refresh and choose again.",
+        );
+      }
+      resolvedRevision = updated.revision;
     }
   } else {
     const current = await deps.vocabulary.findByPublicId(ownerId, conflict.entityPublicId, {
@@ -1798,11 +2205,30 @@ export async function resolveSyncConflict(
       if (typeof patchOrErr === "string") {
         throw new ValidationError("We couldn't save your merged changes. Please check them and try again.");
       }
+      const refError = await verifyVocabularyRefs(
+        deps,
+        ownerId,
+        patchOrErr.bookId,
+        patchOrErr.sourceAnnotationId,
+      );
+      if (refError === "BOOK_NOT_FOUND") {
+        throw new NotFoundError("Book not found");
+      }
+      if (refError === "SOURCE_ANNOTATION_NOT_FOUND") {
+        throw new NotFoundError("Source annotation not found");
+      }
       const updated = await deps.vocabulary.update(ownerId, conflict.entityPublicId, {
         ...patchOrErr,
         deletedAt: null,
+        expectedRevision: current.revision,
+        ...(current.deletedAt == null ? { requireNotDeleted: true } : {}),
       });
-      resolvedRevision = updated?.revision ?? rev;
+      if (updated === null) {
+        throw new ConflictError(
+          "This item was updated on another device. Please refresh and choose again.",
+        );
+      }
+      resolvedRevision = updated.revision;
     }
   }
 
@@ -1814,7 +2240,7 @@ export async function resolveSyncConflict(
     expiresAt: addDays(now, SYNC_CONFLICT_RESOLVED_RETENTION_DAYS),
   });
   if (resolved === null) {
-    throw new NotFoundError("We couldn't find that sync conflict. It may already be resolved.");
+    throw new ConflictError("This sync conflict was already resolved.");
   }
 
   if (input.operationId !== undefined) {

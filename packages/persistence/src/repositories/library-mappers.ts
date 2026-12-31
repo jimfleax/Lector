@@ -1,4 +1,4 @@
-import { ValidationError } from "@lector/application";
+import { MAX_CURSOR_LENGTH, ValidationError } from "@lector/application";
 import type {
   BookCover,
   BookPreferencesRecord,
@@ -35,6 +35,13 @@ export function encodeCursor(updatedAt: Date, publicId: PublicId): string {
 }
 
 export function decodeCursor(cursor: string): DecodedCursor {
+  if (
+    typeof cursor !== "string" ||
+    cursor.trim().length === 0 ||
+    cursor.length > MAX_CURSOR_LENGTH
+  ) {
+    throw new ValidationError("Invalid pagination cursor");
+  }
   let parsed: unknown;
   try {
     const raw = Buffer.from(cursor, "base64url").toString("utf8");
