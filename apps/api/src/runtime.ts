@@ -50,6 +50,7 @@ import {
   type SessionTokenService,
   type SyncConflictRecord,
   type SyncConflictRepository,
+  type SyncPullEntityChange,
   type SyncPullRepository,
   type SyncReceiptRecord,
   type SyncReceiptRepository,
@@ -67,10 +68,15 @@ import {
   type DeletionStepName,
   type DriveProvider,
   type PublicId,
+  type SyncEntityType,
+  type SyncOperationType,
 } from "@lector/domain";
 import {
   AnnotationModel,
   BookModel,
+  BookPreferencesModel,
+  CatalogImportReceiptModel,
+  CollectionMembershipModel,
   CollectionModel,
   DesktopAuthHandoffModel,
   MongoAiCacheRepository,
@@ -119,6 +125,7 @@ import {
   toReviewRecord,
   type AnnotationDoc,
   type BookDoc,
+  type CatalogImportReceiptDoc,
   type CollectionDoc,
   type DesktopAuthHandoffRepository,
   type ReadingGoalDoc,
@@ -362,7 +369,7 @@ export interface ResolvedPhase7Deps {
 
 const DEFAULT_DRIVE_PROVIDER: DriveProvider = "google_drive";
 
-function createMongoExportJobAdapter(repo: MongoExportJobRepository): ExportJobRepository {
+export function createMongoExportJobAdapter(repo: MongoExportJobRepository): ExportJobRepository {
   return {
     create: (job) => repo.create(job),
     async update(job) {
@@ -373,14 +380,19 @@ function createMongoExportJobAdapter(repo: MongoExportJobRepository): ExportJobR
         ...(job.errorCode !== undefined ? { errorCode: job.errorCode } : {}),
         ...(job.completedAt !== undefined ? { completedAt: job.completedAt } : {}),
       });
-      return updated ?? job;
+      if (updated === null) {
+        throw new NotFoundError(`Export job not found: ${job.publicId}`);
+      }
+      return updated;
     },
     findByOwnerAndPublicId: (ownerId, publicId) => repo.findByOwnerAndPublicId(ownerId, publicId),
     listByOwner: (ownerId) => repo.listByOwner(ownerId),
   };
 }
 
-function createMongoDeletionJobAdapter(repo: MongoDeletionJobRepository): DeletionJobRepository {
+export function createMongoDeletionJobAdapter(
+  repo: MongoDeletionJobRepository,
+): DeletionJobRepository {
   return {
     create: (job) => repo.create(job),
     findLatestByAccount: (accountId) => repo.findLatestByAccount(accountId),
@@ -397,7 +409,10 @@ function createMongoDeletionJobAdapter(repo: MongoDeletionJobRepository): Deleti
         ...(job.completedAt !== undefined ? { completedAt: job.completedAt } : {}),
         updatedAt: job.updatedAt,
       });
-      return updated ?? job;
+      if (updated === null) {
+        throw new NotFoundError(`Deletion job not found: ${job.publicId}`);
+      }
+      return updated;
     },
   };
 }
@@ -708,36 +723,31 @@ function createMongoCatalogProviderStateAdapter(
   };
 }
 
-function createMongoCatalogImportReceiptPort(
-  repo: MongoSyncReceiptRepository,
-  clock: Clock,
-): CatalogImportReceiptPort {
+export function createMongoCatalogImportReceiptPort(): CatalogImportReceiptPort {
   return {
     async findByOwnerOperation(ownerId, operationId) {
-      const found = await repo.findByOperationId(ownerId, operationId);
-      if (found === null || found.deviceId !== "open_catalog") {
+      const found = await CatalogImportReceiptModel.findOne({ ownerId, operationId })
+        .lean<CatalogImportReceiptDoc>()
+        .exec();
+      if (found === null) {
         return null;
       }
       return {
         ownerId: found.ownerId,
         operationId: found.operationId,
-        bookId: found.entityPublicId,
-        sha256: found.reason ?? "",
-        ...(found.conflictId ? { catalogId: found.conflictId } : {}),
+        bookId: found.bookPublicId,
+        sha256: found.sha256,
+        ...(found.catalogId ? { catalogId: found.catalogId } : {}),
       };
     },
     async recordReceipt(ownerId, operationId, bookId, sha256, catalogId) {
-      await repo.create({
+      await CatalogImportReceiptModel.create({
         ownerId,
         operationId,
-        deviceId: "open_catalog",
-        entityType: "book",
-        entityPublicId: bookId,
-        operationType: "create",
+        catalogId: catalogId ?? null,
+        sha256,
+        bookPublicId: bookId,
         status: "applied",
-        reason: sha256,
-        conflictId: catalogId ?? null,
-        appliedAt: clock.now(),
       });
     },
   };
@@ -826,92 +836,150 @@ function createMongoAiCacheAdapter(
   };
 }
 
-function createMongoAiUsageAdapter(repo: MongoAiUsageRepository): AiUsageRepository {
+export function createMongoAiUsageAdapter(repo: MongoAiUsageRepository): AiUsageRepository {
+  const buildBucketKeys = (ownerId: PublicId, task: string, now: Date) => {
+    const dateUtc = now.toISOString().slice(0, 10);
+    const minuteUtc = now.toISOString().slice(0, 16);
+    return {
+      dateUtc,
+      minuteUtc,
+      dayExpiresAt: utcDayExpiresAt(now),
+      minuteExpiresAt: new Date(now.getTime() + 120_000),
+      taskKey: `user:${ownerId}:day:${dateUtc}:task:${task}`,
+      tokenKey: `user:${ownerId}:day:${dateUtc}:tokens`,
+      sysDayKey: `system:day:${dateUtc}`,
+      sysRpmKey: `system:min:${minuteUtc}`,
+    };
+  };
+
   return {
     async reserveQuota(input) {
-      const dateUtc = input.now.toISOString().slice(0, 10);
-      const minuteUtc = input.now.toISOString().slice(0, 16);
-      const dayExpiresAt = utcDayExpiresAt(input.now);
-      const minuteExpiresAt = new Date(input.now.getTime() + 120_000);
-      const taskKey = `user:${input.ownerId}:day:${dateUtc}:task:${input.task}`;
-      const tokenKey = `user:${input.ownerId}:day:${dateUtc}:tokens`;
-      const sysDayKey = `system:day:${dateUtc}`;
-      const sysRpmKey = `system:min:${minuteUtc}`;
+      const { dayExpiresAt, minuteExpiresAt, taskKey, tokenKey, sysDayKey, sysRpmKey } =
+        buildBucketKeys(input.ownerId, input.task, input.now);
       const taskLimit = input.limits.perUserDailyTasks[input.task];
+      const estimatedTokens = Math.max(0, input.estimatedTokens);
 
-      const [existingTask, existingTokens] = await Promise.all([
-        repo.getUsage(taskKey),
-        repo.getUsage(tokenKey),
-      ]);
+      const existingTask = await repo.getUsage(taskKey);
       const currentTaskRemaining = Math.max(0, taskLimit - (existingTask?.requestCount ?? 0));
 
-      if (
-        (existingTokens?.tokenCount ?? 0) + input.estimatedTokens >
-        input.limits.perUserDailyTokens
-      ) {
-        return {
-          allowed: false,
-          remainingDailyForTask: currentTaskRemaining,
-          retryAfterSeconds: secondsUntilNextUtcMidnight(input.now),
-          reason: "user_token_daily",
-        };
-      }
+      let reservedTokensAmount = 0;
+      let reservedSysRpm = false;
+      let reservedSysDay = false;
+      let reservedTaskCount = false;
 
-      const reservedRpm = await repo.tryReserveQuota({
-        bucketKey: sysRpmKey,
-        maxRequests: input.limits.systemRpm,
-        expiresAt: minuteExpiresAt,
-      });
-      if (reservedRpm === null) {
-        return {
-          allowed: false,
-          remainingDailyForTask: currentTaskRemaining,
-          retryAfterSeconds: secondsUntilNextUtcMinute(input.now),
-          reason: "system_rpm",
-        };
-      }
-
-      const reservedSysDay = await repo.tryReserveQuota({
-        bucketKey: sysDayKey,
-        maxRequests: input.limits.systemDailyRequests,
-        expiresAt: dayExpiresAt,
-      });
-      if (reservedSysDay === null) {
-        await repo.adjustUsage({
-          bucketKey: sysRpmKey,
-          expiresAt: minuteExpiresAt,
-          requestDelta: -1,
-        });
-        return {
-          allowed: false,
-          remainingDailyForTask: currentTaskRemaining,
-          retryAfterSeconds: secondsUntilNextUtcMidnight(input.now),
-          reason: "system_daily",
-        };
-      }
-
-      const reservedTask = await repo.tryReserveQuota({
-        bucketKey: taskKey,
-        maxRequests: taskLimit,
-        expiresAt: dayExpiresAt,
-      });
-      if (reservedTask === null) {
-        await Promise.all([
-          repo.adjustUsage({ bucketKey: sysRpmKey, expiresAt: minuteExpiresAt, requestDelta: -1 }),
-          repo.adjustUsage({ bucketKey: sysDayKey, expiresAt: dayExpiresAt, requestDelta: -1 }),
-        ]);
-        return {
-          allowed: false,
-          remainingDailyForTask: 0,
-          retryAfterSeconds: secondsUntilNextUtcMidnight(input.now),
-          reason: "user_task_daily",
-        };
-      }
-
-      return {
-        allowed: true,
-        remainingDailyForTask: Math.max(0, taskLimit - reservedTask.requestCount),
+      const rollbackReservations = async (): Promise<void> => {
+        const rollbacks: Promise<unknown>[] = [];
+        if (reservedTaskCount) {
+          rollbacks.push(repo.releaseQuota({ bucketKey: taskKey, requestDelta: 1 }));
+        }
+        if (reservedSysDay) {
+          rollbacks.push(repo.releaseQuota({ bucketKey: sysDayKey, requestDelta: 1 }));
+        }
+        if (reservedSysRpm) {
+          rollbacks.push(repo.releaseQuota({ bucketKey: sysRpmKey, requestDelta: 1 }));
+        }
+        if (reservedTokensAmount > 0) {
+          rollbacks.push(
+            repo.releaseQuota({ bucketKey: tokenKey, tokenDelta: reservedTokensAmount }),
+          );
+        }
+        if (rollbacks.length > 0) {
+          await Promise.allSettled(rollbacks);
+        }
       };
+
+      try {
+        // Reserve estimated tokens atomically first to prevent TOCTOU daily budget overshoot.
+        if (estimatedTokens > 0) {
+          const reservedTokens = await repo.tryReserveTokens({
+            bucketKey: tokenKey,
+            tokenIncrement: estimatedTokens,
+            maxTokens: input.limits.perUserDailyTokens,
+            expiresAt: dayExpiresAt,
+          });
+          if (reservedTokens === null) {
+            return {
+              allowed: false,
+              remainingDailyForTask: currentTaskRemaining,
+              retryAfterSeconds: secondsUntilNextUtcMidnight(input.now),
+              reason: "user_token_daily",
+            };
+          }
+          reservedTokensAmount = estimatedTokens;
+        }
+
+        const reservedRpm = await repo.tryReserveQuota({
+          bucketKey: sysRpmKey,
+          maxRequests: input.limits.systemRpm,
+          expiresAt: minuteExpiresAt,
+        });
+        if (reservedRpm === null) {
+          await rollbackReservations();
+          return {
+            allowed: false,
+            remainingDailyForTask: currentTaskRemaining,
+            retryAfterSeconds: secondsUntilNextUtcMinute(input.now),
+            reason: "system_rpm",
+          };
+        }
+        reservedSysRpm = true;
+
+        const sysDayReservation = await repo.tryReserveQuota({
+          bucketKey: sysDayKey,
+          maxRequests: input.limits.systemDailyRequests,
+          expiresAt: dayExpiresAt,
+        });
+        if (sysDayReservation === null) {
+          await rollbackReservations();
+          return {
+            allowed: false,
+            remainingDailyForTask: currentTaskRemaining,
+            retryAfterSeconds: secondsUntilNextUtcMidnight(input.now),
+            reason: "system_daily",
+          };
+        }
+        reservedSysDay = true;
+
+        const reservedTask = await repo.tryReserveQuota({
+          bucketKey: taskKey,
+          maxRequests: taskLimit,
+          expiresAt: dayExpiresAt,
+        });
+        if (reservedTask === null) {
+          await rollbackReservations();
+          return {
+            allowed: false,
+            remainingDailyForTask: 0,
+            retryAfterSeconds: secondsUntilNextUtcMidnight(input.now),
+            reason: "user_task_daily",
+          };
+        }
+        reservedTaskCount = true;
+
+        return {
+          allowed: true,
+          remainingDailyForTask: Math.max(0, taskLimit - reservedTask.requestCount),
+        };
+      } catch (err) {
+        await rollbackReservations();
+        throw err;
+      }
+    },
+    async releaseQuota(input) {
+      const { taskKey, tokenKey, sysDayKey, sysRpmKey } = buildBucketKeys(
+        input.ownerId,
+        input.task,
+        input.now,
+      );
+      const tokenRelease = Math.max(0, input.estimatedTokens);
+      await Promise.allSettled([
+        repo.releaseQuota({ bucketKey: sysRpmKey, requestDelta: 1 }),
+        repo.releaseQuota({ bucketKey: sysDayKey, requestDelta: 1 }),
+        repo.releaseQuota({ bucketKey: taskKey, requestDelta: 1 }),
+        ...(tokenRelease > 0
+          ? [repo.releaseQuota({ bucketKey: tokenKey, tokenDelta: tokenRelease })]
+          : []),
+      ]);
     },
     async recordUsage(input) {
       const dateUtc = input.now.toISOString().slice(0, 10);
@@ -925,9 +993,26 @@ function createMongoAiUsageAdapter(repo: MongoAiUsageRepository): AiUsageReposit
         return;
       }
       const totalTokens = Math.max(0, input.inputTokens + input.outputTokens);
+      const tokenKey = `user:${input.ownerId}:day:${dateUtc}:tokens`;
+      if (input.reservedTokens !== undefined) {
+        const delta = totalTokens - Math.max(0, input.reservedTokens);
+        if (delta > 0) {
+          await repo.adjustUsage({
+            bucketKey: tokenKey,
+            expiresAt: dayExpiresAt,
+            tokenDelta: delta,
+          });
+        } else if (delta < 0) {
+          await repo.releaseQuota({
+            bucketKey: tokenKey,
+            tokenDelta: -delta,
+          });
+        }
+        return;
+      }
       if (totalTokens > 0) {
         await repo.adjustUsage({
-          bucketKey: `user:${input.ownerId}:day:${dateUtc}:tokens`,
+          bucketKey: tokenKey,
           expiresAt: dayExpiresAt,
           tokenDelta: totalTokens,
         });
@@ -988,6 +1073,9 @@ function createUnavailableAiUsageRepo(): AiUsageRepository {
   return {
     async reserveQuota() {
       throw new AiUnavailableError("AI usage store is not configured");
+    },
+    async releaseQuota() {
+      // Fail-closed no-op when DB is not configured.
     },
     async recordUsage() {
       // Fail-closed no-op when DB is not configured.
@@ -1459,28 +1547,276 @@ function createMongoSyncConflictAdapter(repo: MongoSyncConflictRepository): Sync
   };
 }
 
-function createMongoSyncPullAdapter(repo: MongoSyncPullRepository): SyncPullRepository {
+function stripSyncInternalFields(raw: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "_id" || key === "__v") {
+      continue;
+    }
+    result[key] = value instanceof Date ? value.toISOString() : value;
+  }
+  return result;
+}
+
+function compareCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function toSingleEntityPullChange(
+  entityType: SyncEntityType,
+  entityPublicId: string,
+  updatedAt: Date,
+  rawDoc: Record<string, unknown>,
+  options: { readonly defaultOp?: SyncOperationType; readonly supportsTombstone?: boolean } = {},
+): SyncPullEntityChange {
+  const deletedAtRaw = options.supportsTombstone === true ? rawDoc.deletedAt : null;
+  const deletedAt = deletedAtRaw instanceof Date ? new Date(deletedAtRaw.getTime()) : null;
+  const rawRevision = rawDoc.revision;
+  const revision =
+    typeof rawRevision === "number" && Number.isFinite(rawRevision) ? rawRevision : 1;
+
+  if (deletedAt !== null) {
+    return {
+      entityType,
+      entityPublicId,
+      operationType: "delete",
+      revision,
+      updatedAt: new Date(updatedAt.getTime()),
+      deletedAt,
+      data: null,
+    };
+  }
+
+  return {
+    entityType,
+    entityPublicId,
+    operationType: options.defaultOp ?? "update",
+    revision,
+    updatedAt: new Date(updatedAt.getTime()),
+    deletedAt: null,
+    data: stripSyncInternalFields(rawDoc),
+  };
+}
+
+function buildSingleEntityWatermarkFilter(
+  ownerId: PublicId,
+  tsField: string,
+  idField: string,
+  watermark: { readonly ts: string; readonly id: string } | null,
+): Record<string, unknown> {
+  if (watermark === null) {
+    return { ownerId };
+  }
+  const wmDate = new Date(watermark.ts);
+  return {
+    ownerId,
+    $or: [{ [tsField]: { $gt: wmDate } }, { [tsField]: wmDate, [idField]: { $gt: watermark.id } }],
+  };
+}
+
+function isAfterSyncWatermark(
+  ts: Date,
+  id: string,
+  watermark: { readonly ts: string; readonly id: string } | null,
+): boolean {
+  if (watermark === null) {
+    return true;
+  }
+  const wmMs = new Date(watermark.ts).getTime();
+  const tsMs = ts.getTime();
+  if (tsMs > wmMs) {
+    return true;
+  }
+  return tsMs === wmMs && id > watermark.id;
+}
+
+/**
+ * Single-collection sync pull adapter so `listEntityChangesAfter` queries only the
+ * requested `entityType` collection instead of triggering a full 9-collection pull.
+ */
+export function createMongoSyncPullAdapter(_repo?: MongoSyncPullRepository): SyncPullRepository {
   return {
     async listEntityChangesAfter(ownerId, entityType, watermark, limit) {
-      const cursor =
-        watermark !== null
-          ? Buffer.from(
-              JSON.stringify({ v: 1, watermarks: { [entityType]: watermark } }),
-              "utf8",
-            ).toString("base64url")
-          : undefined;
-      const result = await repo.pull(ownerId, { cursor, limit });
-      return result.items
-        .filter((item) => item.entityType === entityType)
-        .map((item) => ({
-          entityType: item.entityType,
-          entityPublicId: item.entityPublicId,
-          operationType: item.operationType,
-          revision: item.revision,
-          updatedAt: item.updatedAt,
-          deletedAt: item.deletedAt,
-          data: item.data,
-        }));
+      const fetchLimit = Math.min(Math.max(limit, 1), 101);
+
+      switch (entityType) {
+        case "book": {
+          const docs = await BookModel.find(
+            buildSingleEntityWatermarkFilter(ownerId, "updatedAt", "publicId", watermark),
+          )
+            .sort({ updatedAt: 1, publicId: 1 })
+            .limit(fetchLimit)
+            .lean<Array<Record<string, unknown>>>()
+            .exec();
+          return docs.map((doc) =>
+            toSingleEntityPullChange("book", String(doc.publicId), doc.updatedAt as Date, doc, {
+              supportsTombstone: true,
+            }),
+          );
+        }
+        case "book_preferences": {
+          const docs = await BookPreferencesModel.find(
+            buildSingleEntityWatermarkFilter(ownerId, "updatedAt", "bookId", watermark),
+          )
+            .sort({ updatedAt: 1, bookId: 1 })
+            .limit(fetchLimit)
+            .lean<Array<Record<string, unknown>>>()
+            .exec();
+          return docs.map((doc) =>
+            toSingleEntityPullChange(
+              "book_preferences",
+              String(doc.bookId),
+              doc.updatedAt as Date,
+              doc,
+            ),
+          );
+        }
+        case "collection": {
+          const docs = await CollectionModel.find(
+            buildSingleEntityWatermarkFilter(ownerId, "updatedAt", "publicId", watermark),
+          )
+            .sort({ updatedAt: 1, publicId: 1 })
+            .limit(fetchLimit)
+            .lean<Array<Record<string, unknown>>>()
+            .exec();
+          return docs.map((doc) =>
+            toSingleEntityPullChange(
+              "collection",
+              String(doc.publicId),
+              doc.updatedAt as Date,
+              doc,
+              { supportsTombstone: true },
+            ),
+          );
+        }
+        case "collection_membership": {
+          const docs =
+            watermark !== null
+              ? await Promise.all([
+                  CollectionMembershipModel.find({
+                    ownerId,
+                    addedAt: new Date(watermark.ts),
+                  })
+                    .sort({ collectionId: 1, bookId: 1 })
+                    .limit(fetchLimit)
+                    .lean<Array<Record<string, unknown>>>()
+                    .exec(),
+                  CollectionMembershipModel.find({
+                    ownerId,
+                    addedAt: { $gt: new Date(watermark.ts) },
+                  })
+                    .sort({ addedAt: 1, collectionId: 1, bookId: 1 })
+                    .limit(fetchLimit)
+                    .lean<Array<Record<string, unknown>>>()
+                    .exec(),
+                ]).then(([sameTs, strictlyAfter]) => [...sameTs, ...strictlyAfter])
+              : await CollectionMembershipModel.find({ ownerId })
+                  .sort({ addedAt: 1, collectionId: 1, bookId: 1 })
+                  .limit(fetchLimit)
+                  .lean<Array<Record<string, unknown>>>()
+                  .exec();
+
+          const filtered: SyncPullEntityChange[] = [];
+          for (const doc of docs) {
+            const compositeId = `${String(doc.collectionId)}:${String(doc.bookId)}`;
+            const addedAt = doc.addedAt as Date;
+            if (isAfterSyncWatermark(addedAt, compositeId, watermark)) {
+              filtered.push(
+                toSingleEntityPullChange("collection_membership", compositeId, addedAt, doc),
+              );
+            }
+          }
+          filtered.sort((a, b) => {
+            const timeDiff = a.updatedAt.getTime() - b.updatedAt.getTime();
+            if (timeDiff !== 0) return timeDiff;
+            return compareCodeUnit(a.entityPublicId, b.entityPublicId);
+          });
+          return filtered.slice(0, fetchLimit);
+        }
+        case "reading_progress": {
+          const docs = await ReadingProgressModel.find(
+            buildSingleEntityWatermarkFilter(ownerId, "updatedAt", "bookId", watermark),
+          )
+            .sort({ updatedAt: 1, bookId: 1 })
+            .limit(fetchLimit)
+            .lean<Array<Record<string, unknown>>>()
+            .exec();
+          return docs.map((doc) =>
+            toSingleEntityPullChange(
+              "reading_progress",
+              String(doc.bookId),
+              doc.updatedAt as Date,
+              doc,
+              { defaultOp: "checkpoint" },
+            ),
+          );
+        }
+        case "annotation": {
+          const docs = await AnnotationModel.find(
+            buildSingleEntityWatermarkFilter(ownerId, "updatedAt", "publicId", watermark),
+          )
+            .sort({ updatedAt: 1, publicId: 1 })
+            .limit(fetchLimit)
+            .lean<Array<Record<string, unknown>>>()
+            .exec();
+          return docs.map((doc) =>
+            toSingleEntityPullChange(
+              "annotation",
+              String(doc.publicId),
+              doc.updatedAt as Date,
+              doc,
+              { supportsTombstone: true },
+            ),
+          );
+        }
+        case "vocabulary_entry": {
+          const docs = await VocabularyEntryModel.find(
+            buildSingleEntityWatermarkFilter(ownerId, "updatedAt", "publicId", watermark),
+          )
+            .sort({ updatedAt: 1, publicId: 1 })
+            .limit(fetchLimit)
+            .lean<Array<Record<string, unknown>>>()
+            .exec();
+          return docs.map((doc) =>
+            toSingleEntityPullChange(
+              "vocabulary_entry",
+              String(doc.publicId),
+              doc.updatedAt as Date,
+              doc,
+              { supportsTombstone: true },
+            ),
+          );
+        }
+        case "reading_goal": {
+          const docs = await ReadingGoalModel.find(
+            buildSingleEntityWatermarkFilter(ownerId, "updatedAt", "ownerId", watermark),
+          )
+            .sort({ updatedAt: 1, ownerId: 1 })
+            .limit(fetchLimit)
+            .lean<Array<Record<string, unknown>>>()
+            .exec();
+          return docs.map((doc) =>
+            toSingleEntityPullChange("reading_goal", String(doc.ownerId), doc.updatedAt as Date, doc),
+          );
+        }
+        case "reading_session": {
+          const docs = await ReadingSessionModel.find(
+            buildSingleEntityWatermarkFilter(ownerId, "updatedAt", "publicId", watermark),
+          )
+            .sort({ updatedAt: 1, publicId: 1 })
+            .limit(fetchLimit)
+            .lean<Array<Record<string, unknown>>>()
+            .exec();
+          return docs.map((doc) =>
+            toSingleEntityPullChange(
+              "reading_session",
+              String(doc.publicId),
+              doc.updatedAt as Date,
+              doc,
+            ),
+          );
+        }
+      }
     },
   };
 }
@@ -1533,8 +1869,18 @@ export function resolveAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     overrides?.googleDriveRedirectUri ?? nonEmpty(process.env.GOOGLE_DRIVE_REDIRECT_URI);
   const driveTokenEncryptionKey =
     overrides?.driveTokenEncryptionKey ?? nonEmpty(process.env.DRIVE_TOKEN_ENCRYPTION_KEY);
-  const driveTokenKeyVersion =
-    overrides?.driveTokenKeyVersion ?? parsePositiveInt(process.env.DRIVE_TOKEN_KEY_VERSION);
+  const rawDriveTokenKeyVersion = nonEmpty(process.env.DRIVE_TOKEN_KEY_VERSION);
+  const parsedDriveTokenKeyVersion = parsePositiveInt(rawDriveTokenKeyVersion);
+  if (
+    overrides?.driveTokenKeyVersion === undefined &&
+    rawDriveTokenKeyVersion !== undefined &&
+    parsedDriveTokenKeyVersion === undefined
+  ) {
+    console.warn(
+      "[lector/api] Invalid DRIVE_TOKEN_KEY_VERSION configuration; expected a positive integer or v<N>.",
+    );
+  }
+  const driveTokenKeyVersion = overrides?.driveTokenKeyVersion ?? parsedDriveTokenKeyVersion;
   const driveTokenEncryptionKeyPrev =
     overrides?.driveTokenEncryptionKeyPrev ?? nonEmpty(process.env.DRIVE_TOKEN_ENCRYPTION_KEY_PREV);
   const geminiApiKey = overrides?.geminiApiKey ?? nonEmpty(process.env.GEMINI_API_KEY);
@@ -2224,7 +2570,26 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
       if (config.driveTokenEncryptionKey === undefined) {
         return null;
       }
+      const rawDriveTokenKeyVersion = nonEmpty(process.env.DRIVE_TOKEN_KEY_VERSION);
+      if (
+        deps.config?.driveTokenKeyVersion === undefined &&
+        rawDriveTokenKeyVersion !== undefined &&
+        config.driveTokenKeyVersion === undefined
+      ) {
+        logger.error("drive_token_key_version_invalid", {
+          message:
+            "DRIVE_TOKEN_KEY_VERSION must be a positive integer or v<N>; refusing to fall back to key version 1.",
+        });
+        return null;
+      }
       const keyVersion = config.driveTokenKeyVersion ?? 1;
+      if (!Number.isSafeInteger(keyVersion) || keyVersion < 1) {
+        logger.error("drive_token_key_version_invalid", {
+          message:
+            "driveTokenKeyVersion must be a positive integer; refusing to fall back to key version 1.",
+        });
+        return null;
+      }
       const cacheKey = `${keyVersion}:${config.driveTokenEncryptionKey}:${config.driveTokenEncryptionKeyPrev ?? ""}`;
       if (cachedDriveTokenCipher?.cacheKey !== cacheKey) {
         try {
@@ -2487,10 +2852,7 @@ export function createLazyRuntime(deps: CreateAppDeps = {}): LazyRuntime {
 
     let importReceiptPort = deps.catalogImportReceiptPort;
     if (importReceiptPort === undefined) {
-      cachedCatalogImportReceiptPort ??= createMongoCatalogImportReceiptPort(
-        new MongoSyncReceiptRepository(),
-        clock,
-      );
+      cachedCatalogImportReceiptPort ??= createMongoCatalogImportReceiptPort();
       importReceiptPort = cachedCatalogImportReceiptPort;
     }
 

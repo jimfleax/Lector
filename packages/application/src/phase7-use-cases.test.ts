@@ -451,6 +451,66 @@ describe("Phase 7 detailed reading activity stats", () => {
       },
     ]);
   });
+
+  it("deduplicates book lookups in getReadingActivity including filtered input.bookId", async () => {
+    const actor: Actor = {
+      userId: "user-1",
+      sessionId: "sess-1",
+      status: "active",
+      platform: "web",
+    };
+    const { clock } = makeClock("2026-12-10T12:00:00.000Z");
+    const books = makeBookRepo([
+      makeBook({ publicId: "b1", title: "Book One", format: "epub" }),
+      makeBook({ publicId: "b2", title: "Book Two", format: "pdf" }),
+    ]);
+    const findSpy = vi.spyOn(books, "findByPublicId");
+
+    const rawSessions: ReadingSessionRecord[] = ["s1", "s2", "s3"].map((id, i) => ({
+      publicId: id,
+      ownerId: "user-1",
+      bookId: i < 2 ? "b1" : "b2",
+      startedAt: new Date("2026-12-01T10:00:00.000Z"),
+      endedAt: new Date("2026-12-01T10:15:00.000Z"),
+      durationMs: 15 * 60_000,
+      activeEventCount: 15,
+      estimationMethod: "active_events_capped_idle_v1",
+      source: "web",
+      createdAt: new Date("2026-12-01T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-01T10:15:00.000Z"),
+      schemaVersion: 1,
+    }));
+    const sessions: ReadingSessionRepository = {
+      async create(s) {
+        return s;
+      },
+      async findByPublicId() {
+        return null;
+      },
+      async update() {
+        return null;
+      },
+      async listByOwner() {
+        return rawSessions;
+      },
+      async listPageByOwner() {
+        return { items: rawSessions, nextCursor: null };
+      },
+    };
+    const goals: ReadingGoalRepository = {
+      async findByOwner() {
+        return null;
+      },
+      async upsert(g: ReadingGoalRecord) {
+        return g;
+      },
+    };
+
+    await getReadingActivity({ books, sessions, goals, clock }, { actor, bookId: "b1" });
+    expect(findSpy).toHaveBeenCalledTimes(2);
+    expect(findSpy).toHaveBeenNthCalledWith(1, "user-1", "b1");
+    expect(findSpy).toHaveBeenNthCalledWith(2, "user-1", "b2");
+  });
 });
 
 describe("Phase 7 export use cases", () => {
@@ -655,6 +715,39 @@ describe("Phase 7 export use cases", () => {
     ).rejects.toThrow(ValidationError);
 
     expect(states.at(-1)).toBe("failed");
+  });
+
+  it("preserves original export error when catch-block jobs.update also throws", async () => {
+    const users = makeUserRepo([makeUser()]);
+    const { repo: jobs } = makeExportJobRepo();
+    const origUpdate = jobs.update.bind(jobs);
+    jobs.update = async (job) => {
+      if (job.state === "failed") {
+        throw new Error("secondary job update error");
+      }
+      return origUpdate(job);
+    };
+    const { clock } = makeClock();
+    const idGenerator = makeIdGen("exp");
+    const originalError = new Error("primary dataSource failure");
+
+    await expect(
+      buildAndRecordUserExport(
+        {
+          users,
+          jobs,
+          dataSource: {
+            loadUserExportData: async () => {
+              throw originalError;
+            },
+          },
+          archiveBuilder: { buildZip: () => new Uint8Array([1]) },
+          clock,
+          idGenerator,
+        },
+        "user-1",
+      ),
+    ).rejects.toBe(originalError);
   });
 });
 

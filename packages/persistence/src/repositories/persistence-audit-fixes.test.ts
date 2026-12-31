@@ -5,6 +5,8 @@ import type { MongoDb } from "../migrations/types.js";
 import {
   AiUsageModel,
   BookModel,
+  CatalogImportReceiptModel,
+  catalogImportReceiptSchema,
   DeletionJobModel,
   DriveCredentialModel,
   UserModel,
@@ -162,6 +164,103 @@ describe("persistence audit fixes", () => {
     await migration0011DesktopAuthHandoffIndexes.up(db);
     await expect(migration0011DesktopAuthHandoffIndexes.verify(db)).resolves.toBeUndefined();
     expect(created).toHaveLength(3);
+  });
+
+  it("defines catalog_import_receipts schema with no TTL, unique owner+operationId, and 200+ char catalogId", () => {
+    expect(catalogImportReceiptSchema.get("collection")).toBe("catalog_import_receipts");
+    expect(catalogImportReceiptSchema.get("timestamps")).toBe(true);
+
+    const indexes = catalogImportReceiptSchema.indexes();
+    expect(indexes).toContainEqual([
+      { ownerId: 1, operationId: 1 },
+      expect.objectContaining({
+        unique: true,
+        name: "uniq_catalog_import_receipts_owner_operation_id",
+      }),
+    ]);
+    // No TTL index allowed on catalog_import_receipts (idempotency must not expire).
+    expect(indexes.some(([, opts]) => "expireAfterSeconds" in (opts ?? {}))).toBe(false);
+
+    const longCatalogId = `gutenberg:${"a".repeat(190)}`;
+    expect(longCatalogId.length).toBe(200);
+    const valid = new CatalogImportReceiptModel({
+      ownerId: "user-1",
+      operationId: "op-1",
+      catalogId: longCatalogId,
+      sha256: "deadbeef",
+      bookPublicId: "book-1",
+      status: "applied",
+    });
+    expect(valid.validateSync()).toBeUndefined();
+
+    const missingSha = new CatalogImportReceiptModel({
+      ownerId: "user-1",
+      operationId: "op-2",
+      bookPublicId: "book-1",
+    });
+    expect(missingSha.validateSync()?.errors.sha256).toBeDefined();
+  });
+
+  it("reserves AI tokens atomically with E11000 retry and releases quota safely without going negative", async () => {
+    const expiresAt = new Date("2027-01-02T00:00:00.000Z");
+    const updatedTokens = {
+      bucketKey: "user:u1:day:2026-12-31:tokens",
+      requestCount: 0,
+      tokenCount: 500,
+      cacheHitCount: 0,
+      expiresAt,
+    };
+    const findOneAndUpdate = vi
+      .spyOn(AiUsageModel, "findOneAndUpdate")
+      .mockReturnValueOnce({
+        lean: () => ({ exec: () => Promise.reject({ code: 11000 }) }),
+      } as never)
+      .mockReturnValueOnce({
+        lean: () => ({ exec: () => Promise.resolve(updatedTokens) }),
+      } as never);
+
+    const repo = new MongoAiUsageRepository();
+    const res = await repo.tryReserveTokens({
+      bucketKey: updatedTokens.bucketKey,
+      tokenIncrement: 500,
+      maxTokens: 1000,
+      expiresAt,
+    });
+    expect(res?.tokenCount).toBe(500);
+    expect(findOneAndUpdate.mock.calls[0]?.[0]).toEqual({
+      bucketKey: updatedTokens.bucketKey,
+      tokenCount: { $lte: 500 },
+    });
+    expect(findOneAndUpdate.mock.calls[0]?.[2]).toMatchObject({ upsert: true });
+    expect(findOneAndUpdate.mock.calls[1]?.[2]).toMatchObject({ upsert: false });
+
+    // Oversized increment short-circuits without hitting Mongo.
+    expect(
+      await repo.tryReserveTokens({
+        bucketKey: updatedTokens.bucketKey,
+        tokenIncrement: 2000,
+        maxTokens: 1000,
+        expiresAt,
+      }),
+    ).toBeNull();
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(2);
+
+    findOneAndUpdate.mockReturnValueOnce({
+      lean: () => ({ exec: () => Promise.resolve({ ...updatedTokens, tokenCount: 300 }) }),
+    } as never);
+    const released = await repo.releaseQuota({
+      bucketKey: updatedTokens.bucketKey,
+      tokenDelta: 200,
+    });
+    expect(released?.tokenCount).toBe(300);
+    expect(findOneAndUpdate.mock.calls[2]?.[0]).toEqual({
+      bucketKey: updatedTokens.bucketKey,
+      tokenCount: { $gte: 200 },
+    });
+    expect(findOneAndUpdate.mock.calls[2]?.[1]).toEqual({
+      $inc: { tokenCount: -200 },
+    });
+    expect(findOneAndUpdate.mock.calls[2]?.[2]).toMatchObject({ upsert: false });
   });
 
   it("claims deletion steps atomically with $elemMatch in MongoDeletionJobRepository.claimStep", async () => {
