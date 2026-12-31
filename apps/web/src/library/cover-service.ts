@@ -1,7 +1,5 @@
 import type { BookFormat } from "@lector/domain";
 import { extractEmbeddedCover } from "@lector/reader-core";
-import { renderPdfCoverThumbnail } from "@lector/reader-pdf";
-import { defaultPdfWorkerUrl } from "../reader/createEngineForFormat.js";
 
 export const THUMBNAIL_MAX_WIDTH = 240;
 export const THUMBNAIL_MAX_HEIGHT = 360;
@@ -102,8 +100,16 @@ export async function extractBookCoverThumbnail(
     const bytes = new Uint8Array(buffer);
 
     if (format === "pdf") {
+      const [{ renderPdfCoverThumbnail }, workerMod] = await Promise.all([
+        import("@lector/reader-pdf"),
+        options?.pdfWorkerSrc !== undefined
+          ? Promise.resolve({ default: options.pdfWorkerSrc })
+          : import(
+              "../../../../packages/reader-pdf/node_modules/pdfjs-dist/build/pdf.worker.min.mjs?url"
+            ),
+      ]);
       return await renderPdfCoverThumbnail(bytes, {
-        workerSrc: options?.pdfWorkerSrc ?? defaultPdfWorkerUrl,
+        workerSrc: options?.pdfWorkerSrc ?? workerMod.default,
         maxWidth: THUMBNAIL_MAX_WIDTH,
         maxHeight: THUMBNAIL_MAX_HEIGHT,
         quality: THUMBNAIL_QUALITY,

@@ -62,7 +62,7 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
   const initials = getUserInitials(user);
 
   return (
-    <div className="flex min-h-svh w-full flex-col bg-[var(--background)] px-4 py-4 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]">
+    <div className="flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col bg-[var(--background)] px-4 py-4 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]">
       <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
         <span className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[var(--ns-accent)]">
           Lector
@@ -127,30 +127,32 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
             aria-label="Why Google Drive is needed"
             className="rounded-[16px] bg-[var(--surface-soft)] p-4 sm:rounded-[20px] sm:p-8"
           >
-            <StaggerList className="m-0 flex list-none flex-col gap-5 p-0">
-              {REASONS.map((reason) => {
-                const Icon = reason.icon;
-                return (
-                  <StaggerItem key={reason.title}>
-                    <li className="flex items-start gap-4">
-                      <span
-                        aria-hidden="true"
-                        className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--background)] text-[var(--ns-accent)]"
-                      >
-                        <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
-                      </span>
-                      <div className="flex flex-col gap-1">
-                        <h2 className="m-0 font-serif text-[1.125rem] leading-snug font-normal text-[var(--foreground)]">
-                          {reason.title}
-                        </h2>
-                        <p className="m-0 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
-                          {reason.description}
-                        </p>
-                      </div>
+            <StaggerList>
+              <ul className="m-0 flex list-none flex-col gap-5 p-0">
+                {REASONS.map((reason) => {
+                  const Icon = reason.icon;
+                  return (
+                    <li key={reason.title}>
+                      <StaggerItem className="flex items-start gap-4">
+                        <span
+                          aria-hidden="true"
+                          className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--background)] text-[var(--ns-accent)]"
+                        >
+                          <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                        </span>
+                        <div className="flex flex-col gap-1">
+                          <h2 className="m-0 font-serif text-[1.125rem] leading-snug font-normal text-[var(--foreground)]">
+                            {reason.title}
+                          </h2>
+                          <p className="m-0 text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
+                            {reason.description}
+                          </p>
+                        </div>
+                      </StaggerItem>
                     </li>
-                  </StaggerItem>
-                );
-              })}
+                  );
+                })}
+              </ul>
             </StaggerList>
           </section>
 

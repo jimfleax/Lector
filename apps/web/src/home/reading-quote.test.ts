@@ -3,15 +3,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { ReadingQuote } from "./ReadingQuote.js";
-
-function render(node: ReturnType<typeof createElement>): string {
-  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
-}
 import {
   fetchReadingQuote,
   getInstantFallbackQuote,
   nextFallbackQuoteOffset,
 } from "./reading-quote-api.js";
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(ContextMenuProvider, null, node));
+}
 
 describe("ReadingQuote", () => {
   it("renders quote, author, and work citation with quiet colophon semantics", () => {

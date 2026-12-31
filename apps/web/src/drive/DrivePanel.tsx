@@ -1,22 +1,11 @@
 import type { BookRecord, BookSource } from "@lector/contracts";
-import { BookOpen, Cloud, CloudDownload, CloudUpload, Copy, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Badge, type BadgeProps } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
-import { Checkbox } from "@/components/ui/checkbox.js";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "@/components/ui/context-menu.js";
-import { Reveal, StaggerItem, StaggerList } from "@/components/ui/motion-primitives.js";
+import { Reveal, StaggerList } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip.js";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { DriveBookRow, type DriveRowUploadState } from "./DriveBookRow.js";
 import {
   REVOCATION_PENDING_MESSAGE,
   type UseDriveState,
@@ -54,14 +43,29 @@ function resolveBookFileName(book: BookRecord): string {
   return `${safeTitle}.${book.format}`;
 }
 
-function getStatusBadgeVariant(statusValue: string): BadgeProps["variant"] {
+function isSafeRedirectUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:") return true;
+    return (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getStatusBadgeVariant(statusValue: string, isChecking: boolean): BadgeProps["variant"] {
+  if (isChecking) return "neutral";
   if (statusValue === "connected") return "success";
   if (statusValue === "revocation_pending") return "warning";
   if (statusValue === "error") return "destructive";
   return "neutral";
 }
 
-function getStatusBadgeLabel(statusValue: string): string {
+function getStatusBadgeLabel(statusValue: string, isChecking: boolean): string {
+  if (isChecking) return "Checking…";
   if (statusValue === "connected") return "Connected";
   if (statusValue === "revocation_pending") return "Removing access";
   if (statusValue === "error") return "Needs attention";
@@ -81,12 +85,14 @@ export function DrivePanel(props: DrivePanelProps) {
     initialPendingDeleteFileId = null,
   } = props;
 
-  const { openContextMenu } = useContextMenu();
-  const uploadInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const uploadInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const [pendingDeleteFileId, setPendingDeleteFileId] = useState<string | null>(
     initialPendingDeleteFileId,
   );
   const [confirmDeleteChecked, setConfirmDeleteChecked] = useState(false);
+  const [rowUploadStates, setRowUploadStates] = useState<
+    Readonly<Record<string, DriveRowUploadState>>
+  >({});
 
   const statusValue = drive.status?.status ?? "disconnected";
   const isConfigured = drive.isConfigured !== false;
@@ -109,6 +115,8 @@ export function DrivePanel(props: DrivePanelProps) {
         ? "Connect Google Drive first to use this."
         : undefined;
 
+  const hasLocalBooksToBackup = useMemo(() => books.some((b) => !findDriveSource(b)), [books]);
+
   const progress = drive.downloadProgress;
   const progressFraction =
     progress?.fraction !== null && progress?.fraction !== undefined
@@ -118,13 +126,25 @@ export function DrivePanel(props: DrivePanelProps) {
     progressFraction !== null ? Math.round(progressFraction * 100) : null;
   const progressPercent = progressPercentNumber !== null ? `${progressPercentNumber}%` : null;
 
+  const registerUploadInput = useCallback((bookId: string, el: HTMLInputElement | null) => {
+    if (el) {
+      uploadInputRefs.current.set(bookId, el);
+    } else {
+      uploadInputRefs.current.delete(bookId);
+    }
+  }, []);
+
+  const handleTriggerUploadPicker = useCallback((bookId: string) => {
+    uploadInputRefs.current.get(bookId)?.click();
+  }, []);
+
   const handleConnect = () => {
     if (onConnect) {
       onConnect();
       return;
     }
     void drive.beginConnect().then((res) => {
-      if (res && typeof window !== "undefined") {
+      if (res && typeof window !== "undefined" && isSafeRedirectUrl(res.authorizationUrl)) {
         window.location.assign(res.authorizationUrl);
       }
     });
@@ -138,33 +158,101 @@ export function DrivePanel(props: DrivePanelProps) {
     });
   };
 
-  const handleDownloadBook = (book: BookRecord) => {
-    void drive
-      .downloadBook({
-        bookId: book.publicId,
-        fileName: resolveBookFileName(book),
-        ...(book.contentFingerprint !== undefined
-          ? { expectedSha256: book.contentFingerprint }
-          : {}),
-      })
-      .then((result) => {
+  const handleDownloadBook = useCallback(
+    (book: BookRecord) => {
+      void drive
+        .downloadBook({
+          bookId: book.publicId,
+          fileName: resolveBookFileName(book),
+          ...(book.contentFingerprint !== undefined
+            ? { expectedSha256: book.contentFingerprint }
+            : {}),
+        })
+        .then((result) => {
+          if (result) {
+            onBookDownloaded?.(book);
+          }
+        });
+    },
+    [drive, onBookDownloaded],
+  );
+
+  const handleUploadFile = useCallback(
+    (book: BookRecord, file: File) => {
+      const bookId = book.publicId;
+      let lastProgressAt = 0;
+      let lastPercent = -1;
+      setRowUploadStates((prev) => ({
+        ...prev,
+        [bookId]: { status: "uploading", percent: 0 },
+      }));
+      void drive
+        .uploadBook(bookId, file, file.name, {
+          onProgress: (p) => {
+            const percent = p.fraction !== null ? Math.round(p.fraction * 100) : null;
+            const now = Date.now();
+            if (
+              percent !== 100 &&
+              now - lastProgressAt < 120 &&
+              (percent === null || percent === lastPercent)
+            ) {
+              return;
+            }
+            lastProgressAt = now;
+            if (percent !== null) {
+              lastPercent = percent;
+            }
+            setRowUploadStates((prev) => ({
+              ...prev,
+              [bookId]: { status: "uploading", percent },
+            }));
+          },
+        })
+        .then((result) => {
+          if (result) {
+            setRowUploadStates((prev) => ({
+              ...prev,
+              [bookId]: { status: "completed", percent: 100 },
+            }));
+          } else {
+            setRowUploadStates((prev) => ({
+              ...prev,
+              [bookId]: {
+                status: "failed",
+                percent: null,
+                error: "Couldn't upload this file to Google Drive. Please try again.",
+              },
+            }));
+          }
+        });
+    },
+    [drive],
+  );
+
+  const handleRequestDelete = useCallback((driveFileId: string) => {
+    setPendingDeleteFileId(driveFileId);
+    setConfirmDeleteChecked(false);
+  }, []);
+
+  const handleCancelDelete = useCallback(() => {
+    setPendingDeleteFileId(null);
+    setConfirmDeleteChecked(false);
+  }, []);
+
+  const handleConfirmDelete = useCallback(
+    (driveFileId: string) => {
+      if (!confirmDeleteChecked) {
+        return;
+      }
+      void drive.deleteManagedFile(driveFileId, { confirmed: true }).then((result) => {
         if (result) {
-          onBookDownloaded?.(book);
+          setPendingDeleteFileId(null);
+          setConfirmDeleteChecked(false);
         }
       });
-  };
-
-  const handleConfirmDelete = (driveFileId: string) => {
-    if (!confirmDeleteChecked) {
-      return;
-    }
-    void drive.deleteManagedFile(driveFileId, { confirmed: true }).then((result) => {
-      if (result) {
-        setPendingDeleteFileId(null);
-        setConfirmDeleteChecked(false);
-      }
-    });
-  };
+    },
+    [confirmDeleteChecked, drive],
+  );
 
   return (
     <section
@@ -176,8 +264,8 @@ export function DrivePanel(props: DrivePanelProps) {
           <h2 className="m-0 font-serif text-[clamp(1.5rem,2.6vw,2.25rem)] leading-tight font-normal tracking-[-0.015em] text-[var(--foreground)]">
             Google Drive
           </h2>
-          <Badge variant={getStatusBadgeVariant(statusValue)}>
-            {getStatusBadgeLabel(statusValue)}
+          <Badge variant={getStatusBadgeVariant(statusValue, isCheckingDrive)}>
+            {getStatusBadgeLabel(statusValue, isCheckingDrive)}
           </Badge>
         </div>
         <p className="m-0 max-w-[65ch] text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]">
@@ -390,7 +478,7 @@ export function DrivePanel(props: DrivePanelProps) {
               </span>
             )}
           </div>
-          {onBackUpLocalBooks && books.some((b) => !findDriveSource(b)) && (
+          {onBackUpLocalBooks && hasLocalBooksToBackup && (
             <Button
               type="button"
               variant="secondary"
@@ -422,236 +510,32 @@ export function DrivePanel(props: DrivePanelProps) {
               <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {books.map((book) => {
                   const driveSource = findDriveSource(book);
-                  const driveFileId = driveSource?.driveFileId;
                   const isLectorManaged = driveSource?.isLectorManaged === true;
-                  const driveIconLabel = isLectorManaged
-                    ? "Saved in Google Drive by Lector"
-                    : "Linked from Google Drive";
+                  const driveFileId = driveSource?.driveFileId;
                   const isConfirmingDelete =
                     isLectorManaged &&
                     driveFileId !== undefined &&
                     pendingDeleteFileId === driveFileId;
-                  const rowMenuItems: ContextMenuItemDef[] = [];
-                  if (onOpenBook) {
-                    rowMenuItems.push({
-                      kind: "action",
-                      id: `drive-open-${book.publicId}`,
-                      label: "Open",
-                      icon: <BookOpen className="size-4" strokeWidth={1.75} />,
-                      onSelect: () => onOpenBook(book),
-                    });
-                  }
-                  if (driveSource) {
-                    rowMenuItems.push({
-                      kind: "action",
-                      id: `drive-download-${book.publicId}`,
-                      label: "Download for offline",
-                      icon: <CloudDownload className="size-4" strokeWidth={1.75} />,
-                      disabled: actionsDisabled,
-                      onSelect: () => handleDownloadBook(book),
-                    });
-                  }
-                  rowMenuItems.push({
-                    kind: "action",
-                    id: `drive-upload-${book.publicId}`,
-                    label: "Back up to Drive",
-                    icon: <CloudUpload className="size-4" strokeWidth={1.75} />,
-                    disabled: actionsDisabled,
-                    onSelect: () => uploadInputRefs.current[book.publicId]?.click(),
-                  });
-                  if (driveFileId) {
-                    rowMenuItems.push({
-                      kind: "action",
-                      id: `drive-copy-id-${book.publicId}`,
-                      label: "Copy Google Drive file ID",
-                      icon: <Copy className="size-4" strokeWidth={1.75} />,
-                      onSelect: () => {
-                        void copyTextToClipboard(driveFileId);
-                      },
-                    });
-                  }
-                  if (isLectorManaged && driveFileId && !isConfirmingDelete) {
-                    rowMenuItems.push(
-                      { kind: "separator", id: `drive-sep-${book.publicId}` },
-                      {
-                        kind: "action",
-                        id: `drive-delete-${book.publicId}`,
-                        label: "Delete Drive file",
-                        icon: <Trash2 className="size-4" strokeWidth={1.75} />,
-                        destructive: true,
-                        disabled: actionsDisabled,
-                        onSelect: () => {
-                          setPendingDeleteFileId(driveFileId);
-                          setConfirmDeleteChecked(false);
-                        },
-                      },
-                    );
-                  }
-
                   return (
-                    <li
+                    <DriveBookRow
                       key={book.publicId}
-                      onContextMenu={(event) =>
-                        openContextMenu(event, { items: rowMenuItems, label: book.title })
-                      }
-                    >
-                      <StaggerItem className="flex flex-col gap-2.5 rounded-[14px] px-2.5 py-2.5 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-3 sm:px-3.5 sm:py-3.5">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                          <div className="flex min-w-0 flex-col gap-1">
-                            <span
-                              data-selectable="true"
-                              className="select-text font-serif text-[1.1875rem] leading-snug font-normal text-[var(--foreground)]"
-                            >
-                              {book.title}
-                            </span>
-                            <div className="flex items-center gap-2 font-sans text-[0.75rem] text-[var(--muted-foreground)]">
-                              <Badge variant="neutral" className="bg-[var(--background)]/75">
-                                {book.format.toUpperCase()}
-                              </Badge>
-                              {driveSource && (
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <span
-                                      role="img"
-                                      aria-label={driveIconLabel}
-                                      className="inline-flex items-center"
-                                    >
-                                      <Cloud
-                                        className={
-                                          isLectorManaged
-                                            ? "size-3.5 shrink-0 text-[var(--ns-accent)]"
-                                            : "size-3.5 shrink-0 text-[var(--muted-foreground)]"
-                                        }
-                                        strokeWidth={1.75}
-                                        aria-hidden="true"
-                                      />
-                                    </span>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">{driveIconLabel}</TooltipContent>
-                                </Tooltip>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {onOpenBook && (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => onOpenBook(book)}
-                              >
-                                Open
-                              </Button>
-                            )}
-
-                            {driveSource && (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                disabled={actionsDisabled}
-                                title={disabledActionHint}
-                                onClick={() => handleDownloadBook(book)}
-                              >
-                                Download for offline
-                              </Button>
-                            )}
-
-                            <label
-                              title={disabledActionHint}
-                              aria-disabled={actionsDisabled || undefined}
-                              className={`inline-flex h-8 shrink-0 items-center justify-center rounded-[12px] bg-[var(--background)] px-3 font-sans text-[0.8125rem] font-medium whitespace-nowrap text-[var(--foreground)] transition-colors duration-150 max-sm:h-auto max-sm:min-h-9 max-sm:py-1.5 max-sm:text-center max-sm:whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-10 pointer-coarse:py-2 pointer-coarse:text-center pointer-coarse:whitespace-normal focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ns-accent)] ${
-                                actionsDisabled
-                                  ? "cursor-default opacity-50"
-                                  : "cursor-pointer hover:bg-[var(--surface-hover)]"
-                              }`}
-                            >
-                              Upload local book to Drive
-                              <input
-                                ref={(el) => {
-                                  uploadInputRefs.current[book.publicId] = el;
-                                }}
-                                type="file"
-                                accept=".epub,.pdf,.txt,.html,.htm"
-                                disabled={actionsDisabled}
-                                className="sr-only"
-                                onChange={(event) => {
-                                  const file = event.target.files?.[0];
-                                  event.target.value = "";
-                                  if (file) {
-                                    void drive.uploadBook(book.publicId, file, file.name);
-                                  }
-                                }}
-                              />
-                            </label>
-
-                            {isLectorManaged && driveFileId && !isConfirmingDelete && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={actionsDisabled}
-                                title={disabledActionHint}
-                                className="text-[var(--destructive)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
-                                onClick={() => {
-                                  setPendingDeleteFileId(driveFileId);
-                                  setConfirmDeleteChecked(false);
-                                }}
-                              >
-                                Delete Drive file
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-
-                        {isConfirmingDelete && driveFileId && (
-                          <fieldset
-                            aria-label={`Confirm deletion of ${book.title}`}
-                            className="m-0 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border-0 bg-[var(--destructive-soft)] px-3.5 py-3"
-                          >
-                            <div className="flex items-center gap-2 text-[0.8125rem] text-[var(--destructive)]">
-                              <Checkbox
-                                id={`drive-confirm-delete-${driveFileId}`}
-                                checked={confirmDeleteChecked}
-                                onCheckedChange={(checked) =>
-                                  setConfirmDeleteChecked(checked === true)
-                                }
-                                className="border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
-                              />
-                              <label
-                                htmlFor={`drive-confirm-delete-${driveFileId}`}
-                                className="cursor-pointer"
-                              >
-                                Yes, permanently delete this copy from my Google Drive
-                              </label>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Button
-                                type="button"
-                                variant="destructive"
-                                size="sm"
-                                disabled={actionsDisabled || !confirmDeleteChecked}
-                                onClick={() => handleConfirmDelete(driveFileId)}
-                              >
-                                Confirm delete
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                  setPendingDeleteFileId(null);
-                                  setConfirmDeleteChecked(false);
-                                }}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
-                          </fieldset>
-                        )}
-                      </StaggerItem>
-                    </li>
+                      book={book}
+                      driveSource={driveSource}
+                      actionsDisabled={actionsDisabled}
+                      disabledActionHint={disabledActionHint}
+                      isConfirmingDelete={isConfirmingDelete}
+                      confirmDeleteChecked={confirmDeleteChecked}
+                      uploadState={rowUploadStates[book.publicId]}
+                      registerUploadInput={registerUploadInput}
+                      onOpenBook={onOpenBook}
+                      onDownloadBook={handleDownloadBook}
+                      onUploadFile={handleUploadFile}
+                      onTriggerUploadPicker={handleTriggerUploadPicker}
+                      onRequestDelete={handleRequestDelete}
+                      onConfirmDeleteCheckedChange={setConfirmDeleteChecked}
+                      onConfirmDelete={handleConfirmDelete}
+                      onCancelDelete={handleCancelDelete}
+                    />
                   );
                 })}
               </ul>

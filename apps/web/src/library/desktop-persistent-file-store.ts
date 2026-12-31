@@ -1,7 +1,11 @@
 import type { BinaryMetaRecord, EvictionReason, StorageQuotaInfo } from "@lector/platform-web";
 import { validateImportFile } from "@lector/reader-core";
-import { base64ToBytes, bytesToBase64 } from "./desktop-file-store.js";
-import type { PersistentFileStore } from "./persistent-file-store.js";
+import { FORMAT_MIME_TYPES, bytesToBase64, decodeDesktopBookToFile } from "./desktop-file-store.js";
+import type {
+  GetFileAsyncOptions,
+  PersistentFileStore,
+  SaveValidatedBytesMeta,
+} from "./persistent-file-store.js";
 import { createSessionFileStore } from "./session-file-store.js";
 
 export type DesktopStoreBookFormat = "txt" | "epub" | "pdf" | "html";
@@ -50,13 +54,6 @@ export interface DesktopPersistentFileStoreOptions {
   readonly now?: (() => string) | undefined;
 }
 
-const FORMAT_MIME_TYPES: Record<DesktopStoreBookFormat, string> = {
-  txt: "text/plain;charset=utf-8",
-  html: "text/html;charset=utf-8",
-  epub: "application/epub+zip",
-  pdf: "application/pdf",
-};
-
 interface WindowWithDesktopBridge {
   lectorDesktop?: unknown;
 }
@@ -99,18 +96,6 @@ function toBinaryMetaRecord(book: DesktopStoreBookSummary): BinaryMetaRecord {
   };
 }
 
-function decodeBookContentToFile(content: DesktopStoreBookContent): File {
-  const mimeType = FORMAT_MIME_TYPES[content.format] ?? "application/octet-stream";
-  if (content.encoding === "base64" || content.format === "epub" || content.format === "pdf") {
-    const encoded = content.contentBase64 ?? content.content;
-    const bytes = base64ToBytes(encoded);
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    return new File([copy.buffer], content.originalFilename, { type: mimeType });
-  }
-  return new File([content.content], content.originalFilename, { type: mimeType });
-}
-
 /**
  * PersistentFileStore backed by Electron's `userData/library` directory via IPC,
  * with an in-memory SessionFileStore cache for fast synchronous access.
@@ -123,6 +108,8 @@ export function createDesktopPersistentFileStore(
   options: DesktopPersistentFileStoreOptions = {},
 ): PersistentFileStore {
   const memory = createSessionFileStore();
+  const metaCache = new Map<string, BinaryMetaRecord>();
+  let metaCacheLoaded = false;
   const now = options.now ?? (() => new Date().toISOString());
 
   async function listBinaryMeta(): Promise<BinaryMetaRecord[]> {
@@ -131,19 +118,73 @@ export function createDesktopPersistentFileStore(
       if (!result.ok) {
         return [];
       }
-      return result.data.map(toBinaryMetaRecord);
+      const metas = result.data.map(toBinaryMetaRecord);
+      metaCache.clear();
+      for (const meta of metas) {
+        metaCache.set(meta.publicId, meta);
+      }
+      metaCacheLoaded = true;
+      return metas;
     } catch {
       return [];
     }
   }
 
   async function getBinaryMeta(publicId: string): Promise<BinaryMetaRecord | null> {
+    if (metaCache.has(publicId)) {
+      return metaCache.get(publicId) ?? null;
+    }
+    if (metaCacheLoaded) {
+      return null;
+    }
     const metas = await listBinaryMeta();
     return metas.find((meta) => meta.publicId === publicId) ?? null;
   }
 
+  async function persistBytes(
+    publicId: string,
+    bytes: Uint8Array,
+    meta: SaveValidatedBytesMeta,
+  ): Promise<BinaryMetaRecord> {
+    const contentBase64 = bytesToBase64(bytes);
+    const result = await bridge.importBookBytes({
+      bookId: publicId,
+      originalFilename: meta.fileName,
+      contentBase64,
+    });
+    if (!result.ok) {
+      throw new Error(result.error.message);
+    }
+
+    const contentType = meta.contentType && meta.contentType !== "" ? meta.contentType : undefined;
+    const fileToCache = (() => {
+      if (meta.file) return meta.file;
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      return new File([copy.buffer], meta.fileName, {
+        type: contentType ?? "application/octet-stream",
+      });
+    })();
+    memory.set(publicId, fileToCache);
+
+    const timestamp = now();
+    const record: BinaryMetaRecord = {
+      publicId,
+      status: "downloaded",
+      sizeBytes: bytes.byteLength,
+      fileName: meta.fileName,
+      verifiedAt: timestamp,
+      lastOpenedAt: timestamp,
+      updatedAt: timestamp,
+      ...(contentType ? { contentType } : {}),
+    };
+    metaCache.set(publicId, record);
+    return record;
+  }
+
   async function clearCachedFile(publicId: string): Promise<void> {
     memory.delete(publicId);
+    metaCache.delete(publicId);
     try {
       await bridge.deleteBook({ bookId: publicId });
     } catch {
@@ -168,16 +209,27 @@ export function createDesktopPersistentFileStore(
 
     delete(publicId: string): boolean {
       const deleted = memory.delete(publicId);
+      metaCache.delete(publicId);
       void bridge.deleteBook({ bookId: publicId }).catch(() => {});
       return deleted;
     },
 
     clear(): void {
       memory.clear();
+      metaCache.clear();
+      metaCacheLoaded = false;
     },
 
     get size(): number {
       return memory.size;
+    },
+
+    async saveValidatedBytes(
+      publicId: string,
+      bytes: Uint8Array,
+      meta: SaveValidatedBytesMeta,
+    ): Promise<BinaryMetaRecord> {
+      return persistBytes(publicId, bytes, meta);
     },
 
     async saveFile(publicId: string, file: File): Promise<BinaryMetaRecord> {
@@ -187,32 +239,17 @@ export function createDesktopPersistentFileStore(
         bytes,
         ...(file.type ? { mimeType: file.type } : {}),
       });
-
-      const contentBase64 = bytesToBase64(bytes);
-      const result = await bridge.importBookBytes({
-        bookId: publicId,
-        originalFilename: file.name,
-        contentBase64,
-      });
-      if (!result.ok) {
-        throw new Error(result.error.message);
-      }
-
-      memory.set(publicId, file);
-      const timestamp = now();
-      return {
-        publicId,
-        status: "downloaded",
-        sizeBytes: bytes.byteLength,
+      return persistBytes(publicId, bytes, {
         fileName: file.name,
-        verifiedAt: timestamp,
-        lastOpenedAt: timestamp,
-        updatedAt: timestamp,
         ...(file.type ? { contentType: file.type } : {}),
-      };
+        file,
+      });
     },
 
-    async getFileAsync(publicId: string): Promise<File | undefined> {
+    async getFileAsync(
+      publicId: string,
+      getOptions?: GetFileAsyncOptions,
+    ): Promise<File | undefined> {
       const cached = memory.get(publicId);
       if (cached) {
         return cached;
@@ -222,8 +259,10 @@ export function createDesktopPersistentFileStore(
         if (!result.ok) {
           return undefined;
         }
-        const file = decodeBookContentToFile(result.data);
-        memory.set(publicId, file);
+        const file = decodeDesktopBookToFile(result.data);
+        if (getOptions?.cacheInMemory !== false) {
+          memory.set(publicId, file);
+        }
         return file;
       } catch {
         return undefined;
@@ -235,12 +274,15 @@ export function createDesktopPersistentFileStore(
       if (!existing) {
         return null;
       }
+      // Desktop IPC metadata is read-only; update in-memory cache and return updated timestamp.
       const timestamp = now();
-      return {
+      const updated: BinaryMetaRecord = {
         ...existing,
         lastOpenedAt: timestamp,
         updatedAt: timestamp,
       };
+      metaCache.set(publicId, updated);
+      return updated;
     },
 
     async evictFile(publicId: string, _reason: EvictionReason): Promise<void> {
@@ -259,7 +301,7 @@ export function createDesktopPersistentFileStore(
 
     async getStorageQuota(): Promise<StorageQuotaInfo> {
       const metas = await listBinaryMeta();
-      const usage = metas.reduce((sum, meta) => sum + meta.sizeBytes, 0);
+      const usage = metas.reduce((sum, meta) => sum + (meta.sizeBytes ?? 0), 0);
       return {
         supported: true,
         quota: null,

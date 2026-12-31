@@ -40,8 +40,21 @@ export function ReadingQuote({
   );
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [statusAnnouncement, setStatusAnnouncement] = useState("");
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const initialQuoteTextRef = useRef(quote.quote);
+  const refreshAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      refreshAbortRef.current?.abort();
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!autoLoad) {
@@ -51,23 +64,16 @@ export function ReadingQuote({
     const controller = new AbortController();
     void fetchReadingQuote({
       ...(apiBaseUrl !== undefined ? { apiBaseUrl } : {}),
-      refresh: true,
       signal: controller.signal,
     })
       .then((next) => {
         if (controller.signal.aborted) {
           return;
         }
-        if (next.quote === initialQuoteTextRef.current) {
-          setQuote(getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset()));
-          return;
-        }
         setQuote(next);
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
-          setQuote(getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset()));
-        }
+        // Keep the instant cached/fallback quote on transient mount fetch errors.
       });
 
     return () => {
@@ -75,62 +81,67 @@ export function ReadingQuote({
     };
   }, [apiBaseUrl, autoLoad]);
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
+  const attribution = quote.work ? `${quote.author}, ${quote.work}` : quote.author;
+  const formattedQuote = `“${quote.quote}” — ${attribution}`;
 
   const handleRefresh = useCallback(() => {
     if (refreshing) {
       return;
     }
+    refreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
     setRefreshing(true);
+    setStatusAnnouncement("");
     void fetchReadingQuote({
       ...(apiBaseUrl !== undefined ? { apiBaseUrl } : {}),
       refresh: true,
+      signal: controller.signal,
     })
       .then((next) => {
-        if (next.quote === quote.quote) {
-          setQuote(getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset()));
+        if (controller.signal.aborted || !mountedRef.current) {
           return;
         }
-        setQuote(next);
+        const resolved =
+          next.quote === quote.quote
+            ? getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset())
+            : next;
+        setQuote(resolved);
+        setStatusAnnouncement(`New quote by ${resolved.author}.`);
       })
       .catch(() => {
-        setQuote(getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset()));
+        if (controller.signal.aborted || !mountedRef.current) {
+          return;
+        }
+        const fallback = getInstantFallbackQuote(new Date(), nextFallbackQuoteOffset());
+        setQuote(fallback);
+        setStatusAnnouncement(`New quote by ${fallback.author}.`);
       })
       .finally(() => {
-        setRefreshing(false);
+        if (refreshAbortRef.current === controller) {
+          refreshAbortRef.current = null;
+        }
+        if (mountedRef.current) {
+          setRefreshing(false);
+        }
       });
   }, [apiBaseUrl, quote.quote, refreshing]);
 
-  const handleCopy = useCallback(() => {
-    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-      return;
-    }
-    const attribution = quote.work ? `${quote.author}, ${quote.work}` : quote.author;
-    const text = `“${quote.quote}” — ${attribution}`;
-    void navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        setCopied(true);
-        if (copyTimerRef.current !== null) {
-          clearTimeout(copyTimerRef.current);
-        }
-        copyTimerRef.current = setTimeout(() => {
+  const copyQuoteWithFeedback = useCallback(() => {
+    void copyTextToClipboard(formattedQuote).then((ok) => {
+      if (!ok || !mountedRef.current) return;
+      setCopied(true);
+      setStatusAnnouncement("Quote copied.");
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) {
           setCopied(false);
-        }, 1600);
-      })
-      .catch(() => {
-        // Ignore clipboard permission denials quietly.
-      });
-  }, [quote.author, quote.quote, quote.work]);
-
-  const attribution = quote.work ? `${quote.author}, ${quote.work}` : quote.author;
-  const formattedQuote = `“${quote.quote}” — ${attribution}`;
+        }
+      }, 1600);
+    });
+  }, [formattedQuote]);
 
   const handleContextMenu = useCallback(
     (event: React.MouseEvent<HTMLElement>) => {
@@ -140,18 +151,7 @@ export function ReadingQuote({
           id: "quote-copy",
           label: "Copy quote",
           icon: <Copy className="size-4" strokeWidth={1.75} />,
-          onSelect: () => {
-            void copyTextToClipboard(formattedQuote).then((ok) => {
-              if (!ok) return;
-              setCopied(true);
-              if (copyTimerRef.current !== null) {
-                clearTimeout(copyTimerRef.current);
-              }
-              copyTimerRef.current = setTimeout(() => {
-                setCopied(false);
-              }, 1600);
-            });
-          },
+          onSelect: copyQuoteWithFeedback,
         },
         {
           kind: "action",
@@ -159,7 +159,11 @@ export function ReadingQuote({
           label: "Copy attribution",
           icon: <Copy className="size-4" strokeWidth={1.75} />,
           onSelect: () => {
-            void copyTextToClipboard(attribution);
+            void copyTextToClipboard(attribution).then((ok) => {
+              if (ok && mountedRef.current) {
+                setStatusAnnouncement("Attribution copied.");
+              }
+            });
           },
         },
         {
@@ -173,7 +177,7 @@ export function ReadingQuote({
       ];
       openContextMenu(event, { items, label: "Daily reading quote" });
     },
-    [attribution, formattedQuote, handleRefresh, openContextMenu, refreshing],
+    [attribution, copyQuoteWithFeedback, handleRefresh, openContextMenu, refreshing],
   );
 
   return (
@@ -219,10 +223,14 @@ export function ReadingQuote({
         </motion.figure>
       </AnimatePresence>
 
+      <p role="status" aria-live="polite" className="sr-only">
+        {statusAnnouncement}
+      </p>
+
       <div className="mt-3 flex items-center gap-1 opacity-70 transition-opacity duration-200 hover-none:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         <button
           type="button"
-          onClick={handleCopy}
+          onClick={copyQuoteWithFeedback}
           aria-label={copied ? "Quote copied" : "Copy quote"}
           title={copied ? "Copied" : "Copy quote"}
           className="touch-hit inline-flex size-7 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"

@@ -8,28 +8,22 @@ import type {
   ReadingGoal,
   VocabularyEntry,
 } from "@lector/contracts";
-import { ArrowRight, ArrowUpRight, BookOpen, Copy, Library } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Library } from "lucide-react";
 import { motion } from "motion/react";
+import { useCallback, useMemo } from "react";
 import { CatalogBookCard } from "../catalog/CatalogBookCard.js";
-import { resolveSuggestionCoverUrl } from "../catalog/cover-url.js";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
 import { Skeleton } from "../components/ui/skeleton.js";
-import { isSafeHttpsUrl } from "../discover/discover-api.js";
-import { BookPoster } from "./BookPoster.js";
 import { DailyDigestCard } from "./DailyDigestCard.js";
-import { DottedProgressBar } from "./DottedProgressBar.js";
+import { HomeBookRow } from "./HomeBookRow.js";
 import { ReadingQuote } from "./ReadingQuote.js";
+import { SuggestionBookCard } from "./SuggestionBookCard.js";
 import { shouldShowDailyDigest } from "./daily-digest.js";
 import {
   computeHomeMetrics,
   computeShelfLengthScale,
   extractFirstName,
   getEmptyReadingPrompt,
-  getGreetingPeriod,
+  getGreetingPrefix,
   sortBooksForHome,
 } from "./home-helpers.js";
 
@@ -53,6 +47,8 @@ export interface HomeViewProps {
   readonly catalogSuggestions?: readonly CatalogBookDto[];
   readonly loadingBooks?: boolean;
   readonly loadingSuggestions?: boolean;
+  readonly booksError?: string | null;
+  readonly suggestionsError?: string | null;
   readonly importingCatalogId?: string | null;
   readonly personalizedHome?: boolean;
   readonly userName?: string | null;
@@ -67,6 +63,7 @@ export interface HomeViewProps {
 
 const MAX_HOME_BOOKS = 6;
 const MAX_HOME_SUGGESTIONS = 6;
+const BOOK_SKELETON_KEYS = ["b0", "b1", "b2"] as const;
 const SUGGESTION_SKELETON_KEYS = ["s0", "s1", "s2", "s3", "s4", "s5"] as const;
 
 export function HomeView(props: HomeViewProps) {
@@ -88,6 +85,8 @@ export function HomeView(props: HomeViewProps) {
     catalogSuggestions = [],
     loadingBooks = false,
     loadingSuggestions = false,
+    booksError = null,
+    suggestionsError = null,
     importingCatalogId = null,
     personalizedHome = true,
     userName = null,
@@ -100,44 +99,52 @@ export function HomeView(props: HomeViewProps) {
     onShareQuote,
   } = props;
 
-  const { openContextMenu } = useContextMenu();
-  const sortedBooks = sortBooksForHome(books);
-  const visibleBooks = sortedBooks.slice(0, MAX_HOME_BOOKS);
-  const shelfScale = computeShelfLengthScale(visibleBooks);
-  const greetingPeriod = getGreetingPeriod(now);
-  const greetingPrefix =
-    greetingPeriod === "morning"
-      ? "Good morning"
-      : greetingPeriod === "afternoon"
-        ? "Good afternoon"
-        : "Good evening";
+  const sortedBooks = useMemo(() => sortBooksForHome(books), [books]);
+  const visibleBooks = useMemo(() => sortedBooks.slice(0, MAX_HOME_BOOKS), [sortedBooks]);
+  const shelfScale = useMemo(() => computeShelfLengthScale(visibleBooks), [visibleBooks]);
+  const greetingPrefix = getGreetingPrefix(now);
   const firstName = extractFirstName(userName);
   const emptyPrompt = getEmptyReadingPrompt(now);
-  const metrics = computeHomeMetrics({
-    booksCount: books.length,
-    booksHasMore,
-    summary,
-    vocabEntries,
-    vocabHasMore,
-    ...(goals?.timezone ? { timeZone: goals.timezone } : {}),
-    ...(now !== undefined ? { now } : {}),
-  });
+  const metrics = useMemo(
+    () =>
+      computeHomeMetrics({
+        booksCount: books.length,
+        booksHasMore,
+        summary,
+        vocabEntries,
+        vocabHasMore,
+        ...(goals?.timezone ? { timeZone: goals.timezone } : {}),
+        ...(now !== undefined ? { now } : {}),
+      }),
+    [books.length, booksHasMore, goals?.timezone, now, summary, vocabEntries, vocabHasMore],
+  );
 
-  const showDailyDigest = shouldShowDailyDigest(highlights, vocabEntries);
-  const resolvedBookTitlesById: Record<string, string> = {};
-  const resolvedBookAuthorsById: Record<string, string> = {};
-  for (const book of books) {
-    resolvedBookTitlesById[book.publicId] = book.title;
-    if (book.authors.length > 0) {
-      resolvedBookAuthorsById[book.publicId] = book.authors.join(", ");
+  const showDailyDigest = useMemo(
+    () => shouldShowDailyDigest(highlights, vocabEntries),
+    [highlights, vocabEntries],
+  );
+
+  const { resolvedBookTitlesById, resolvedBookAuthorsById } = useMemo(() => {
+    const titles: Record<string, string> = {};
+    const authors: Record<string, string> = {};
+    for (const book of books) {
+      titles[book.publicId] = book.title;
+      if (book.authors.length > 0) {
+        authors[book.publicId] = book.authors.join(", ");
+      }
     }
-  }
-  if (bookTitlesById) {
-    Object.assign(resolvedBookTitlesById, bookTitlesById);
-  }
-  if (bookAuthorsById) {
-    Object.assign(resolvedBookAuthorsById, bookAuthorsById);
-  }
+    if (bookTitlesById) {
+      Object.assign(titles, bookTitlesById);
+    }
+    if (bookAuthorsById) {
+      Object.assign(authors, bookAuthorsById);
+    }
+    return { resolvedBookTitlesById: titles, resolvedBookAuthorsById: authors };
+  }, [bookAuthorsById, bookTitlesById, books]);
+
+  const handleGoToLibrary = useCallback(() => {
+    onNavigate("library");
+  }, [onNavigate]);
 
   const curatedSection =
     personalizedHome !== false && catalogSuggestions.length > 0 ? (
@@ -202,51 +209,11 @@ export function HomeView(props: HomeViewProps) {
               : "m-0 grid list-none grid-cols-1 gap-1.5 p-0 2xl:grid-cols-2"
           }
         >
-          {suggestions.slice(0, MAX_HOME_SUGGESTIONS).map((item) => {
-            const safeUrl = isSafeHttpsUrl(item.sourceUrl) ? item.sourceUrl : undefined;
-            return (
-              <li
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] px-2 py-2 font-sans text-[0.86rem] transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:flex-nowrap sm:gap-4 sm:px-2.5"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
-                  <BookPoster
-                    title={item.title}
-                    coverUrl={resolveSuggestionCoverUrl(item)}
-                    size="sm"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <span
-                      data-selectable="true"
-                      className="block select-text truncate text-[1rem] leading-snug text-[var(--foreground)]"
-                      style={{ fontFamily: "var(--font-serif)" }}
-                    >
-                      {item.title}
-                    </span>
-                    {item.authors.length > 0 && (
-                      <span
-                        data-selectable="true"
-                        className="mt-0.5 block select-text truncate text-[0.78rem] text-[var(--muted-foreground)]"
-                      >
-                        {item.authors.join(", ")}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                {safeUrl && (
-                  <a
-                    href={safeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 text-[0.78rem] text-[var(--ns-accent)] no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
-                  >
-                    <span>View source</span>
-                    <ArrowUpRight className="size-3" strokeWidth={1.75} aria-hidden="true" />
-                  </a>
-                )}
-              </li>
-            );
-          })}
+          {suggestions.slice(0, MAX_HOME_SUGGESTIONS).map((item) => (
+            <li key={item.id}>
+              <SuggestionBookCard item={item} variant="compact" idPrefix="home-suggestion" />
+            </li>
+          ))}
         </ul>
       </section>
     ) : personalizedHome !== false && loadingSuggestions ? (
@@ -287,6 +254,23 @@ export function HomeView(props: HomeViewProps) {
             </div>
           ))}
         </div>
+      </section>
+    ) : personalizedHome !== false && suggestionsError ? (
+      <section
+        aria-label="Curated suggestions"
+        className="flex flex-col gap-3 px-0 sm:gap-4 sm:px-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 sm:gap-3">
+          <h3 className="m-0 font-sans text-[0.84rem] font-medium text-[var(--muted-foreground)]">
+            Curated for you
+          </h3>
+        </div>
+        <p
+          role="alert"
+          className="m-0 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+        >
+          {suggestionsError}
+        </p>
       </section>
     ) : null;
 
@@ -353,12 +337,7 @@ export function HomeView(props: HomeViewProps) {
               >
                 <span className="min-w-0 break-words">
                   Continue reading{" "}
-                  <em
-                    className="lector-squiggle-title select-text font-normal italic"
-                    data-selectable="true"
-                  >
-                    {lastReadBook.title}
-                  </em>
+                  <em className="lector-squiggle-title font-normal italic">{lastReadBook.title}</em>
                   ?
                 </span>
                 <ArrowRight
@@ -407,7 +386,7 @@ export function HomeView(props: HomeViewProps) {
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => onNavigate("library")}
+            onClick={handleGoToLibrary}
             className="inline-flex cursor-pointer appearance-none items-center gap-2 border-0 bg-transparent p-0 font-sans text-[0.84rem] font-medium tracking-[0.01em] text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ring)]"
           >
             <Library className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
@@ -422,9 +401,9 @@ export function HomeView(props: HomeViewProps) {
 
         {visibleBooks.length === 0 && loadingBooks ? (
           <div className="grid grid-cols-1 gap-2 2xl:grid-cols-2" aria-busy="true">
-            {[0, 1, 2].map((index) => (
+            {BOOK_SKELETON_KEYS.map((key) => (
               <div
-                key={index}
+                key={key}
                 className="flex flex-col gap-2.5 rounded-[12px] px-2.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:rounded-[14px] sm:px-3.5 sm:py-3.5"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
@@ -438,6 +417,13 @@ export function HomeView(props: HomeViewProps) {
               </div>
             ))}
           </div>
+        ) : visibleBooks.length === 0 && booksError ? (
+          <p
+            role="alert"
+            className="m-0 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+          >
+            {booksError}
+          </p>
         ) : visibleBooks.length === 0 ? (
           <p className="m-0 px-1 py-6 font-sans text-[0.9rem] text-[var(--muted-foreground)]">
             No books on your shelf yet.
@@ -448,80 +434,16 @@ export function HomeView(props: HomeViewProps) {
               const progress =
                 bookProgressById?.[book.publicId] ??
                 (lastReadBook?.publicId === book.publicId ? lastReadProgress : null);
-              const titleAndAuthor =
-                book.authors.length > 0 ? `${book.title} — ${book.authors.join(", ")}` : book.title;
-              const menuItems: ContextMenuItemDef[] = [
-                {
-                  kind: "action",
-                  id: `home-open-${book.publicId}`,
-                  label: "Open",
-                  icon: <BookOpen className="size-4" strokeWidth={1.75} />,
-                  onSelect: () => onOpenBook(book),
-                },
-                {
-                  kind: "action",
-                  id: `home-copy-${book.publicId}`,
-                  label: "Copy title & author",
-                  icon: <Copy className="size-4" strokeWidth={1.75} />,
-                  onSelect: () => {
-                    void copyTextToClipboard(titleAndAuthor);
-                  },
-                },
-                {
-                  kind: "action",
-                  id: `home-library-${book.publicId}`,
-                  label: "Go to Library",
-                  icon: <Library className="size-4" strokeWidth={1.75} />,
-                  onSelect: () => onNavigate("library"),
-                },
-              ];
               return (
-                <li
+                <HomeBookRow
                   key={book.publicId}
-                  onContextMenu={(event) =>
-                    openContextMenu(event, { items: menuItems, label: book.title })
-                  }
-                >
-                  <button
-                    type="button"
-                    onClick={() => onOpenBook(book)}
-                    className="flex w-full cursor-pointer appearance-none flex-col gap-2.5 rounded-[12px] border-0 bg-transparent px-2.5 py-2.5 text-left transition-colors duration-150 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:rounded-[14px] sm:px-3.5 sm:py-3.5"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
-                      <BookPoster
-                        title={book.title}
-                        coverUrl={coversById?.[book.publicId] ?? null}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <span
-                          data-selectable="true"
-                          className="block select-text truncate text-[1rem] leading-snug text-[var(--foreground)] sm:text-[1.1rem]"
-                          style={{ fontFamily: "var(--font-serif)" }}
-                        >
-                          {book.title}
-                        </span>
-                        {book.authors.length > 0 && (
-                          <span
-                            data-selectable="true"
-                            className="mt-0.5 block select-text truncate font-sans text-[0.8rem] text-[var(--muted-foreground)]"
-                          >
-                            {book.authors.join(", ")}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="min-w-0 self-end sm:self-auto">
-                      <DottedProgressBar
-                        title={book.title}
-                        progress={progress}
-                        fileSizeBytes={book.fileSizeBytes}
-                        format={book.format}
-                        shelfScale={shelfScale}
-                      />
-                    </div>
-                  </button>
-                </li>
+                  book={book}
+                  coverUrl={coversById?.[book.publicId] ?? null}
+                  progress={progress}
+                  shelfScale={shelfScale}
+                  onOpenBook={onOpenBook}
+                  onGoToLibrary={handleGoToLibrary}
+                />
               );
             })}
           </ul>
@@ -531,7 +453,7 @@ export function HomeView(props: HomeViewProps) {
           <div className="pt-1">
             <button
               type="button"
-              onClick={() => onNavigate("library")}
+              onClick={handleGoToLibrary}
               className="cursor-pointer appearance-none border-0 bg-transparent px-2.5 py-1 font-sans text-[0.8rem] text-[var(--muted-foreground)] transition-colors hover:text-[var(--ns-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
             >
               View all {books.length}

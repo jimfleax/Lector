@@ -204,6 +204,13 @@ export function CatalogBookCard({ book, importing = false, onAddToLibrary }: Cat
           size="sm"
           variant={alreadyInLibrary ? "secondary" : "default"}
           disabled={importing || alreadyInLibrary || !activeAsset}
+          aria-label={
+            alreadyInLibrary
+              ? `${book.title} is in your library`
+              : importing
+                ? `Adding ${book.title} to library`
+                : `Add ${book.title} to library`
+          }
           onClick={() => onAddToLibrary(book, selectedFormat ?? activeAsset?.format)}
         >
           {alreadyInLibrary ? "In library" : importing ? "Adding..." : "Add to library"}

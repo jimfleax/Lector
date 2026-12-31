@@ -23,7 +23,6 @@ import {
   DriveStatusEnvelopeSchema,
   type DriveUploadResponseData,
   DriveUploadEnvelopeSchema,
-  ErrorEnvelopeSchema,
 } from "@lector/contracts";
 import {
   ApiError,
@@ -31,6 +30,7 @@ import {
   createHttpTransport,
   defaultGetCookie,
   encodePublicId,
+  extractErrorEnvelope,
   normalizeBaseUrl,
   parseJsonSafe,
   resolveCsrfTokenFromCookies,
@@ -107,20 +107,12 @@ function encodeDriveFileId(driveFileId: string): string {
 }
 
 function toSafeDriveApiError(status: number, body: unknown): DriveApiError {
-  const parsed = ErrorEnvelopeSchema.safeParse(body);
-  if (parsed.success) {
-    return new DriveApiError(
-      status,
-      parsed.data.error.code,
-      parsed.data.error.message,
-      parsed.data.error.requestId,
-    );
-  }
-  return new DriveApiError(
+  const info = extractErrorEnvelope(
     status,
-    "REQUEST_FAILED",
+    body,
     "Couldn't complete the Google Drive request. Please try again.",
   );
+  return new DriveApiError(info.status, info.code, info.message, info.requestId);
 }
 
 function parseContentLength(header: string | null): number | undefined {
