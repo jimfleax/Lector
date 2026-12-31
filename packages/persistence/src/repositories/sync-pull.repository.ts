@@ -55,6 +55,10 @@ function stripMongoInternalFields(raw: Record<string, unknown>): Record<string, 
   return result;
 }
 
+export function compareCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function isAfterWatermark(
   ts: Date,
   id: string,
@@ -136,28 +140,45 @@ export class MongoSyncPullRepository {
     const membershipWm = priorWatermarks.collection_membership;
     const membershipQuery =
       membershipWm !== undefined
-        ? Promise.all([
-            CollectionMembershipModel.find({
-              ownerId,
-              addedAt: new Date(membershipWm.ts),
-            })
-              .sort({ collectionId: 1, bookId: 1 })
-              .lean<Array<Record<string, unknown>>>()
-              .exec(),
-            CollectionMembershipModel.find({
-              ownerId,
-              addedAt: { $gt: new Date(membershipWm.ts) },
-            })
-              .sort({ addedAt: 1, collectionId: 1, bookId: 1 })
-              .limit(fetchLimit)
-              .lean<Array<Record<string, unknown>>>()
-              .exec(),
-          ]).then(([sameTs, strictlyAfter]) => [...sameTs, ...strictlyAfter])
-        : CollectionMembershipModel.find({ ownerId })
-            .sort({ addedAt: 1, collectionId: 1, bookId: 1 })
-            .limit(fetchLimit)
-            .lean<Array<Record<string, unknown>>>()
-            .exec();
+        ? (() => {
+            const wmDate = new Date(membershipWm.ts);
+            return Promise.all([
+              CollectionMembershipModel.aggregate<Record<string, unknown>>([
+                {
+                  $match: {
+                    ownerId,
+                    addedAt: wmDate,
+                    $expr: {
+                      $gt: [{ $concat: ["$collectionId", ":", "$bookId"] }, membershipWm.id],
+                    },
+                  },
+                },
+                { $addFields: { _syncId: { $concat: ["$collectionId", ":", "$bookId"] } } },
+                { $sort: { _syncId: 1 } },
+                { $limit: fetchLimit },
+                { $project: { _syncId: 0 } },
+              ]).exec(),
+              CollectionMembershipModel.aggregate<Record<string, unknown>>([
+                {
+                  $match: {
+                    ownerId,
+                    addedAt: { $gt: wmDate },
+                  },
+                },
+                { $addFields: { _syncId: { $concat: ["$collectionId", ":", "$bookId"] } } },
+                { $sort: { addedAt: 1, _syncId: 1 } },
+                { $limit: fetchLimit },
+                { $project: { _syncId: 0 } },
+              ]).exec(),
+            ]).then(([sameTs, strictlyAfter]) => [...sameTs, ...strictlyAfter]);
+          })()
+        : CollectionMembershipModel.aggregate<Record<string, unknown>>([
+            { $match: { ownerId } },
+            { $addFields: { _syncId: { $concat: ["$collectionId", ":", "$bookId"] } } },
+            { $sort: { addedAt: 1, _syncId: 1 } },
+            { $limit: fetchLimit },
+            { $project: { _syncId: 0 } },
+          ]).exec();
 
     const [
       books,
@@ -259,7 +280,7 @@ export class MongoSyncPullRepository {
     filteredMemberships.sort((a, b) => {
       const diff = a.updatedAt.getTime() - b.updatedAt.getTime();
       if (diff !== 0) return diff;
-      return a.entityPublicId.localeCompare(b.entityPublicId);
+      return compareCodeUnit(a.entityPublicId, b.entityPublicId);
     });
     candidates.push(...filteredMemberships.slice(0, fetchLimit));
 
@@ -296,9 +317,9 @@ export class MongoSyncPullRepository {
     candidates.sort((a, b) => {
       const timeDiff = a.updatedAt.getTime() - b.updatedAt.getTime();
       if (timeDiff !== 0) return timeDiff;
-      const idDiff = a.entityPublicId.localeCompare(b.entityPublicId);
+      const idDiff = compareCodeUnit(a.entityPublicId, b.entityPublicId);
       if (idDiff !== 0) return idDiff;
-      return a.entityType.localeCompare(b.entityType);
+      return compareCodeUnit(a.entityType, b.entityType);
     });
 
     const hasMore = candidates.length > limit;
