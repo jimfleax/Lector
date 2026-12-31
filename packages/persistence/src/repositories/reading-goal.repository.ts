@@ -1,12 +1,23 @@
-import { ConflictError, type ReadingGoalRepository } from "@lector/application";
+import {
+  ConflictError,
+  type ReadingGoalOptionalField,
+  type ReadingGoalRepository,
+  type ReadingGoalUpsertOptions,
+} from "@lector/application";
 import type { PublicId, ReadingGoalRecord } from "@lector/domain";
 import { ReadingGoalModel, type ReadingGoalDoc } from "../models/index.js";
 import { translatePersistenceError } from "./errors.js";
 import { toReadingGoalRecord } from "./phase3-mappers.js";
 
-export interface ReadingGoalUpsertOptions {
-  readonly expectedRevision?: number | undefined;
-}
+export type { ReadingGoalOptionalField, ReadingGoalUpsertOptions };
+
+const OPTIONAL_FIELDS: readonly ReadingGoalOptionalField[] = [
+  "dailyTargetMinutes",
+  "weeklyTargetMinutes",
+  "dailyTargetPages",
+  "weeklyTargetPages",
+  "timezone",
+];
 
 export class MongoReadingGoalRepository implements ReadingGoalRepository {
   async findByOwner(ownerId: PublicId): Promise<ReadingGoalRecord | null> {
@@ -24,21 +35,14 @@ export class MongoReadingGoalRepository implements ReadingGoalRepository {
       revision: goal.revision,
       schemaVersion: goal.schemaVersion,
     };
+    const clearFieldSet = new Set<ReadingGoalOptionalField>(options?.clearFields ?? []);
     const unsetFields: Record<string, 1> = {};
 
-    const optionalFields = [
-      ["dailyTargetMinutes", goal.dailyTargetMinutes],
-      ["weeklyTargetMinutes", goal.weeklyTargetMinutes],
-      ["dailyTargetPages", goal.dailyTargetPages],
-      ["weeklyTargetPages", goal.weeklyTargetPages],
-      ["timezone", goal.timezone],
-    ] as const;
-
-    for (const [key, value] of optionalFields) {
-      if (value !== undefined) {
-        setFields[key] = value;
-      } else {
+    for (const key of OPTIONAL_FIELDS) {
+      if (clearFieldSet.has(key)) {
         unsetFields[key] = 1;
+      } else if (goal[key] !== undefined) {
+        setFields[key] = goal[key];
       }
     }
 

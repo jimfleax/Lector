@@ -15,6 +15,7 @@ import type {
 import { ConflictError, ForbiddenError, UnauthorizedError, ValidationError } from "./errors.js";
 import type { Actor } from "./authz.js";
 import type { AnnotationRepository, AnnotationUpdatePatch } from "./annotation-ports.js";
+import type { ReadingGoalUpsertOptions } from "./activity-use-cases.js";
 import type {
   ReadingGoalRepository,
   ReadingSessionRepository,
@@ -377,10 +378,15 @@ class InMemoryVocabularyRepo implements VocabularyEntryRepository {
 
 class InMemoryReadingGoalRepo implements ReadingGoalRepository {
   readonly items = new Map<PublicId, ReadingGoalRecord>();
+  lastOptions: ReadingGoalUpsertOptions | undefined;
   async findByOwner(ownerId: PublicId): Promise<ReadingGoalRecord | null> {
     return this.items.get(ownerId) ?? null;
   }
-  async upsert(goal: ReadingGoalRecord): Promise<ReadingGoalRecord> {
+  async upsert(
+    goal: ReadingGoalRecord,
+    options?: ReadingGoalUpsertOptions,
+  ): Promise<ReadingGoalRecord> {
+    this.lastOptions = options;
     this.items.set(goal.ownerId, goal);
     return goal;
   }
@@ -2333,6 +2339,83 @@ describe("sync-use-cases", () => {
 
       const futureIso = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
       const earlierIso = new Date(now.getTime() - 60 * 1000).toISOString();
+
+      // C2V-01: Partial reading_goal sync op preserves omitted fields; explicit null clears only that field.
+      const initialGoal = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-goal-init",
+            deviceId: "dev-a",
+            sequence: 100,
+            entityType: "reading_goal",
+            entityPublicId: "goal-a",
+            operationType: "update",
+            payload: {
+              dailyTargetMinutes: 30,
+              weeklyTargetMinutes: 210,
+              dailyTargetPages: 25,
+              weeklyTargetPages: 175,
+              timezone: "Europe/London",
+            },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(initialGoal.results[0]?.status).toBe("applied");
+
+      const partialGoal = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-goal-partial",
+            deviceId: "dev-a",
+            sequence: 101,
+            entityType: "reading_goal",
+            entityPublicId: "goal-a",
+            operationType: "update",
+            payload: { dailyTargetMinutes: 45 },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(partialGoal.results[0]?.status).toBe("applied");
+      const goalRepo = deps.goals as InMemoryReadingGoalRepo;
+      expect(goalRepo.items.get(userA.userId)).toMatchObject({
+        dailyTargetMinutes: 45,
+        weeklyTargetMinutes: 210,
+        dailyTargetPages: 25,
+        weeklyTargetPages: 175,
+        timezone: "Europe/London",
+        revision: 2,
+      });
+      expect(goalRepo.lastOptions).toBeUndefined();
+
+      const clearGoal = await pushSyncOperations(deps, {
+        actor: userA,
+        operations: [
+          {
+            operationId: "op-goal-clear",
+            deviceId: "dev-a",
+            sequence: 102,
+            entityType: "reading_goal",
+            entityPublicId: "goal-a",
+            operationType: "update",
+            payload: { weeklyTargetPages: null, timezone: null },
+            createdAt: now.toISOString(),
+          },
+        ],
+      });
+      expect(clearGoal.results[0]?.status).toBe("applied");
+      const afterClear = goalRepo.items.get(userA.userId);
+      expect(afterClear?.dailyTargetMinutes).toBe(45);
+      expect(afterClear?.weeklyTargetMinutes).toBe(210);
+      expect(afterClear?.dailyTargetPages).toBe(25);
+      expect(afterClear?.weeklyTargetPages).toBeUndefined();
+      expect(afterClear?.timezone).toBeUndefined();
+      expect(goalRepo.lastOptions).toEqual({
+        clearFields: ["weeklyTargetPages", "timezone"],
+      });
 
       // Reading sessions
       const sessionCases: Array<{ payload: Record<string, unknown>; reason: string }> = [

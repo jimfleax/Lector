@@ -358,7 +358,7 @@ describe("Phase 7 mappers and fail-closed guards", () => {
     vi.restoreAllMocks();
   });
 
-  it("C2C-15: unsets cleared fields and enforces expectedRevision OCC in MongoReadingGoalRepository.upsert", async () => {
+  it("C2C-15 / C2V-01: preserves omitted fields, only unsets explicit clearFields, and enforces expectedRevision OCC", async () => {
     const repo = new MongoReadingGoalRepository();
     const now = new Date("2026-12-31T00:00:00.000Z");
     const spy = vi.spyOn(ReadingGoalModel, "findOneAndUpdate").mockReturnValue({
@@ -366,12 +366,12 @@ describe("Phase 7 mappers and fail-closed guards", () => {
       exec: vi.fn().mockResolvedValue(null),
     } as never);
 
+    // Partial update without clearFields must NOT $unset omitted optional fields.
     await expect(
       repo.upsert(
         {
           ownerId: "user-1",
           dailyTargetMinutes: 30,
-          timezone: "UTC",
           updatedAt: now,
           revision: 3,
           schemaVersion: 1,
@@ -380,21 +380,61 @@ describe("Phase 7 mappers and fail-closed guards", () => {
       ),
     ).rejects.toBeInstanceOf(ConflictError);
 
-    expect(spy).toHaveBeenCalledWith(
+    expect(spy).toHaveBeenNthCalledWith(
+      1,
       { ownerId: "user-1", revision: 2 },
+      {
+        $set: {
+          ownerId: "user-1",
+          dailyTargetMinutes: 30,
+          updatedAt: now,
+          revision: 3,
+          schemaVersion: 1,
+        },
+      },
+      { upsert: false, returnDocument: "after", runValidators: true },
+    );
+
+    // Explicit clearFields must $unset ONLY those fields and never put them in $set.
+    spy.mockReturnValueOnce({
+      lean: vi.fn().mockReturnThis(),
+      exec: vi.fn().mockResolvedValue({
+        ownerId: "user-1",
+        dailyTargetMinutes: 30,
+        timezone: "UTC",
+        updatedAt: now,
+        revision: 4,
+        schemaVersion: 1,
+      }),
+    } as never);
+
+    await repo.upsert(
+      {
+        ownerId: "user-1",
+        dailyTargetMinutes: 30,
+        dailyTargetPages: 99,
+        timezone: "UTC",
+        updatedAt: now,
+        revision: 4,
+        schemaVersion: 1,
+      },
+      { expectedRevision: 3, clearFields: ["dailyTargetPages"] },
+    );
+
+    expect(spy).toHaveBeenNthCalledWith(
+      2,
+      { ownerId: "user-1", revision: 3 },
       {
         $set: {
           ownerId: "user-1",
           dailyTargetMinutes: 30,
           timezone: "UTC",
           updatedAt: now,
-          revision: 3,
+          revision: 4,
           schemaVersion: 1,
         },
         $unset: {
-          weeklyTargetMinutes: 1,
           dailyTargetPages: 1,
-          weeklyTargetPages: 1,
         },
       },
       { upsert: false, returnDocument: "after", runValidators: true },
