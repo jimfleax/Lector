@@ -1,5 +1,5 @@
 import type { UserProfile } from "@lector/contracts";
-import { BookOpen, Cloud, LogOut, ShieldCheck } from "lucide-react";
+import { BookOpen, Cloud, Loader2, LogOut, ShieldCheck } from "lucide-react";
 import { AppLink } from "@/AppLink.js";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar.js";
 import { Button } from "@/components/ui/button.js";
@@ -15,6 +15,7 @@ import { getUserInitials } from "@/shell/UserAvatarMenu.js";
 export interface DriveOnboardingPageProps {
   readonly user?: UserProfile | null;
   readonly busy?: boolean;
+  readonly connecting?: boolean;
   readonly error?: string | null;
   readonly unavailable?: boolean;
   readonly onConnect: () => void;
@@ -48,6 +49,7 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
   const {
     user = null,
     busy = false,
+    connecting = false,
     error = null,
     unavailable = false,
     onConnect,
@@ -55,6 +57,8 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
     onSignOut,
     onOpenPrivacy,
   } = props;
+
+  const isActionBusy = busy || connecting;
 
   const displayName = user?.displayName ?? "Reader";
   const email = user?.email;
@@ -102,7 +106,7 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
             size="icon"
             aria-label="Sign out"
             title="Sign out"
-            disabled={busy}
+            disabled={isActionBusy}
             onClick={onSignOut}
             className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           >
@@ -180,18 +184,26 @@ export function DriveOnboardingPage(props: DriveOnboardingPageProps) {
               type="button"
               variant={unavailable ? "secondary" : "default"}
               size="lg"
-              disabled={busy || unavailable}
+              aria-busy={connecting || undefined}
+              disabled={isActionBusy || unavailable}
               title={unavailable ? "Google Drive isn't available right now" : undefined}
               onClick={onConnect}
               className="sm:min-w-[220px]"
             >
-              Connect Google Drive
+              {connecting && (
+                <Loader2
+                  aria-hidden="true"
+                  className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                  strokeWidth={2}
+                />
+              )}
+              {connecting ? "Connecting to Google Drive…" : "Connect Google Drive"}
             </Button>
             <Button
               type="button"
               variant={unavailable ? "default" : "ghost"}
               size={unavailable ? "lg" : "default"}
-              disabled={busy}
+              disabled={isActionBusy}
               onClick={onContinueWithoutDrive}
             >
               {unavailable ? "Continue with local library" : "Continue without Drive"}

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UseDriveState } from "../drive/useDrive.js";
-import { useDriveOAuthCallback } from "./useDriveOAuthCallback.js";
+import { hasDriveOAuthCallbackParams, useDriveOAuthCallback } from "./useDriveOAuthCallback.js";
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -142,5 +142,30 @@ describe("useDriveOAuthCallback persistent opt-out", () => {
     // Sign out must NOT wipe localStorage opt-out.
     hook?.resetOnSignOut();
     expect(localStorage.getItem("lector:drive-onboarding-skipped:acct-1")).toBe("1");
+  });
+
+  it("initializes driveConnecting when OAuth callback code and state params are present", () => {
+    expect(hasDriveOAuthCallbackParams("?drive_code=abc&drive_state=xyz")).toBe(true);
+    expect(hasDriveOAuthCallbackParams("?drive_error=access_denied")).toBe(false);
+    expect(hasDriveOAuthCallbackParams("?drive_code=abc")).toBe(false);
+    expect(hasDriveOAuthCallbackParams("")).toBe(false);
+
+    (globalThis as { window?: unknown }).window = {
+      localStorage,
+      sessionStorage,
+      location: { search: "?drive_code=abc&drive_state=xyz", pathname: "/", hash: "" },
+      history: { state: null, replaceState: vi.fn() },
+    };
+    let captured: ReturnType<typeof useDriveOAuthCallback> | null = null;
+    renderToStaticMarkup(
+      createElement(DriveOAuthProbe, {
+        onCapture: (value) => {
+          captured = value;
+        },
+      }),
+    );
+    expect((captured as ReturnType<typeof useDriveOAuthCallback> | null)?.driveConnecting).toBe(
+      true,
+    );
   });
 });

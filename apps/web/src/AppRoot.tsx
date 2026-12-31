@@ -1,6 +1,6 @@
 import type { BookRecord, ThemePreference, UserProfile } from "@lector/contracts";
 import { AppShell } from "@lector/ui";
-import { FileText, Home, Shield } from "lucide-react";
+import { Cloud, FileText, Home, Shield } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRoute } from "./AppLink.js";
@@ -138,6 +138,7 @@ function AppInner({
   const [showSplash, setShowSplash] = useState(true);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [pendingPostAuthDriveCheck, setPendingPostAuthDriveCheck] = useState(false);
+  const [redirectingToDrive, setRedirectingToDrive] = useState(false);
   const [workspaceContextMenuItems, setWorkspaceContextMenuItems] = useState<
     readonly ContextMenuItemDef[] | null
   >(null);
@@ -270,6 +271,7 @@ function AppInner({
 
   const {
     driveOnboardingSkipped,
+    driveConnecting,
     driveCallbackError,
     setDriveCallbackError,
     continueWithoutDrive: handleContinueWithoutDrive,
@@ -395,10 +397,13 @@ function AppInner({
     navigateToRouteState({ kind: "legal", route: "privacy" });
   }, []);
 
+  const showDriveConnecting = authView === "ready" && driveConnecting;
+
   const driveStatusPending =
     authView === "ready" &&
     resolvedAutoLoadDrive &&
     !driveOnboardingSkipped &&
+    !driveConnecting &&
     drive.status === null &&
     drive.error === null &&
     driveCallbackError === null;
@@ -418,6 +423,7 @@ function AppInner({
     authView === "ready" &&
     resolvedAutoLoadDrive &&
     !driveOnboardingSkipped &&
+    !driveConnecting &&
     !driveStatusPending &&
     (drive.status !== null
       ? drive.status.status !== "connected"
@@ -428,15 +434,20 @@ function AppInner({
     errorRoute !== null ||
     isDesktopAuthRoute ||
     (authView !== "loading" &&
-      (authView !== "ready" || showDriveOnboarding || (!driveCheckPending && workspaceReady)));
+      (authView !== "ready" ||
+        showDriveConnecting ||
+        showDriveOnboarding ||
+        (!driveCheckPending && workspaceReady)));
   const splashLoadingMessage =
     authView === "loading"
       ? "Checking your account…"
-      : driveCheckPending
-        ? "Checking Google Drive…"
-        : authView === "ready" && !workspaceReady && !showDriveOnboarding
-          ? "Preparing your library…"
-          : undefined;
+      : driveConnecting
+        ? "Connecting Google Drive…"
+        : driveCheckPending
+          ? "Checking Google Drive…"
+          : authView === "ready" && !workspaceReady && !showDriveOnboarding
+            ? "Preparing your library…"
+            : undefined;
 
   const handleBeforeLogout = useCallback(async (): Promise<boolean> => {
     return runLogoutGate(sync.pendingCount, () => {
@@ -669,6 +680,45 @@ function AppInner({
                       <ReadingVideoPanel />
                     </aside>
                   </div>
+                ) : showDriveConnecting ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    aria-label="Finishing Google Drive setup"
+                    aria-busy="true"
+                    className="flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col bg-[var(--background)] px-4 py-4 font-sans text-[var(--foreground)] sm:px-8 sm:py-8 lg:px-[52px]"
+                  >
+                    <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
+                      <span className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[var(--ns-accent)]">
+                        Lector
+                      </span>
+                    </header>
+                    <main className="mx-auto flex w-full max-w-[520px] flex-1 flex-col items-center justify-center py-10 text-center">
+                      <div className="flex w-full flex-col items-center gap-6 rounded-[20px] bg-[var(--surface-soft)] px-6 py-10 sm:px-10 sm:py-12">
+                        <span
+                          aria-hidden="true"
+                          className="flex size-12 items-center justify-center rounded-[14px] bg-[var(--background)] text-[var(--ns-accent)]"
+                        >
+                          <Cloud className="size-6" strokeWidth={1.75} />
+                        </span>
+                        <div className="flex flex-col gap-2">
+                          <h1 className="m-0 font-serif text-[clamp(1.4rem,3vw,1.9rem)] leading-tight font-normal tracking-[-0.02em] text-[var(--foreground)]">
+                            Finishing Google Drive setup…
+                          </h1>
+                          <p className="m-0 max-w-[40ch] text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">
+                            Completing your connection and getting your Lector home ready.
+                          </p>
+                        </div>
+                        <SplashLoadingBar
+                          label="Connecting your account…"
+                          color="var(--ns-accent)"
+                          trackColor="var(--dot-inactive)"
+                          labelColor="var(--muted-foreground)"
+                          width={140}
+                        />
+                      </div>
+                    </main>
+                  </div>
                 ) : showDriveCheck ? (
                   <div
                     role="status"
@@ -696,15 +746,24 @@ function AppInner({
                     <LazyDriveOnboardingPage
                       user={authUser}
                       busy={drive.isBusy || drive.isLoading || prefs.accountBusy}
+                      connecting={redirectingToDrive}
                       error={driveCallbackError ?? drive.error}
                       unavailable={drive.isConfigured === false}
                       onConnect={() => {
                         setDriveCallbackError(null);
-                        void drive.beginConnect().then((res) => {
-                          if (res) {
-                            redirectToUrl(res.authorizationUrl);
-                          }
-                        });
+                        setRedirectingToDrive(true);
+                        void drive.beginConnect().then(
+                          (res) => {
+                            if (res) {
+                              redirectToUrl(res.authorizationUrl);
+                            } else {
+                              setRedirectingToDrive(false);
+                            }
+                          },
+                          () => {
+                            setRedirectingToDrive(false);
+                          },
+                        );
                       }}
                       onContinueWithoutDrive={handleContinueWithoutDrive}
                       onSignOut={handleSignOut}

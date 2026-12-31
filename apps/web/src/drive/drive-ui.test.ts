@@ -184,6 +184,23 @@ describe("DriveOnboardingPage", () => {
     expect(unavailableHtml).toContain("Continue with local library");
   });
 
+  it("shows connecting loader label and disables actions while starting Drive OAuth", () => {
+    const html = render(
+      createElement(DriveOnboardingPage, {
+        connecting: true,
+        onConnect: () => {},
+        onContinueWithoutDrive: () => {},
+        onSignOut: () => {},
+      }),
+    );
+
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("Connecting to Google Drive…");
+    expect(html).toContain("animate-spin");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Continue without Drive<\/button>/);
+    expect(html).toMatch(/<button[^>]*aria-label="Sign out"[^>]*disabled=""/);
+  });
+
   it("quietly disables Drive-only actions in DrivePanel when unavailable while keeping Open enabled", () => {
     const drive = makeDriveState({
       status: null,

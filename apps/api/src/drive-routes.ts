@@ -502,7 +502,7 @@ export function registerDriveRoutes(
   instance.get(DRIVE_CALLBACK_PATH, (c) => {
     setNoStoreHeaders(c);
     const webOrigin = helpers.runtime.getConfig().webOrigin;
-    const target = new URL("/drive", webOrigin);
+    const target = new URL("/", webOrigin);
 
     const rawError = c.req.query("error");
     if (rawError !== undefined && rawError.length > 0) {

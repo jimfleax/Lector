@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ContextMenuProvider } from "../components/ui/context-menu.js";
+import { InstallPromptCard } from "./InstallPromptCard.js";
 import { applySwUpdate, shouldRegisterSw } from "./register-sw.js";
 import { INSTALL_DISMISSED_STORAGE_KEY } from "./useInstallPrompt.js";
 
@@ -89,6 +93,31 @@ describe("PWA app shell", () => {
   describe("useInstallPrompt constants", () => {
     it("uses the expected persistent dismiss key", () => {
       expect(INSTALL_DISMISSED_STORAGE_KEY).toBe("lector:pwa:install-dismissed");
+    });
+  });
+
+  describe("InstallPromptCard", () => {
+    it("renders accessible install prompt with Lector wordmark, illustration, and actions", () => {
+      const html = renderToStaticMarkup(
+        createElement(
+          ContextMenuProvider,
+          null,
+          createElement(InstallPromptCard, {
+            onInstall: () => {},
+            onDismiss: () => {},
+          }),
+        ),
+      );
+
+      expect(html).toContain('role="status"');
+      expect(html).toContain('aria-label="Install Lector"');
+      expect(html).toContain("Install");
+      expect(html).toContain("Lector");
+      expect(html).toContain("Add to your home screen for quiet, offline reading in one tap.");
+      expect(html).toContain('aria-label="Dismiss install prompt"');
+      expect(html).toContain("Later");
+      expect(html).toContain("<svg");
+      expect(html).not.toContain("<img");
     });
   });
 

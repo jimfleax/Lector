@@ -13,6 +13,11 @@ export interface UseDriveOAuthCallbackOptions {
   readonly onClearTabOverride?: () => void;
 }
 
+export function hasDriveOAuthCallbackParams(search: string): boolean {
+  const params = new URLSearchParams(search);
+  return Boolean(params.get("drive_code") && params.get("drive_state"));
+}
+
 /**
  * Handles Google Drive OAuth callback query parameters (`?drive_code=`, `?drive_state=`,
  * `?drive_error=`) and persistent per-account onboarding skip state.
@@ -24,6 +29,9 @@ export function useDriveOAuthCallback(options: UseDriveOAuthCallbackOptions) {
     readDriveOnboardingSkipped(accountId),
   );
   const [driveCallbackError, setDriveCallbackError] = useState<string | null>(null);
+  const [driveConnecting, setDriveConnecting] = useState(() =>
+    typeof window !== "undefined" ? hasDriveOAuthCallbackParams(window.location.search) : false,
+  );
 
   useEffect(() => {
     setDriveOnboardingSkipped(readDriveOnboardingSkipped(accountId));
@@ -50,6 +58,7 @@ export function useDriveOAuthCallback(options: UseDriveOAuthCallbackOptions) {
     window.history.replaceState(window.history.state, "", nextUrl);
 
     if (driveError) {
+      setDriveConnecting(false);
       setDriveCallbackError(
         driveError === "access_denied"
           ? "Google Drive connection was cancelled. You can connect whenever you're ready."
@@ -59,15 +68,22 @@ export function useDriveOAuthCallback(options: UseDriveOAuthCallbackOptions) {
     }
     if (code && state) {
       setDriveCallbackError(null);
+      setDriveConnecting(true);
       onClearTabOverride?.();
-      navigateToRouteState({ kind: "app", tab: "drive", bookId: null }, { replace: true });
-      void drive.completeConnect({ code, state }).catch((err) => {
-        setDriveCallbackError(
-          err instanceof Error
-            ? err.message
-            : "Couldn't finish connecting Google Drive. Please try again.",
-        );
-      });
+      navigateToRouteState({ kind: "app", tab: "home", bookId: null }, { replace: true });
+      void (async () => {
+        try {
+          await drive.completeConnect({ code, state });
+        } catch (err) {
+          setDriveCallbackError(
+            err instanceof Error
+              ? err.message
+              : "Couldn't finish connecting Google Drive. Please try again.",
+          );
+        } finally {
+          setDriveConnecting(false);
+        }
+      })();
     }
   }, [authReady, drive, onClearTabOverride]);
 
@@ -80,12 +96,15 @@ export function useDriveOAuthCallback(options: UseDriveOAuthCallbackOptions) {
   const resetOnSignOut = useCallback(() => {
     // Only reset in-memory React state; keep persisted localStorage opt-out so
     // users are not re-prompted after sign-out and re-sign-in.
+    handledDriveCallbackRef.current = false;
+    setDriveConnecting(false);
     setDriveOnboardingSkipped(false);
     setDriveCallbackError(null);
   }, []);
 
   return {
     driveOnboardingSkipped,
+    driveConnecting,
     driveCallbackError,
     setDriveCallbackError,
     continueWithoutDrive,

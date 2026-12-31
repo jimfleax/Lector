@@ -800,7 +800,7 @@ describe("Google Drive API routes", () => {
     );
     expect(okRes.status).toBe(302);
     expect(okRes.headers.get("location")).toBe(
-      "http://localhost:5173/drive?drive_code=auth-code-1&drive_state=signed-state-1",
+      "http://localhost:5173/?drive_code=auth-code-1&drive_state=signed-state-1",
     );
     expect(okRes.headers.get("cache-control")).toBe("private, no-store");
     expect(okRes.headers.get("pragma")).toBe("no-cache");
@@ -812,7 +812,7 @@ describe("Google Drive API routes", () => {
     );
     expect(deniedRes.status).toBe(302);
     expect(deniedRes.headers.get("location")).toBe(
-      "http://localhost:5173/drive?drive_error=access_denied",
+      "http://localhost:5173/?drive_error=access_denied",
     );
     expect(deniedRes.headers.get("cache-control")).toBe("private, no-store");
     expect(deniedRes.headers.get("pragma")).toBe("no-cache");
@@ -824,7 +824,7 @@ describe("Google Drive API routes", () => {
     });
     expect(missingRes.status).toBe(302);
     expect(missingRes.headers.get("location")).toBe(
-      "http://localhost:5173/drive?drive_error=missing_code",
+      "http://localhost:5173/?drive_error=missing_code",
     );
     expect(missingRes.headers.get("cache-control")).toBe("private, no-store");
     expect(missingRes.headers.get("pragma")).toBe("no-cache");

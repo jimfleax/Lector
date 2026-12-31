@@ -167,6 +167,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
   const downloadAbortRef = useRef<AbortController | null>(null);
   const prevAccountIdRef = useRef<string | null>(accountId);
   const accountEpochRef = useRef(0);
+  const statusRevisionRef = useRef(0);
 
   useEffect(() => {
     if (prevAccountIdRef.current !== accountId) {
@@ -207,6 +208,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
   }, [isConfigured, status]);
 
   const applyStatus = useCallback((next: DriveStatusData, targetAccountId: string | null) => {
+    statusRevisionRef.current += 1;
     setIsConfigured(true);
     setStatus(next);
     const hasAccess = next.status === "connected" && Boolean(next.hasRequiredScope);
@@ -221,6 +223,7 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
 
   const applyDisconnectResult = useCallback(
     (result: DriveDisconnectResponseData, targetAccountId: string | null) => {
+      statusRevisionRef.current += 1;
       if (result.status === "revocation_pending" || result.revocationPending) {
         setRevocationPendingMessage(REVOCATION_PENDING_MESSAGE);
       } else {
@@ -275,18 +278,19 @@ export function useDrive(options: UseDriveOptions): UseDriveState {
 
   const refreshStatus = useCallback(async (): Promise<DriveStatusData | null> => {
     const epoch = accountEpochRef.current;
+    const startRevision = statusRevisionRef.current;
     const targetAccountId = accountId;
     setIsLoading(true);
     setError(null);
     try {
       const next = await driveApi.getStatus();
-      if (epoch !== accountEpochRef.current) {
+      if (epoch !== accountEpochRef.current || startRevision !== statusRevisionRef.current) {
         return null;
       }
       applyStatus(next, targetAccountId);
       return next;
     } catch (err) {
-      if (epoch !== accountEpochRef.current) {
+      if (epoch !== accountEpochRef.current || startRevision !== statusRevisionRef.current) {
         return null;
       }
       if (isConfigUnavailableError(err)) {
