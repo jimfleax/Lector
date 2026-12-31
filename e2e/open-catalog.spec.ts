@@ -515,7 +515,7 @@ async function setupMockRoutes(page: Page, state: MockState): Promise<void> {
 }
 
 async function signInAndAttest(page: Page): Promise<void> {
-  await page.goto(TEST_WEB_ORIGIN);
+  await page.goto(`${TEST_WEB_ORIGIN}/signin`);
   await page
     .getByTestId("google-signin-button-container")
     .getByRole("button", { name: "Sign in with Google" })

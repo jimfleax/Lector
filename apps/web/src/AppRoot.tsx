@@ -1,6 +1,6 @@
 import type { BookRecord, ThemePreference, UserProfile } from "@lector/contracts";
 import { AppShell } from "@lector/ui";
-import { Cloud, FileText, Home, Shield } from "lucide-react";
+import { Cloud, FileText, Home, LogIn, Shield } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRoute } from "./AppLink.js";
@@ -21,8 +21,15 @@ import {
   createDesktopPersistentFileStore,
   getDesktopFileStoreBridge,
 } from "./library/desktop-persistent-file-store.js";
+import { LandingPage } from "./landing/LandingPage.js";
 import { clearAccountLocalProgress } from "./reader/progress-store.js";
-import { type AppTab, type LegalRoute, navigateBack, navigateToRouteState } from "./router.js";
+import {
+  type AppTab,
+  DEFAULT_TAB,
+  type LegalRoute,
+  navigateBack,
+  navigateToRouteState,
+} from "./router.js";
 import {
   LazyBoundary,
   LazyDesktopAuthHandoffPage,
@@ -184,7 +191,9 @@ function AppInner({
   const legalRoute: LegalRoute | null = route.kind === "legal" ? route.route : null;
   const errorRoute = route.kind === "error" ? route : null;
   const isDesktopAuthRoute = route.kind === "desktop-auth";
+  const isSignInRoute = route.kind === "signin";
   const activeTab: AppTab = tabOverride ?? (route.kind === "app" ? route.tab : "home");
+  const isRootAppRoute = route.kind === "app" && activeTab === DEFAULT_TAB && route.bookId === null;
   const urlBookId: string | null = route.kind === "app" ? route.bookId : null;
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
   const [missingBookId, setMissingBookId] = useState<string | null>(null);
@@ -308,6 +317,19 @@ function AppInner({
     setMissingBookId(null);
     navigateToRouteState({ kind: "app", tab: "home", bookId: null });
   }, []);
+
+  const handleGoSignIn = useCallback(() => {
+    setTabOverride(undefined);
+    setActiveBook(null);
+    setMissingBookId(null);
+    navigateToRouteState({ kind: "signin" });
+  }, []);
+
+  useEffect(() => {
+    if (authView === "ready" && isSignInRoute) {
+      navigateToRouteState({ kind: "app", tab: "home", bookId: null }, { replace: true });
+    }
+  }, [authView, isSignInRoute]);
 
   const handleSelectTab = useCallback((tab: AppTab) => {
     setTabOverride(undefined);
@@ -530,6 +552,12 @@ function AppInner({
   }, [handleClearLocalData, resetDriveOnboardingOnSignOut]);
 
   const showAuthStage = authView !== "ready";
+  const showLandingPage =
+    showAuthStage &&
+    authView === "signed_out" &&
+    desktop.bridge === null &&
+    !isSignInRoute &&
+    isRootAppRoute;
 
   const appGlobalContextMenuItems = useMemo<ContextMenuItemDef[]>(() => {
     const items: ContextMenuItemDef[] = [
@@ -542,6 +570,17 @@ function AppInner({
         icon: <Home className="size-4" strokeWidth={1.75} />,
         onSelect: handleErrorGoHome,
       },
+      ...(!authUser
+        ? [
+            {
+              kind: "action" as const,
+              id: "app-signin",
+              label: "Sign in",
+              icon: <LogIn className="size-4" strokeWidth={1.75} />,
+              onSelect: handleGoSignIn,
+            },
+          ]
+        : []),
       {
         kind: "action",
         id: "app-privacy",
@@ -571,7 +610,14 @@ function AppInner({
     }
 
     return items;
-  }, [authUser, currentTheme, handleErrorGoHome, prefs.accountBusy, prefs.changeTheme]);
+  }, [
+    authUser,
+    currentTheme,
+    handleErrorGoHome,
+    handleGoSignIn,
+    prefs.accountBusy,
+    prefs.changeTheme,
+  ]);
 
   const effectiveGlobalContextMenuItems = useMemo<ContextMenuItemDef[]>(
     () => (workspaceContextMenuItems ? [...workspaceContextMenuItems] : appGlobalContextMenuItems),
@@ -650,10 +696,12 @@ function AppInner({
                       onBack={handleLegalBack}
                       onNavigate={handleSelectTab}
                       onRetry={handleErrorRetry}
-                      onSignIn={handleErrorGoHome}
+                      onSignIn={handleGoSignIn}
                       onSignOut={handleSignOut}
                     />
                   </LazyBoundary>
+                ) : showLandingPage ? (
+                  <LandingPage isRevealed={!showSplash} />
                 ) : showAuthStage ? (
                   <div className="lector-split-shell grid h-[var(--app-viewport-h,100dvh)] w-full grid-cols-1 overflow-hidden lg:grid-cols-2">
                     <motion.main

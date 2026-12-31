@@ -541,4 +541,23 @@ describe("router", () => {
       requestedPath: "/desktop-auth",
     });
   });
+
+  it("parses and formats /signin in both history and hash modes", () => {
+    expect(parseRouteState("/signin")).toEqual({ kind: "signin" });
+    expect(parseRouteState("/signin/")).toEqual({ kind: "signin" });
+    expect(parseRouteState("#/signin", "hash")).toEqual({ kind: "signin" });
+    expect(formatRoutePath({ kind: "signin" })).toBe("/signin");
+
+    const webWin = createMockWindow({ protocol: "https:", pathname: "/signin" });
+    expect(getRouteSnapshot(webWin.win)).toEqual({ kind: "signin" });
+    expect(formatRouteHref({ kind: "signin" }, webWin.win)).toBe("/signin");
+
+    const hashWin = createMockWindow({
+      protocol: "file:",
+      pathname: "/app/dist/renderer/index.html",
+      hash: "#/signin",
+    });
+    expect(getRouteSnapshot(hashWin.win)).toEqual({ kind: "signin" });
+    expect(formatRouteHref({ kind: "signin" }, hashWin.win)).toBe("#/signin");
+  });
 });

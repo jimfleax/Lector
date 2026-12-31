@@ -4,6 +4,12 @@ test("serves clean pathname URLs for legal routes, preserves reloads, and handle
   page,
 }) => {
   await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "A quiet home for every book you read." }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/signin$/);
   await expect(page.getByRole("heading", { name: "Lector" })).toBeVisible();
 
   await page.getByRole("link", { name: "Privacy Policy" }).click();
@@ -21,11 +27,11 @@ test("serves clean pathname URLs for legal routes, preserves reloads, and handle
   await expect(page).toHaveURL(/\/terms$/);
   await expect(page.getByRole("heading", { name: "Terms of Service" })).toBeVisible();
 
-  // Browser Back returns to /privacy, then /, and Forward returns to /privacy
+  // Browser Back returns to /privacy, then /signin, and Forward returns to /privacy
   await page.goBack();
   await expect(page).toHaveURL(/\/privacy$/);
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/signin$/);
   await page.goForward();
   await expect(page).toHaveURL(/\/privacy$/);
 });
@@ -49,7 +55,9 @@ test("direct landing on /privacy uses in-app Back fallback to /", async ({ page 
 
   await page.getByRole("button", { name: "Back" }).first().click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Lector" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "A quiet home for every book you read." }),
+  ).toBeVisible();
 });
 
 test("unknown paths render Neo-Swiss 404 page, preserve reloads, and navigate cleanly", async ({
@@ -72,7 +80,9 @@ test("unknown paths render Neo-Swiss 404 page, preserve reloads, and navigate cl
 
   await page.getByRole("button", { name: "Go home" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Lector" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "A quiet home for every book you read." }),
+  ).toBeVisible();
 });
 
 test("explicit error routes and /error/<code> aliases render matching error pages", async ({

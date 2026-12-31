@@ -302,7 +302,7 @@ async function setupBaseMockRoutes(
 
 async function signInAndAttest(page: Page, navigate = true): Promise<void> {
   if (navigate) {
-    await page.goto(TEST_WEB_ORIGIN);
+    await page.goto(`${TEST_WEB_ORIGIN}/signin`);
   }
   await page
     .getByTestId("google-signin-button-container")

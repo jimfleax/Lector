@@ -490,18 +490,29 @@ describe("App wiring", () => {
       const signedOutHtml = renderToStaticMarkup(
         createElement<AppProps>(App, { autoLoadSession: false }),
       );
-      expect(signedOutHtml).toContain("<h1>Lector</h1>");
-      expect(signedOutHtml).toContain("lector-split-shell");
-      expect(signedOutHtml).toContain("lg:grid-cols-2");
-      expect(signedOutHtml).toContain("/media/reading-poster-v1.webp");
-      expect(signedOutHtml).toContain('aria-label="Sign in to Lector"');
-      expect(signedOutHtml).toContain("Read without distraction");
-      expect(signedOutHtml).toContain("By signing in, you agree to our");
-      expect(signedOutHtml).toContain("Privacy Policy");
-      expect(signedOutHtml).toContain("Terms of Service");
-      expect(signedOutHtml).not.toMatch(/Your library and notes stay private/i);
+      expect(signedOutHtml).toContain("A quiet home for every book you read.");
+      expect(signedOutHtml).toContain("Designed for unhurried reading.");
+      expect(signedOutHtml).toContain('data-slot="button"');
+      expect(signedOutHtml).toContain("Sign in");
+      expect(signedOutHtml).not.toContain("lector-split-shell");
       expect(signedOutHtml).not.toContain("<hr");
       expect(signedOutHtml).not.toMatch(/India-first/i);
+
+      const signInShellHtml = renderToStaticMarkup(
+        createElement<AppProps>(App, { autoLoadSession: false, initialTab: "library" }),
+      );
+      expect(signInShellHtml).toContain("<h1>Lector</h1>");
+      expect(signInShellHtml).toContain("lector-split-shell");
+      expect(signInShellHtml).toContain("lg:grid-cols-2");
+      expect(signInShellHtml).toContain("/media/reading-poster-v1.webp");
+      expect(signInShellHtml).toContain('aria-label="Sign in to Lector"');
+      expect(signInShellHtml).toContain("Read without distraction");
+      expect(signInShellHtml).toContain("By signing in, you agree to our");
+      expect(signInShellHtml).toContain("Privacy Policy");
+      expect(signInShellHtml).toContain("Terms of Service");
+      expect(signInShellHtml).not.toMatch(/Your library and notes stay private/i);
+      expect(signInShellHtml).not.toContain("<hr");
+      expect(signInShellHtml).not.toMatch(/India-first/i);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = originalFetch;
@@ -1422,9 +1433,18 @@ describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)
       }),
     ).toEqual({ kind: "legal", route: "privacy" });
 
-    // renderToStaticMarkup uses getServerRouteSnapshot (home) cleanly without crashing
+    // renderToStaticMarkup uses getServerRouteSnapshot (/) cleanly without crashing
+    expect(
+      getRouteSnapshot({
+        location: { protocol: "http:", pathname: "/signin", search: "", hash: "" },
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    ).toEqual({ kind: "signin" });
     const html = renderToStaticMarkup(createElement<AppProps>(App, { autoLoadSession: false }));
-    expect(html).toContain('aria-label="Sign in to Lector"');
+    expect(html).toContain("A quiet home for every book you read.");
+    expect(html).toContain('data-slot="button"');
+    expect(html).toContain("Sign in");
   });
 
   it("wires legal routes for both signed-in and signed-out states and unlocks splash", async () => {

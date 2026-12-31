@@ -71,7 +71,7 @@ test("logged-out view renders Lector heading, Google sign-in entry, and legal li
     pageErrors.push(error.message);
   });
 
-  await page.goto("/");
+  await page.goto("/signin");
 
   await expect(page.getByRole("heading", { name: "Lector" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
@@ -218,7 +218,7 @@ test.describe("mocked Google sign-in and onboarding flow", () => {
       });
     });
 
-    await page.goto(TEST_WEB_ORIGIN);
+    await page.goto(`${TEST_WEB_ORIGIN}/signin`);
 
     const signInButton = page.getByTestId("google-signin-button-container").getByRole("button", {
       name: "Sign in with Google",
@@ -274,7 +274,7 @@ test.describe("mocked Google sign-in and onboarding flow", () => {
       });
     });
 
-    await page.goto(TEST_WEB_ORIGIN);
+    await page.goto(`${TEST_WEB_ORIGIN}/signin`);
 
     const fallbackButton = page.getByRole("button", { name: "Sign in with Google" });
     await expect(fallbackButton).toBeEnabled();
@@ -291,7 +291,7 @@ test.describe("mocked Google sign-in and onboarding flow", () => {
       await route.abort("failed");
     });
 
-    await page.goto(TEST_WEB_ORIGIN);
+    await page.goto(`${TEST_WEB_ORIGIN}/signin`);
 
     const fallbackButton = page.getByRole("button", { name: "Sign in with Google" });
     await expect(page.getByRole("alert")).toContainText(/could not be loaded/i);

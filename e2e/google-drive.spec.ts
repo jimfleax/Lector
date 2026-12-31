@@ -522,7 +522,7 @@ async function signInAndOpenDriveTab(
   origin: string,
   options: { refreshLibrary?: boolean } = {},
 ): Promise<void> {
-  await page.goto(origin);
+  await page.goto(`${origin}/signin`);
   await page
     .getByTestId("google-signin-button-container")
     .getByRole("button", { name: "Sign in with Google" })

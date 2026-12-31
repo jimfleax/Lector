@@ -135,9 +135,9 @@ function buildNotFoundLinks(
       id: "home",
       label: "Sign in",
       description: "Return to the Lector sign-in page",
-      to: { kind: "app", tab: "home", bookId: null },
+      to: { kind: "signin" },
       icon: BookOpen,
-      onSelect: () => selectTab("home"),
+      onSelect: () => navigateToRouteState({ kind: "signin" }),
     },
     {
       id: "privacy",

@@ -60,6 +60,7 @@ export interface AppRoute {
 }
 
 export type RouteState =
+  | { readonly kind: "signin" }
   | { readonly kind: "legal"; readonly route: LegalRoute }
   | { readonly kind: "desktop-auth" }
   | { readonly kind: "app"; readonly tab: AppTab; readonly bookId: string | null }
@@ -368,6 +369,10 @@ export function parseRouteState(
     return DEFAULT_ROUTE_STATE;
   }
 
+  if (withoutQuery === "signin") {
+    return { kind: "signin" };
+  }
+
   if (mode === "history" && withoutQuery === "desktop-auth") {
     return { kind: "desktop-auth" };
   }
@@ -422,6 +427,9 @@ export function formatRouteHash(route: AppRoute): string {
 
 /** Format a `RouteState` into its canonical pathname (`/` for home, `/library`, `/books/<id>`, `/privacy`, `/404`). */
 export function formatRoutePath(state: RouteState): string {
+  if (state.kind === "signin") {
+    return "/signin";
+  }
   if (state.kind === "legal") {
     return `/${state.route}`;
   }

@@ -325,7 +325,7 @@ async function setupMockApiAndAuth(
 }
 
 async function signInAndAttest(page: Page): Promise<void> {
-  await page.goto(TEST_WEB_ORIGIN);
+  await page.goto(`${TEST_WEB_ORIGIN}/signin`);
   await page.getByRole("button", { name: "Sign in with Google" }).click();
   await page
     .getByRole("navigation", { name: "Primary" })
