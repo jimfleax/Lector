@@ -9,7 +9,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { App, type AppProps, AppWorkspace as RawAppWorkspace, type AppTab } from "./App.js";
-import type { AppWorkspaceProps } from "./AppWorkspace.js";
+import { type AppWorkspaceProps, resolvePhase7AutoLoadPlan } from "./AppWorkspace.js";
 import type { ActivityApiClient } from "./activity/api.js";
 import type { AiApiClient } from "./ai/api.js";
 import type { UseAiResult } from "./ai/useAi.js";
@@ -1221,6 +1221,79 @@ describe("Phase 7 wiring", () => {
     expect(homeHtml).toContain('aria-label="Curated suggestions"');
     expect(homeHtml).toContain("Pride and Prejudice");
   });
+
+  it("loads privacy only then curated suggestions on Home while keeping Settings endpoints lazy", () => {
+    expect(
+      resolvePhase7AutoLoadPlan({
+        activeTab: "home",
+        autoLoadPhase7: false,
+        privacyChecked: false,
+        personalizedHome: true,
+        discoverLoaded: false,
+        settingsLoaded: false,
+      }),
+    ).toEqual({ loadPrivacyOnly: false, loadDiscover: false, loadSettings: false });
+
+    // Initial Home mount checks privacy settings only (no export/deletion burst)
+    expect(
+      resolvePhase7AutoLoadPlan({
+        activeTab: "home",
+        autoLoadPhase7: true,
+        privacyChecked: false,
+        personalizedHome: true,
+        discoverLoaded: false,
+        settingsLoaded: false,
+      }),
+    ).toEqual({ loadPrivacyOnly: true, loadDiscover: false, loadSettings: false });
+
+    // After privacy confirms personalizedHome: true, load curated suggestions on Home
+    expect(
+      resolvePhase7AutoLoadPlan({
+        activeTab: "home",
+        autoLoadPhase7: true,
+        privacyChecked: true,
+        personalizedHome: true,
+        discoverLoaded: false,
+        settingsLoaded: false,
+      }),
+    ).toEqual({ loadPrivacyOnly: false, loadDiscover: true, loadSettings: false });
+
+    // After privacy confirms personalizedHome: false, skip curated suggestions on Home
+    expect(
+      resolvePhase7AutoLoadPlan({
+        activeTab: "home",
+        autoLoadPhase7: true,
+        privacyChecked: true,
+        personalizedHome: false,
+        discoverLoaded: false,
+        settingsLoaded: false,
+      }),
+    ).toEqual({ loadPrivacyOnly: false, loadDiscover: false, loadSettings: false });
+
+    // Discover always loads taxonomy + suggestions regardless of personalizedHome
+    expect(
+      resolvePhase7AutoLoadPlan({
+        activeTab: "discover",
+        autoLoadPhase7: true,
+        privacyChecked: true,
+        personalizedHome: false,
+        discoverLoaded: false,
+        settingsLoaded: false,
+      }),
+    ).toEqual({ loadPrivacyOnly: false, loadDiscover: true, loadSettings: false });
+
+    // Settings loads full settings bundle only when opened
+    expect(
+      resolvePhase7AutoLoadPlan({
+        activeTab: "settings",
+        autoLoadPhase7: true,
+        privacyChecked: true,
+        personalizedHome: true,
+        discoverLoaded: true,
+        settingsLoaded: false,
+      }),
+    ).toEqual({ loadPrivacyOnly: false, loadDiscover: false, loadSettings: true });
+  });
 });
 
 describe("Audit core bug regressions", () => {
@@ -1491,8 +1564,10 @@ describe("P4 app wiring (legal routes, annotations, transitions, chrome hygiene)
     expect(wsSource).toContain("booksError={library.errorMessage}");
     expect(wsSource).toContain("suggestionsError={discoverError ?? catalog.suggestionsError}");
     expect(wsSource).toContain("initialAnchor: initialAnchorForActiveBook");
-    expect(wsSource).toContain('activeTab === "discover" && autoLoadPhase7 && !discoverLoaded');
-    expect(wsSource).toContain('activeTab === "settings" && autoLoadPhase7 && !settingsLoaded');
+    expect(wsSource).toContain("resolvePhase7AutoLoadPlan({");
+    expect(wsSource).toContain("phase7Plan.loadPrivacyOnly");
+    expect(wsSource).toContain("phase7Plan.loadDiscover");
+    expect(wsSource).toContain("phase7Plan.loadSettings");
 
     expect(lazySource).toContain("lazy(");
     expect(lazySource).toContain("LazyReaderShell");

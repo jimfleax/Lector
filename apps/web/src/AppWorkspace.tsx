@@ -138,6 +138,42 @@ function triggerGlobalSearch(): void {
   trigger?.click();
 }
 
+export interface Phase7AutoLoadState {
+  readonly activeTab: AppTab;
+  readonly autoLoadPhase7: boolean;
+  readonly privacyChecked: boolean;
+  readonly personalizedHome: boolean;
+  readonly discoverLoaded: boolean;
+  readonly settingsLoaded: boolean;
+}
+
+export interface Phase7AutoLoadPlan {
+  readonly loadPrivacyOnly: boolean;
+  readonly loadDiscover: boolean;
+  readonly loadSettings: boolean;
+}
+
+/**
+ * Decides which background Phase 7 fetches should run for the active tab:
+ * - On Home, check privacy settings alone first (skipping export/deletion endpoints)
+ *   and load curated suggestions only when `personalizedHome` is enabled.
+ * - On Discover, always load taxonomy and suggestions.
+ * - On Settings, lazily load privacy, export jobs, and deletion status.
+ */
+export function resolvePhase7AutoLoadPlan(state: Phase7AutoLoadState): Phase7AutoLoadPlan {
+  if (!state.autoLoadPhase7) {
+    return { loadPrivacyOnly: false, loadDiscover: false, loadSettings: false };
+  }
+  const loadSettings = state.activeTab === "settings" && !state.settingsLoaded;
+  const loadPrivacyOnly =
+    state.activeTab === "home" && !state.privacyChecked && !state.settingsLoaded;
+  const loadDiscover =
+    !state.discoverLoaded &&
+    (state.activeTab === "discover" ||
+      (state.activeTab === "home" && state.privacyChecked && state.personalizedHome));
+  return { loadPrivacyOnly, loadDiscover, loadSettings };
+}
+
 export interface AppWorkspaceProps {
   readonly user?: UserProfile | null;
   readonly theme?: ThemePreference;
@@ -645,6 +681,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   const [discoverLoaded, setDiscoverLoaded] = useState(false);
 
   const [personalizedHome, setPersonalizedHome] = useState<boolean>(initialPersonalizedHome);
+  const [privacyChecked, setPrivacyChecked] = useState(false);
   const [loadedPrivacy, setLoadedPrivacy] = useState<PrivacySettings | undefined>(undefined);
   const [loadedExportJobs, setLoadedExportJobs] = useState<readonly ExportJob[]>([]);
   const [loadedDeletionStatus, setLoadedDeletionStatus] = useState<DeletionStatusData | null>(null);
@@ -661,12 +698,15 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       async getPrivacySettings() {
         const privacy = await fallbackSettingsApi.getPrivacySettings();
         setPersonalizedHome(privacy.personalizedHome);
+        setLoadedPrivacy(privacy);
+        setPrivacyChecked(true);
         return privacy;
       },
       async updatePrivacySettings(patch) {
         const updated = await fallbackSettingsApi.updatePrivacySettings(patch);
         setPersonalizedHome(updated.personalizedHome);
         setLoadedPrivacy(updated);
+        setPrivacyChecked(true);
         return updated;
       },
     }),
@@ -732,6 +772,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       ]);
       setLoadedPrivacy(privacy);
       setPersonalizedHome(privacy.personalizedHome);
+      setPrivacyChecked(true);
       setLoadedExportJobs(jobs);
       setLoadedDeletionStatus(deletion);
       setSettingsLoaded(true);
@@ -743,18 +784,53 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     }
   }, [fallbackSettingsApi]);
 
-  // Gate Discover and Settings refreshes strictly to their active tab (US-10).
-  useEffect(() => {
-    if (activeTab === "discover" && autoLoadPhase7 && !discoverLoaded) {
-      void refreshDiscover();
-    }
-  }, [activeTab, autoLoadPhase7, discoverLoaded, refreshDiscover]);
+  const phase7Plan = resolvePhase7AutoLoadPlan({
+    activeTab,
+    autoLoadPhase7,
+    privacyChecked,
+    personalizedHome,
+    discoverLoaded,
+    settingsLoaded,
+  });
 
   useEffect(() => {
-    if (activeTab === "settings" && autoLoadPhase7 && !settingsLoaded) {
+    if (!phase7Plan.loadPrivacyOnly) {
+      return;
+    }
+    let cancelled = false;
+    void fallbackSettingsApi
+      .getPrivacySettings()
+      .then((privacy) => {
+        if (cancelled) {
+          return;
+        }
+        setLoadedPrivacy(privacy);
+        setPersonalizedHome(privacy.personalizedHome);
+      })
+      .catch(() => {
+        // Keep initialPersonalizedHome fallback on transient settings errors.
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPrivacyChecked(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fallbackSettingsApi, phase7Plan.loadPrivacyOnly]);
+
+  useEffect(() => {
+    if (phase7Plan.loadDiscover) {
+      void refreshDiscover();
+    }
+  }, [phase7Plan.loadDiscover, refreshDiscover]);
+
+  useEffect(() => {
+    if (phase7Plan.loadSettings) {
       void refreshSettings();
     }
-  }, [activeTab, autoLoadPhase7, settingsLoaded, refreshSettings]);
+  }, [phase7Plan.loadSettings, refreshSettings]);
 
   const libraryReady = useLoaderSettled(autoLoadLibrary, library.loading);
   const workspaceReadyRef = useRef(false);
