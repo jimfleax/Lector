@@ -72,40 +72,27 @@ export class MongoCatalogProviderStateRepository {
         };
       }
 
-      // Case 3: doc might not exist yet -> insert with requestCount = 1.
+      // Case 3: doc might not exist yet -> insert atomically via create() so only one cold-start
+      // racer initializes requestCount = 1; concurrent callers receive E11000 and retry through
+      // Case 1/2 where the counter is updated atomically.
       const existing = await CatalogProviderStateModel.findOne({ provider })
         .lean<CatalogProviderStateDoc>()
         .exec();
 
       if (existing === null) {
-        const inserted = await CatalogProviderStateModel.findOneAndUpdate(
-          { provider },
-          {
-            $setOnInsert: {
-              provider,
-              windowStart: now,
-              requestCount: 1,
-              consecutiveFailures: 0,
-              circuitState: "closed",
-              openUntil: null,
-            },
-          },
-          { upsert: true, returnDocument: "after" },
-        )
-          .lean<CatalogProviderStateDoc>()
-          .exec();
+        const created = await CatalogProviderStateModel.create({
+          provider,
+          windowStart: now,
+          requestCount: 1,
+          consecutiveFailures: 0,
+          circuitState: "closed",
+          openUntil: null,
+        });
 
-        if (inserted !== null && inserted.requestCount <= limit) {
-          return {
-            allowed: true,
-            remaining: Math.max(limit - inserted.requestCount, 0),
-            resetAt: new Date(inserted.windowStart.getTime() + windowMs),
-          };
-        }
         return {
-          allowed: false,
-          remaining: 0,
-          resetAt: new Date((inserted?.windowStart ?? now).getTime() + windowMs),
+          allowed: true,
+          remaining: Math.max(limit - 1, 0),
+          resetAt: new Date(created.windowStart.getTime() + windowMs),
         };
       }
 
@@ -117,14 +104,19 @@ export class MongoCatalogProviderStateRepository {
       };
     };
 
-    try {
-      return await runAtomic();
-    } catch (error) {
-      if (isDuplicateKeyError(error)) {
-        return runAtomic();
+    const maxAttempts = 5;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        return await runAtomic();
+      } catch (error) {
+        if (isDuplicateKeyError(error) && attempt + 1 < maxAttempts) {
+          continue;
+        }
+        throw error;
       }
-      throw error;
     }
+
+    throw new Error("Failed to consume catalog provider rate limit after concurrent retries");
   }
 
   async getCircuitState(provider: CatalogSource, now: Date): Promise<CircuitStateSnapshot> {
@@ -184,22 +176,33 @@ export class MongoCatalogProviderStateRepository {
     cooldownMs: number,
     now: Date,
   ): Promise<CircuitStateSnapshot> {
-    const updated = await CatalogProviderStateModel.findOneAndUpdate(
-      { provider },
-      {
-        $inc: { consecutiveFailures: 1 },
-        $setOnInsert: {
-          provider,
-          windowStart: now,
-          requestCount: 0,
-          circuitState: "closed",
-          openUntil: null,
+    const incFailure = async (): Promise<CatalogProviderStateDoc | null> =>
+      CatalogProviderStateModel.findOneAndUpdate(
+        { provider },
+        {
+          $inc: { consecutiveFailures: 1 },
+          $setOnInsert: {
+            provider,
+            windowStart: now,
+            requestCount: 0,
+            circuitState: "closed",
+            openUntil: null,
+          },
         },
-      },
-      { upsert: true, returnDocument: "after" },
-    )
-      .lean<CatalogProviderStateDoc>()
-      .exec();
+        { upsert: true, returnDocument: "after" },
+      )
+        .lean<CatalogProviderStateDoc>()
+        .exec();
+
+    let updated: CatalogProviderStateDoc | null;
+    try {
+      updated = await incFailure();
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) {
+        throw error;
+      }
+      updated = await incFailure();
+    }
 
     if (updated === null) {
       throw new Error("Failed to record catalog provider failure");
@@ -210,15 +213,38 @@ export class MongoCatalogProviderStateRepository {
 
     if (shouldOpen) {
       const openUntil = new Date(now.getTime() + cooldownMs);
-      await CatalogProviderStateModel.updateOne(
-        { provider },
-        {
-          $set: {
-            circuitState: "open",
-            openUntil,
-          },
+      // Guard the state transition so a concurrent recordSuccess() resetting the circuit
+      // between the $inc and this updateOne cannot be overwritten by a stale failure.
+      const openFilter =
+        updated.circuitState === "half_open"
+          ? { provider, circuitState: "half_open" as const }
+          : {
+              provider,
+              $or: [
+                { circuitState: "half_open" as const },
+                { consecutiveFailures: { $gte: threshold } },
+              ],
+            };
+      const openResult = await CatalogProviderStateModel.updateOne(openFilter, {
+        $set: {
+          circuitState: "open",
+          openUntil,
         },
-      ).exec();
+      }).exec();
+      const matched = openResult.matchedCount ?? openResult.modifiedCount ?? 0;
+      if (matched === 0) {
+        const current = await CatalogProviderStateModel.findOne({ provider })
+          .lean<CatalogProviderStateDoc>()
+          .exec();
+        if (current !== null) {
+          return {
+            circuitState: current.circuitState,
+            openUntil:
+              current.openUntil instanceof Date ? new Date(current.openUntil.getTime()) : null,
+            consecutiveFailures: current.consecutiveFailures,
+          };
+        }
+      }
       return {
         circuitState: "open",
         openUntil,

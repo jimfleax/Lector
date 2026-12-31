@@ -423,12 +423,14 @@ describe("MongoBookRepository & catalog ownership lookup (unit)", () => {
       },
     ]);
     const leanFind = vi.fn(() => ({ exec: execFind }));
+    const limitFind = vi.fn(() => ({ lean: leanFind }));
     const findSpy = vi
       .spyOn(BookModel, "find")
-      .mockReturnValue({ lean: leanFind } as unknown as ReturnType<typeof BookModel.find>);
+      .mockReturnValue({ limit: limitFind } as unknown as ReturnType<typeof BookModel.find>);
 
     const ids = await listOwnedCatalogIds("user-1");
     expect(ids).toEqual(["cat_gutenberg_1342"]);
+    expect(limitFind).toHaveBeenCalledWith(5000);
     expect(findSpy).toHaveBeenCalledWith(
       {
         ownerId: "user-1",
@@ -438,7 +440,8 @@ describe("MongoBookRepository & catalog ownership lookup (unit)", () => {
       { "catalogProvenance.catalogId": 1 },
     );
 
-    const candidates = await listOwnedBooksForMatching("user-1");
+    const candidates = await listOwnedBooksForMatching("user-1", 25000);
+    expect(limitFind).toHaveBeenLastCalledWith(10000);
     expect(candidates).toEqual([
       {
         publicId: "book-1",
@@ -472,6 +475,170 @@ describe("MongoBookRepository & catalog ownership lookup (unit)", () => {
         catalogProvenance: 1,
       },
     );
+  });
+
+  it("clamps querySuggestions limit to 100 (C2C-09)", async () => {
+    const exec = vi.fn(async () => []);
+    const lean = vi.fn(() => ({ exec }));
+    const limit = vi.fn(() => ({ lean }));
+    const sort = vi.fn(() => ({ limit }));
+    vi.spyOn(CatalogEntryModel, "find").mockReturnValue({ sort } as never);
+
+    const repo = new MongoCatalogEntryRepository();
+    await repo.querySuggestions({ limit: 9999 }, new Date("2026-12-31T00:00:00.000Z"));
+    expect(limit).toHaveBeenCalledWith(100);
+
+    await repo.querySuggestions({ limit: -5 }, new Date("2026-12-31T00:00:00.000Z"));
+    expect(limit).toHaveBeenLastCalledWith(20);
+  });
+
+  it("prevents cold-start rate-limit bypass on E11000 race and guards recordFailure against concurrent recordSuccess (C2C-06)", async () => {
+    const t0 = new Date("2026-12-31T00:00:00.000Z");
+    const repo = new MongoCatalogProviderStateRepository();
+
+    interface ProviderStateSnapshot {
+      provider: string;
+      windowStart: Date;
+      requestCount: number;
+      consecutiveFailures: number;
+      circuitState: "closed" | "open" | "half_open";
+      openUntil: Date | null;
+    }
+    let stateDoc: ProviderStateSnapshot | null = null;
+
+    // Cold-start simulation: two racers both see null doc, one wins create(), second gets E11000
+    // and retries through Case 2 where limit = 1 rejects it cleanly.
+    const createSpy = vi.spyOn(CatalogProviderStateModel, "create").mockImplementation((async (
+      doc: ProviderStateSnapshot,
+    ) => {
+      if (stateDoc !== null) {
+        throw { code: 11000 };
+      }
+      stateDoc = { ...doc };
+      return stateDoc;
+    }) as unknown as typeof CatalogProviderStateModel.create);
+
+    vi.spyOn(CatalogProviderStateModel, "findOne").mockImplementation((() => ({
+      lean: () => ({ exec: async () => (stateDoc === null ? null : { ...stateDoc }) }),
+    })) as never);
+
+    vi.spyOn(CatalogProviderStateModel, "findOneAndUpdate").mockImplementation(((
+      filter: Record<string, unknown>,
+      update: { $set?: Record<string, unknown>; $inc?: Record<string, number> },
+    ) => ({
+      lean: () => ({
+        exec: async () => {
+          if (stateDoc === null) {
+            return null;
+          }
+          if (filter.windowStart && typeof filter.windowStart === "object") {
+            const ws = filter.windowStart as { $lte?: Date; $gt?: Date };
+            if (ws.$lte && stateDoc.windowStart > ws.$lte) return null;
+            if (ws.$gt && stateDoc.windowStart <= ws.$gt) return null;
+          }
+          if (filter.requestCount && typeof filter.requestCount === "object") {
+            const rc = filter.requestCount as { $lt?: number };
+            if (rc.$lt !== undefined && stateDoc.requestCount >= rc.$lt) return null;
+          }
+          if (update.$set) {
+            Object.assign(stateDoc, update.$set);
+          }
+          if (update.$inc?.requestCount) {
+            stateDoc.requestCount += update.$inc.requestCount;
+          }
+          return { ...stateDoc };
+        },
+      }),
+    })) as never);
+
+    // Force loser to throw E11000 on create after winner populates stateDoc.
+    const r1 = await repo.consumeRateLimit("gutenberg", 10_000, 1, t0);
+    expect(r1).toMatchObject({ allowed: true, remaining: 0 });
+    expect(createSpy).toHaveBeenCalledTimes(1);
+
+    // Simulate a concurrent cold-start caller whose initial findOne returned null before r1 created.
+    const origFindOne = CatalogProviderStateModel.findOne;
+    vi.spyOn(CatalogProviderStateModel, "findOne").mockImplementationOnce((() => ({
+      lean: () => ({ exec: async () => null }),
+    })) as never);
+    const r2 = await repo.consumeRateLimit("gutenberg", 10_000, 1, t0);
+    expect(r2).toMatchObject({ allowed: false, remaining: 0 });
+    expect(createSpy).toHaveBeenCalledTimes(2);
+    expect(origFindOne).toBeDefined();
+
+    // Circuit-breaker race: recordSuccess resets circuit between $inc and updateOne.
+    vi.restoreAllMocks();
+    const afterSuccess = {
+      provider: "doab",
+      windowStart: t0,
+      requestCount: 0,
+      consecutiveFailures: 0,
+      circuitState: "closed" as const,
+      openUntil: null,
+    };
+    vi.spyOn(CatalogProviderStateModel, "findOneAndUpdate").mockReturnValueOnce({
+      lean: () => ({
+        exec: async () => ({
+          ...afterSuccess,
+          consecutiveFailures: 3,
+          circuitState: "closed" as const,
+        }),
+      }),
+    } as never);
+    const updateOneSpy = vi.spyOn(CatalogProviderStateModel, "updateOne").mockReturnValueOnce({
+      exec: async () => ({ matchedCount: 0, modifiedCount: 0 }),
+    } as never);
+    vi.spyOn(CatalogProviderStateModel, "findOne").mockReturnValueOnce({
+      lean: () => ({ exec: async () => afterSuccess }),
+    } as never);
+
+    const failureRes = await repo.recordFailure("doab", 3, 5000, t0);
+    expect(updateOneSpy).toHaveBeenCalledWith(
+      {
+        provider: "doab",
+        $or: [{ circuitState: "half_open" }, { consecutiveFailures: { $gte: 3 } }],
+      },
+      {
+        $set: {
+          circuitState: "open",
+          openUntil: new Date(t0.getTime() + 5000),
+        },
+      },
+    );
+    expect(failureRes).toEqual({
+      circuitState: "closed",
+      openUntil: null,
+      consecutiveFailures: 0,
+    });
+
+    // Half-open race: guard requires circuitState === "half_open".
+    vi.spyOn(CatalogProviderStateModel, "findOneAndUpdate").mockReturnValueOnce({
+      lean: () => ({
+        exec: async () => ({
+          ...afterSuccess,
+          consecutiveFailures: 1,
+          circuitState: "half_open" as const,
+        }),
+      }),
+    } as never);
+    const halfOpenUpdateSpy = vi.spyOn(CatalogProviderStateModel, "updateOne").mockReturnValueOnce({
+      exec: async () => ({ matchedCount: 0, modifiedCount: 0 }),
+    } as never);
+    vi.spyOn(CatalogProviderStateModel, "findOne").mockReturnValueOnce({
+      lean: () => ({ exec: async () => afterSuccess }),
+    } as never);
+
+    const halfOpenRes = await repo.recordFailure("doab", 3, 5000, t0);
+    expect(halfOpenUpdateSpy).toHaveBeenCalledWith(
+      { provider: "doab", circuitState: "half_open" },
+      {
+        $set: {
+          circuitState: "open",
+          openUntil: new Date(t0.getTime() + 5000),
+        },
+      },
+    );
+    expect(halfOpenRes.circuitState).toBe("closed");
   });
 });
 

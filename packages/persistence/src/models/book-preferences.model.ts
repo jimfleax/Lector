@@ -63,6 +63,10 @@ bookPreferencesSchema.index(
   { ownerId: 1, bookId: 1 },
   { unique: true, name: "uniq_book_prefs_owner_book" },
 );
+bookPreferencesSchema.index(
+  { ownerId: 1, updatedAt: 1, bookId: 1 },
+  { name: "idx_book_prefs_owner_updated_book_asc" },
+);
 
 export const BookPreferencesModel: Model<BookPreferencesDoc> =
   (mongoose.models.BookPreferences as Model<BookPreferencesDoc> | undefined) ??

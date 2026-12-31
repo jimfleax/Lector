@@ -67,6 +67,10 @@ vocabularyEntrySchema.index(
   { ownerId: 1, updatedAt: -1, revision: 1 },
   { name: "idx_vocab_owner_updated_revision" },
 );
+vocabularyEntrySchema.index(
+  { ownerId: 1, updatedAt: 1, publicId: 1 },
+  { name: "idx_vocab_owner_updated_public_asc" },
+);
 
 export const VocabularyEntryModel: Model<VocabularyEntryDoc> =
   (mongoose.models.VocabularyEntry as Model<VocabularyEntryDoc> | undefined) ??

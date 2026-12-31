@@ -15,9 +15,13 @@ import {
   ReadingProgressModel,
   ReadingSessionModel,
   ReviewModel,
+  SYNC_CONFLICT_RESOLVED_TTL_MS,
+  SyncConflictModel,
   VocabularyEntryModel,
+  type AnnotationDoc,
   type BookDoc,
   type CollectionMembershipDoc,
+  type VocabularyEntryDoc,
 } from "../models/index.js";
 import { isDuplicateKeyError, translatePersistenceError } from "./errors.js";
 import { decodeCursor, encodeCursor, toBookRecord } from "./library-mappers.js";
@@ -310,6 +314,47 @@ export class MongoBookRepository implements BookRepository {
       return false;
     }
 
+    // Non-transactional cascade ordering: commit the parent book tombstone first so
+    // live reads immediately exclude the book and maintenance sweeps remain retry-safe
+    // if any child update fails transiently.
+    const resolveConflictsForDeletedBook = async (): Promise<void> => {
+      const [annotationDocs, vocabularyDocs] = await Promise.all([
+        AnnotationModel.find({ ownerId, bookId }, { publicId: 1 })
+          .lean<Array<Pick<AnnotationDoc, "publicId">>>()
+          .exec(),
+        VocabularyEntryModel.find({ ownerId, bookId }, { publicId: 1 })
+          .lean<Array<Pick<VocabularyEntryDoc, "publicId">>>()
+          .exec(),
+      ]);
+      const conflictOrClauses: Record<string, unknown>[] = [
+        { "serverSnapshot.bookId": bookId },
+        { "clientPayload.bookId": bookId },
+      ];
+      if (annotationDocs.length > 0) {
+        conflictOrClauses.push({
+          entityType: "annotation",
+          entityPublicId: { $in: annotationDocs.map((doc) => doc.publicId) },
+        });
+      }
+      if (vocabularyDocs.length > 0) {
+        conflictOrClauses.push({
+          entityType: "vocabulary_entry",
+          entityPublicId: { $in: vocabularyDocs.map((doc) => doc.publicId) },
+        });
+      }
+      await SyncConflictModel.updateMany(
+        { ownerId, status: "open", $or: conflictOrClauses },
+        {
+          $set: {
+            status: "resolved",
+            resolution: "keep_server",
+            resolvedAt: now,
+            expiresAt: new Date(now.getTime() + SYNC_CONFLICT_RESOLVED_TTL_MS),
+          },
+        },
+      ).exec();
+    };
+
     await Promise.all([
       BookPreferencesModel.deleteMany({ ownerId, bookId }).exec(),
       CollectionMembershipModel.deleteMany({ ownerId, bookId }).exec(),
@@ -330,6 +375,7 @@ export class MongoBookRepository implements BookRepository {
           $inc: { revision: 1 },
         },
       ).exec(),
+      resolveConflictsForDeletedBook(),
     ]);
     return true;
   }

@@ -28,6 +28,8 @@ import {
   readingProgressSchema,
   ReadingSessionModel,
   ReviewModel,
+  SYNC_CONFLICT_RESOLVED_TTL_MS,
+  SyncConflictModel,
   VocabularyEntryModel,
 } from "./models/index.js";
 import {
@@ -79,6 +81,14 @@ describe("library Mongoose schemas & indexes", () => {
     expect(collectionMembershipSchema.indexes()).toContainEqual([
       { ownerId: 1, bookId: 1 },
       expect.objectContaining({ name: "idx_memberships_owner_book" }),
+    ]);
+    expect(collectionMembershipSchema.indexes()).toContainEqual([
+      { ownerId: 1, addedAt: 1 },
+      expect.objectContaining({ name: "idx_memberships_owner_added" }),
+    ]);
+    expect(bookPreferencesSchema.indexes()).toContainEqual([
+      { ownerId: 1, updatedAt: 1, bookId: 1 },
+      expect.objectContaining({ name: "idx_book_prefs_owner_updated_book_asc" }),
     ]);
 
     expect(readingProgressSchema.indexes()).toContainEqual([
@@ -519,6 +529,15 @@ describe("library & annotation/vocab persistence safeguards (F-02, F-08, F-15a)"
     const vocabUpd = vi
       .spyOn(VocabularyEntryModel, "updateMany")
       .mockReturnValue({ exec: () => Promise.resolve({ modifiedCount: 1 }) } as never);
+    const annFind = vi.spyOn(AnnotationModel, "find").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve([{ publicId: "a1" }, { publicId: "a2" }]) }),
+    } as never);
+    const vocabFind = vi.spyOn(VocabularyEntryModel, "find").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve([{ publicId: "v1" }]) }),
+    } as never);
+    const conflictUpd = vi
+      .spyOn(SyncConflictModel, "updateMany")
+      .mockReturnValue({ exec: () => Promise.resolve({ modifiedCount: 2 }) } as never);
 
     const repo = new MongoBookRepository();
     const deleted = await repo.delete("u1", "b1", { deletedAt: now });
@@ -541,6 +560,28 @@ describe("library & annotation/vocab persistence safeguards (F-02, F-08, F-15a)"
     expect(vocabUpd).toHaveBeenCalledWith(
       { ownerId: "u1", bookId: "b1", ...notDeletedFilter },
       { $set: { deletedAt: now, updatedAt: now }, $inc: { revision: 1 } },
+    );
+    expect(annFind).toHaveBeenCalledWith({ ownerId: "u1", bookId: "b1" }, { publicId: 1 });
+    expect(vocabFind).toHaveBeenCalledWith({ ownerId: "u1", bookId: "b1" }, { publicId: 1 });
+    expect(conflictUpd).toHaveBeenCalledWith(
+      {
+        ownerId: "u1",
+        status: "open",
+        $or: [
+          { "serverSnapshot.bookId": "b1" },
+          { "clientPayload.bookId": "b1" },
+          { entityType: "annotation", entityPublicId: { $in: ["a1", "a2"] } },
+          { entityType: "vocabulary_entry", entityPublicId: { $in: ["v1"] } },
+        ],
+      },
+      {
+        $set: {
+          status: "resolved",
+          resolution: "keep_server",
+          resolvedAt: now,
+          expiresAt: new Date(now.getTime() + SYNC_CONFLICT_RESOLVED_TTL_MS),
+        },
+      },
     );
   });
 

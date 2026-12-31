@@ -110,6 +110,24 @@ export function toCatalogEntry(
   return entry;
 }
 
+const DEFAULT_SUGGESTIONS_LIMIT = 20;
+const MAX_SUGGESTIONS_LIMIT = 100;
+const DEFAULT_OWNED_CATALOG_IDS_LIMIT = 5000;
+const MAX_OWNED_CATALOG_IDS_LIMIT = 10000;
+const DEFAULT_OWNED_BOOKS_MATCHING_LIMIT = 5000;
+const MAX_OWNED_BOOKS_MATCHING_LIMIT = 10000;
+
+function normalizeBoundedLimit(
+  limit: number | undefined,
+  defaultLimit: number,
+  maxLimit: number,
+): number {
+  if (limit === undefined || !Number.isFinite(limit)) {
+    return defaultLimit;
+  }
+  return Math.min(Math.max(Math.trunc(limit), 1), maxLimit);
+}
+
 function activeExpiryFilter(now: Date): Record<string, unknown> {
   return {
     $or: [{ expiresAt: null }, { expiresAt: { $exists: false } }, { expiresAt: { $gt: now } }],
@@ -158,8 +176,8 @@ export class MongoCatalogEntryRepository {
 
     const limit =
       filter.limit !== undefined && Number.isFinite(filter.limit) && filter.limit > 0
-        ? Math.floor(filter.limit)
-        : 20;
+        ? Math.min(Math.floor(filter.limit), MAX_SUGGESTIONS_LIMIT)
+        : DEFAULT_SUGGESTIONS_LIMIT;
 
     const docs = await CatalogEntryModel.find(query)
       .sort(sortSpec)
@@ -300,6 +318,7 @@ export async function findBookByOwnerAndCatalogId(
 export async function listOwnedCatalogIds(
   ownerId: string,
   catalogIds?: readonly string[],
+  limit?: number,
 ): Promise<string[]> {
   const filter: Record<string, unknown> = {
     ownerId,
@@ -315,6 +334,9 @@ export async function listOwnedCatalogIds(
   }
 
   const docs = await BookModel.find(filter, { "catalogProvenance.catalogId": 1 })
+    .limit(
+      normalizeBoundedLimit(limit, DEFAULT_OWNED_CATALOG_IDS_LIMIT, MAX_OWNED_CATALOG_IDS_LIMIT),
+    )
     .lean<Array<{ catalogProvenance?: { catalogId?: string } }>>()
     .exec();
 
@@ -330,6 +352,7 @@ export async function listOwnedCatalogIds(
 
 export async function listOwnedBooksForMatching(
   ownerId: string,
+  limit?: number,
 ): Promise<LibraryBookMatchCandidate[]> {
   const docs = await BookModel.find(
     {
@@ -345,6 +368,13 @@ export async function listOwnedBooksForMatching(
       catalogProvenance: 1,
     },
   )
+    .limit(
+      normalizeBoundedLimit(
+        limit,
+        DEFAULT_OWNED_BOOKS_MATCHING_LIMIT,
+        MAX_OWNED_BOOKS_MATCHING_LIMIT,
+      ),
+    )
     .lean<
       Array<{
         publicId: string;

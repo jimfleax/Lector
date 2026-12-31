@@ -15,6 +15,7 @@ import {
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+const DEFAULT_UNBOUNDED_SESSIONS_LIMIT = 5000;
 
 function normalizeLimit(limit: number | undefined): number {
   if (limit === undefined) {
@@ -138,11 +139,15 @@ export class MongoReadingSessionRepository implements ReadingSessionRepository {
     options: ListReadingSessionsOptions = {},
   ): Promise<readonly ReadingSessionRecord[]> {
     const filter = buildSessionFilter(ownerId, options);
-    const query = ReadingSessionModel.find(filter).sort({ startedAt: -1, publicId: -1 });
-    if (options.limit !== undefined) {
-      query.limit(normalizeLimit(options.limit));
-    }
-    const docs = await query.lean<ReadingSessionDoc[]>().exec();
+    const limit =
+      options.limit !== undefined
+        ? normalizeLimit(options.limit)
+        : DEFAULT_UNBOUNDED_SESSIONS_LIMIT;
+    const docs = await ReadingSessionModel.find(filter)
+      .sort({ startedAt: -1, publicId: -1 })
+      .limit(limit)
+      .lean<ReadingSessionDoc[]>()
+      .exec();
     return docs.map(toReadingSessionRecord);
   }
 

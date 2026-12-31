@@ -28,6 +28,10 @@ collectionMembershipSchema.index(
   { unique: true, name: "uniq_memberships_owner_collection_book" },
 );
 collectionMembershipSchema.index({ ownerId: 1, bookId: 1 }, { name: "idx_memberships_owner_book" });
+collectionMembershipSchema.index(
+  { ownerId: 1, addedAt: 1 },
+  { name: "idx_memberships_owner_added" },
+);
 
 export const CollectionMembershipModel: Model<CollectionMembershipDoc> =
   (mongoose.models.CollectionMembership as Model<CollectionMembershipDoc> | undefined) ??

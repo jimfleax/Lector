@@ -148,7 +148,7 @@ export class MongoDriveCredentialRepository {
       const updated = await DriveCredentialModel.findOneAndUpdate(
         { userId: input.userId, provider },
         { $set: setFields },
-        { new: true, upsert: true, runValidators: true },
+        { returnDocument: "after", upsert: true, runValidators: true },
       )
         .lean<DriveCredentialDoc>()
         .exec();
@@ -203,7 +203,7 @@ export class MongoDriveCredentialRepository {
     const updated = await DriveCredentialModel.findOneAndUpdate(
       { userId, provider },
       { $set: setFields },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     )
       .lean<DriveCredentialDoc>()
       .exec();
@@ -229,7 +229,7 @@ export class MongoDriveCredentialRepository {
           updatedAt: folders.updatedAt,
         },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     )
       .lean<DriveCredentialDoc>()
       .exec();
@@ -259,7 +259,7 @@ export class MongoDriveCredentialRepository {
           updatedAt: attemptedAt,
         },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     )
       .lean<DriveCredentialDoc>()
       .exec();
