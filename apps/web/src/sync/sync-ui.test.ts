@@ -398,11 +398,13 @@ describe("Sync UI components", () => {
       createElement(ConflictResolutionPanel, {
         conflicts: [conflict],
         busy: false,
+        errorMessage: "Couldn't save your choice.",
         onResolve: () => {},
       }),
     );
 
-    expect(html).toContain('aria-label="Changes to review"');
+    expect(html).toContain('aria-labelledby="conflict-resolution-heading"');
+    expect(html).toContain('id="conflict-resolution-heading"');
     expect(html).toContain('aria-label="Online version"');
     expect(html).toContain('aria-label="This device"');
     expect(html).toContain(`id="merge-${CONFLICT_ID}"`);
@@ -413,6 +415,25 @@ describe("Sync UI components", () => {
     expect(html).toContain("Keep online copy");
     expect(html).toContain("Keep this device");
     expect(html).toContain("Save combined text");
+    expect(html).toContain('aria-label="Keep online copy for note"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Couldn&#x27;t save your choice.");
+
+    const prefsHtml = renderWithMenu(
+      createElement(ConflictResolutionPanel, {
+        conflicts: [
+          makeConflict({
+            entityType: "book_preferences" as SyncConflict["entityType"],
+            serverSnapshot: { fontSize: 18 },
+            clientPayload: { fontSize: 20 },
+          }),
+        ],
+        busy: false,
+        onResolve: () => {},
+      }),
+    );
+    expect(prefsHtml).not.toContain("Save combined text");
+    expect(prefsHtml).not.toContain(`id="merge-${CONFLICT_ID}"`);
   });
 
   it("renders OfflineStoragePanel with quota, persisted status, evicted/re-select badges, and Clear cached file note", () => {
@@ -450,8 +471,25 @@ describe("Sync UI components", () => {
     expect(html).toContain("Removed");
     expect(html).toContain("Choose file again");
     expect(html).toContain("Remove from device");
+    expect(html).toContain('aria-label="Remove Discovery of India from device"');
+    expect(html).toContain('aria-label="Choose file again for Discovery of India"');
+    expect(html).not.toContain(`>${BOOK_ID}<`);
     expect(html).toContain("notes");
     expect(html).toContain("progress");
+
+    const checkingHtml = renderWithMenu(
+      createElement(OfflineStoragePanel, {
+        quota: null,
+        persisted: null,
+        entries: [],
+        onRequestPersist: () => {},
+        onClearCachedFile: () => {},
+        onReselectFile: () => {},
+      }),
+    );
+    expect(checkingHtml).toContain("Checking…");
+    expect(checkingHtml).not.toContain("Browser may clear when low on space");
+    expect(checkingHtml).not.toContain("Space used: Unavailable");
   });
 
   it("renders LogoutWarningDialog only when open and pendingCount > 0 via Radix AlertDialog", () => {

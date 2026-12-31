@@ -1,5 +1,3 @@
-"use client";
-
 import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { resolvePublicAssetUrl } from "../asset-url.js";
@@ -42,6 +40,8 @@ export function shouldEnableAmbientVideo(input: AmbientVideoGateInput): boolean 
 interface NetworkInformationLike {
   readonly saveData?: boolean;
   readonly effectiveType?: string;
+  addEventListener?(type: "change", listener: () => void): void;
+  removeEventListener?(type: "change", listener: () => void): void;
 }
 
 function readNetworkInfo(): NetworkInformationLike | undefined {
@@ -89,11 +89,14 @@ export function ReadingVideoPanel({ className = "" }: ReadingVideoPanelProps) {
     };
 
     evaluate();
+    const conn = readNetworkInfo();
     desktopMq.addEventListener("change", evaluate);
     motionMq.addEventListener("change", evaluate);
+    conn?.addEventListener?.("change", evaluate);
     return () => {
       desktopMq.removeEventListener("change", evaluate);
       motionMq.removeEventListener("change", evaluate);
+      conn?.removeEventListener?.("change", evaluate);
     };
   }, []);
 

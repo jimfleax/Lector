@@ -3,7 +3,7 @@ import { Save } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import { shouldAllowNativeContextMenu, useContextMenu } from "@/components/ui/context-menu.js";
-import { Switch } from "@/components/ui/switch.js";
+import { SettingsAlert, SettingsCard, SettingsSwitchRow } from "./SettingsPrimitives.js";
 
 export interface PrivacyPanelProps {
   readonly settings: PrivacySettings;
@@ -60,8 +60,8 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
   }
 
   return (
-    <section
-      aria-labelledby="privacy-panel-heading"
+    <SettingsCard
+      headingId="privacy-panel-heading"
       onContextMenu={(event) => {
         if (shouldAllowNativeContextMenu(event.target)) {
           return;
@@ -80,7 +80,6 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
           ],
         });
       }}
-      className="flex h-full flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
     >
       <div className="flex flex-col gap-1">
         <h3
@@ -98,56 +97,36 @@ export function PrivacyPanel(props: PrivacyPanelProps) {
         <fieldset disabled={saving} className="m-0 border-0 p-0">
           <legend className="sr-only">Privacy preferences</legend>
           <ul className="m-0 flex list-none flex-col divide-y divide-[var(--border)] p-0">
-            {PRIVACY_FIELDS.map((field) => {
-              const id = `privacy-${field.key}`;
-              return (
-                <li key={field.key} className="py-4 first:pt-1 last:pb-1">
-                  <div className="flex items-start justify-between gap-4 sm:gap-6">
-                    <label htmlFor={id} className="flex flex-1 cursor-pointer flex-col gap-1">
-                      <strong className="font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
-                        {field.label}
-                      </strong>
-                      <span className="font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
-                        {field.description}
-                      </span>
-                    </label>
-                    <Switch
-                      id={id}
-                      name={field.key}
-                      data-field={field.key}
-                      checked={draft[field.key]}
-                      disabled={saving}
-                      onCheckedChange={(checked) =>
-                        setDraft((current) => ({
-                          ...current,
-                          [field.key]: checked,
-                        }))
-                      }
-                      className="mt-0.5 shrink-0"
-                    />
-                  </div>
-                </li>
-              );
-            })}
+            {PRIVACY_FIELDS.map((field) => (
+              <li key={field.key} className="py-4 first:pt-1 last:pb-1">
+                <SettingsSwitchRow
+                  id={`privacy-${field.key}`}
+                  name={field.key}
+                  dataField={field.key}
+                  label={field.label}
+                  description={field.description}
+                  checked={draft[field.key]}
+                  disabled={saving}
+                  onCheckedChange={(checked) =>
+                    setDraft((current) => ({
+                      ...current,
+                      [field.key]: checked,
+                    }))
+                  }
+                />
+              </li>
+            ))}
           </ul>
         </fieldset>
 
-        {error && (
-          <p
-            role="alert"
-            data-selectable="true"
-            className="select-text m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
-          >
-            {error}
-          </p>
-        )}
+        {error && <SettingsAlert message={error} />}
 
         <div className="mt-auto flex items-center justify-start">
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" disabled={saving || !isDirty}>
             {saving ? "Saving…" : "Save changes"}
           </Button>
         </div>
       </form>
-    </section>
+    </SettingsCard>
   );
 }

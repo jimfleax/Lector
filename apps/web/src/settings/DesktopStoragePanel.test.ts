@@ -85,6 +85,9 @@ describe("DesktopStoragePanel", () => {
     expect(html).toContain(SAMPLE_INFO.libraryDir);
     expect(html).toContain(SAMPLE_INFO.userDataDir);
     expect(html).toContain("Refresh");
+    expect(html).toContain('role="img"');
+    expect(html).toContain('aria-label="Storage breakdown by format"');
+    expect(html).toContain('aria-hidden="true"');
     expect(html).toContain("Open Books Folder");
     expect(html).toContain("Open App Data Folder");
     expect(html).toContain("--ns-accent");
@@ -128,12 +131,13 @@ describe("DesktopStoragePanel", () => {
 
     const html = renderWithMenu(
       createElement<DesktopStoragePanelProps>(DesktopStoragePanel, {
-        initialError: "Unable to read local desktop storage metrics. Please try again.",
+        initialError:
+          "Couldn't check how much space Lector is using on this computer. Please try again.",
       }),
     );
 
     expect(html).toContain('role="alert"');
-    expect(html).toContain("Unable to read local desktop storage metrics.");
+    expect(html).toContain("Couldn&#x27;t check how much space Lector is using on this computer.");
     expect(html).not.toContain("ENOENT");
     expect(html).not.toContain("/secret");
   });

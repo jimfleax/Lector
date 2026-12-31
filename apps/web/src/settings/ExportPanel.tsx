@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table.js";
+import { SettingsAlert, SettingsCard } from "./SettingsPrimitives.js";
 
 export interface ExportPanelProps {
   readonly jobs: readonly ExportJob[];
@@ -44,13 +45,16 @@ function formatBytes(bytes: number | undefined): string {
     return "—";
   }
   if (bytes < 1024) {
-    return `${bytes} B`;
+    return `${Math.round(bytes)} B`;
   }
-  const kb = bytes / 1024;
-  if (kb < 1024) {
-    return `${kb.toFixed(1)} KB`;
+  const units = ["KB", "MB", "GB", "TB"] as const;
+  let value = bytes / 1024;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
   }
-  return `${(kb / 1024).toFixed(1)} MB`;
+  return `${value.toFixed(1)} ${units[unitIndex]}`;
 }
 
 function formatExportDate(iso: string): string {
@@ -58,7 +62,7 @@ function formatExportDate(iso: string): string {
   if (!Number.isFinite(date.getTime())) {
     return iso;
   }
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -94,15 +98,14 @@ export function ExportPanel(props: ExportPanelProps) {
   ];
 
   return (
-    <section
-      aria-labelledby="export-panel-heading"
+    <SettingsCard
+      headingId="export-panel-heading"
       onContextMenu={(event) => {
         if (shouldAllowNativeContextMenu(event.target)) {
           return;
         }
         openContextMenu(event, { items: menuItems, label: "Download your data" });
       }}
-      className="flex h-full flex-col gap-4 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-5 sm:rounded-[20px] sm:p-8"
     >
       <div className="flex flex-col gap-1.5">
         <h3
@@ -123,26 +126,12 @@ export function ExportPanel(props: ExportPanelProps) {
         </Button>
         {lastJobId && (
           <p className="m-0 font-sans text-[0.8125rem] text-[var(--muted-foreground)]">
-            Your latest download is ready.{" "}
-            <code
-              data-selectable="true"
-              className="select-text rounded bg-[var(--background)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--foreground)]"
-            >
-              {lastJobId}
-            </code>
+            Your latest download is ready.
           </p>
         )}
       </div>
 
-      {error && (
-        <p
-          role="alert"
-          data-selectable="true"
-          className="select-text m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
-        >
-          {error}
-        </p>
-      )}
+      {error && <SettingsAlert message={error} />}
 
       <div className="flex flex-col gap-3 pt-2">
         <h4 className="m-0 font-sans text-[0.75rem] font-medium uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
@@ -170,7 +159,10 @@ export function ExportPanel(props: ExportPanelProps) {
                         {getExportStateLabel(job.state)}
                       </Badge>
                     </TableCell>
-                    <TableCell data-selectable="true" className="select-text px-2.5 py-2.5 sm:px-4 sm:py-3">
+                    <TableCell
+                      data-selectable="true"
+                      className="select-text px-2.5 py-2.5 sm:px-4 sm:py-3"
+                    >
                       {formatExportDate(job.createdAt)}
                     </TableCell>
                     <TableCell className="px-2.5 py-2.5 text-right tabular-nums text-[var(--muted-foreground)] sm:px-4 sm:py-3">
@@ -183,6 +175,6 @@ export function ExportPanel(props: ExportPanelProps) {
           </div>
         )}
       </div>
-    </section>
+    </SettingsCard>
   );
 }

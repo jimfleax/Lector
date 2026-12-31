@@ -16,20 +16,16 @@ import {
   type OfflineAdapter,
   type OfflineAdapterOptions,
   type OfflineMutationStore,
-  applyNullableField,
-  createOfflineAdapter,
   isOfflineOrNetworkError,
+  listCachedFiltered,
+  mergeNullableFields,
+  resolveAdapter,
+  toCacheEntries,
 } from "./offline-adapter.js";
 
 export { isOfflineOrNetworkError };
 export type { OfflineMutationStore };
 export type OfflineApiOptions = OfflineAdapterOptions;
-
-function resolveAdapter(adapterOrOptions: OfflineAdapter | OfflineAdapterOptions): OfflineAdapter {
-  return "readWithFallback" in adapterOrOptions
-    ? adapterOrOptions
-    : createOfflineAdapter(adapterOrOptions);
-}
 
 function normalizeVocabTerm(term: string): string {
   return term.trim().toLowerCase().replace(/\s+/g, " ");
@@ -69,46 +65,6 @@ function matchesVocabularyQuery(
   return true;
 }
 
-function toAnnotationCacheEntries(items: readonly AnnotationRecord[]) {
-  return items.map((item) => ({
-    publicId: item.publicId,
-    payload: item,
-    updatedAt: item.updatedAt,
-    revision: item.revision,
-    deletedAt: item.deletedAt ?? null,
-  }));
-}
-
-function toVocabularyCacheEntries(items: readonly VocabularyEntry[]) {
-  return items.map((item) => ({
-    publicId: item.publicId,
-    payload: item,
-    updatedAt: item.updatedAt,
-    revision: item.revision,
-    deletedAt: item.deletedAt ?? null,
-  }));
-}
-
-async function listCachedFiltered<T extends { publicId: string; updatedAt: string }>(
-  store: OfflineMutationStore,
-  entityType: string,
-  matches: (item: T) => boolean,
-  limit: number,
-): Promise<PaginatedResult<T>> {
-  const records = await store.listEntities<T>(entityType);
-  const items = records
-    .map((rec) => rec.payload)
-    .filter(
-      (item): item is T =>
-        item !== null &&
-        typeof item === "object" &&
-        typeof item.publicId === "string" &&
-        matches(item),
-    )
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return { items: items.slice(0, limit), nextCursor: null };
-}
-
 export function createOfflineAnnotationsApi(
   baseApi: AnnotationsApiClient,
   adapterOrOptions: OfflineAdapter | OfflineAdapterOptions,
@@ -122,14 +78,16 @@ export function createOfflineAnnotationsApi(
     adapter.readWithFallback({
       remoteCall,
       onOnlineResult: (page) =>
-        adapter.cacheEntities("annotation", toAnnotationCacheEntries(page.items)),
-      readLocal: (store) =>
-        listCachedFiltered<AnnotationRecord>(
-          store,
+        adapter.cacheEntities(
           "annotation",
-          (item) => matchesAnnotationQuery(item, query),
-          query.limit ?? 50,
+          toCacheEntries(page.items, { includeRevision: true, defaultDeletedAt: null }),
         ),
+      readLocal: (store) =>
+        listCachedFiltered<AnnotationRecord>(store, "annotation", {
+          matches: (item) => matchesAnnotationQuery(item, query),
+          sortBy: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+          limit: query.limit ?? 50,
+        }),
     });
 
   return {
@@ -145,7 +103,10 @@ export function createOfflineAnnotationsApi(
         operationType: "create",
         remoteCall: () => baseApi.createAnnotation({ ...input, publicId }),
         onOnlineResult: (created) =>
-          adapter.cacheEntities("annotation", toAnnotationCacheEntries([created])),
+          adapter.cacheEntities(
+            "annotation",
+            toCacheEntries([created], { includeRevision: true, defaultDeletedAt: null }),
+          ),
         buildLocal: ({ nowIso }) => {
           const payload: AnnotationRecord = {
             publicId,
@@ -195,33 +156,35 @@ export function createOfflineAnnotationsApi(
         operationType: "update",
         remoteCall: () => baseApi.updateAnnotation(annotationId, input),
         onOnlineResult: (updated) =>
-          adapter.cacheEntities("annotation", toAnnotationCacheEntries([updated])),
+          adapter.cacheEntities(
+            "annotation",
+            toCacheEntries([updated], { includeRevision: true, defaultDeletedAt: null }),
+          ),
         buildLocal: ({ nowIso, existing }) => {
           const prev = existing?.payload;
-          const baseRevision = input.baseRevision ?? prev?.revision;
+          if (!prev) {
+            throw new Error(
+              "Can't update this note offline because it isn't saved on this device yet.",
+            );
+          }
+          const baseRevision = input.baseRevision ?? prev.revision;
           const nextRevision = (baseRevision ?? 0) + 1;
-          const payload: AnnotationRecord = {
-            ...(prev ?? {
-              publicId: annotationId,
-              bookId: annotationId,
-              type: "note" as const,
-              location: input.location ?? { kind: "txt" as const, offset: 0 },
-              color: "none" as const,
-              anchorState: "resolved" as const,
-              createdAt: nowIso,
-              schemaVersion: 1,
-            }),
-            ...(input.location !== undefined ? { location: input.location } : {}),
-            ...(input.color !== undefined ? { color: input.color } : {}),
-            ...(input.anchorState !== undefined ? { anchorState: input.anchorState } : {}),
-            updatedAt: nowIso,
-            revision: nextRevision,
-            deletedAt: prev?.deletedAt ?? null,
-          };
-          const mutable = payload as unknown as Record<string, unknown>;
-          applyNullableField(mutable, "selectedText", input.selectedText);
-          applyNullableField(mutable, "note", input.note);
-          applyNullableField(mutable, "anchorConfidence", input.anchorConfidence);
+          const payload = mergeNullableFields<AnnotationRecord>(
+            {
+              ...prev,
+              ...(input.location !== undefined ? { location: input.location } : {}),
+              ...(input.color !== undefined ? { color: input.color } : {}),
+              ...(input.anchorState !== undefined ? { anchorState: input.anchorState } : {}),
+              updatedAt: nowIso,
+              revision: nextRevision,
+              deletedAt: prev.deletedAt ?? null,
+            },
+            {
+              selectedText: input.selectedText,
+              note: input.note,
+              anchorConfidence: input.anchorConfidence,
+            },
+          );
 
           return {
             payload,
@@ -288,14 +251,16 @@ export function createOfflineVocabularyApi(
       adapter.readWithFallback({
         remoteCall: () => baseApi.listVocabulary(query),
         onOnlineResult: (page) =>
-          adapter.cacheEntities("vocabulary_entry", toVocabularyCacheEntries(page.items)),
-        readLocal: (store) =>
-          listCachedFiltered<VocabularyEntry>(
-            store,
+          adapter.cacheEntities(
             "vocabulary_entry",
-            (item) => matchesVocabularyQuery(item, query),
-            query.limit ?? 50,
+            toCacheEntries(page.items, { includeRevision: true, defaultDeletedAt: null }),
           ),
+        readLocal: (store) =>
+          listCachedFiltered<VocabularyEntry>(store, "vocabulary_entry", {
+            matches: (item) => matchesVocabularyQuery(item, query),
+            sortBy: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+            limit: query.limit ?? 50,
+          }),
       }),
 
     createVocabularyEntry(input: CreateVocabularyRequest): Promise<VocabularyEntry> {
@@ -306,7 +271,10 @@ export function createOfflineVocabularyApi(
         operationType: "create",
         remoteCall: () => baseApi.createVocabularyEntry({ ...input, publicId }),
         onOnlineResult: (created) =>
-          adapter.cacheEntities("vocabulary_entry", toVocabularyCacheEntries([created])),
+          adapter.cacheEntities(
+            "vocabulary_entry",
+            toCacheEntries([created], { includeRevision: true, defaultDeletedAt: null }),
+          ),
         buildLocal: ({ nowIso }) => {
           const term = input.term.trim();
           const payload: VocabularyEntry = {
@@ -357,36 +325,42 @@ export function createOfflineVocabularyApi(
         operationType: "update",
         remoteCall: () => baseApi.updateVocabularyEntry(entryId, input),
         onOnlineResult: (updated) =>
-          adapter.cacheEntities("vocabulary_entry", toVocabularyCacheEntries([updated])),
+          adapter.cacheEntities(
+            "vocabulary_entry",
+            toCacheEntries([updated], { includeRevision: true, defaultDeletedAt: null }),
+          ),
         buildLocal: ({ nowIso, existing }) => {
           const prev = existing?.payload;
           const baseRevision = input.baseRevision ?? prev?.revision;
           const nextRevision = (baseRevision ?? 0) + 1;
           const nextTerm = input.term !== undefined ? input.term.trim() : (prev?.term ?? "");
-          const payload: VocabularyEntry = {
-            ...(prev ?? {
-              publicId: entryId,
-              term: nextTerm,
-              normalizedTerm: normalizeVocabTerm(nextTerm),
-              reviewStatus: "new" as const,
-              createdAt: nowIso,
-              schemaVersion: 1,
-            }),
-            ...(input.term !== undefined
-              ? { term: nextTerm, normalizedTerm: normalizeVocabTerm(nextTerm) }
-              : {}),
-            ...(input.reviewStatus !== undefined ? { reviewStatus: input.reviewStatus } : {}),
-            updatedAt: nowIso,
-            revision: nextRevision,
-            deletedAt: prev?.deletedAt ?? null,
-          };
-          const mutable = payload as unknown as Record<string, unknown>;
-          applyNullableField(mutable, "bookId", input.bookId);
-          applyNullableField(mutable, "language", input.language);
-          applyNullableField(mutable, "context", input.context);
-          applyNullableField(mutable, "note", input.note);
-          applyNullableField(mutable, "aiDefinition", input.aiDefinition);
-          applyNullableField(mutable, "sourceAnnotationId", input.sourceAnnotationId);
+          const payload = mergeNullableFields<VocabularyEntry>(
+            {
+              ...(prev ?? {
+                publicId: entryId,
+                term: nextTerm,
+                normalizedTerm: normalizeVocabTerm(nextTerm),
+                reviewStatus: "new" as const,
+                createdAt: nowIso,
+                schemaVersion: 1,
+              }),
+              ...(input.term !== undefined
+                ? { term: nextTerm, normalizedTerm: normalizeVocabTerm(nextTerm) }
+                : {}),
+              ...(input.reviewStatus !== undefined ? { reviewStatus: input.reviewStatus } : {}),
+              updatedAt: nowIso,
+              revision: nextRevision,
+              deletedAt: prev?.deletedAt ?? null,
+            },
+            {
+              bookId: input.bookId,
+              language: input.language,
+              context: input.context,
+              note: input.note,
+              aiDefinition: input.aiDefinition,
+              sourceAnnotationId: input.sourceAnnotationId,
+            },
+          );
 
           return {
             payload,

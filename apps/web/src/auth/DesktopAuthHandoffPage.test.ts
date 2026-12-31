@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
+import { AuthApiError } from "./api-client.js";
 import {
   DesktopAuthHandoffPage,
   isMatchingLoopbackRedirectUrl,
@@ -178,17 +179,17 @@ describe("requestDesktopHandoff", () => {
     });
 
     expect(redirectUrl).toBe(`${VALID_REDIRECT_URI}?code=${"c".repeat(32)}&state=${VALID_STATE}`);
-    expect(fetchFn).toHaveBeenCalledWith(
-      "https://api.lector.test/api/v1/auth/desktop/handoff",
-      expect.objectContaining({
-        method: "POST",
-        credentials: "include",
-        headers: expect.objectContaining({
-          "Content-Type": "application/json",
-          "X-CSRF-Token": "csrf-secret",
-        }),
-      }),
-    );
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const [url, init] = (fetchFn as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("https://api.lector.test/api/v1/auth/desktop/handoff");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("include");
+    const headers = new Headers(init.headers);
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(headers.get("X-CSRF-Token")).toBe("csrf-secret");
   });
 
   it("rejects mismatched redirectUrl returned from API", async () => {
@@ -220,6 +221,35 @@ describe("requestDesktopHandoff", () => {
         getCookie: () => "csrf-secret",
       }),
     ).rejects.toThrow(/redirect/i);
+  });
+
+  it("throws AuthApiError with status and code on HTTP failure", async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "UNAUTHENTICATED",
+              message: "Please sign in first.",
+              requestId: "33333333-3333-4333-8333-333333333333",
+            },
+          }),
+          { status: 401, headers: { "content-type": "application/json" } },
+        ),
+    ) as unknown as typeof fetch;
+
+    await expect(
+      requestDesktopHandoff({
+        apiBaseUrl: "https://api.lector.test/api/v1",
+        params: {
+          redirectUri: VALID_REDIRECT_URI,
+          state: VALID_STATE,
+          codeChallenge: VALID_CHALLENGE,
+          codeChallengeMethod: "S256",
+        },
+        fetchFn,
+      }),
+    ).rejects.toBeInstanceOf(AuthApiError);
   });
 });
 
@@ -257,6 +287,8 @@ describe("DesktopAuthHandoffPage", () => {
     expect(html).toContain("meera@example.com");
     expect(html).toContain("Continue to Lector Desktop");
     expect(html).toContain("Cancel");
+    expect(html).toContain('aria-label="Ambient background"');
+    expect(html).not.toContain('<aside aria-hidden="true"');
     expect(html.toLowerCase()).not.toContain("unsigned_alpha");
   });
 });

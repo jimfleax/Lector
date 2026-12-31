@@ -16,15 +16,11 @@ import type { LibraryApiClient, PaginatedResult } from "../library/api.js";
 import {
   type OfflineAdapter,
   type OfflineAdapterOptions,
-  applyNullableField,
-  createOfflineAdapter,
+  listCachedFiltered,
+  mergeNullableFields,
+  resolveAdapter,
+  toCacheEntries,
 } from "./offline-adapter.js";
-
-function resolveAdapter(adapterOrOptions: OfflineAdapter | OfflineAdapterOptions): OfflineAdapter {
-  return "readWithFallback" in adapterOrOptions
-    ? adapterOrOptions
-    : createOfflineAdapter(adapterOrOptions);
-}
 
 function toSyncBookTheme(theme: BookPreferences["theme"]): "light" | "dark" | "system" | undefined {
   if (theme === undefined) return undefined;
@@ -43,24 +39,6 @@ function matchesBookQuery(book: BookRecord, query: Partial<BookListQuery>): bool
   return true;
 }
 
-function toBookCacheEntries(items: readonly BookRecord[]) {
-  return items.map((item) => ({
-    publicId: item.publicId,
-    payload: item,
-    updatedAt: item.updatedAt,
-    deletedAt: null,
-  }));
-}
-
-function toCollectionCacheEntries(items: readonly Collection[]) {
-  return items.map((item) => ({
-    publicId: item.publicId,
-    payload: item,
-    updatedAt: item.updatedAt,
-    deletedAt: null,
-  }));
-}
-
 export function createOfflineLibraryApi(
   baseApi: LibraryApiClient,
   adapterOrOptions: OfflineAdapter | OfflineAdapterOptions,
@@ -71,28 +49,22 @@ export function createOfflineLibraryApi(
     listBooks: (query = {}): Promise<PaginatedResult<BookRecord>> =>
       adapter.readWithFallback({
         remoteCall: () => baseApi.listBooks(query),
-        onOnlineResult: (page) => adapter.cacheEntities("book", toBookCacheEntries(page.items)),
-        readLocal: async (store) => {
-          const records = await store.listEntities<BookRecord>("book");
-          const items = records
-            .filter((rec) => rec.deletedAt == null)
-            .map((rec) => rec.payload)
-            .filter(
-              (item): item is BookRecord =>
-                item !== null &&
-                typeof item === "object" &&
-                typeof item.publicId === "string" &&
-                matchesBookQuery(item, query),
-            )
-            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-          return { items: items.slice(0, query.limit ?? 50), nextCursor: null };
-        },
+        onOnlineResult: (page) =>
+          adapter.cacheEntities("book", toCacheEntries(page.items, { defaultDeletedAt: null })),
+        readLocal: (store) =>
+          listCachedFiltered<BookRecord>(store, "book", {
+            matches: (item) => matchesBookQuery(item, query),
+            sortBy: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+            limit: query.limit ?? 50,
+            excludeDeletedRecords: true,
+          }),
       }),
 
     getBook: (bookId: string): Promise<BookRecord> =>
       adapter.readWithFallback({
         remoteCall: () => baseApi.getBook(bookId),
-        onOnlineResult: (book) => adapter.cacheEntities("book", toBookCacheEntries([book])),
+        onOnlineResult: (book) =>
+          adapter.cacheEntities("book", toCacheEntries([book], { defaultDeletedAt: null })),
         readLocal: async (store) => {
           const rec = await store.getEntity<BookRecord>("book", bookId);
           if (!rec || rec.deletedAt != null) {
@@ -109,7 +81,8 @@ export function createOfflineLibraryApi(
         entityPublicId: publicId,
         operationType: "create",
         remoteCall: () => baseApi.createBook({ ...input, publicId }),
-        onOnlineResult: (created) => adapter.cacheEntities("book", toBookCacheEntries([created])),
+        onOnlineResult: (created) =>
+          adapter.cacheEntities("book", toCacheEntries([created], { defaultDeletedAt: null })),
         buildLocal: ({ nowIso }) => {
           const payload: BookRecord = {
             publicId,
@@ -154,29 +127,33 @@ export function createOfflineLibraryApi(
         entityPublicId: bookId,
         operationType: "update",
         remoteCall: () => baseApi.updateBook(bookId, input),
-        onOnlineResult: (updated) => adapter.cacheEntities("book", toBookCacheEntries([updated])),
+        onOnlineResult: (updated) =>
+          adapter.cacheEntities("book", toCacheEntries([updated], { defaultDeletedAt: null })),
         buildLocal: ({ nowIso, existing }) => {
           const prev = existing?.payload;
           const nextRevision = (existing?.revision ?? 0) + 1;
-          const payload: BookRecord = {
-            ...(prev ?? {
-              publicId: bookId,
-              title: input.title ?? "Untitled",
-              authors: input.authors ?? [],
-              format: "epub" as const,
-              sources: [],
-              status: "want_to_read" as const,
-              createdAt: nowIso,
-            }),
-            ...(input.title !== undefined ? { title: input.title.trim() } : {}),
-            ...(input.authors !== undefined ? { authors: input.authors } : {}),
-            ...(input.status !== undefined ? { status: input.status } : {}),
-            updatedAt: nowIso,
-          };
-          const mutable = payload as unknown as Record<string, unknown>;
-          applyNullableField(mutable, "description", input.description);
-          applyNullableField(mutable, "language", input.language);
-          applyNullableField(mutable, "cover", input.cover);
+          const payload = mergeNullableFields<BookRecord>(
+            {
+              ...(prev ?? {
+                publicId: bookId,
+                title: input.title ?? "Untitled",
+                authors: input.authors ?? [],
+                format: "epub" as const,
+                sources: [],
+                status: "want_to_read" as const,
+                createdAt: nowIso,
+              }),
+              ...(input.title !== undefined ? { title: input.title.trim() } : {}),
+              ...(input.authors !== undefined ? { authors: input.authors } : {}),
+              ...(input.status !== undefined ? { status: input.status } : {}),
+              updatedAt: nowIso,
+            },
+            {
+              description: input.description,
+              language: input.language,
+              cover: input.cover,
+            },
+          );
           return {
             payload,
             updatedAt: nowIso,
@@ -339,19 +316,17 @@ export function createOfflineLibraryApi(
       adapter.readWithFallback({
         remoteCall: () => baseApi.listCollections(query),
         onOnlineResult: (page) =>
-          adapter.cacheEntities("collection", toCollectionCacheEntries(page.items)),
-        readLocal: async (store) => {
-          const records = await store.listEntities<Collection>("collection");
-          const items = records
-            .filter((rec) => rec.deletedAt == null)
-            .map((rec) => rec.payload)
-            .filter(
-              (item): item is Collection =>
-                item !== null && typeof item === "object" && typeof item.publicId === "string",
-            )
-            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-          return { items: items.slice(0, query.limit ?? 50), nextCursor: null };
-        },
+          adapter.cacheEntities(
+            "collection",
+            toCacheEntries(page.items, { defaultDeletedAt: null }),
+          ),
+        readLocal: (store) =>
+          listCachedFiltered<Collection>(store, "collection", {
+            matches: () => true,
+            sortBy: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+            limit: query.limit ?? 50,
+            excludeDeletedRecords: true,
+          }),
       }),
 
     createCollection(input: CreateCollectionRequest): Promise<Collection> {
@@ -362,7 +337,10 @@ export function createOfflineLibraryApi(
         operationType: "create",
         remoteCall: () => baseApi.createCollection({ ...input, publicId }),
         onOnlineResult: (created) =>
-          adapter.cacheEntities("collection", toCollectionCacheEntries([created])),
+          adapter.cacheEntities(
+            "collection",
+            toCacheEntries([created], { defaultDeletedAt: null }),
+          ),
         buildLocal: ({ nowIso }) => {
           const payload: Collection = {
             publicId,
@@ -390,18 +368,19 @@ export function createOfflineLibraryApi(
         operationType: "update",
         remoteCall: () => baseApi.updateCollection(collectionId, input),
         onOnlineResult: (updated) =>
-          adapter.cacheEntities("collection", toCollectionCacheEntries([updated])),
+          adapter.cacheEntities(
+            "collection",
+            toCacheEntries([updated], { defaultDeletedAt: null }),
+          ),
         buildLocal: ({ nowIso, existing }) => {
           const prev = existing?.payload;
-          const payload: Collection = {
-            ...(prev ?? { publicId: collectionId, name: input.name ?? "", createdAt: nowIso }),
-            ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-            updatedAt: nowIso,
-          };
-          applyNullableField(
-            payload as unknown as Record<string, unknown>,
-            "description",
-            input.description,
+          const payload = mergeNullableFields<Collection>(
+            {
+              ...(prev ?? { publicId: collectionId, name: input.name ?? "", createdAt: nowIso }),
+              ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+              updatedAt: nowIso,
+            },
+            { description: input.description },
           );
           return {
             payload,

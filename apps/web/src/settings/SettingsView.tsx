@@ -17,13 +17,14 @@ import {
 } from "@/components/ui/context-menu.js";
 import { Reveal } from "@/components/ui/motion-primitives.js";
 import { Separator } from "@/components/ui/separator.js";
-import { Switch } from "@/components/ui/switch.js";
+import { Skeleton } from "@/components/ui/skeleton.js";
 import { DeleteAccountPanel } from "./DeleteAccountPanel.js";
 import { DesktopStoragePanel } from "./DesktopStoragePanel.js";
 import { ExportPanel } from "./ExportPanel.js";
 import { OfflineRetentionPanel } from "./OfflineRetentionPanel.js";
 import { PrivacyPanel } from "./PrivacyPanel.js";
 import { ScreenAwakeSettingsPanel } from "./ScreenAwakeSettingsPanel.js";
+import { SettingsAlert, SettingsCard, SettingsSwitchRow } from "./SettingsPrimitives.js";
 import type { SettingsApiClient } from "./settings-api.js";
 
 const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
@@ -35,6 +36,7 @@ const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
 
 export interface SettingsViewProps {
   readonly api: SettingsApiClient;
+  readonly loading?: boolean;
   readonly initialPrivacy?: PrivacySettings;
   readonly initialExportJobs?: readonly ExportJob[];
   readonly initialDeletionStatus?: DeletionStatusData | null;
@@ -56,6 +58,7 @@ export interface SettingsViewProps {
 export function SettingsView(props: SettingsViewProps) {
   const {
     api,
+    loading = false,
     initialPrivacy,
     initialExportJobs,
     initialDeletionStatus,
@@ -111,6 +114,12 @@ export function SettingsView(props: SettingsViewProps) {
     }
   }, [initialDeletionStatus]);
 
+  useEffect(() => {
+    if (initialDeletionResumeToken !== undefined) {
+      setResumeToken(initialDeletionResumeToken);
+    }
+  }, [initialDeletionResumeToken]);
+
   async function handleSavePrivacy(patch: UpdatePrivacySettingsRequest) {
     setPrivacySaving(true);
     setPrivacyError(null);
@@ -131,6 +140,7 @@ export function SettingsView(props: SettingsViewProps) {
   async function handleDownloadExport() {
     setDownloading(true);
     setExportError(null);
+    let downloadSucceeded = false;
     try {
       const result = await api.downloadExportZip({
         includeAiHistory: privacy.includeAiHistoryInExport,
@@ -144,11 +154,12 @@ export function SettingsView(props: SettingsViewProps) {
           anchor.download = result.filename ?? "lector-export.zip";
           anchor.click();
         } finally {
-          URL.revokeObjectURL(objectUrl);
+          window.setTimeout(() => {
+            URL.revokeObjectURL(objectUrl);
+          }, 1000);
         }
       }
-      const jobs = await api.listExportJobs();
-      setExportJobs(jobs);
+      downloadSucceeded = true;
     } catch (err) {
       setExportError(
         err instanceof Error
@@ -157,6 +168,17 @@ export function SettingsView(props: SettingsViewProps) {
       );
     } finally {
       setDownloading(false);
+    }
+
+    if (downloadSucceeded) {
+      try {
+        const jobs = await api.listExportJobs();
+        setExportJobs(jobs);
+      } catch {
+        setExportError(
+          "Your download started, but we couldn't refresh the list of past downloads.",
+        );
+      }
     }
   }
 
@@ -274,39 +296,54 @@ export function SettingsView(props: SettingsViewProps) {
         className={
           onSaveOfflineRetentionDays
             ? "grid grid-cols-1 gap-5 sm:gap-8 2xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] 2xl:items-stretch"
-            : "flex flex-col"
+            : "flex flex-col gap-5 sm:gap-8"
         }
       >
         <Reveal delay={0.04} className="h-full">
-          <PrivacyPanel
-            settings={privacy}
-            saving={privacySaving}
-            error={privacyError}
-            onSave={handleSavePrivacy}
-          />
+          {loading && !initialPrivacy ? (
+            <SettingsCard headingId="privacy-panel-heading">
+              <div className="flex flex-col gap-2">
+                <h3
+                  id="privacy-panel-heading"
+                  className="m-0 font-display text-[1.25rem] font-normal leading-snug text-[var(--foreground)] sm:text-[1.5rem]"
+                >
+                  Privacy
+                </h3>
+                <Skeleton className="h-4 w-64" />
+              </div>
+              <div className="flex flex-col gap-4">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            </SettingsCard>
+          ) : (
+            <PrivacyPanel
+              settings={privacy}
+              saving={privacySaving}
+              error={privacyError}
+              onSave={handleSavePrivacy}
+            />
+          )}
         </Reveal>
 
-        {onSaveOfflineRetentionDays && (
-          <Reveal delay={0.06} className="flex h-full flex-col gap-6">
+        <Reveal delay={0.06} className="flex h-full flex-col gap-6">
+          {onSaveOfflineRetentionDays && (
             <OfflineRetentionPanel
               retentionDays={offlineRetentionDays}
               saving={offlineRetentionSaving}
               error={offlineRetentionError}
               onSave={onSaveOfflineRetentionDays}
             />
-            <DesktopStoragePanel />
-          </Reveal>
-        )}
+          )}
+          <DesktopStoragePanel />
+        </Reveal>
       </div>
-
-      {!onSaveOfflineRetentionDays && <DesktopStoragePanel />}
 
       {onDriveAutoUploadChange && (
         <Reveal delay={0.07}>
-          <section
-            aria-labelledby="drive-sync-settings-heading"
-            className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-soft)] p-4 sm:gap-4 sm:rounded-[20px] sm:p-8"
-          >
+          <SettingsCard headingId="drive-sync-settings-heading" className="gap-3 sm:gap-4">
             <div className="flex flex-col gap-1">
               <h3
                 id="drive-sync-settings-heading"
@@ -319,40 +356,22 @@ export function SettingsView(props: SettingsViewProps) {
               </p>
             </div>
 
-            <div className="flex items-start justify-between gap-4 sm:gap-6">
-              <label
-                htmlFor="settings-drive-auto-upload"
-                className="flex flex-1 cursor-pointer flex-col gap-1"
-              >
-                <strong className="font-sans text-[0.9375rem] font-medium text-[var(--foreground)]">
-                  Auto-upload imported books to Google Drive
-                </strong>
-                <span className="font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
-                  {driveConnected
-                    ? "Applies when Google Drive is connected. Turn off to keep imported books local unless you back them up manually."
-                    : "Applies when Google Drive is connected. Connect Google Drive from the Drive tab to start backing up books."}
-                </span>
-              </label>
-              <Switch
-                id="settings-drive-auto-upload"
-                name="driveAutoUpload"
-                checked={driveAutoUpload}
-                disabled={driveAutoUploadSaving}
-                onCheckedChange={onDriveAutoUploadChange}
-                className="mt-0.5 shrink-0"
-              />
-            </div>
+            <SettingsSwitchRow
+              id="settings-drive-auto-upload"
+              name="driveAutoUpload"
+              label="Auto-upload imported books to Google Drive"
+              description={
+                driveConnected
+                  ? "Applies when Google Drive is connected. Turn off to keep imported books local unless you back them up manually."
+                  : "Applies when Google Drive is connected. Connect Google Drive from the Drive tab to start backing up books."
+              }
+              checked={driveAutoUpload}
+              disabled={driveAutoUploadSaving}
+              onCheckedChange={onDriveAutoUploadChange}
+            />
 
-            {driveAutoUploadError && (
-              <p
-                role="alert"
-                data-selectable="true"
-                className="select-text m-0 rounded-[12px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
-              >
-                {driveAutoUploadError}
-              </p>
-            )}
-          </section>
+            {driveAutoUploadError && <SettingsAlert message={driveAutoUploadError} />}
+          </SettingsCard>
         </Reveal>
       )}
 
@@ -364,13 +383,29 @@ export function SettingsView(props: SettingsViewProps) {
 
       <div className="grid grid-cols-1 gap-5 sm:gap-8 2xl:grid-cols-2 2xl:items-stretch">
         <Reveal delay={0.08} className="h-full">
-          <ExportPanel
-            jobs={exportJobs}
-            downloading={downloading}
-            error={exportError}
-            lastJobId={lastJobId}
-            onDownload={handleDownloadExport}
-          />
+          {loading && !initialExportJobs ? (
+            <SettingsCard headingId="export-panel-heading">
+              <div className="flex flex-col gap-2">
+                <h3
+                  id="export-panel-heading"
+                  className="m-0 font-display text-[1.25rem] font-normal leading-snug text-[var(--foreground)] sm:text-[1.5rem]"
+                >
+                  Download your data
+                </h3>
+                <Skeleton className="h-4 w-72" />
+              </div>
+              <Skeleton className="h-9 w-40" />
+              <Skeleton className="h-24 w-full" />
+            </SettingsCard>
+          ) : (
+            <ExportPanel
+              jobs={exportJobs}
+              downloading={downloading}
+              error={exportError}
+              lastJobId={lastJobId}
+              onDownload={handleDownloadExport}
+            />
+          )}
         </Reveal>
 
         <Reveal delay={0.12} className="h-full">

@@ -1,6 +1,6 @@
 import type { DeletionStatusData, StartDeletionRequest } from "@lector/contracts";
 import { Copy, RefreshCw } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
@@ -50,7 +50,20 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
   const [confirmDeleteManagedDriveFiles, setConfirmDeleteManagedDriveFiles] = useState(false);
   const { openContextMenu } = useContextMenu();
 
-  const failedSteps = status?.job?.steps.filter((step) => step.status === "failed") ?? [];
+  const jobState = status?.job?.state;
+  const steps = status?.job?.steps ?? [];
+  const failedSteps = steps.filter((step) => step.status === "failed");
+  const isCompleted = jobState === "completed";
+  const isInProgress = jobState === "pending" || jobState === "in_progress";
+
+  const prevJobStateRef = useRef(jobState);
+  useEffect(() => {
+    if (prevJobStateRef.current !== jobState) {
+      prevJobStateRef.current = jobState;
+      setConfirmAccountDeletion(false);
+      setConfirmDeleteManagedDriveFiles(false);
+    }
+  }, [jobState]);
 
   const menuItems: ContextMenuItemDef[] = [
     ...(deletionResumeToken && onResumeDeletion
@@ -145,7 +158,76 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
         </div>
       )}
 
-      {failedSteps.length > 0 && (
+      {isCompleted && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-col gap-3 rounded-[14px] bg-[var(--background)]/85 p-4"
+        >
+          <div className="flex flex-col gap-1">
+            <h4 className="m-0 font-sans text-[0.875rem] font-medium text-[var(--foreground)]">
+              Account deleted
+            </h4>
+            <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+              Your Lector account and reading data have been permanently removed.
+            </p>
+          </div>
+          {onClearLocalData && (
+            <div>
+              <Button variant="secondary" disabled={busy} onClick={onClearLocalData}>
+                Remove saved books from this device
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {isInProgress && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-col gap-3 rounded-[14px] bg-[var(--background)]/85 p-4"
+        >
+          <div className="flex flex-col gap-1">
+            <h4 className="m-0 font-sans text-[0.875rem] font-medium text-[var(--foreground)]">
+              Deletion in progress
+            </h4>
+            <p className="m-0 font-sans text-[0.875rem] text-[var(--muted-foreground)]">
+              We&apos;re removing your account data now:
+            </p>
+          </div>
+          {steps.length > 0 && (
+            <ul className="m-0 flex list-none flex-col gap-2 p-0 font-sans text-[0.875rem]">
+              {steps.map((step) => (
+                <li key={step.name} className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-[var(--foreground)]">
+                    {getDeletionStepLabel(step.name)}
+                  </span>
+                  <Badge
+                    variant={
+                      step.status === "completed"
+                        ? "success"
+                        : step.status === "failed"
+                          ? "destructive"
+                          : "neutral"
+                    }
+                  >
+                    {step.status === "completed"
+                      ? "Done"
+                      : step.status === "failed"
+                        ? "Needs retry"
+                        : step.status === "pending"
+                          ? "Waiting"
+                          : "In progress"}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {!isCompleted && failedSteps.length > 0 && (
         <div
           role="alert"
           className="flex flex-col gap-3 rounded-[14px] bg-[var(--background)]/85 p-4"
@@ -183,59 +265,68 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5">
-        <fieldset disabled={busy} className="m-0 flex flex-col gap-3 border-0 p-0">
-          <legend className="sr-only">Confirm account deletion</legend>
-          <div className="flex items-start gap-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
-            <Checkbox
-              id="confirm-account-deletion"
-              name="confirmAccountDeletion"
-              checked={confirmAccountDeletion}
-              disabled={busy}
-              onCheckedChange={(checked) => setConfirmAccountDeletion(checked === true)}
-              className="mt-1 border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
-            />
-            <label htmlFor="confirm-account-deletion" className="cursor-pointer">
-              I understand this permanently deletes my Lector account and reading data.
-            </label>
-          </div>
-          <div className="flex items-start gap-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
-            <Checkbox
-              id="confirm-delete-drive-files"
-              name="confirmDeleteManagedDriveFiles"
-              checked={confirmDeleteManagedDriveFiles}
-              disabled={busy}
-              onCheckedChange={(checked) => setConfirmDeleteManagedDriveFiles(checked === true)}
-              className="mt-1 border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
-            />
-            <label htmlFor="confirm-delete-drive-files" className="cursor-pointer">
-              Also remove book copies that Lector saved to my Google Drive (other files in my Drive
-              are never touched)
-            </label>
-          </div>
-        </fieldset>
-
-        {error && (
-          <p
-            role="alert"
-            data-selectable="true"
-            className="select-text m-0 rounded-[12px] bg-[var(--background)]/85 px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+      {!isCompleted && (
+        <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5">
+          <fieldset
+            disabled={busy || isInProgress}
+            className="m-0 flex flex-col gap-3 border-0 p-0"
           >
-            {error}
-          </p>
-        )}
+            <legend className="sr-only">Confirm account deletion</legend>
+            <div className="flex items-start gap-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
+              <Checkbox
+                id="confirm-account-deletion"
+                name="confirmAccountDeletion"
+                checked={confirmAccountDeletion}
+                disabled={busy || isInProgress}
+                onCheckedChange={(checked) => setConfirmAccountDeletion(checked === true)}
+                className="mt-1 border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
+              />
+              <label htmlFor="confirm-account-deletion" className="cursor-pointer">
+                I understand this permanently deletes my Lector account and reading data.
+              </label>
+            </div>
+            <div className="flex items-start gap-3 font-sans text-[0.875rem] leading-relaxed text-[var(--foreground)]">
+              <Checkbox
+                id="confirm-delete-drive-files"
+                name="confirmDeleteManagedDriveFiles"
+                checked={confirmDeleteManagedDriveFiles}
+                disabled={busy || isInProgress}
+                onCheckedChange={(checked) => setConfirmDeleteManagedDriveFiles(checked === true)}
+                className="mt-1 border-[var(--destructive)]/50 data-[state=checked]:border-[var(--destructive)] data-[state=checked]:bg-[var(--destructive)]"
+              />
+              <label htmlFor="confirm-delete-drive-files" className="cursor-pointer">
+                Also remove book copies that Lector saved to my Google Drive (other files in my
+                Drive are never touched)
+              </label>
+            </div>
+          </fieldset>
 
-        <div className="mt-auto flex flex-wrap items-center gap-3">
-          <Button type="submit" variant="destructive" disabled={busy || !confirmAccountDeletion}>
-            {busy ? "Deleting…" : "Delete my account"}
-          </Button>
-          {onClearLocalData && (
-            <Button variant="secondary" disabled={busy} onClick={onClearLocalData}>
-              Remove saved books from this device
-            </Button>
+          {error && (
+            <p
+              role="alert"
+              data-selectable="true"
+              className="select-text m-0 rounded-[12px] bg-[var(--background)]/85 px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+            >
+              {error}
+            </p>
           )}
-        </div>
-      </form>
+
+          <div className="mt-auto flex flex-wrap items-center gap-3">
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={busy || isInProgress || !confirmAccountDeletion}
+            >
+              {busy || isInProgress ? "Deleting…" : "Delete my account"}
+            </Button>
+            {onClearLocalData && (
+              <Button variant="secondary" disabled={busy} onClick={onClearLocalData}>
+                Remove saved books from this device
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
     </section>
   );
 }

@@ -1,11 +1,14 @@
 import { DesktopHandoffEnvelopeSchema, type UserProfile } from "@lector/contracts";
 import { Loader2, MonitorSmartphone, ShieldAlert } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
+import { AppLink } from "../AppLink.js";
+import { Button } from "../components/ui/button.js";
 import { getWebEnv } from "../env.js";
-import { defaultGetCookie, extractErrorEnvelope, normalizeBaseUrl } from "../lib/http.js";
+import { createHttpTransport, extractErrorEnvelope } from "../lib/http.js";
+import { navigateToRouteState } from "../router.js";
 import { AuthPanel, type AuthView } from "./AuthPanel.js";
 import { ReadingVideoPanel } from "./ReadingVideoPanel.js";
-import { type AuthApiClient, CSRF_HEADER_NAME, resolveCsrfTokenFromCookies } from "./api-client.js";
+import { type AuthApiClient, AuthApiError } from "./api-client.js";
 
 const BASE64URL_REGEX = /^[A-Za-z0-9_-]+$/;
 
@@ -134,49 +137,29 @@ export interface RequestDesktopHandoffOptions {
 export async function requestDesktopHandoff(
   options: RequestDesktopHandoffOptions,
 ): Promise<string> {
-  const baseUrl = normalizeBaseUrl(options.apiBaseUrl);
-  const fetchImpl = options.fetchFn ?? fetch;
-  const readCookie = options.getCookie ?? defaultGetCookie;
-  const csrfToken = resolveCsrfTokenFromCookies(readCookie);
+  const transport = createHttpTransport({
+    baseUrl: options.apiBaseUrl,
+    ...(options.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
+    ...(options.getCookie !== undefined ? { getCookie: options.getCookie } : {}),
+    toError(response, body) {
+      const info = extractErrorEnvelope(
+        response.status,
+        body,
+        "Couldn't connect Lector Desktop. Please try again.",
+      );
+      return new AuthApiError(info.status, info.code, info.message, info.requestId);
+    },
+  });
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-  };
-  if (csrfToken !== undefined) {
-    headers[CSRF_HEADER_NAME] = csrfToken;
-  }
-
-  const response = await fetchImpl(`${baseUrl}/auth/desktop/handoff`, {
+  const body = await transport.requestJson("/auth/desktop/handoff", {
     method: "POST",
-    credentials: "include",
-    headers,
-    body: JSON.stringify({
+    body: {
       redirectUri: options.params.redirectUri,
       state: options.params.state,
       codeChallenge: options.params.codeChallenge,
       codeChallengeMethod: "S256",
-    }),
+    },
   });
-
-  const text = await response.text();
-  let body: unknown = null;
-  if (text.trim().length > 0) {
-    try {
-      body = JSON.parse(text) as unknown;
-    } catch {
-      body = null;
-    }
-  }
-
-  if (!response.ok) {
-    const info = extractErrorEnvelope(
-      response.status,
-      body,
-      "Couldn't connect Lector Desktop. Please try again.",
-    );
-    throw new Error(info.message);
-  }
 
   const parsed = DesktopHandoffEnvelopeSchema.safeParse(body);
   if (!parsed.success) {
@@ -213,8 +196,8 @@ export function DesktopAuthHandoffPage({
   apiBaseUrl,
   googleClientId,
   authClient,
-  authView = "signed_out",
-  user = null,
+  authView: authViewProp,
+  user: userProp,
   autoLoadSession = true,
   onAuthStateChange,
   onCancel,
@@ -228,17 +211,33 @@ export function DesktopAuthHandoffPage({
   const effectiveGoogleClientId = googleClientId ?? getWebEnv().googleClientId;
 
   const parsed = useMemo(() => parseDesktopHandoffParams(effectiveSearch), [effectiveSearch]);
+  const [localAuthView, setLocalAuthView] = useState<AuthView>("signed_out");
+  const [localUser, setLocalUser] = useState<UserProfile | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const authView = authViewProp ?? localAuthView;
+  const user = userProp !== undefined ? userProp : localUser;
+
+  const handleAuthStateChange = useCallback(
+    (nextView: AuthView, nextUser: UserProfile | null) => {
+      if (authViewProp === undefined) {
+        setLocalAuthView(nextView);
+      }
+      if (userProp === undefined) {
+        setLocalUser(nextUser);
+      }
+      onAuthStateChange?.(nextView, nextUser);
+    },
+    [authViewProp, onAuthStateChange, userProp],
+  );
 
   const handleCancel = useCallback(() => {
     if (onCancel) {
       onCancel();
       return;
     }
-    if (typeof window !== "undefined") {
-      window.location.assign("/");
-    }
+    navigateToRouteState({ kind: "app", tab: "home", bookId: null });
   }, [onCancel]);
 
   const handleContinue = useCallback(() => {
@@ -276,9 +275,9 @@ export function DesktopAuthHandoffPage({
     <div className="lector-split-shell grid min-h-[var(--app-viewport-h,100dvh)] w-full grid-cols-1 lg:grid-cols-2">
       <main className="relative box-border flex min-h-[var(--app-viewport-h,100dvh)] w-full flex-col px-4 py-5 sm:px-10 sm:py-8">
         <header className="lector-split-wordmark">
-          <a href="/" className="no-underline">
+          <AppLink to={{ kind: "app", tab: "home", bookId: null }} className="no-underline">
             <h1>Lector</h1>
-          </a>
+          </AppLink>
         </header>
 
         <div className="flex flex-1 flex-col items-center justify-center py-6 sm:py-10 lg:py-8">
@@ -299,12 +298,12 @@ export function DesktopAuthHandoffPage({
               <p className="mt-3 mb-7 max-w-[34ch] font-sans text-[0.9rem] leading-relaxed text-[var(--muted-foreground)]">
                 {parsed.error} Please start sign-in again from Lector Desktop.
               </p>
-              <a
-                href="/"
+              <AppLink
+                to={{ kind: "app", tab: "home", bookId: null }}
                 className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--background)] px-5 py-2.5 font-sans text-[0.875rem] font-medium text-[var(--foreground)] no-underline transition-colors hover:bg-[var(--muted)]"
               >
                 Back to Lector
-              </a>
+              </AppLink>
             </section>
           ) : authView === "ready" && user !== null ? (
             <section
@@ -347,12 +346,12 @@ export function DesktopAuthHandoffPage({
               )}
 
               <div className="flex w-full flex-col gap-2.5">
-                <button
+                <Button
                   type="button"
                   onClick={handleContinue}
                   disabled={submitting}
                   aria-busy={submitting || undefined}
-                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[var(--ns-accent)] px-5 py-2.5 font-sans text-[0.9rem] font-medium text-white transition-opacity hover:opacity-95 disabled:cursor-wait disabled:opacity-80"
+                  className="min-h-11 w-full"
                 >
                   {submitting ? (
                     <>
@@ -362,15 +361,16 @@ export function DesktopAuthHandoffPage({
                   ) : (
                     <span>Continue to Lector Desktop</span>
                   )}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={handleCancel}
                   disabled={submitting}
-                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-[var(--border)] bg-transparent px-5 py-2.5 font-sans text-[0.875rem] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] disabled:opacity-60"
+                  className="min-h-11 w-full"
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </section>
           ) : (
@@ -399,7 +399,7 @@ export function DesktopAuthHandoffPage({
                   {...(effectiveGoogleClientId !== undefined
                     ? { googleClientId: effectiveGoogleClientId }
                     : {})}
-                  {...(onAuthStateChange !== undefined ? { onAuthStateChange } : {})}
+                  onAuthStateChange={handleAuthStateChange}
                 />
               </div>
             </section>
@@ -407,7 +407,7 @@ export function DesktopAuthHandoffPage({
         </div>
       </main>
       <aside
-        aria-hidden="true"
+        aria-label="Ambient background"
         className="hidden box-border lg:block lg:h-[var(--app-viewport-h,100dvh)] lg:p-4 lg:pl-0"
       >
         <ReadingVideoPanel />

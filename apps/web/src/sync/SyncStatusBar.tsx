@@ -35,6 +35,19 @@ function statusBadgeVariant(status: SyncUiStatus): BadgeProps["variant"] {
   }
 }
 
+function formatLastSyncTime(iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) {
+    return iso;
+  }
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function SyncStatusBar(props: SyncStatusBarProps) {
   const { status, pendingCount, conflictCount, lastSyncAt, errorMessage, onSyncNow } = props;
   const label = deriveSyncStatusLabel(status);
@@ -81,7 +94,6 @@ export function SyncStatusBar(props: SyncStatusBarProps) {
   return (
     <section
       aria-label="Sync status"
-      aria-live="polite"
       onContextMenu={(event) => {
         if (shouldAllowNativeContextMenu(event.target)) {
           return;
@@ -90,7 +102,7 @@ export function SyncStatusBar(props: SyncStatusBarProps) {
       }}
       className="my-2.5 flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] bg-[var(--surface-soft)] px-3 py-2.5 font-sans text-[var(--foreground)] sm:my-3 sm:gap-3 sm:px-4 sm:py-3"
     >
-      <div className="flex flex-wrap items-center gap-2.5 text-[0.8125rem]">
+      <div aria-live="polite" className="flex flex-wrap items-center gap-2.5 text-[0.8125rem]">
         <Badge variant={statusBadgeVariant(status)} data-status={status}>
           {label}
         </Badge>
@@ -102,15 +114,17 @@ export function SyncStatusBar(props: SyncStatusBarProps) {
         )}
         {conflictCount > 0 && (
           <span className="font-medium text-[var(--warning)] tabular-nums">
-            {conflictCount} {conflictCount === 1 ? "item needs your choice" : "items need your choice"}
+            {conflictCount}{" "}
+            {conflictCount === 1 ? "item needs your choice" : "items need your choice"}
           </span>
         )}
         {lastSyncAt && (
           <span
             data-selectable="true"
+            title={lastSyncAt}
             className="select-text text-[var(--muted-foreground)] tabular-nums"
           >
-            Last synced: {lastSyncAt}
+            Last synced: {formatLastSyncTime(lastSyncAt)}
           </span>
         )}
       </div>
