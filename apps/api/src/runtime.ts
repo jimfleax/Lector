@@ -602,7 +602,7 @@ function createMongoDeletionExecutor(
           if (cred === null || cred.encryptedRefreshToken === null) return;
           const refreshToken = driveDeps.tokenCipher.decrypt(
             cred.encryptedRefreshToken,
-            `${job.accountId}:${DEFAULT_DRIVE_PROVIDER}`,
+            `${job.accountId}:${DEFAULT_DRIVE_PROVIDER}:${cred.encryptedRefreshToken.keyVersion}`,
           );
           const result = await driveDeps.driveProvider.revokeToken(refreshToken);
           if (!result.revoked && !result.alreadyRevoked) {
@@ -646,7 +646,7 @@ function createMongoDeletionExecutor(
           if (managedFileIds.size === 0) return;
           const refreshToken = driveDeps.tokenCipher.decrypt(
             cred.encryptedRefreshToken,
-            `${job.accountId}:${DEFAULT_DRIVE_PROVIDER}`,
+            `${job.accountId}:${DEFAULT_DRIVE_PROVIDER}:${cred.encryptedRefreshToken.keyVersion}`,
           );
           const { accessToken } = await driveDeps.driveProvider.refreshAccessToken(refreshToken);
           for (const fileId of managedFileIds) {

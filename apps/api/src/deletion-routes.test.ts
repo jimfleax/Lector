@@ -250,5 +250,12 @@ describe("deletion-routes resumeToken hardening", () => {
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get("pragma")).toBe("no-cache");
     expect(res.headers.get("vary")).toContain("Cookie");
+    const setCookies = res.headers.getSetCookie?.() ?? [res.headers.get("set-cookie") ?? ""];
+    expect(
+      setCookies.some((c) => c.startsWith(`${sessionCookie}=;`) && c.includes("Max-Age=0")),
+    ).toBe(true);
+    expect(setCookies.some((c) => c.startsWith(`${csrfCookie}=;`) && c.includes("Max-Age=0"))).toBe(
+      true,
+    );
   });
 });

@@ -254,6 +254,9 @@ describe("Settings components", () => {
     expect(html).not.toContain("DRIVE_TIMEOUT");
     expect(html).toContain("Try again");
     expect(html).toContain("Remove saved books from this device");
+    expect(html).toMatch(
+      /<button[^>]*type="button"[^>]*>Remove saved books from this device<\/button>/,
+    );
     expect(html).toContain("Backups expire in 30 days.");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");

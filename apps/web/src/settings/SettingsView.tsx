@@ -45,6 +45,7 @@ export interface SettingsViewProps {
   readonly loadError?: string | null;
   readonly onRetryLoad?: () => void;
   readonly onClearLocalData?: () => void;
+  readonly onAccountDeleted?: () => void;
   readonly offlineRetentionDays?: OfflineRetentionDays;
   readonly offlineRetentionSaving?: boolean;
   readonly offlineRetentionError?: string | null;
@@ -67,6 +68,7 @@ export function SettingsView(props: SettingsViewProps) {
     loadError = null,
     onRetryLoad,
     onClearLocalData,
+    onAccountDeleted,
     offlineRetentionDays = 3,
     offlineRetentionSaving = false,
     offlineRetentionError = null,
@@ -192,6 +194,9 @@ export function SettingsView(props: SettingsViewProps) {
         backupRetentionDisclosure: started.backupRetentionDisclosure,
         localCleanupInstructions: started.localCleanupInstructions,
       });
+      if (started.job.state === "completed") {
+        onAccountDeleted?.();
+      }
     } catch (err) {
       setDeletionError(
         err instanceof Error
@@ -216,6 +221,9 @@ export function SettingsView(props: SettingsViewProps) {
         backupRetentionDisclosure: resumed.backupRetentionDisclosure,
         localCleanupInstructions: resumed.localCleanupInstructions,
       });
+      if (resumed.job.state === "completed") {
+        onAccountDeleted?.();
+      }
     } catch (err) {
       setDeletionError(
         err instanceof Error

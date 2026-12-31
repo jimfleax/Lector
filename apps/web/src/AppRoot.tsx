@@ -512,6 +512,23 @@ function AppInner({
     })();
   }, [authApi, handleBeforeLogout, prefs, resetDriveOnboardingOnSignOut]);
 
+  const handleAccountDeleted = useCallback(() => {
+    handleClearLocalData();
+    resetDriveOnboardingOnSignOut();
+    setRedirectingToDrive(false);
+    setDesktopSessionError(null);
+    setSignOutError(null);
+    setWorkspaceReady(false);
+    setPendingPostAuthDriveCheck(false);
+    setActiveBook(null);
+    setMissingBookId(null);
+    setTabOverride(undefined);
+    prevAuthViewRef.current = "signed_out";
+    setAuthUser(null);
+    setAuthView("signed_out");
+    navigateToRouteState({ kind: "app", tab: "home", bookId: null }, { replace: true });
+  }, [handleClearLocalData, resetDriveOnboardingOnSignOut]);
+
   const showAuthStage = authView !== "ready";
 
   const appGlobalContextMenuItems = useMemo<ContextMenuItemDef[]>(() => {
@@ -814,6 +831,7 @@ function AppInner({
                     reviewsApi={reviewsApi}
                     settingsApi={settingsApi}
                     onClearLocalData={handleClearLocalData}
+                    onAccountDeleted={handleAccountDeleted}
                     {...(localAiCache !== undefined ? { localAiCache } : {})}
                     accountId={authUser?.id ?? null}
                     fileStore={effectiveFileStore}

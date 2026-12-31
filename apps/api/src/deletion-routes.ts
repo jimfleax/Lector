@@ -16,7 +16,12 @@ import type { Context, Next } from "hono";
 import type { LibraryRouteHelpers, SessionCheckSuccess } from "./library-routes.js";
 import { toDeletionStatusDataDto, toStartDeletionResponseDataDto } from "./phase7-mappers.js";
 import { shouldUseSecureCookies } from "./runtime.js";
-import { getSessionCookieName, parseCookies } from "./security/index.js";
+import {
+  buildClearCsrfCookie,
+  buildClearSessionCookie,
+  getSessionCookieName,
+  parseCookies,
+} from "./security/index.js";
 import { setNoStoreHeaders } from "./security/cache-headers.js";
 
 type AppVariables = {
@@ -230,6 +235,11 @@ export function registerDeletionRoutes(
       },
     );
 
+    if (result.job.state === "completed") {
+      c.header("Set-Cookie", buildClearSessionCookie(sessionCheck.isSecure), { append: true });
+      c.header("Set-Cookie", buildClearCsrfCookie(sessionCheck.isSecure), { append: true });
+    }
+
     const requestId = resolveRequestId(c);
     return c.json({ data: toStartDeletionResponseDataDto(result), meta: { requestId } }, 200);
   });
@@ -312,6 +322,11 @@ export function registerDeletionRoutes(
         resumeToken,
       },
     );
+
+    if (result.job.state === "completed") {
+      c.header("Set-Cookie", buildClearSessionCookie(sessionInfo.isSecure), { append: true });
+      c.header("Set-Cookie", buildClearCsrfCookie(sessionInfo.isSecure), { append: true });
+    }
 
     const requestId = resolveRequestId(c);
     return c.json({ data: toDeletionStatusDataDto(result), meta: { requestId } }, 200);

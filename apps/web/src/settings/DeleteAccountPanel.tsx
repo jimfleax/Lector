@@ -320,7 +320,7 @@ export function DeleteAccountPanel(props: DeleteAccountPanelProps) {
               {busy || isInProgress ? "Deleting…" : "Delete my account"}
             </Button>
             {onClearLocalData && (
-              <Button variant="secondary" disabled={busy} onClick={onClearLocalData}>
+              <Button type="button" variant="secondary" disabled={busy} onClick={onClearLocalData}>
                 Remove saved books from this device
               </Button>
             )}

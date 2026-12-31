@@ -223,6 +223,7 @@ export interface AppWorkspaceProps {
   readonly reviewsApi?: ReviewsApiClient;
   readonly settingsApi?: SettingsApiClient;
   readonly onClearLocalData?: () => void;
+  readonly onAccountDeleted?: () => void;
   readonly accountId?: string | null;
   readonly fileStore: SessionFileStore | PersistentFileStore;
   readonly initialBooks?: readonly BookRecord[];
@@ -294,6 +295,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
     reviewsApi,
     settingsApi,
     onClearLocalData,
+    onAccountDeleted,
     accountId = null,
     fileStore,
     initialBooks,
@@ -1505,6 +1507,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                           loadError={settingsError}
                           onRetryLoad={() => void refreshSettings()}
                           {...(onClearLocalData ? { onClearLocalData } : {})}
+                          {...(onAccountDeleted ? { onAccountDeleted } : {})}
                           offlineRetentionDays={effectiveRetentionDays}
                           offlineRetentionSaving={offlineRetentionSaving}
                           offlineRetentionError={offlineRetentionError}
