@@ -8,12 +8,7 @@ import {
 } from "./dom-text-extractor.js";
 import { defaultTtsRegistry, type TtsProviderRegistry } from "./provider-registry.js";
 import { pickPreferredVoice, resolveWordRangeAtOffset } from "./sentence-segmenter.js";
-import {
-  clampTtsPitch,
-  clampTtsRate,
-  readStoredTtsPrefs,
-  writeStoredTtsPrefs,
-} from "./tts-prefs.js";
+import { clampTtsPitch, clampTtsRate } from "./tts-prefs.js";
 import type {
   TtsChannel,
   TtsError,
@@ -25,6 +20,8 @@ import type {
   TtsSleepTimerMode,
   TtsVoice,
 } from "./types.js";
+import { useTtsPreferences } from "./useTtsPreferences.js";
+import { useTtsSleepTimer } from "./useTtsSleepTimer.js";
 import { applyTtsHighlight, clearTtsHighlights } from "./word-highlighter.js";
 
 export interface UseTtsOptions {
@@ -113,7 +110,9 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
     onAdvancePage,
   } = options;
 
-  const [prefs, setPrefs] = useState<TtsPlaybackPrefs>(() => readStoredTtsPrefs());
+  const { prefs, updatePrefs } = useTtsPreferences();
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
   const [voices, setVoices] = useState<readonly TtsVoice[]>([]);
   const [channel, setChannel] = useState<TtsChannel>("idle");
   const [status, setStatus] = useState<TtsPlaybackStatus>("idle");
@@ -122,8 +121,6 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
   const [totalSentences, setTotalSentences] = useState(0);
   const [currentSentenceText, setCurrentSentenceText] = useState("");
   const [speakingSnippetText, setSpeakingSnippetText] = useState<string | null>(null);
-  const [sleepTimerMode, setSleepTimerMode] = useState<TtsSleepTimerMode>("off");
-  const [sleepRemainingSeconds, setSleepRemainingSeconds] = useState<number | null>(null);
 
   const providers = useMemo(() => registry.listSupported(), [registry]);
   const activeProvider = useMemo(
@@ -135,8 +132,6 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
     [bookLang, prefs.voiceId, voices],
   );
 
-  const prefsRef = useRef(prefs);
-  prefsRef.current = prefs;
   const activeProviderRef = useRef(activeProvider);
   activeProviderRef.current = activeProvider;
   const activeVoiceRef = useRef(activeVoice);
@@ -176,18 +171,8 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
   const sessionTokenRef = useRef(0);
   const bookPausedForSnippetRef = useRef(false);
   const bookSentenceIdxRef = useRef(0);
-  const sleepTimerModeRef = useRef<TtsSleepTimerMode>("off");
-  sleepTimerModeRef.current = sleepTimerMode;
-  const initialChapterKeyRef = useRef<string | undefined>(undefined);
-
-  // Persist prefs safely on update.
-  const updatePrefs = useCallback((patch: Partial<TtsPlaybackPrefs>) => {
-    setPrefs((prev) => {
-      const next: TtsPlaybackPrefs = { ...prev, ...patch };
-      writeStoredTtsPrefs(next);
-      return next;
-    });
-  }, []);
+  const prevBookIdRef = useRef(bookId);
+  const resetSleepTimerRef = useRef<() => void>(() => {});
 
   // Load voices from active provider and subscribe to async voice changes.
   useEffect(() => {
@@ -197,11 +182,18 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
     }
     let cancelled = false;
     const load = () => {
-      void activeProvider.listVoices().then((list) => {
-        if (!cancelled) {
-          setVoices(list);
-        }
-      });
+      void activeProvider
+        .listVoices()
+        .then((list) => {
+          if (!cancelled) {
+            setVoices(list);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setVoices([]);
+          }
+        });
     };
     load();
     const unsub = activeProvider.subscribeVoicesChanged?.(load);
@@ -219,6 +211,7 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
   const stopAll = useCallback(() => {
     sessionTokenRef.current += 1;
     bookPausedForSnippetRef.current = false;
+    bookSentenceIdxRef.current = 0;
     activeProviderRef.current?.stop();
     clearCurrentHighlight();
     surfaceDataRef.current = null;
@@ -229,9 +222,22 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
     setCurrentSentenceText("");
     setCurrentSentenceIndex(0);
     setTotalSentences(0);
-    setSleepTimerMode("off");
-    setSleepRemainingSeconds(null);
+    resetSleepTimerRef.current();
   }, [clearCurrentHighlight]);
+
+  const {
+    sleepTimerMode,
+    sleepRemainingSeconds,
+    initialChapterKeyRef: timerChapterKeyRef,
+    setSleepTimer,
+    resetSleepTimer,
+  } = useTtsSleepTimer({
+    channel,
+    status,
+    chapterKey,
+    onExpire: stopAll,
+  });
+  resetSleepTimerRef.current = resetSleepTimer;
 
   const speakBookFromIndex = useCallback(
     (startIndex: number, existingSurface?: ExtractedReaderSurface | null) => {
@@ -246,7 +252,8 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
         return;
       }
 
-      const surface = existingSurface ?? surfaceDataRef.current ?? extractActiveReaderSurface(surfaceRef.current);
+      const surface =
+        existingSurface ?? surfaceDataRef.current ?? extractActiveReaderSurface(surfaceRef.current);
       if (!surface || surface.sentences.length === 0) {
         setStatus("error");
         setError({
@@ -263,7 +270,8 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
       }
       activeHighlightDocRef.current = surface.doc;
 
-      const token = (sessionTokenRef.current += 1);
+      sessionTokenRef.current += 1;
+      const token = sessionTokenRef.current;
       setChannel("book");
       setSpeakingSnippetText(null);
       setError(null);
@@ -275,7 +283,11 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
 
         while (token === sessionTokenRef.current) {
           if (currentIdx >= activeSurface.sentences.length) {
-            if (!prefsRef.current.autoAdvancePages || !onAdvancePageRef.current || progressRef.current >= 0.995) {
+            if (
+              !prefsRef.current.autoAdvancePages ||
+              !onAdvancePageRef.current ||
+              progressRef.current >= 0.995
+            ) {
               if (token === sessionTokenRef.current) {
                 clearCurrentHighlight();
                 setChannel("idle");
@@ -312,8 +324,10 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
               await new Promise((r) => setTimeout(r, 180));
             }
             if (!refreshed || refreshed.sentences.length === 0) {
-              setChannel("idle");
-              setStatus("idle");
+              if (token === sessionTokenRef.current) {
+                setChannel("idle");
+                setStatus("idle");
+              }
               return;
             }
             activeSurface = refreshed;
@@ -370,10 +384,18 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
             rate: prefsRef.current.rate,
             pitch: prefsRef.current.pitch,
             onWordBoundary: (evt) => {
-              if (token !== sessionTokenRef.current || !activeSurface.doc) {
+              if (
+                token !== sessionTokenRef.current ||
+                !activeSurface.doc ||
+                prefsRef.current.highlightMode !== "word"
+              ) {
                 return;
               }
-              const wordRange = resolveWordRangeAtOffset(segment.text, evt.charIndex, evt.charLength);
+              const wordRange = resolveWordRangeAtOffset(
+                segment.text,
+                evt.charIndex,
+                evt.charLength,
+              );
               applyTtsHighlight({
                 doc: activeSurface.doc,
                 nodeSpans: activeSurface.nodeSpans,
@@ -424,10 +446,10 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
         setChannel("book");
         return;
       }
-      initialChapterKeyRef.current = chapterKey;
+      timerChapterKeyRef.current = chapterKey;
       speakBookFromIndex(surface.startSentenceIndex, surface);
     });
-  }, [chapterKey, isReady, resolveSurface, speakBookFromIndex]);
+  }, [chapterKey, isReady, resolveSurface, speakBookFromIndex, timerChapterKeyRef]);
 
   const pauseBook = useCallback(() => {
     if (channel !== "book" || status !== "speaking") {
@@ -463,7 +485,10 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
     if (channel !== "book" || !surfaceDataRef.current) {
       return;
     }
-    const nextIdx = Math.min(surfaceDataRef.current.sentences.length - 1, bookSentenceIdxRef.current + 1);
+    const nextIdx = Math.min(
+      surfaceDataRef.current.sentences.length - 1,
+      bookSentenceIdxRef.current + 1,
+    );
     speakBookFromIndex(nextIdx, surfaceDataRef.current);
   }, [channel, speakBookFromIndex]);
 
@@ -511,7 +536,8 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
       if (channel === "book" && status === "speaking") {
         bookPausedForSnippetRef.current = true;
       }
-      const token = (sessionTokenRef.current += 1);
+      sessionTokenRef.current += 1;
+      const token = sessionTokenRef.current;
       setChannel("snippet");
       setStatus("speaking");
       setError(null);
@@ -629,55 +655,15 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
     [updatePrefs],
   );
 
-  const setSleepTimer = useCallback(
-    (mode: TtsSleepTimerMode) => {
-      setSleepTimerMode(mode);
-      if (typeof mode === "number") {
-        setSleepRemainingSeconds(mode * 60);
-      } else {
-        setSleepRemainingSeconds(null);
-        if (mode === "chapter") {
-          initialChapterKeyRef.current = chapterKey;
-        }
-      }
-    },
-    [chapterKey],
-  );
-
-  // Minute-based sleep timer countdown.
+  // Reset playback state, sleep timer, and cached surface when switching books.
   useEffect(() => {
-    if (typeof sleepTimerMode !== "number" || channel !== "book" || status !== "speaking") {
-      return;
-    }
-    const id = setInterval(() => {
-      setSleepRemainingSeconds((prev) => {
-        if (prev === null) {
-          return null;
-        }
-        if (prev <= 1) {
-          stopAll();
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [channel, sleepTimerMode, status, stopAll]);
-
-  // Chapter-boundary sleep timer.
-  useEffect(() => {
-    if (
-      sleepTimerModeRef.current === "chapter" &&
-      channel === "book" &&
-      initialChapterKeyRef.current !== undefined &&
-      chapterKey !== undefined &&
-      chapterKey !== initialChapterKeyRef.current
-    ) {
+    if (prevBookIdRef.current !== bookId) {
+      prevBookIdRef.current = bookId;
       stopAll();
     }
-  }, [channel, chapterKey, stopAll]);
+  }, [bookId, stopAll]);
 
-  // Clean up speech & highlights on book switch or unmount.
+  // Clean up speech & highlights on unmount.
   useEffect(() => {
     return () => {
       sessionTokenRef.current += 1;
@@ -685,41 +671,77 @@ export function useTts(options: UseTtsOptions): UseTtsResult {
       clearTtsHighlights(activeHighlightDocRef.current);
       activeHighlightDocRef.current = null;
     };
-  }, [bookId]);
+  }, []);
 
-  return {
-    supported: activeProvider !== null,
-    channel,
-    status,
-    error,
-    providers,
-    activeProvider,
-    voices,
-    activeVoice,
-    prefs,
-    currentSentenceIndex,
-    totalSentences,
-    currentSentenceText,
-    speakingSnippetText,
-    sleepTimerMode,
-    sleepRemainingSeconds,
-    startBookReadAloud,
-    toggleBookReadAloud,
-    pauseBook,
-    resumeBook,
-    stopAll,
-    nextSentence,
-    prevSentence,
-    speakSnippet,
-    stopSnippet,
-    toggleSnippet,
-    setRate,
-    setPitch,
-    setVoiceId,
-    setProviderId,
-    setHighlightMode,
-    setAutoAdvancePages,
-    setKeepScreenAwake,
-    setSleepTimer,
-  };
+  return useMemo(
+    () => ({
+      supported: activeProvider !== null,
+      channel,
+      status,
+      error,
+      providers,
+      activeProvider,
+      voices,
+      activeVoice,
+      prefs,
+      currentSentenceIndex,
+      totalSentences,
+      currentSentenceText,
+      speakingSnippetText,
+      sleepTimerMode,
+      sleepRemainingSeconds,
+      startBookReadAloud,
+      toggleBookReadAloud,
+      pauseBook,
+      resumeBook,
+      stopAll,
+      nextSentence,
+      prevSentence,
+      speakSnippet,
+      stopSnippet,
+      toggleSnippet,
+      setRate,
+      setPitch,
+      setVoiceId,
+      setProviderId,
+      setHighlightMode,
+      setAutoAdvancePages,
+      setKeepScreenAwake,
+      setSleepTimer,
+    }),
+    [
+      activeProvider,
+      activeVoice,
+      channel,
+      currentSentenceIndex,
+      currentSentenceText,
+      error,
+      nextSentence,
+      pauseBook,
+      prefs,
+      prevSentence,
+      providers,
+      resumeBook,
+      setAutoAdvancePages,
+      setHighlightMode,
+      setKeepScreenAwake,
+      setPitch,
+      setProviderId,
+      setRate,
+      setSleepTimer,
+      setVoiceId,
+      sleepRemainingSeconds,
+      sleepTimerMode,
+      speakSnippet,
+      speakingSnippetText,
+      startBookReadAloud,
+      status,
+      stopAll,
+      stopSnippet,
+      toggleBookReadAloud,
+      toggleSnippet,
+      totalSentences,
+      voices,
+    ],
+  );
 }

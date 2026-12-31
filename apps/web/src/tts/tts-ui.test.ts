@@ -11,6 +11,7 @@ import {
   readStoredTtsPrefs,
   writeStoredTtsPrefs,
 } from "./tts-prefs.js";
+import { decrementSleepTimerSeconds } from "./useTtsSleepTimer.js";
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -39,6 +40,10 @@ describe("tts-prefs & formatters", () => {
     expect(formatRateLabel(1)).toBe("1.0×");
     expect(formatRateLabel(1.25)).toBe("1.25×");
     expect(formatSleepCountdown(872)).toBe("14:32");
+    expect(decrementSleepTimerSeconds(null)).toBeNull();
+    expect(decrementSleepTimerSeconds(5)).toBe(4);
+    expect(decrementSleepTimerSeconds(1)).toBe(0);
+    expect(decrementSleepTimerSeconds(0)).toBe(0);
 
     const storage = createMemoryStorage();
     expect(readStoredTtsPrefs(storage)).toEqual(DEFAULT_TTS_PREFS);
@@ -107,5 +112,7 @@ describe("SpeakButton & TtsMiniPlayer SSR", () => {
     expect(html).toContain("Voice unavailable");
     expect(html).toContain("Retry");
     expect(html).toContain('aria-label="Voice and read aloud settings"');
+    // Error alert is stacked outside (before) the rounded-full transport pill.
+    expect(html.indexOf('role="alert"')).toBeLessThan(html.indexOf("lector-lookup-popover"));
   });
 });

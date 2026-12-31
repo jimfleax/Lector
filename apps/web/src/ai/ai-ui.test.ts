@@ -14,9 +14,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
 import { clearAccountSwrCache, readSwrCache, writeSwrCache } from "../lib/swr-cache.js";
-import { AiConsentDialog, AiConsentDialogBody } from "./AiConsentDialog.js";
-import { AiResultPanel } from "./AiResultPanel.js";
-import { AiUnavailableBanner } from "./AiUnavailableBanner.js";
+import { AiConsentCard, AiErrorCard, AiProseContent, AiSourceIndicator } from "./AiLookupParts.js";
 import { AiApiError, createAiApiClient, parseRetryAfterSeconds } from "./api.js";
 import { AI_CAPABILITIES_KEY, createAiController, useAi } from "./useAi.js";
 
@@ -461,20 +459,21 @@ describe("useAi / createAiController", () => {
   });
 });
 
-describe("AI UI components", () => {
-  it("AiResultPanel escapes HTML/script payloads as plain text and shows cache badge", () => {
+describe("AI UI components (AiLookupParts)", () => {
+  it("AiProseContent escapes HTML/script payloads as plain text and AiSourceIndicator shows cache label", () => {
     const html = renderToStaticMarkup(
       createElement(
         ContextMenuProvider,
         null,
-        createElement(AiResultPanel, {
+        createElement(AiSourceIndicator, {
           result: makeResponse({
-            outputText: "<script>alert(1)</script>",
             cacheTier: "client_idb",
             cacheHit: true,
           }),
-          onSaveToVocabulary: () => {},
-          onClose: () => {},
+        }),
+        createElement(AiProseContent, {
+          text: "<script>alert(1)</script>",
+          compact: true,
         }),
       ),
     );
@@ -484,11 +483,9 @@ describe("AI UI components", () => {
     expect(html).toContain('data-selectable="true"');
     expect(html).toContain("select-text");
     expect(html).toContain("Saved on this device");
-    expect(html).toContain("Save to vocabulary");
-    expect(html).toContain("Close");
   });
 
-  it("AiConsentDialog renders disclosureWarnings, privacy notice, and Cancel/Send actions via Radix Dialog", () => {
+  it("AiConsentCard renders disclosureWarnings, retention disclosure, and consent actions", () => {
     const pendingConsent = {
       draft: { task: "define" as const, selectedText: "ephemeral" },
       requestId: REQ_ID,
@@ -498,32 +495,23 @@ describe("AI UI components", () => {
       retentionDisclosure: "Snippets are processed externally.",
       disclosureWarnings: ["Unpaid free tiers may retain snippets to improve services."],
     };
-    const bodyHtml = renderToStaticMarkup(
-      createElement(AiConsentDialogBody, {
+    const html = renderToStaticMarkup(
+      createElement(AiConsentCard, {
         pendingConsent,
         onConfirm: () => {},
         onCancel: () => {},
       }),
     );
 
-    expect(bodyHtml).toContain("Only this selected snippet is sent, never the full book.");
-    expect(bodyHtml).toContain("Unpaid free tiers may retain snippets to improve services.");
-    expect(bodyHtml).toContain("Cancel");
-    expect(bodyHtml).toContain("Send to AI");
-
-    const dialogHtml = renderToStaticMarkup(
-      createElement(AiConsentDialog, {
-        pendingConsent,
-        onConfirm: () => {},
-        onCancel: () => {},
-      }),
-    );
-    expect(dialogHtml).not.toContain("<dialog");
+    expect(html).toContain("Snippets are processed externally.");
+    expect(html).toContain("Unpaid free tiers may retain snippets to improve services.");
+    expect(html).toContain("Allow &amp; look up");
+    expect(html).toContain("Not now");
   });
 
-  it("AiUnavailableBanner renders non-blocking status role with Retry and Dismiss", () => {
+  it("AiErrorCard renders alert role with friendly rate-limit copy and Retry", () => {
     const html = renderToStaticMarkup(
-      createElement(AiUnavailableBanner, {
+      createElement(AiErrorCard, {
         error: {
           code: "RATE_LIMITED",
           message: "Rate limit reached.",
@@ -531,15 +519,64 @@ describe("AI UI components", () => {
           retryAfterSeconds: 20,
         },
         onRetry: () => {},
-        onDismiss: () => {},
       }),
     );
 
-    expect(html).toContain('role="status"');
-    expect(html).toContain("Rate limit reached.");
+    expect(html).toContain('role="alert"');
     expect(html).toContain("20 seconds");
     expect(html).toContain("Retry");
-    expect(html).toContain("Dismiss");
+  });
+
+  it("validates SSE chunk and error payloads safely via Zod", async () => {
+    const encoder = new TextEncoder();
+    const ssePayload = [
+      'event: chunk\ndata: {"delta": 12345}\n\n',
+      'event: chunk\ndata: {"delta": "Hello"}\n\n',
+      `event: done\ndata: ${JSON.stringify(makeResponse({ outputText: "Hello" }))}\n\n`,
+    ].join("");
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(ssePayload));
+        controller.close();
+      },
+    });
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    );
+    const client = createAiApiClient({ baseUrl: "/api/v1", fetchFn });
+    const chunks: string[] = [];
+    const res = await client.requestAiStream?.(
+      {
+        requestId: REQ_ID,
+        task: "define",
+        selectedText: "ephemeral",
+        consentVersion: AI_CONSENT_VERSION,
+      },
+      { onChunk: (delta) => chunks.push(delta) },
+    );
+
+    expect(chunks).toEqual(["Hello"]);
+    expect(res?.outputText).toBe("Hello");
+  });
+
+  it("createAiController.dispose stops further state callbacks", async () => {
+    const listener = vi.fn();
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: makeCapabilities(), meta: { requestId: REQ_ID } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const controller = createAiController(
+      { apiClient: createAiApiClient({ baseUrl: "/api/v1", fetchFn }) },
+      listener,
+    );
+    controller.dispose();
+    await controller.loadCapabilities();
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it("contains zero openrouter references in apps/web/src/ai/", () => {

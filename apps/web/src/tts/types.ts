@@ -38,11 +38,7 @@ export interface TtsWordBoundaryEvent {
 }
 
 export type TtsErrorCode =
-  | "UNSUPPORTED"
-  | "NO_VOICES"
-  | "SYNTHESIS_FAILED"
-  | "CANCELLED"
-  | "PROVIDER_ERROR";
+  "UNSUPPORTED" | "NO_VOICES" | "SYNTHESIS_FAILED" | "CANCELLED" | "PROVIDER_ERROR";
 
 export interface TtsError {
   readonly code: TtsErrorCode;

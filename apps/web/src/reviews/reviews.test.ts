@@ -136,5 +136,30 @@ describe("BookReviewCard", () => {
     expect(html).toContain("<textarea");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;");
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toContain('aria-label="5 out of 5 stars"');
+  });
+
+  it("renders loading skeleton and saved status indicator", () => {
+    const loadingHtml = render(
+      createElement(BookReviewCard, {
+        bookId: BOOK_ID,
+        loading: true,
+        onSave: () => undefined,
+      }),
+    );
+    expect(loadingHtml).toContain("Loading review…");
+    expect(loadingHtml).toContain('aria-busy="true"');
+
+    const savedHtml = render(
+      createElement(BookReviewCard, {
+        bookId: BOOK_ID,
+        initialReview: makeReview(),
+        saved: true,
+        onSave: () => undefined,
+      }),
+    );
+    expect(savedHtml).toContain('role="status"');
+    expect(savedHtml).toContain("Saved");
   });
 });

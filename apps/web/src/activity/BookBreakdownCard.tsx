@@ -1,7 +1,7 @@
 import type { ActivityBookBreakdownItem, BookRecord } from "@lector/contracts";
 import { ArrowUpRight, BookOpen, Copy } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import {
   copyTextToClipboard,
@@ -9,6 +9,7 @@ import {
   useContextMenu,
 } from "../components/ui/context-menu.js";
 import { NEO_SWISS_EASE } from "../components/ui/motion-primitives.js";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
 import { BookPoster } from "../home/BookPoster.js";
 import { cn } from "../lib/utils.js";
 import {
@@ -41,6 +42,7 @@ export function BookBreakdownCard({
   onOpenBook,
 }: BookBreakdownCardProps) {
   const reducedMotion = useReducedMotion();
+  const metricPillId = useId();
   const { openContextMenu } = useContextMenu();
   const [metric, setMetric] = useState<BookBreakdownMetric>("time");
   const [showAll, setShowAll] = useState(false);
@@ -68,23 +70,25 @@ export function BookBreakdownCard({
           </p>
         </div>
 
-        <fieldset
+        <ToggleGroup
+          type="single"
           aria-label="Book ranking metric"
-          data-slot="toggle-group"
-          className="m-0 inline-flex w-fit items-center gap-0.5 rounded-[12px] border-0 bg-[var(--background)] p-1"
+          value={metric}
+          onValueChange={(value) => {
+            if (value === "time" || value === "pages") {
+              setMetric(value);
+            }
+          }}
+          className="inline-flex w-fit items-center gap-0.5 rounded-[12px] bg-[var(--background)] p-1"
         >
           {BOOK_METRIC_OPTIONS.map((option) => {
             const active = metric === option.id;
             return (
-              <button
+              <ToggleGroupItem
                 key={option.id}
-                type="button"
-                aria-pressed={active}
-                data-state={active ? "on" : "off"}
-                onClick={() => setMetric(option.id)}
+                value={option.id}
                 className={cn(
-                  "touch-hit relative inline-flex cursor-pointer appearance-none items-center justify-center rounded-[8px] border-0 bg-transparent px-3 py-1 font-sans text-[0.75rem] font-medium transition-colors duration-150",
-                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)]",
+                  "relative h-7 rounded-[8px] px-3 py-1 font-sans text-[0.75rem] font-medium data-[state=on]:bg-transparent data-[state=on]:text-[var(--sidebar-active-fg)]",
                   active
                     ? "text-[var(--sidebar-active-fg)]"
                     : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
@@ -92,7 +96,7 @@ export function BookBreakdownCard({
               >
                 {active && (
                   <motion.span
-                    layoutId="book-breakdown-metric-pill"
+                    layoutId={metricPillId}
                     transition={
                       reducedMotion ? { duration: 0 } : { duration: 0.24, ease: NEO_SWISS_EASE }
                     }
@@ -100,10 +104,10 @@ export function BookBreakdownCard({
                   />
                 )}
                 <span className="relative z-10">{option.label}</span>
-              </button>
+              </ToggleGroupItem>
             );
           })}
-        </fieldset>
+        </ToggleGroup>
       </div>
 
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">

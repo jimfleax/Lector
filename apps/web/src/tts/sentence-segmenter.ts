@@ -92,12 +92,13 @@ function splitLongSpan(
     let splitOffset = -1;
     const minPreferred = Math.floor(maxChunkChars * 0.45);
     CLAUSE_SPLIT_RE.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = CLAUSE_SPLIT_RE.exec(slice)) !== null) {
+    let match = CLAUSE_SPLIT_RE.exec(slice);
+    while (match !== null) {
       const candidate = match.index + match[0].length;
       if (candidate >= minPreferred) {
         splitOffset = candidate;
       }
+      match = CLAUSE_SPLIT_RE.exec(slice);
     }
 
     // Fallback to last whitespace boundary.
@@ -169,7 +170,13 @@ export function segmentTextIntoSentences(
     if (ch === "\n") {
       let nextIdx = i + 1;
       let newlineCount = 1;
-      while (nextIdx < text.length && (text[nextIdx] === "\n" || text[nextIdx] === "\r" || text[nextIdx] === " " || text[nextIdx] === "\t")) {
+      while (
+        nextIdx < text.length &&
+        (text[nextIdx] === "\n" ||
+          text[nextIdx] === "\r" ||
+          text[nextIdx] === " " ||
+          text[nextIdx] === "\t")
+      ) {
         if (text[nextIdx] === "\n") {
           newlineCount += 1;
         }
@@ -190,13 +197,19 @@ export function segmentTextIntoSentences(
       continue;
     }
 
-    if (ch === "." && (isDecimalDot(text, i) || isEllipsisDot(text, i) || isAbbreviationBeforeDot(text, i))) {
+    if (
+      ch === "." &&
+      (isDecimalDot(text, i) || isEllipsisDot(text, i) || isAbbreviationBeforeDot(text, i))
+    ) {
       continue;
     }
 
     // Consume trailing terminators (e.g., "?!", "...") and closing quotes/parens.
     let endIdx = i + 1;
-    while (endIdx < text.length && (isSentenceTerminator(text[endIdx] ?? "") || SENTENCE_CLOSERS.has(text[endIdx] ?? ""))) {
+    while (
+      endIdx < text.length &&
+      (isSentenceTerminator(text[endIdx] ?? "") || SENTENCE_CLOSERS.has(text[endIdx] ?? ""))
+    ) {
       endIdx += 1;
     }
 
@@ -269,7 +282,11 @@ export function resolveWordRangeAtOffset(
   }
 
   let end = start;
-  while (end < text.length && !isWhitespace(text[end] ?? "") && !/^[,.;:!?()[\]{}"'”’»›—–]$/.test(text[end] ?? "")) {
+  while (
+    end < text.length &&
+    !isWhitespace(text[end] ?? "") &&
+    !/^[,.;:!?()[\]{}"'”’»›—–]$/.test(text[end] ?? "")
+  ) {
     end += 1;
   }
   if (end === start) {
@@ -316,14 +333,18 @@ export function pickPreferredVoice(
   const targetSub = langSubtag(normalizedTarget);
 
   if (normalizedTarget !== "") {
-    const localExact = voices.find((v) => v.localService && normalizeLang(v.lang) === normalizedTarget);
+    const localExact = voices.find(
+      (v) => v.localService && normalizeLang(v.lang) === normalizedTarget,
+    );
     if (localExact) {
       return localExact;
     }
   }
 
   if (targetSub !== "") {
-    const localSub = voices.find((v) => v.localService && langSubtag(normalizeLang(v.lang)) === targetSub);
+    const localSub = voices.find(
+      (v) => v.localService && langSubtag(normalizeLang(v.lang)) === targetSub,
+    );
     if (localSub) {
       return localSub;
     }

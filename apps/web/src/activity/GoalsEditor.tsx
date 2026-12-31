@@ -1,6 +1,6 @@
 import type { ReadingGoal, UpsertReadingGoalRequest } from "@lector/contracts";
 import { RotateCcw, Save } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { shouldAllowNativeContextMenu, useContextMenu } from "../components/ui/context-menu.js";
 import { Input } from "../components/ui/input.js";
@@ -40,8 +40,89 @@ function parseOptionalInt(
   return { value: parsed, error: null };
 }
 
+const COMMON_TIME_ZONES: readonly string[] = [
+  "UTC",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Toronto",
+  "America/Sao_Paulo",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Europe/Madrid",
+  "Europe/Amsterdam",
+  "Asia/Kolkata",
+  "Asia/Dubai",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Asia/Seoul",
+  "Asia/Shanghai",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+];
+
+function buildGoalsPayload(
+  dailyTargetMinutes: string,
+  weeklyTargetMinutes: string,
+  dailyTargetPages: string,
+  weeklyTargetPages: string,
+  timezone: string,
+  goals: ReadingGoal | null,
+): { payload: UpsertReadingGoalRequest | null; error: string | null } {
+  const dm = parseOptionalInt(
+    dailyTargetMinutes,
+    "Daily minutes",
+    1,
+    1440,
+    goals?.dailyTargetMinutes !== undefined,
+  );
+  if (dm.error) return { payload: null, error: dm.error };
+
+  const wm = parseOptionalInt(
+    weeklyTargetMinutes,
+    "Weekly minutes",
+    1,
+    10080,
+    goals?.weeklyTargetMinutes !== undefined,
+  );
+  if (wm.error) return { payload: null, error: wm.error };
+
+  const dp = parseOptionalInt(
+    dailyTargetPages,
+    "Daily pages",
+    1,
+    10000,
+    goals?.dailyTargetPages !== undefined,
+  );
+  if (dp.error) return { payload: null, error: dp.error };
+
+  const wp = parseOptionalInt(
+    weeklyTargetPages,
+    "Weekly pages",
+    1,
+    70000,
+    goals?.weeklyTargetPages !== undefined,
+  );
+  if (wp.error) return { payload: null, error: wp.error };
+
+  const trimmedTimezone = timezone.trim();
+  return {
+    error: null,
+    payload: {
+      ...(dm.value !== undefined ? { dailyTargetMinutes: dm.value } : {}),
+      ...(wm.value !== undefined ? { weeklyTargetMinutes: wm.value } : {}),
+      ...(dp.value !== undefined ? { dailyTargetPages: dp.value } : {}),
+      ...(wp.value !== undefined ? { weeklyTargetPages: wp.value } : {}),
+      ...(trimmedTimezone !== "" ? { timezone: trimmedTimezone } : {}),
+    },
+  };
+}
+
 export function GoalsEditor(props: GoalsEditorProps) {
   const { goals, saving = false, errorMessage = null, onSave } = props;
+  const tzListId = useId();
 
   const [dailyTargetMinutes, setDailyTargetMinutes] = useState(
     toInputValue(goals?.dailyTargetMinutes),
@@ -65,55 +146,18 @@ export function GoalsEditor(props: GoalsEditorProps) {
     setTimezone(goals?.timezone ?? "");
   }, [goals]);
 
-  const buildPayload = (): { payload: UpsertReadingGoalRequest | null; error: string | null } => {
-    const dm = parseOptionalInt(
-      dailyTargetMinutes,
-      "Daily minutes",
-      1,
-      1440,
-      goals?.dailyTargetMinutes !== undefined,
-    );
-    if (dm.error) return { payload: null, error: dm.error };
-
-    const wm = parseOptionalInt(
-      weeklyTargetMinutes,
-      "Weekly minutes",
-      1,
-      10080,
-      goals?.weeklyTargetMinutes !== undefined,
-    );
-    if (wm.error) return { payload: null, error: wm.error };
-
-    const dp = parseOptionalInt(
-      dailyTargetPages,
-      "Daily pages",
-      1,
-      10000,
-      goals?.dailyTargetPages !== undefined,
-    );
-    if (dp.error) return { payload: null, error: dp.error };
-
-    const wp = parseOptionalInt(
-      weeklyTargetPages,
-      "Weekly pages",
-      1,
-      70000,
-      goals?.weeklyTargetPages !== undefined,
-    );
-    if (wp.error) return { payload: null, error: wp.error };
-
-    const trimmedTimezone = timezone.trim();
-    return {
-      error: null,
-      payload: {
-        ...(dm.value !== undefined ? { dailyTargetMinutes: dm.value } : {}),
-        ...(wm.value !== undefined ? { weeklyTargetMinutes: wm.value } : {}),
-        ...(dp.value !== undefined ? { dailyTargetPages: dp.value } : {}),
-        ...(wp.value !== undefined ? { weeklyTargetPages: wp.value } : {}),
-        ...(trimmedTimezone !== "" ? { timezone: trimmedTimezone } : {}),
-      },
-    };
-  };
+  const payloadResult = useMemo(
+    () =>
+      buildGoalsPayload(
+        dailyTargetMinutes,
+        weeklyTargetMinutes,
+        dailyTargetPages,
+        weeklyTargetPages,
+        timezone,
+        goals,
+      ),
+    [dailyTargetMinutes, dailyTargetPages, goals, timezone, weeklyTargetMinutes, weeklyTargetPages],
+  );
 
   const handleReset = () => {
     setValidationError(null);
@@ -126,12 +170,18 @@ export function GoalsEditor(props: GoalsEditorProps) {
 
   const submitGoals = () => {
     setValidationError(null);
-    const result = buildPayload();
-    if (result.error || !result.payload) {
-      setValidationError(result.error);
+    if (payloadResult.error || !payloadResult.payload) {
+      setValidationError(payloadResult.error);
       return;
     }
-    void onSave(result.payload);
+    const payload = payloadResult.payload;
+    void Promise.resolve()
+      .then(async () => {
+        await onSave(payload);
+      })
+      .catch(() => {
+        setValidationError("Couldn't save your goals right now. Please try again.");
+      });
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -140,7 +190,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
   };
 
   const activeError = validationError ?? errorMessage;
-  const canSaveFromMenu = !saving && buildPayload().error === null;
+  const canSaveFromMenu = !saving && payloadResult.error === null;
 
   return (
     <Reveal duration={0.34} yOffset={6}>
@@ -296,6 +346,7 @@ export function GoalsEditor(props: GoalsEditorProps) {
                 id="goal-timezone"
                 name="timezone"
                 type="text"
+                list={tzListId}
                 maxLength={64}
                 placeholder="e.g. UTC or America/New_York"
                 value={timezone}
@@ -303,6 +354,11 @@ export function GoalsEditor(props: GoalsEditorProps) {
                 onChange={(event) => setTimezone(event.target.value)}
                 className="bg-[var(--background)]"
               />
+              <datalist id={tzListId}>
+                {COMMON_TIME_ZONES.map((zone) => (
+                  <option key={zone} value={zone} />
+                ))}
+              </datalist>
             </div>
           </div>
 

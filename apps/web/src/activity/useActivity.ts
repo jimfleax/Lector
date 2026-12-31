@@ -90,7 +90,9 @@ export function useActivity(
 ): UseActivityResult {
   const { accountId, autoLoad = false, query: initialQuery } = options;
   const cacheScope = normalizeCacheScope(accountId);
-  const initialActivityKey = activityCacheKey(initialQuery);
+  const initialQueryRef = useRef(initialQuery);
+  initialQueryRef.current = initialQuery;
+  const initialActivityKey = `activity:${computeSwrSignature(initialQuery ?? {})}`;
 
   const initialCachedActivity =
     cacheScope !== null
@@ -114,6 +116,7 @@ export function useActivity(
   const [savingGoals, setSavingGoals] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const hasLoadedRef = useRef(initialCachedActivity !== null || initialCachedGoals !== null);
+  const requestGenRef = useRef(0);
   const lastActivitySigRef = useRef<string | null>(
     initialCachedActivity !== null && initialCachedGoals !== null
       ? computeSwrSignature({
@@ -130,15 +133,27 @@ export function useActivity(
       return;
     }
     const cachedActivity = readSwrCache<CachedActivityPayload>(cacheScope, initialActivityKey);
+    const cachedGoals = readSwrCache<ReadingGoal | null>(cacheScope, GOALS_CACHE_KEY);
+    if (!cachedActivity && !cachedGoals) {
+      return;
+    }
+    hasLoadedRef.current = true;
+    const nextSig = computeSwrSignature({
+      summary: cachedActivity?.data.summary ?? null,
+      sessions: cachedActivity?.data.sessions ?? [],
+      nextCursor: cachedActivity?.data.nextCursor ?? null,
+      goals: cachedGoals?.data ?? null,
+    });
+    if (nextSig === lastActivitySigRef.current) {
+      return;
+    }
+    lastActivitySigRef.current = nextSig;
     if (cachedActivity) {
-      hasLoadedRef.current = true;
       setSummary(cachedActivity.data.summary);
       setSessions(cachedActivity.data.sessions);
       setNextCursor(cachedActivity.data.nextCursor);
     }
-    const cachedGoals = readSwrCache<ReadingGoal | null>(cacheScope, GOALS_CACHE_KEY);
     if (cachedGoals) {
-      hasLoadedRef.current = true;
       setGoals(cachedGoals.data);
     }
   }, [cacheScope, initialActivityKey]);
@@ -149,7 +164,9 @@ export function useActivity(
 
   const refresh = useCallback(
     async (queryOverride?: Partial<ReadingActivityQuery>) => {
-      const targetQuery = queryOverride ?? initialQuery;
+      const targetQuery = queryOverride ?? initialQueryRef.current;
+      requestGenRef.current += 1;
+      const requestGen = requestGenRef.current;
       const isInitialLoad = !hasLoadedRef.current;
       if (isInitialLoad) {
         setLoading(true);
@@ -163,6 +180,9 @@ export function useActivity(
           api.getReadingActivity(targetQuery),
           api.getReadingGoals(),
         ]);
+        if (requestGen !== requestGenRef.current) {
+          return;
+        }
         hasLoadedRef.current = true;
         const activityPayload: CachedActivityPayload = {
           summary: activityPage.summary,
@@ -187,19 +207,26 @@ export function useActivity(
           writeSwrCache(cacheScope, GOALS_CACHE_KEY, currentGoals);
         }
       } catch (error) {
+        if (requestGen !== requestGenRef.current) {
+          return;
+        }
         setErrorMessage(toSafeActivityErrorMessage(error));
       } finally {
-        if (isInitialLoad) {
-          setLoading(false);
-        } else {
-          setRefreshing(false);
+        if (requestGen === requestGenRef.current) {
+          if (isInitialLoad) {
+            setLoading(false);
+          } else {
+            setRefreshing(false);
+          }
         }
       }
     },
-    [api, cacheScope, initialQuery],
+    [api, cacheScope],
   );
 
   const loadGoals = useCallback(async (): Promise<ReadingGoal | null> => {
+    requestGenRef.current += 1;
+    const requestGen = requestGenRef.current;
     const isInitialLoad = !hasLoadedRef.current;
     if (isInitialLoad) {
       setLoading(true);
@@ -209,6 +236,9 @@ export function useActivity(
     setErrorMessage(null);
     try {
       const currentGoals = await api.getReadingGoals();
+      if (requestGen !== requestGenRef.current) {
+        return null;
+      }
       hasLoadedRef.current = true;
       setGoals(currentGoals);
       if (cacheScope !== null) {
@@ -216,26 +246,32 @@ export function useActivity(
       }
       return currentGoals;
     } catch (error) {
+      if (requestGen !== requestGenRef.current) {
+        return null;
+      }
       setErrorMessage(toSafeActivityErrorMessage(error));
       return null;
     } finally {
-      if (isInitialLoad) {
-        setLoading(false);
-      } else {
-        setRefreshing(false);
+      if (requestGen === requestGenRef.current) {
+        if (isInitialLoad) {
+          setLoading(false);
+        } else {
+          setRefreshing(false);
+        }
       }
     }
   }, [api, cacheScope]);
 
   const saveGoals = useCallback(
     async (input: UpsertReadingGoalRequest): Promise<ReadingGoal | null> => {
+      const targetQuery = initialQueryRef.current;
       setSavingGoals(true);
       setErrorMessage(null);
       try {
         const { goals: saved, activity: activityPage } = await saveGoalsWithActivityRefresh(
           api,
           input,
-          initialQuery,
+          targetQuery,
         );
         hasLoadedRef.current = true;
         const activityPayload: CachedActivityPayload = {
@@ -254,7 +290,7 @@ export function useActivity(
         setSessions(activityPage.sessions);
         setNextCursor(activityPage.nextCursor);
         if (cacheScope !== null) {
-          writeSwrCache(cacheScope, activityCacheKey(initialQuery), activityPayload, {
+          writeSwrCache(cacheScope, activityCacheKey(targetQuery), activityPayload, {
             broadcast: true,
           });
           writeSwrCache(cacheScope, GOALS_CACHE_KEY, saved, { broadcast: true });
@@ -267,7 +303,7 @@ export function useActivity(
         setSavingGoals(false);
       }
     },
-    [api, cacheScope, initialQuery],
+    [api, cacheScope],
   );
 
   useEffect(() => {

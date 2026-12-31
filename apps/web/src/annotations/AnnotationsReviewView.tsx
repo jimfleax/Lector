@@ -1,24 +1,9 @@
 import type { AnnotationRecord, AnnotationType } from "@lector/contracts";
-import {
-  AlertTriangle,
-  Copy,
-  CornerDownRight,
-  Highlighter,
-  Pencil,
-  RefreshCw,
-  Share2,
-  Trash2,
-} from "lucide-react";
-import { type FormEvent, type MouseEvent, useState } from "react";
-import { Badge } from "../components/ui/badge.js";
+import { Highlighter, RefreshCw } from "lucide-react";
+import { type FormEvent, type MouseEvent, useMemo, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Checkbox } from "../components/ui/checkbox.js";
-import {
-  type ContextMenuItemDef,
-  copyTextToClipboard,
-  shouldAllowNativeContextMenu,
-  useContextMenu,
-} from "../components/ui/context-menu.js";
+import { shouldAllowNativeContextMenu, useContextMenu } from "../components/ui/context-menu.js";
 import { Input } from "../components/ui/input.js";
 import { Reveal, StaggerItem, StaggerList } from "../components/ui/motion-primitives.js";
 import {
@@ -29,8 +14,7 @@ import {
   SelectValue,
 } from "../components/ui/select.js";
 import { Skeleton } from "../components/ui/skeleton.js";
-import { Textarea } from "../components/ui/textarea.js";
-import { HIGHLIGHT_COLOR_STYLES, type SelectableHighlightColor } from "./SelectionPopover.js";
+import { AnnotationCard, buildAnnotationContextMenuItems } from "./AnnotationCard.js";
 import type { QuoteCardPayload } from "./quote-card-renderer.js";
 import type { AnnotationFilters, UseAnnotationsResult } from "./useAnnotations.js";
 
@@ -55,6 +39,16 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
 
+  const startEdit = (annotation: AnnotationRecord) => {
+    setEditingId(annotation.publicId);
+    setDraftNote(annotation.note ?? "");
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setDraftNote("");
+  };
+
   const handleAnnotationContextMenu = (
     event: MouseEvent<HTMLLIElement>,
     annotation: AnnotationRecord,
@@ -64,83 +58,35 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
     if (shouldAllowNativeContextMenu(event.target)) {
       return;
     }
-    const items: ContextMenuItemDef[] = [];
-    if (onJumpToAnchor !== undefined) {
-      items.push({
-        kind: "action",
-        id: `review-ann-jump-${annotation.publicId}`,
-        label: "Jump to passage",
-        icon: <CornerDownRight className="size-4" strokeWidth={1.9} />,
-        disabled: annotations.busy,
-        onSelect: () => onJumpToAnchor(annotation),
-      });
-    }
-    if (!isDeleted) {
-      items.push({
-        kind: "action",
-        id: `review-ann-edit-${annotation.publicId}`,
-        label: "Edit note",
-        icon: <Pencil className="size-4" strokeWidth={1.9} />,
-        disabled: annotations.busy,
-        onSelect: () => startEdit(annotation),
-      });
-    }
-    if (annotation.selectedText !== undefined && annotation.selectedText !== "") {
-      const quote = annotation.selectedText;
-      items.push({
-        kind: "action",
-        id: `review-ann-copy-quote-${annotation.publicId}`,
-        label: "Copy quote",
-        icon: <Copy className="size-4" strokeWidth={1.9} />,
-        onSelect: () => {
-          void copyTextToClipboard(quote);
-        },
-      });
-    }
-    if (annotation.note !== undefined && annotation.note !== "") {
-      const note = annotation.note;
-      items.push({
-        kind: "action",
-        id: `review-ann-copy-note-${annotation.publicId}`,
-        label: "Copy note",
-        icon: <Copy className="size-4" strokeWidth={1.9} />,
-        onSelect: () => {
-          void copyTextToClipboard(note);
-        },
-      });
-    }
-    if (isUnresolved && onRepairAnchor !== undefined) {
-      items.push({
-        kind: "action",
-        id: `review-ann-repair-${annotation.publicId}`,
-        label: "Re-link highlight",
-        icon: <AlertTriangle className="size-4" strokeWidth={1.9} />,
-        disabled: annotations.busy,
-        onSelect: () => onRepairAnchor(annotation),
-      });
-    }
-    if (!isDeleted) {
-      if (items.length > 0) {
-        items.push({ kind: "separator", id: `review-ann-sep-${annotation.publicId}` });
-      }
-      items.push({
-        kind: "action",
-        id: `review-ann-delete-${annotation.publicId}`,
-        label: "Delete",
-        icon: <Trash2 className="size-4" strokeWidth={1.9} />,
-        destructive: true,
-        disabled: annotations.busy,
-        onSelect: () => {
-          void annotations.deleteAnnotation(annotation.publicId);
-        },
-      });
-    }
-    if (items.length > 0) {
-      openContextMenu(event, { items, label: "Annotation actions" });
+    const menuItems = buildAnnotationContextMenuItems({
+      idPrefix: "review-ann",
+      annotation,
+      isUnresolved,
+      isDeleted,
+      busy: annotations.busy,
+      onJumpToAnchor,
+      onStartEdit: startEdit,
+      onRepairAnchor,
+      onDelete: (id) => {
+        void annotations.deleteAnnotation(id);
+      },
+    });
+    if (menuItems.length > 0) {
+      openContextMenu(event, { items: menuItems, label: "Annotation actions" });
     }
   };
 
-  const bookTitleById = new Map((books ?? []).map((book) => [book.publicId, book.title]));
+  const bookTitleById = useMemo(
+    () => new Map((books ?? []).map((book) => [book.publicId, book.title])),
+    [books],
+  );
+
+  const hasActiveFilters = Boolean(
+    (filters.bookId && filters.bookId.trim() !== "") ||
+      filters.type !== undefined ||
+      (filters.q && filters.q.trim() !== "") ||
+      filters.anchorState !== undefined,
+  );
 
   const applyFilterPatch = (patch: Partial<AnnotationFilters>) => {
     const nextFilters: AnnotationFilters = { ...filters, ...patch };
@@ -148,19 +94,20 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
     void annotations.load(nextFilters);
   };
 
+  const clearFilters = () => {
+    const cleared: AnnotationFilters = {
+      bookId: undefined,
+      type: undefined,
+      q: "",
+      anchorState: undefined,
+    };
+    annotations.setFilters(cleared);
+    void annotations.load(cleared);
+  };
+
   const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void annotations.load(filters);
-  };
-
-  const startEdit = (annotation: AnnotationRecord) => {
-    setEditingId(annotation.publicId);
-    setDraftNote(annotation.note ?? "");
-  };
-
-  const cancelEdit = () => {
-    setEditingId(null);
-    setDraftNote("");
   };
 
   const handleSaveNote = (event: FormEvent<HTMLFormElement>, annotation: AnnotationRecord) => {
@@ -332,18 +279,40 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
               </label>
             </div>
 
-            <Button type="submit" size="sm" disabled={annotations.loading}>
-              Apply
-            </Button>
+            <div className="flex items-center gap-2">
+              {hasActiveFilters && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={annotations.loading}
+                  onClick={clearFilters}
+                >
+                  Clear filters
+                </Button>
+              )}
+              <Button type="submit" size="sm" disabled={annotations.loading}>
+                Apply
+              </Button>
+            </div>
           </div>
         </form>
 
         {annotations.errorMessage !== null && (
           <div
             role="alert"
-            className="rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] leading-snug text-[var(--destructive)]"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 text-[0.875rem] leading-snug text-[var(--destructive)]"
           >
-            {annotations.errorMessage}
+            <span>{annotations.errorMessage}</span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={annotations.loading || annotations.refreshing}
+              onClick={() => void annotations.load()}
+            >
+              Try again
+            </Button>
           </div>
         )}
 
@@ -365,14 +334,19 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
               </div>
             ))}
           </div>
-        ) : annotations.items.length === 0 ? (
+        ) : annotations.items.length === 0 && annotations.errorMessage === null ? (
           <div className="flex flex-col items-center justify-center gap-2.5 rounded-[16px] bg-[var(--surface-soft)] px-4 py-10 text-center sm:rounded-[20px] sm:px-6 sm:py-14">
             <Highlighter aria-hidden="true" className="size-6 text-[var(--muted-foreground)]" />
             <p className="m-0 font-[family-name:var(--font-serif)] text-[1.25rem] text-[var(--foreground)]">
               No matching annotations.
             </p>
+            {hasActiveFilters && (
+              <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            )}
           </div>
-        ) : (
+        ) : annotations.items.length === 0 ? null : (
           <StaggerList>
             <ul className="m-0 grid list-none grid-cols-1 gap-3.5 p-0 2xl:grid-cols-2">
               {annotations.items.map((annotation) => {
@@ -380,11 +354,8 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                 const isUnresolved = annotation.anchorState === "unresolved";
                 const isDeleted =
                   annotation.deletedAt !== undefined && annotation.deletedAt !== null;
-                const bookLabel = bookTitleById.get(annotation.bookId) ?? annotation.bookId;
-                const colorStyle =
-                  annotation.color !== "none"
-                    ? HIGHLIGHT_COLOR_STYLES[annotation.color as SelectableHighlightColor]
-                    : undefined;
+                const resolvedTitle = bookTitleById.get(annotation.bookId);
+                const bookLabel = resolvedTitle ?? annotation.bookId;
 
                 return (
                   <li
@@ -395,172 +366,28 @@ export function AnnotationsReviewView(props: AnnotationsReviewViewProps) {
                     }
                   >
                     <StaggerItem className="flex h-full flex-col gap-2.5 rounded-[16px] bg-[var(--surface-soft)] p-4 transition-colors duration-150 hover:bg-[var(--surface-hover)] sm:gap-3 sm:rounded-[20px] sm:p-6">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                        <strong className="font-[family-name:var(--font-serif)] text-[1.1875rem] font-medium leading-snug text-[var(--foreground)]">
-                          {bookLabel}
-                        </strong>
-                        <div className="flex flex-wrap items-center gap-2 font-sans text-[0.75rem] tabular-nums">
-                          <Badge variant="neutral" className="bg-[var(--background)]/75 capitalize">
-                            {annotation.type}
-                          </Badge>
-                          {colorStyle !== undefined && (
-                            <span className="inline-flex items-center gap-1.5 text-[var(--muted-foreground)]">
-                              <span
-                                aria-hidden="true"
-                                className={`size-2.5 rounded-full ${colorStyle.dot}`}
-                              />
-                              <span className="sr-only">(</span>
-                              {annotation.color}
-                              <span className="sr-only">)</span>
-                            </span>
-                          )}
-                          {isDeleted && <Badge variant="destructive">Deleted</Badge>}
-                          {isUnresolved &&
-                            (onRepairAnchor !== undefined ? (
-                              <button
-                                type="button"
-                                disabled={annotations.busy}
-                                onClick={() => onRepairAnchor(annotation)}
-                                className="inline-flex items-center gap-1 rounded-full border-0 bg-[var(--warning-soft)] px-2.5 py-0.5 font-sans text-[0.75rem] font-medium text-[var(--warning)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-accent)] disabled:pointer-events-none disabled:opacity-50"
-                              >
-                                <AlertTriangle aria-hidden="true" className="size-3" />
-                                Needs re-linking — Fix
-                              </button>
-                            ) : (
-                              <Badge variant="warning">
-                                <AlertTriangle aria-hidden="true" className="size-3" />
-                                Needs re-linking — Fix
-                              </Badge>
-                            ))}
-                        </div>
-                      </div>
-
-                      {annotation.selectedText !== undefined && annotation.selectedText !== "" && (
-                        <blockquote
-                          data-selectable="true"
-                          className={`m-0 select-text border-l-2 pl-4 font-[family-name:var(--font-serif)] text-[1.125rem] leading-[1.6] text-[var(--foreground)] ${
-                            colorStyle?.quoteBorder ?? "border-l-[var(--border)]"
-                          }`}
-                        >
-                          {annotation.selectedText}
-                        </blockquote>
-                      )}
-
-                      {isEditing ? (
-                        <form
-                          onSubmit={(event) => handleSaveNote(event, annotation)}
-                          className="flex flex-col gap-2.5"
-                        >
-                          <label
-                            htmlFor={`review-note-${annotation.publicId}`}
-                            className="text-[0.75rem] font-medium text-[var(--muted-foreground)]"
-                          >
-                            Note
-                          </label>
-                          <Textarea
-                            id={`review-note-${annotation.publicId}`}
-                            rows={3}
-                            value={draftNote}
-                            disabled={annotations.busy}
-                            onChange={(event) => setDraftNote(event.target.value)}
-                            className="bg-[var(--background)] focus-visible:bg-[var(--background)]"
-                          />
-                          <div className="flex items-center gap-2">
-                            <Button type="submit" size="sm" disabled={annotations.busy}>
-                              Save
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={annotations.busy}
-                              onClick={cancelEdit}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        </form>
-                      ) : (
-                        annotation.note !== undefined &&
-                        annotation.note !== "" && (
-                          <p
-                            data-selectable="true"
-                            className="m-0 select-text font-sans text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]"
-                          >
-                            {annotation.note}
-                          </p>
-                        )
-                      )}
-
-                      {(onJumpToAnchor !== undefined ||
-                        (onShareQuote !== undefined &&
-                          annotation.selectedText !== undefined &&
-                          annotation.selectedText !== "") ||
-                        (!isEditing && !isDeleted) ||
-                        !isDeleted) && (
-                        <div className="mt-auto flex flex-wrap items-center gap-1 pt-0.5">
-                          {onJumpToAnchor !== undefined && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={annotations.busy}
-                              onClick={() => onJumpToAnchor(annotation)}
-                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-10"
-                            >
-                              <CornerDownRight aria-hidden="true" className="size-3.5" />
-                              Jump
-                            </Button>
-                          )}
-                          {onShareQuote !== undefined &&
-                            annotation.selectedText !== undefined &&
-                            annotation.selectedText !== "" && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label="Share quote card"
-                                disabled={annotations.busy}
-                                onClick={() =>
-                                  onShareQuote({
-                                    text: annotation.selectedText ?? "",
-                                    bookTitle: bookTitleById.get(annotation.bookId),
-                                  })
-                                }
-                                className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-10"
-                              >
-                                <Share2 aria-hidden="true" className="size-3.5" />
-                                Share
-                              </Button>
-                            )}
-                          {!isEditing && !isDeleted && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={annotations.busy}
-                              onClick={() => startEdit(annotation)}
-                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:text-[var(--foreground)] pointer-coarse:min-h-10"
-                            >
-                              <Pencil aria-hidden="true" className="size-3.5" />
-                              Edit
-                            </Button>
-                          )}
-                          {!isDeleted && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={annotations.busy}
-                              onClick={() => void annotations.deleteAnnotation(annotation.publicId)}
-                              className="h-8 px-2.5 text-[0.8125rem] text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)] pointer-coarse:min-h-10"
-                            >
-                              <Trash2 aria-hidden="true" className="size-3.5" />
-                              Delete
-                            </Button>
-                          )}
-                        </div>
-                      )}
+                      <AnnotationCard
+                        annotation={annotation}
+                        density="review"
+                        bookLabel={bookLabel}
+                        shareBookTitle={resolvedTitle}
+                        isEditing={isEditing}
+                        draftNote={draftNote}
+                        noteFieldId={`review-note-${annotation.publicId}`}
+                        busy={annotations.busy}
+                        confirmDelete
+                        canEdit
+                        onDraftNoteChange={setDraftNote}
+                        onStartEdit={startEdit}
+                        onCancelEdit={cancelEdit}
+                        onSaveNote={handleSaveNote}
+                        onJumpToAnchor={onJumpToAnchor}
+                        onRepairAnchor={onRepairAnchor}
+                        onShareQuote={onShareQuote}
+                        onDelete={(id) => {
+                          void annotations.deleteAnnotation(id);
+                        }}
+                      />
                     </StaggerItem>
                   </li>
                 );

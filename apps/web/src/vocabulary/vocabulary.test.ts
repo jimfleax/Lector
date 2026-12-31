@@ -8,7 +8,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../components/ui/context-menu.js";
-import { SaveVocabForm } from "./SaveVocabForm.js";
 import { VocabularyView } from "./VocabularyView.js";
 import { VocabularyApiError, type VocabularyApiClient, createVocabularyApiClient } from "./api.js";
 import {
@@ -176,47 +175,6 @@ describe("useVocabulary helpers", () => {
   });
 });
 
-describe("SaveVocabForm", () => {
-  it("renders pre-filled fields from reader selection and live normalizeTerm preview", () => {
-    const html = renderToStaticMarkup(
-      createElement(SaveVocabForm, {
-        initialTerm: "  Café   Lait  ",
-        initialContext: "She ordered a café lait at dawn.",
-        initialLanguage: "fr",
-        initialNote: "Morning drink",
-        bookId: BOOK_ID,
-        sourceAnnotationId: ANNOTATION_ID,
-        onSave: async () => null,
-        onCancel: () => {},
-      }),
-    );
-
-    expect(html).toContain("<form");
-    expect(html).toContain("  Café   Lait  ");
-    expect(html).toContain("café lait");
-    expect(html).toContain("She ordered a café lait at dawn.");
-    expect(html).toContain("fr");
-    expect(html).toContain("Morning drink");
-    expect(html).toContain('role="combobox"');
-    expect(html).toContain('data-slot="select-trigger"');
-    expect(html).toContain("new");
-    expect(html).not.toMatch(/flashcard|spaced|srs|quiz/i);
-  });
-
-  it("renders error alert when errorMessage is provided", () => {
-    const html = renderToStaticMarkup(
-      createElement(SaveVocabForm, {
-        initialTerm: "Ephemeral",
-        errorMessage: "Unable to complete the vocabulary request. Please try again.",
-        onSave: async () => null,
-      }),
-    );
-
-    expect(html).toContain('role="alert"');
-    expect(html).toContain("Unable to complete the vocabulary request.");
-  });
-});
-
 describe("VocabularyView", () => {
   const baseHook = {
     entries: [] as readonly VocabularyEntry[],
@@ -284,6 +242,27 @@ describe("VocabularyView", () => {
     );
     expect(errorHtml).toContain('role="alert"');
     expect(errorHtml).toContain("This entry was updated elsewhere. Refresh and try again.");
+    expect(errorHtml).toContain("Try again");
+    expect(errorHtml).not.toContain("No vocabulary entries yet.");
+  });
+
+  it("distinguishes empty filter results with a Clear filters action", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        ContextMenuProvider,
+        null,
+        createElement(VocabularyView, {
+          api: makeMockApi(),
+          vocabulary: {
+            ...baseHook,
+            q: "nonexistent",
+          },
+        }),
+      ),
+    );
+    expect(html).toContain("No matching vocabulary entries.");
+    expect(html).toContain("Clear filters");
+    expect(html).not.toContain("No vocabulary entries yet.");
   });
 
   it("renders saved entries with context, note, reviewStatus controls, search, and pagination", () => {
@@ -404,46 +383,6 @@ describe("VocabularyView", () => {
 });
 
 describe("aiDefinition pass-through", () => {
-  it("renders defaultAiDefinition in SaveVocabForm when provided", () => {
-    const html = renderToStaticMarkup(
-      createElement(SaveVocabForm, {
-        initialTerm: "Ephemeral",
-        defaultAiDefinition: "Lasting briefly.",
-        onSave: async () => null,
-      }),
-    );
-
-    expect(html).toContain("AI definition (unverified)");
-    expect(html).toContain("Lasting briefly.");
-  });
-
-  it("renders SaveVocabForm with UI primitives, normalized output, and zero images", () => {
-    const html = renderToStaticMarkup(
-      createElement(SaveVocabForm, {
-        initialTerm: "  Café   Lait  ",
-        initialContext: "Morning coffee.",
-        initialLanguage: "fr",
-        initialNote: "A classic.",
-        defaultAiDefinition: "Coffee with hot milk.",
-        onSave: async () => null,
-        onCancel: () => {},
-      }),
-    );
-
-    expect(html).toContain('aria-label="Save vocabulary entry"');
-    expect(html).toContain('id="vocab-term"');
-    expect(html).toContain('id="vocab-context"');
-    expect(html).toContain('id="vocab-language"');
-    expect(html).toContain('id="vocab-note"');
-    expect(html).toContain('id="vocab-ai-definition"');
-    expect(html).toContain('id="vocab-status"');
-    expect(html).toContain("<output");
-    expect(html).toContain('data-slot="input"');
-    expect(html).toContain('data-slot="textarea"');
-    expect(html).toContain('data-slot="button"');
-    expect(html).not.toContain("<img");
-  });
-
   it("passes aiDefinition through createVocabularyApiClient.createVocabularyEntry", async () => {
     const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
       new Response(

@@ -53,11 +53,41 @@ describe("resolveWordRangeAtOffset", () => {
 
 describe("pickPreferredVoice", () => {
   const voices: TtsVoice[] = [
-    { id: "remote-fr", name: "Cloud FR", lang: "fr-FR", localService: false, providerId: "web-speech" },
-    { id: "local-de", name: "Local DE", lang: "de-DE", localService: true, providerId: "web-speech" },
-    { id: "remote-en", name: "Cloud EN", lang: "en-US", localService: false, providerId: "web-speech" },
-    { id: "local-en-gb", name: "Daniel", lang: "en-GB", localService: true, providerId: "web-speech" },
-    { id: "local-en-us", name: "Samantha", lang: "en-US", localService: true, providerId: "web-speech" },
+    {
+      id: "remote-fr",
+      name: "Cloud FR",
+      lang: "fr-FR",
+      localService: false,
+      providerId: "web-speech",
+    },
+    {
+      id: "local-de",
+      name: "Local DE",
+      lang: "de-DE",
+      localService: true,
+      providerId: "web-speech",
+    },
+    {
+      id: "remote-en",
+      name: "Cloud EN",
+      lang: "en-US",
+      localService: false,
+      providerId: "web-speech",
+    },
+    {
+      id: "local-en-gb",
+      name: "Daniel",
+      lang: "en-GB",
+      localService: true,
+      providerId: "web-speech",
+    },
+    {
+      id: "local-en-us",
+      name: "Samantha",
+      lang: "en-US",
+      localService: true,
+      providerId: "web-speech",
+    },
   ];
 
   it("follows exact id -> local exact lang -> local subtag -> remote -> local fallback", () => {

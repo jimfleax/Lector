@@ -458,7 +458,9 @@ export async function downloadQuoteCardPng(
       anchor.click();
       document.body.removeChild(anchor);
     } finally {
-      URL.revokeObjectURL(objectUrl);
+      setTimeout(() => {
+        URL.revokeObjectURL(objectUrl);
+      }, 1000);
     }
     return { ok: true, filename };
   } catch (err) {

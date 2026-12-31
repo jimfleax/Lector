@@ -44,6 +44,17 @@ export function VocabularyView(props: VocabularyViewProps) {
   const { openContextMenu } = useContextMenu();
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const hasActiveFilters = Boolean(
+    vocabulary.q.trim() !== "" || vocabulary.reviewStatus !== undefined,
+  );
+
+  const handleClearFilters = () => {
+    vocabulary.setQuery("");
+    vocabulary.setReviewStatus(undefined);
+    void vocabulary.refresh({ q: "", reviewStatus: undefined });
+  };
 
   const handleVocabContextMenu = (event: MouseEvent<HTMLElement>, entry: VocabularyEntry) => {
     if (shouldAllowNativeContextMenu(event.target)) {
@@ -267,9 +278,18 @@ export function VocabularyView(props: VocabularyViewProps) {
       {vocabulary.errorMessage !== null && (
         <div
           role="alert"
-          className="rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--destructive-soft)] px-4 py-3 font-sans text-[0.875rem] text-[var(--destructive)]"
         >
-          {vocabulary.errorMessage}
+          <span>{vocabulary.errorMessage}</span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={vocabulary.loading || vocabulary.refreshing}
+            onClick={() => void vocabulary.refresh()}
+          >
+            Try again
+          </Button>
         </div>
       )}
 
@@ -294,7 +314,7 @@ export function VocabularyView(props: VocabularyViewProps) {
             </div>
           ))}
         </div>
-      ) : vocabulary.entries.length === 0 ? (
+      ) : vocabulary.entries.length === 0 && vocabulary.errorMessage === null ? (
         <Reveal delay={0.06} duration={0.34} yOffset={6}>
           <div className="flex flex-col items-center gap-3 rounded-[16px] bg-[var(--surface-soft)] px-4 py-10 text-center sm:rounded-[20px] sm:px-6 sm:py-14">
             <BookMarked
@@ -302,14 +322,21 @@ export function VocabularyView(props: VocabularyViewProps) {
               className="size-6 text-[var(--muted-foreground)] opacity-70"
             />
             <p className="m-0 font-serif text-[1.375rem] font-normal text-[var(--foreground)]">
-              No vocabulary entries yet.
+              {hasActiveFilters ? "No matching vocabulary entries." : "No vocabulary entries yet."}
             </p>
             <p className="m-0 max-w-sm font-sans text-[0.875rem] leading-relaxed text-[var(--muted-foreground)]">
-              Select a word while reading to keep it here alongside its context and notes.
+              {hasActiveFilters
+                ? "Try adjusting your search or status filter."
+                : "Select a word while reading to keep it here alongside its context and notes."}
             </p>
+            {hasActiveFilters && (
+              <Button type="button" variant="secondary" size="sm" onClick={handleClearFilters}>
+                Clear filters
+              </Button>
+            )}
           </div>
         </Reveal>
-      ) : (
+      ) : vocabulary.entries.length === 0 ? null : (
         <ul
           aria-label="Saved vocabulary terms"
           className="m-0 grid list-none grid-cols-1 gap-4 p-0 2xl:grid-cols-2"
@@ -457,16 +484,50 @@ export function VocabularyView(props: VocabularyViewProps) {
                         ))}
                       </ToggleGroup>
 
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={vocabulary.busy}
-                        onClick={() => void vocabulary.deleteEntry(entry.publicId)}
-                        className="text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
-                      >
-                        <Trash2 className="size-3.5" />
-                        Delete
-                      </Button>
+                      {confirmDeleteId === entry.publicId ? (
+                        <fieldset
+                          aria-label={`Confirm delete ${entry.term}`}
+                          className="m-0 inline-flex items-center gap-1 rounded-[10px] border-0 bg-[var(--destructive-soft)] px-2.5 py-1"
+                        >
+                          <span className="font-sans text-[0.75rem] font-medium text-[var(--destructive)]">
+                            Delete?
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={vocabulary.busy}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="h-6 px-2 text-[0.75rem] text-[var(--foreground)]"
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={vocabulary.busy}
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              void vocabulary.deleteEntry(entry.publicId);
+                            }}
+                            className="h-6 px-2 text-[0.75rem] font-semibold text-[var(--destructive)] hover:bg-[var(--destructive)]/15"
+                          >
+                            Confirm
+                          </Button>
+                        </fieldset>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={vocabulary.busy}
+                          onClick={() => setConfirmDeleteId(entry.publicId)}
+                          className="text-[var(--muted-foreground)] hover:bg-[var(--destructive-soft)] hover:text-[var(--destructive)]"
+                        >
+                          <Trash2 className="size-3.5" />
+                          Delete
+                        </Button>
+                      )}
                     </div>
                   </article>
                 </Reveal>
