@@ -275,7 +275,10 @@ export async function updateAnnotation(
     input.selectedText !== undefined ? requireValidSelectedText(input.selectedText) : undefined;
   const note = input.note !== undefined ? requireValidNote(input.note) : undefined;
 
-  const patch: AnnotationUpdatePatch = {
+  const patch: AnnotationUpdatePatch & {
+    readonly expectedRevision: number;
+    readonly requireNotDeleted: true;
+  } = {
     ...(selectedText !== undefined ? { selectedText } : {}),
     ...(note !== undefined ? { note } : {}),
     ...(input.location !== undefined ? { location: input.location } : {}),
@@ -284,11 +287,15 @@ export async function updateAnnotation(
     ...(input.anchorConfidence !== undefined ? { anchorConfidence: input.anchorConfidence } : {}),
     revision: nextRevision(existing.revision),
     updatedAt: deps.clock.now(),
+    expectedRevision: existing.revision,
+    requireNotDeleted: true,
   };
 
   const updated = await deps.annotations.update(input.actor.userId, input.annotationId, patch);
   if (updated === null) {
-    throw new NotFoundError("Annotation not found");
+    throw new ConflictError(
+      "This highlight was updated on another device. Please refresh and try again.",
+    );
   }
 
   deps.logger.info("annotation.updated", {
@@ -332,13 +339,21 @@ export async function deleteAnnotation(
   }
 
   const now = deps.clock.now();
-  const updated = await deps.annotations.update(input.actor.userId, input.annotationId, {
+  const patch: AnnotationUpdatePatch & {
+    readonly expectedRevision: number;
+    readonly requireNotDeleted: true;
+  } = {
     deletedAt: now,
     revision: nextRevision(existing.revision),
     updatedAt: now,
-  });
+    expectedRevision: existing.revision,
+    requireNotDeleted: true,
+  };
+  const updated = await deps.annotations.update(input.actor.userId, input.annotationId, patch);
   if (updated === null) {
-    throw new NotFoundError("Annotation not found");
+    throw new ConflictError(
+      "This highlight was updated on another device. Please refresh and try again.",
+    );
   }
 
   deps.logger.info("annotation.deleted", { revision: updated.revision });

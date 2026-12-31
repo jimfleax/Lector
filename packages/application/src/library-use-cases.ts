@@ -307,8 +307,14 @@ export interface DeleteResult {
 }
 
 /**
- * Deletes canonical book metadata and cascades memberships, progress, and preferences.
- * Never touches user binaries or external file stores.
+ * Deletes canonical book metadata (parent-first soft-delete via the repository)
+ * and cascades child metadata cleanup. Never touches user binaries or external file stores.
+ *
+ * `MongoBookRepository.delete` atomically tombstones the book (`deletedAt` + `revision` bump)
+ * and cascades `book_preferences`, `collection_memberships`, `reading_progress`,
+ * `annotations` (soft-delete), `vocabulary_entries` (soft-delete), `reading_sessions`,
+ * and `reviews`. Membership/progress/preferences ports are also invoked after the parent
+ * delete succeeds so non-Mongo repository implementations stay consistent.
  */
 export async function deleteBook(
   deps: DeleteBookDeps,
@@ -321,10 +327,17 @@ export async function deleteBook(
     throw new NotFoundError("Book not found");
   }
 
-  await deps.memberships.deleteByBook(input.actor.userId, input.bookId);
-  await deps.progress.deleteByBook(input.actor.userId, input.bookId);
-  await deps.preferences.deleteByBook(input.actor.userId, input.bookId);
   const deleted = await deps.books.delete(input.actor.userId, input.bookId);
+  if (!deleted) {
+    deps.logger.info("book.deleted", { deleted: false });
+    return { deleted: false };
+  }
+
+  await Promise.all([
+    deps.memberships.deleteByBook(input.actor.userId, input.bookId),
+    deps.progress.deleteByBook(input.actor.userId, input.bookId),
+    deps.preferences.deleteByBook(input.actor.userId, input.bookId),
+  ]);
 
   deps.logger.info("book.deleted", { deleted });
   return { deleted };
@@ -555,7 +568,7 @@ export interface DeleteCollectionInput {
 }
 
 /**
- * Deletes a collection and its membership links only.
+ * Deletes a collection (parent-first soft-delete via the repository) and its membership links only.
  * Books in the collection are strictly preserved.
  */
 export async function deleteCollection(
@@ -569,8 +582,13 @@ export async function deleteCollection(
     throw new NotFoundError("Collection not found");
   }
 
-  await deps.memberships.deleteByCollection(input.actor.userId, input.collectionId);
   const deleted = await deps.collections.delete(input.actor.userId, input.collectionId);
+  if (!deleted) {
+    deps.logger.info("collection.deleted", { deleted: false });
+    return { deleted: false };
+  }
+
+  await deps.memberships.deleteByCollection(input.actor.userId, input.collectionId);
 
   deps.logger.info("collection.deleted", { deleted });
   return { deleted };
