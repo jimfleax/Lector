@@ -17,6 +17,14 @@ import {
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+const NOT_DELETED_FILTER = {
+  $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+};
+
+export interface VocabularyEntryUpdateConcurrencyOptions {
+  readonly expectedRevision?: number | undefined;
+  readonly requireNotDeleted?: boolean | undefined;
+}
 
 function normalizeLimit(limit: number | undefined): number {
   if (limit === undefined) {
@@ -138,7 +146,9 @@ export class MongoVocabularyEntryRepository implements VocabularyEntryRepository
   async update(
     ownerId: PublicId,
     entryId: PublicId,
-    patch: VocabularyEntryUpdatePatch & { readonly aiDefinition?: string | null | undefined },
+    patch: VocabularyEntryUpdatePatch & {
+      readonly aiDefinition?: string | null | undefined;
+    } & VocabularyEntryUpdateConcurrencyOptions,
   ): Promise<VocabularyEntryRecord | null> {
     const setFields: Record<string, unknown> = {
       revision: patch.revision,
@@ -183,8 +193,16 @@ export class MongoVocabularyEntryRepository implements VocabularyEntryRepository
       updateDoc.$unset = unsetFields;
     }
 
+    const filter: Record<string, unknown> = { ownerId, publicId: entryId };
+    if (patch.expectedRevision !== undefined) {
+      filter.revision = patch.expectedRevision;
+    }
+    if (patch.requireNotDeleted === true) {
+      filter.$or = NOT_DELETED_FILTER.$or;
+    }
+
     const updated = await VocabularyEntryModel.findOneAndUpdate(
-      { ownerId, publicId: entryId },
+      filter,
       updateDoc,
       { returnDocument: "after", runValidators: true },
     )

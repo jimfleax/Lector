@@ -314,7 +314,10 @@ export async function updateVocabularyEntry(
     }
   }
 
-  const patch: VocabularyEntryUpdatePatch = {
+  const patch: VocabularyEntryUpdatePatch & {
+    readonly expectedRevision: number;
+    readonly requireNotDeleted: true;
+  } = {
     ...(input.bookId !== undefined ? { bookId: input.bookId } : {}),
     ...(term !== undefined ? { term } : {}),
     ...(normalizedTerm !== undefined ? { normalizedTerm } : {}),
@@ -328,11 +331,15 @@ export async function updateVocabularyEntry(
     ...(input.reviewStatus !== undefined ? { reviewStatus: input.reviewStatus } : {}),
     revision: nextRevision(existing.revision),
     updatedAt: deps.clock.now(),
+    expectedRevision: existing.revision,
+    requireNotDeleted: true,
   };
 
   const updated = await deps.vocabulary.update(input.actor.userId, input.entryId, patch);
   if (updated === null) {
-    throw new NotFoundError("We couldn't find that saved word.");
+    throw new ConflictError(
+      "This word was updated on another device. Please refresh and try again.",
+    );
   }
 
   deps.logger.info("vocabulary.updated", {
@@ -375,13 +382,21 @@ export async function deleteVocabularyEntry(
   }
 
   const now = deps.clock.now();
-  const updated = await deps.vocabulary.update(input.actor.userId, input.entryId, {
+  const patch: VocabularyEntryUpdatePatch & {
+    readonly expectedRevision: number;
+    readonly requireNotDeleted: true;
+  } = {
     deletedAt: now,
     revision: nextRevision(existing.revision),
     updatedAt: now,
-  });
+    expectedRevision: existing.revision,
+    requireNotDeleted: true,
+  };
+  const updated = await deps.vocabulary.update(input.actor.userId, input.entryId, patch);
   if (updated === null) {
-    throw new NotFoundError("We couldn't find that saved word.");
+    throw new ConflictError(
+      "This word was updated on another device. Please refresh and try again.",
+    );
   }
 
   deps.logger.info("vocabulary.deleted", { revision: updated.revision });

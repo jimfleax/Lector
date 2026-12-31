@@ -193,10 +193,19 @@ class InMemoryAnnotationRepository implements AnnotationRepository {
   async update(
     ownerId: PublicId,
     annotationId: PublicId,
-    patch: AnnotationUpdatePatch,
+    patch: AnnotationUpdatePatch & {
+      readonly expectedRevision?: number | undefined;
+      readonly requireNotDeleted?: boolean | undefined;
+    },
   ): Promise<AnnotationRecord | null> {
     const existing = this.records.get(this.key(ownerId, annotationId));
     if (!existing) return null;
+    if (patch.expectedRevision !== undefined && existing.revision !== patch.expectedRevision) {
+      return null;
+    }
+    if (patch.requireNotDeleted === true && existing.deletedAt instanceof Date) {
+      return null;
+    }
     const updated: AnnotationRecord = {
       ...existing,
       ...(patch.selectedText !== undefined ? { selectedText: patch.selectedText } : {}),
@@ -256,10 +265,19 @@ class InMemoryVocabularyRepository implements VocabularyEntryRepository {
   async update(
     ownerId: PublicId,
     entryId: PublicId,
-    patch: VocabularyEntryUpdatePatch,
+    patch: VocabularyEntryUpdatePatch & {
+      readonly expectedRevision?: number | undefined;
+      readonly requireNotDeleted?: boolean | undefined;
+    },
   ): Promise<VocabularyEntryRecord | null> {
     const existing = this.records.get(this.key(ownerId, entryId));
     if (!existing) return null;
+    if (patch.expectedRevision !== undefined && existing.revision !== patch.expectedRevision) {
+      return null;
+    }
+    if (patch.requireNotDeleted === true && existing.deletedAt instanceof Date) {
+      return null;
+    }
     const base: VocabularyEntryRecord = {
       ...existing,
       ...(patch.bookId !== undefined ? { bookId: patch.bookId } : {}),
@@ -935,6 +953,189 @@ describe("Phase 3 application use cases", () => {
           to: new Date("2026-12-27T00:00:00.000Z"),
         }),
       ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  describe("optimistic concurrency on annotations and vocabulary (F-08)", () => {
+    it("throws ConflictError and passes expectedRevision + requireNotDeleted when annotation races with update or delete", async () => {
+      const ctx = setup();
+      const created = await createAnnotation(ctx, {
+        actor: alice,
+        bookId: "book-alice-1",
+        type: "highlight",
+        selectedText: "Initial text",
+        location: { cfi: "epubcfi(/6/4!/4/2/1:0)" },
+      });
+
+      const seenPatches: Array<{
+        expectedRevision?: number | undefined;
+        requireNotDeleted?: boolean | undefined;
+      }> = [];
+      const racingAnnotations: AnnotationRepository = {
+        listByOwner: ctx.annotations.listByOwner.bind(ctx.annotations),
+        findByPublicId: ctx.annotations.findByPublicId.bind(ctx.annotations),
+        create: ctx.annotations.create.bind(ctx.annotations),
+        update: async (ownerId, annotationId, patch) => {
+          const p = patch as AnnotationUpdatePatch & {
+            expectedRevision?: number;
+            requireNotDeleted?: boolean;
+          };
+          seenPatches.push({
+            expectedRevision: p.expectedRevision,
+            requireNotDeleted: p.requireNotDeleted,
+          });
+          // Simulate concurrent delete landing between read and update.
+          const current = ctx.annotations.records.get(`${ownerId}:${annotationId}`);
+          if (current !== undefined) {
+            ctx.annotations.records.set(`${ownerId}:${annotationId}`, {
+              ...current,
+              deletedAt: new Date("2026-12-27T12:00:00.000Z"),
+              revision: current.revision + 1,
+            });
+          }
+          return ctx.annotations.update(ownerId, annotationId, p);
+        },
+      };
+
+      await expect(
+        updateAnnotation(
+          { annotations: racingAnnotations, clock: ctx.clock, logger: ctx.logger },
+          { actor: alice, annotationId: created.publicId, note: "Lost race" },
+        ),
+      ).rejects.toBeInstanceOf(ConflictError);
+
+      expect(seenPatches[0]).toEqual({ expectedRevision: 1, requireNotDeleted: true });
+      // Tombstone must NOT have been resurrected or overwritten.
+      const stored = await getAnnotation(ctx, {
+        actor: alice,
+        annotationId: created.publicId,
+        includeDeleted: true,
+      });
+      expect(stored.deletedAt).toBeInstanceOf(Date);
+      expect(stored.revision).toBe(2);
+      expect(stored.note).toBeUndefined();
+
+      // Same protection on deleteAnnotation racing with a concurrent edit.
+      const second = await createAnnotation(ctx, {
+        actor: alice,
+        bookId: "book-alice-1",
+        type: "note",
+        note: "v1",
+        location: { cfi: "epubcfi(/6/4!/4/2/1:5)" },
+      });
+      const racingDeleteRepo: AnnotationRepository = {
+        listByOwner: ctx.annotations.listByOwner.bind(ctx.annotations),
+        findByPublicId: ctx.annotations.findByPublicId.bind(ctx.annotations),
+        create: ctx.annotations.create.bind(ctx.annotations),
+        update: async (ownerId, annotationId, patch) => {
+          const current = ctx.annotations.records.get(`${ownerId}:${annotationId}`);
+          if (current !== undefined) {
+            ctx.annotations.records.set(`${ownerId}:${annotationId}`, {
+              ...current,
+              note: "v2",
+              revision: current.revision + 1,
+            });
+          }
+          return ctx.annotations.update(ownerId, annotationId, patch);
+        },
+      };
+      await expect(
+        deleteAnnotation(
+          { annotations: racingDeleteRepo, clock: ctx.clock, logger: ctx.logger },
+          { actor: alice, annotationId: second.publicId },
+        ),
+      ).rejects.toBeInstanceOf(ConflictError);
+    });
+
+    it("throws ConflictError and passes expectedRevision + requireNotDeleted when vocabulary races with update or delete", async () => {
+      const ctx = setup();
+      const created = await createVocabularyEntry(ctx, {
+        actor: alice,
+        bookId: "book-alice-1",
+        term: "Ephemeral",
+      });
+
+      const seenPatches: Array<{
+        expectedRevision?: number | undefined;
+        requireNotDeleted?: boolean | undefined;
+      }> = [];
+      const racingVocab: VocabularyEntryRepository = {
+        listByOwner: ctx.vocabulary.listByOwner.bind(ctx.vocabulary),
+        findByPublicId: ctx.vocabulary.findByPublicId.bind(ctx.vocabulary),
+        create: ctx.vocabulary.create.bind(ctx.vocabulary),
+        update: async (ownerId, entryId, patch) => {
+          const p = patch as VocabularyEntryUpdatePatch & {
+            expectedRevision?: number;
+            requireNotDeleted?: boolean;
+          };
+          seenPatches.push({
+            expectedRevision: p.expectedRevision,
+            requireNotDeleted: p.requireNotDeleted,
+          });
+          // Simulate concurrent delete landing between read and update.
+          const current = ctx.vocabulary.records.get(`${ownerId}:${entryId}`);
+          if (current !== undefined) {
+            ctx.vocabulary.records.set(`${ownerId}:${entryId}`, {
+              ...current,
+              deletedAt: new Date("2026-12-27T12:00:00.000Z"),
+              revision: current.revision + 1,
+            });
+          }
+          return ctx.vocabulary.update(ownerId, entryId, p);
+        },
+      };
+
+      await expect(
+        updateVocabularyEntry(
+          {
+            books: ctx.books,
+            annotations: ctx.annotations,
+            vocabulary: racingVocab,
+            clock: ctx.clock,
+            logger: ctx.logger,
+          },
+          { actor: alice, entryId: created.publicId, note: "Should conflict" },
+        ),
+      ).rejects.toBeInstanceOf(ConflictError);
+
+      expect(seenPatches[0]).toEqual({ expectedRevision: 1, requireNotDeleted: true });
+      const stored = await getVocabularyEntry(ctx, {
+        actor: alice,
+        entryId: created.publicId,
+        includeDeleted: true,
+      });
+      expect(stored.deletedAt).toBeInstanceOf(Date);
+      expect(stored.revision).toBe(2);
+      expect(stored.note).toBeUndefined();
+
+      // Same protection on deleteVocabularyEntry racing with a concurrent edit.
+      const second = await createVocabularyEntry(ctx, {
+        actor: alice,
+        bookId: "book-alice-1",
+        term: "Resilient",
+      });
+      const racingDeleteRepo: VocabularyEntryRepository = {
+        listByOwner: ctx.vocabulary.listByOwner.bind(ctx.vocabulary),
+        findByPublicId: ctx.vocabulary.findByPublicId.bind(ctx.vocabulary),
+        create: ctx.vocabulary.create.bind(ctx.vocabulary),
+        update: async (ownerId, entryId, patch) => {
+          const current = ctx.vocabulary.records.get(`${ownerId}:${entryId}`);
+          if (current !== undefined) {
+            ctx.vocabulary.records.set(`${ownerId}:${entryId}`, {
+              ...current,
+              note: "Concurrent edit",
+              revision: current.revision + 1,
+            });
+          }
+          return ctx.vocabulary.update(ownerId, entryId, patch);
+        },
+      };
+      await expect(
+        deleteVocabularyEntry(
+          { vocabulary: racingDeleteRepo, clock: ctx.clock, logger: ctx.logger },
+          { actor: alice, entryId: second.publicId },
+        ),
+      ).rejects.toBeInstanceOf(ConflictError);
     });
   });
 });
