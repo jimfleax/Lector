@@ -38,31 +38,24 @@ export async function updatePrivacySettings(
     throw new NotFoundError("We couldn't find your account.");
   }
 
+  const privacyPatch: Record<string, boolean> = {};
   for (const key of PRIVACY_SETTING_KEYS) {
     const value = patch[key];
-    if (value !== undefined && typeof value !== "boolean") {
-      throw new ValidationError("Please turn this privacy setting on or off.");
+    if (value !== undefined) {
+      if (typeof value !== "boolean") {
+        throw new ValidationError("Please turn this privacy setting on or off.");
+      }
+      privacyPatch[key] = value;
     }
   }
 
-  const current = resolvePrivacySettings(user.preferences.privacy);
-  const next: PrivacySettings = {
-    personalizedHome: patch.personalizedHome ?? current.personalizedHome,
-    includeAiHistoryInExport: patch.includeAiHistoryInExport ?? current.includeAiHistoryInExport,
-    minimalDiagnosticsOnly: patch.minimalDiagnosticsOnly ?? current.minimalDiagnosticsOnly,
-    shareAnonymousCrashReports:
-      patch.shareAnonymousCrashReports ?? current.shareAnonymousCrashReports,
-  };
-
-  const privacyRecord: Readonly<Record<string, boolean>> = {
-    ...(user.preferences.privacy ?? {}),
-    ...next,
-  };
+  if (Object.keys(privacyPatch).length === 0) {
+    return resolvePrivacySettings(user.preferences.privacy);
+  }
 
   const updated = await deps.users.update(ownerId, {
     preferences: {
-      ...user.preferences,
-      privacy: privacyRecord,
+      privacy: privacyPatch,
     },
     updatedAt: deps.clock.now(),
   });

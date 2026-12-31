@@ -5,6 +5,7 @@ import {
   type DeletionJobRecord,
   type DeletionStepName,
   type DeletionStepRecord,
+  type DeletionStepStatus,
   getNextRunnableDeletionStep,
   LOCAL_CLEANUP_INSTRUCTIONS,
   type PublicId,
@@ -26,8 +27,23 @@ import type { Clock, IdGenerator } from "./ports.js";
 /** Default lifetime for a single-purpose account deletion resume token (24 hours). */
 export const DELETION_RESUME_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Extends {@link DeletionJobRepository} with an optional atomic step claim method
+ * used to prevent concurrent resumes from double-executing destructive steps.
+ *
+ * TODO(Slice 6 / runtime.ts): wire `claimStep` in `createMongoDeletionJobAdapter`.
+ */
+export interface DeletionJobRepositoryWithClaim extends DeletionJobRepository {
+  claimStep?(
+    publicId: PublicId,
+    stepName: DeletionStepName,
+    fromStatuses: readonly DeletionStepStatus[],
+    now: Date,
+  ): Promise<DeletionJobRecord | null>;
+}
+
 export interface StartAccountDeletionDeps {
-  readonly jobs: DeletionJobRepository;
+  readonly jobs: DeletionJobRepositoryWithClaim;
   readonly executor: AccountDeletionExecutorPort;
   readonly tokens: DeletionTokenPort;
   readonly clock: Clock;
@@ -35,7 +51,7 @@ export interface StartAccountDeletionDeps {
 }
 
 export interface ResumeAccountDeletionDeps {
-  readonly jobs: DeletionJobRepository;
+  readonly jobs: DeletionJobRepositoryWithClaim;
   readonly executor: AccountDeletionExecutorPort;
   readonly tokens: DeletionTokenPort;
   readonly clock: Clock;
@@ -97,7 +113,7 @@ function updateStep(
 
 async function executeRunnableSteps(
   deps: {
-    readonly jobs: DeletionJobRepository;
+    readonly jobs: DeletionJobRepositoryWithClaim;
     readonly executor: AccountDeletionExecutorPort;
     readonly clock: Clock;
   },
@@ -112,18 +128,32 @@ async function executeRunnableSteps(
     }
 
     const startTime = deps.clock.now();
-    const startedSteps = updateStep(current.steps, nextStepName, (step) => ({
-      ...step,
-      status: "in_progress",
-      attempts: step.attempts + 1,
-    }));
+    if (deps.jobs.claimStep !== undefined) {
+      const claimed = await deps.jobs.claimStep(
+        current.publicId,
+        nextStepName,
+        ["pending", "failed"],
+        startTime,
+      );
+      if (claimed === null) {
+        const latest = await deps.jobs.findByPublicId(current.publicId);
+        return latest ?? current;
+      }
+      current = claimed;
+    } else {
+      const startedSteps = updateStep(current.steps, nextStepName, (step) => ({
+        ...step,
+        status: "in_progress",
+        attempts: step.attempts + 1,
+      }));
 
-    current = await deps.jobs.update({
-      ...current,
-      steps: startedSteps,
-      state: computeDeletionJobState(startedSteps),
-      updatedAt: startTime,
-    });
+      current = await deps.jobs.update({
+        ...current,
+        steps: startedSteps,
+        state: computeDeletionJobState(startedSteps),
+        updatedAt: startTime,
+      });
+    }
 
     try {
       await deps.executor.runStep(nextStepName, current);
@@ -215,8 +245,6 @@ export async function startAccountDeletion(
     throw new ValidationError("Please confirm that you want to delete your account.");
   }
 
-  await deps.executor.setUserDeleting(ownerId);
-
   const now = deps.clock.now();
   const deletionResumeToken = deps.tokens.generateToken();
   const resumeTokenHash = deps.tokens.hashToken(deletionResumeToken);
@@ -235,6 +263,22 @@ export async function startAccountDeletion(
   };
 
   const created = await deps.jobs.create(initialJob);
+
+  try {
+    await deps.executor.setUserDeleting(ownerId);
+  } catch (err) {
+    try {
+      await deps.jobs.update({
+        ...created,
+        state: "failed",
+        updatedAt: deps.clock.now(),
+      });
+    } catch {
+      // Preserve the original setUserDeleting error so the caller can retry cleanly.
+    }
+    throw err;
+  }
+
   const finalJob = await executeRunnableSteps(deps, created);
 
   return {

@@ -2,10 +2,18 @@ import { DRIVE_PROVIDER_GOOGLE } from "@lector/domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { migration0011DesktopAuthHandoffIndexes } from "../migrations/0011_desktop_auth_handoff_indexes.js";
 import type { MongoDb } from "../migrations/types.js";
-import { AiUsageModel, BookModel, DriveCredentialModel } from "../models/index.js";
+import {
+  AiUsageModel,
+  BookModel,
+  DeletionJobModel,
+  DriveCredentialModel,
+  UserModel,
+} from "../models/index.js";
 import { MongoAiUsageRepository } from "./ai-usage.repository.js";
 import { MongoBookRepository } from "./book.repository.js";
+import { MongoDeletionJobRepository } from "./deletion-job.repository.js";
 import { MongoDriveCredentialRepository } from "./drive-credential.repository.js";
+import { MongoUserRepository } from "./user.repository.js";
 
 describe("persistence audit fixes", () => {
   afterEach(() => {
@@ -154,5 +162,77 @@ describe("persistence audit fixes", () => {
     await migration0011DesktopAuthHandoffIndexes.up(db);
     await expect(migration0011DesktopAuthHandoffIndexes.verify(db)).resolves.toBeUndefined();
     expect(created).toHaveLength(3);
+  });
+
+  it("claims deletion steps atomically with $elemMatch in MongoDeletionJobRepository.claimStep", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const returnedDoc = {
+      publicId: "del-1",
+      accountId: "u1",
+      state: "in_progress" as const,
+      confirmDeleteManagedDriveFiles: false,
+      steps: [{ name: "sessions" as const, status: "in_progress" as const, attempts: 1 }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const spy = vi.spyOn(DeletionJobModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve(returnedDoc) }),
+    } as never);
+
+    const repo = new MongoDeletionJobRepository();
+    const empty = await repo.claimStep("del-1", "sessions", [], now);
+    expect(empty).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+
+    const claimed = await repo.claimStep("del-1", "sessions", ["pending", "failed"], now);
+    expect(claimed?.steps[0]?.status).toBe("in_progress");
+    expect(claimed?.steps[0]?.attempts).toBe(1);
+    expect(spy.mock.calls[0]?.[0]).toEqual({
+      publicId: "del-1",
+      steps: { $elemMatch: { name: "sessions", status: { $in: ["pending", "failed"] } } },
+    });
+    expect(spy.mock.calls[0]?.[1]).toEqual({
+      $set: {
+        "steps.$.status": "in_progress",
+        state: "in_progress",
+        updatedAt: now,
+      },
+      $inc: { "steps.$.attempts": 1 },
+      $unset: { "steps.$.lastErrorCode": 1 },
+    });
+  });
+
+  it("uses dot-notation $set for individual preferences.privacy keys and supports delete in MongoUserRepository", async () => {
+    const now = new Date("2026-12-31T00:00:00.000Z");
+    const findSpy = vi.spyOn(UserModel, "findOneAndUpdate").mockReturnValue({
+      lean: () => ({ exec: () => Promise.resolve(null) }),
+    } as never);
+    const deleteSpy = vi.spyOn(UserModel, "deleteOne").mockReturnValue({
+      exec: () => Promise.resolve({ deletedCount: 1 }),
+    } as never);
+
+    const repo = new MongoUserRepository();
+    await repo.update("u1", {
+      preferences: {
+        theme: "dark",
+        privacy: {
+          includeAiHistoryInExport: true,
+          "bad.key": true,
+          $invalid: true,
+        },
+      },
+      updatedAt: now,
+    });
+
+    expect(findSpy.mock.calls[0]?.[1]).toEqual({
+      $set: {
+        updatedAt: now,
+        "preferences.theme": "dark",
+        "preferences.privacy.includeAiHistoryInExport": true,
+      },
+    });
+
+    await expect(repo.delete("u1")).resolves.toBe(true);
+    expect(deleteSpy).toHaveBeenCalledWith({ publicId: "u1" });
   });
 });
