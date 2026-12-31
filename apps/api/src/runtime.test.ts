@@ -1,4 +1,4 @@
-import { NotFoundError } from "@lector/application";
+import { ConflictError, NotFoundError } from "@lector/application";
 import {
   AnnotationModel,
   BookModel,
@@ -22,6 +22,7 @@ import {
   createMongoAiUsageAdapter,
   createMongoCatalogImportReceiptPort,
   createMongoDeletionJobAdapter,
+  createMongoDriveBookSourceAdapter,
   createMongoExportJobAdapter,
   createMongoSyncPullAdapter,
   createMongoSyncReceiptAdapter,
@@ -111,17 +112,20 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
     });
   });
 
-  it("F-12: bounds same-timestamp collection_membership query and sorts by code-unit order", async () => {
+  it("F-12/R2-04: uses bounded _syncId aggregation for same-timestamp and strictly-after collection_membership queries and sorts by code-unit order", async () => {
     const ts = new Date("2026-12-30T10:00:00.000Z");
-    const sameTs = mockChain([
-      { collectionId: "c", bookId: "b", ownerId: "user-1", addedAt: ts },
-      { collectionId: "c", bookId: "Z", ownerId: "user-1", addedAt: ts },
-    ]);
-    const strictlyAfter = mockChain([]);
-    const memFind = vi
-      .spyOn(CollectionMembershipModel, "find")
-      .mockReturnValueOnce(sameTs.query as never)
-      .mockReturnValueOnce(strictlyAfter.query as never);
+    const memFind = vi.spyOn(CollectionMembershipModel, "find");
+    const memAggregate = vi
+      .spyOn(CollectionMembershipModel, "aggregate")
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue([
+          { collectionId: "c", bookId: "b", ownerId: "user-1", addedAt: ts },
+          { collectionId: "c", bookId: "Z", ownerId: "user-1", addedAt: ts },
+        ]),
+      } as never)
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue([]),
+      } as never);
 
     const adapter = createMongoSyncPullAdapter();
     const items = await adapter.listEntityChangesAfter(
@@ -131,11 +135,93 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
       10,
     );
 
-    expect(memFind).toHaveBeenCalledTimes(2);
-    expect(sameTs.limit).toHaveBeenCalledWith(10);
-    expect(strictlyAfter.limit).toHaveBeenCalledWith(10);
+    expect(memFind).not.toHaveBeenCalled();
+    expect(memAggregate).toHaveBeenCalledTimes(2);
+    expect(memAggregate).toHaveBeenNthCalledWith(1, [
+      {
+        $match: {
+          ownerId: "user-1",
+          addedAt: ts,
+          $expr: {
+            $gt: [{ $concat: ["$collectionId", ":", "$bookId"] }, "c:A"],
+          },
+        },
+      },
+      { $addFields: { _syncId: { $concat: ["$collectionId", ":", "$bookId"] } } },
+      { $sort: { _syncId: 1 } },
+      { $limit: 10 },
+      { $project: { _syncId: 0 } },
+    ]);
+    expect(memAggregate).toHaveBeenNthCalledWith(2, [
+      {
+        $match: {
+          ownerId: "user-1",
+          addedAt: { $gt: ts },
+        },
+      },
+      { $addFields: { _syncId: { $concat: ["$collectionId", ":", "$bookId"] } } },
+      { $sort: { addedAt: 1, _syncId: 1 } },
+      { $limit: 10 },
+      { $project: { _syncId: 0 } },
+    ]);
     // Code-unit order: "c:Z" < "c:b" (uppercase ASCII 90 < lowercase ASCII 98).
     expect(items.map((i) => i.entityPublicId)).toEqual(["c:Z", "c:b"]);
+  });
+
+  it("R2-04: uses _syncId aggregation for initial collection_membership pull and clamps fetchLimit", async () => {
+    const ts = new Date("2026-12-30T10:00:00.000Z");
+    const memFind = vi.spyOn(CollectionMembershipModel, "find");
+    const memAggregate = vi.spyOn(CollectionMembershipModel, "aggregate").mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue([
+        { collectionId: "a-1", bookId: "b", ownerId: "user-1", addedAt: ts },
+        { collectionId: "a", bookId: "z", ownerId: "user-1", addedAt: ts },
+      ]),
+    } as never);
+
+    const adapter = createMongoSyncPullAdapter();
+    const items = await adapter.listEntityChangesAfter("user-1", "collection_membership", null, 200);
+
+    expect(memFind).not.toHaveBeenCalled();
+    expect(memAggregate).toHaveBeenCalledTimes(1);
+    expect(memAggregate).toHaveBeenCalledWith([
+      { $match: { ownerId: "user-1" } },
+      { $addFields: { _syncId: { $concat: ["$collectionId", ":", "$bookId"] } } },
+      { $sort: { addedAt: 1, _syncId: 1 } },
+      { $limit: 101 },
+      { $project: { _syncId: 0 } },
+    ]);
+    // Code-unit order on composite ID: "a-1:b" ('-' = 45) < "a:z" (':' = 58).
+    expect(items.map((i) => i.entityPublicId)).toEqual(["a-1:b", "a:z"]);
+  });
+
+  it("R2-04: preserves same-timestamp collection_membership rows past watermark when >fetchLimit share addedAt", async () => {
+    const ts = new Date("2026-12-30T10:00:00.000Z");
+    const memAggregate = vi
+      .spyOn(CollectionMembershipModel, "aggregate")
+      .mockImplementationOnce((pipeline) => {
+        const match = (
+          pipeline[0] as { $match?: { $expr?: { $gt?: [unknown, string] } } } | undefined
+        )?.$match;
+        expect(match?.$expr?.$gt).toEqual([{ $concat: ["$collectionId", ":", "$bookId"] }, "c:02"]);
+        return {
+          exec: vi.fn().mockResolvedValue([
+            { collectionId: "c", bookId: "03", ownerId: "user-1", addedAt: ts },
+            { collectionId: "c", bookId: "04", ownerId: "user-1", addedAt: ts },
+          ]),
+        } as never;
+      })
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue([]) } as never);
+
+    const adapter = createMongoSyncPullAdapter();
+    const items = await adapter.listEntityChangesAfter(
+      "user-1",
+      "collection_membership",
+      { ts: ts.toISOString(), id: "c:02" },
+      2,
+    );
+
+    expect(memAggregate).toHaveBeenCalledTimes(2);
+    expect(items.map((i) => i.entityPublicId)).toEqual(["c:03", "c:04"]);
   });
 
   it("F-13: stores and retrieves catalog import receipts from CatalogImportReceiptModel", async () => {
@@ -563,5 +649,151 @@ describe("Slice 6 runtime adapter fixes (F-12, F-13, F-14, F-15b, F-21b)", () =>
 
     await expect(receiptAdapter.releasePending("user-1", "op-1")).resolves.toBe(true);
     expect(receiptRepo.releasePending).toHaveBeenCalledWith("user-1", "op-1");
+  });
+
+  it("R2-01: excludes soft-deleted books in createMongoDriveBookSourceAdapter.updateSources", async () => {
+    const updatedAt = new Date("2026-12-31T01:00:00.000Z");
+    const createdAt = new Date("2026-12-01T00:00:00.000Z");
+    const sources = [
+      {
+        kind: "google_drive" as const,
+        driveFileId: "drive-file-1",
+        isLectorManaged: true,
+        importedAt: updatedAt,
+      },
+    ];
+    const findOneAndUpdate = vi
+      .spyOn(BookModel, "findOneAndUpdate")
+      .mockReturnValueOnce({
+        lean: () => ({ exec: vi.fn().mockResolvedValue(null) }),
+      } as never)
+      .mockReturnValueOnce({
+        lean: () => ({
+          exec: vi.fn().mockResolvedValue({
+            publicId: "book-1",
+            ownerId: "user-1",
+            title: "Sample Book",
+            authors: ["Author"],
+            format: "epub",
+            sources,
+            status: "want_to_read",
+            createdAt,
+            updatedAt,
+            deletedAt: null,
+            revision: 2,
+            schemaVersion: 1,
+          }),
+        }),
+      } as never);
+
+    const adapter = createMongoDriveBookSourceAdapter();
+
+    // Soft-deleted book -> filter rejects it and adapter returns null (triggering F-09 compensating delete).
+    await expect(adapter.updateSources("user-1", "book-1", sources, updatedAt)).resolves.toBeNull();
+    expect(findOneAndUpdate).toHaveBeenNthCalledWith(
+      1,
+      {
+        ownerId: "user-1",
+        publicId: "book-1",
+        $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+      },
+      { $set: { sources, updatedAt } },
+      { returnDocument: "after", runValidators: true },
+    );
+
+    // Live book -> returns mapped BookRecord.
+    const updated = await adapter.updateSources("user-1", "book-1", sources, updatedAt);
+    expect(updated).toMatchObject({
+      publicId: "book-1",
+      ownerId: "user-1",
+      sources,
+      updatedAt,
+    });
+  });
+
+  it("R2-10b: handles duplicate-key E11000 cleanly in createMongoCatalogImportReceiptPort.recordReceipt", async () => {
+    const dupError = Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
+    const otherError = new Error("connection lost");
+
+    const createSpy = vi
+      .spyOn(CatalogImportReceiptModel, "create")
+      .mockRejectedValueOnce(dupError)
+      .mockRejectedValueOnce(dupError)
+      .mockRejectedValueOnce(dupError)
+      .mockRejectedValueOnce(dupError)
+      .mockRejectedValueOnce(otherError);
+    const findOneSpy = vi
+      .spyOn(CatalogImportReceiptModel, "findOne")
+      .mockReturnValueOnce({
+        lean: () => ({
+          exec: async () => ({
+            ownerId: "user-1",
+            operationId: "op-1",
+            catalogId: "gutenberg:1",
+            sha256: "abc123",
+            bookPublicId: "book-1",
+            status: "applied",
+          }),
+        }),
+      } as never)
+      .mockReturnValueOnce({
+        lean: () => ({
+          exec: async () => ({
+            ownerId: "user-1",
+            operationId: "op-1",
+            catalogId: null,
+            sha256: "abc123",
+            bookPublicId: "book-1",
+            status: "applied",
+          }),
+        }),
+      } as never)
+      .mockReturnValueOnce({
+        lean: () => ({
+          exec: async () => ({
+            ownerId: "user-1",
+            operationId: "op-1",
+            catalogId: "gutenberg:1",
+            sha256: "different-sha",
+            bookPublicId: "book-1",
+            status: "applied",
+          }),
+        }),
+      } as never)
+      .mockReturnValueOnce({
+        lean: () => ({
+          exec: async () => null,
+        }),
+      } as never);
+
+    const port = createMongoCatalogImportReceiptPort();
+
+    // Exact concurrent replay (matching catalogId) resolves cleanly.
+    await expect(
+      port.recordReceipt("user-1", "op-1", "book-1", "abc123", "gutenberg:1"),
+    ).resolves.toBeUndefined();
+
+    // Exact concurrent replay (null vs undefined catalogId) resolves cleanly.
+    await expect(
+      port.recordReceipt("user-1", "op-1", "book-1", "abc123"),
+    ).resolves.toBeUndefined();
+
+    // Duplicate operationId with mismatched payload throws ConflictError instead of raw E11000.
+    await expect(
+      port.recordReceipt("user-1", "op-1", "book-1", "abc123", "gutenberg:1"),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    // Duplicate key when existing receipt lookup returns null throws ConflictError.
+    await expect(
+      port.recordReceipt("user-1", "op-1", "book-1", "abc123", "gutenberg:1"),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    // Non-duplicate error is rethrown unchanged.
+    await expect(
+      port.recordReceipt("user-1", "op-1", "book-1", "abc123", "gutenberg:1"),
+    ).rejects.toBe(otherError);
+
+    expect(createSpy).toHaveBeenCalledTimes(5);
+    expect(findOneSpy).toHaveBeenCalledTimes(4);
   });
 });

@@ -113,6 +113,7 @@ import {
   connectDatabase,
   createDesktopAuthHandoffRepository,
   findBookByOwnerAndCatalogId,
+  isDuplicateKeyError,
   listOwnedBooksForMatching,
   listOwnedCatalogIds,
   pingDatabase,
@@ -124,6 +125,7 @@ import {
   toBookRecord,
   toReadingSessionRecord,
   toReviewRecord,
+  translatePersistenceError,
   type AnnotationDoc,
   type BookDoc,
   type CatalogImportReceiptDoc,
@@ -369,6 +371,9 @@ export interface ResolvedPhase7Deps {
 }
 
 const DEFAULT_DRIVE_PROVIDER: DriveProvider = "google_drive";
+const NOT_DELETED_FILTER = {
+  $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+};
 
 export function createMongoExportJobAdapter(repo: MongoExportJobRepository): ExportJobRepository {
   return {
@@ -744,14 +749,34 @@ export function createMongoCatalogImportReceiptPort(): CatalogImportReceiptPort 
       };
     },
     async recordReceipt(ownerId, operationId, bookId, sha256, catalogId) {
-      await CatalogImportReceiptModel.create({
-        ownerId,
-        operationId,
-        catalogId: catalogId ?? null,
-        sha256,
-        bookPublicId: bookId,
-        status: "applied",
-      });
+      try {
+        await CatalogImportReceiptModel.create({
+          ownerId,
+          operationId,
+          catalogId: catalogId ?? null,
+          sha256,
+          bookPublicId: bookId,
+          status: "applied",
+        });
+      } catch (error) {
+        if (isDuplicateKeyError(error)) {
+          const existing = await CatalogImportReceiptModel.findOne({ ownerId, operationId })
+            .lean<CatalogImportReceiptDoc>()
+            .exec();
+          if (
+            existing !== null &&
+            existing.sha256 === sha256 &&
+            existing.bookPublicId === bookId &&
+            (existing.catalogId ?? undefined) === (catalogId ?? undefined)
+          ) {
+            return;
+          }
+        }
+        translatePersistenceError(
+          error,
+          "Catalog import receipt already exists with different parameters for this operationId",
+        );
+      }
     },
   };
 }
@@ -1149,7 +1174,7 @@ function createMongoDriveCredentialAdapter(
   };
 }
 
-function createMongoDriveBookSourceAdapter(): DriveBookSourceRepository {
+export function createMongoDriveBookSourceAdapter(): DriveBookSourceRepository {
   return {
     async updateSources(ownerId, bookId, sources, updatedAt) {
       const mapped = sources.map((source) => {
@@ -1164,7 +1189,7 @@ function createMongoDriveBookSourceAdapter(): DriveBookSourceRepository {
         return entry;
       });
       const updated = await BookModel.findOneAndUpdate(
-        { ownerId, publicId: bookId },
+        { ownerId, publicId: bookId, ...NOT_DELETED_FILTER },
         { $set: { sources: mapped, updatedAt } },
         { returnDocument: "after", runValidators: true },
       )
@@ -1738,32 +1763,48 @@ export function createMongoSyncPullAdapter(_repo?: MongoSyncPullRepository): Syn
         case "collection_membership": {
           const docs =
             watermark !== null
-              ? await Promise.all([
-                  CollectionMembershipModel.find({
-                    ownerId,
-                    addedAt: new Date(watermark.ts),
-                  })
-                    .sort({ collectionId: 1, bookId: 1 })
-                    .limit(fetchLimit)
-                    .lean<Array<Record<string, unknown>>>()
-                    .exec(),
-                  CollectionMembershipModel.find({
-                    ownerId,
-                    addedAt: { $gt: new Date(watermark.ts) },
-                  })
-                    .sort({ addedAt: 1, collectionId: 1, bookId: 1 })
-                    .limit(fetchLimit)
-                    .lean<Array<Record<string, unknown>>>()
-                    .exec(),
-                ]).then(([sameTs, strictlyAfter]) => [...sameTs, ...strictlyAfter])
-              : await CollectionMembershipModel.find({ ownerId })
-                  .sort({ addedAt: 1, collectionId: 1, bookId: 1 })
-                  .limit(fetchLimit)
-                  .lean<Array<Record<string, unknown>>>()
-                  .exec();
+              ? (() => {
+                  const wmDate = new Date(watermark.ts);
+                  return Promise.all([
+                    CollectionMembershipModel.aggregate<Record<string, unknown>>([
+                      {
+                        $match: {
+                          ownerId,
+                          addedAt: wmDate,
+                          $expr: {
+                            $gt: [{ $concat: ["$collectionId", ":", "$bookId"] }, watermark.id],
+                          },
+                        },
+                      },
+                      { $addFields: { _syncId: { $concat: ["$collectionId", ":", "$bookId"] } } },
+                      { $sort: { _syncId: 1 } },
+                      { $limit: fetchLimit },
+                      { $project: { _syncId: 0 } },
+                    ]).exec(),
+                    CollectionMembershipModel.aggregate<Record<string, unknown>>([
+                      {
+                        $match: {
+                          ownerId,
+                          addedAt: { $gt: wmDate },
+                        },
+                      },
+                      { $addFields: { _syncId: { $concat: ["$collectionId", ":", "$bookId"] } } },
+                      { $sort: { addedAt: 1, _syncId: 1 } },
+                      { $limit: fetchLimit },
+                      { $project: { _syncId: 0 } },
+                    ]).exec(),
+                  ]).then(([sameTs, strictlyAfter]) => [...sameTs, ...strictlyAfter]);
+                })()
+              : CollectionMembershipModel.aggregate<Record<string, unknown>>([
+                  { $match: { ownerId } },
+                  { $addFields: { _syncId: { $concat: ["$collectionId", ":", "$bookId"] } } },
+                  { $sort: { addedAt: 1, _syncId: 1 } },
+                  { $limit: fetchLimit },
+                  { $project: { _syncId: 0 } },
+                ]).exec();
 
           const filtered: SyncPullEntityChange[] = [];
-          for (const doc of docs) {
+          for (const doc of await docs) {
             const compositeId = `${String(doc.collectionId)}:${String(doc.bookId)}`;
             const addedAt = doc.addedAt as Date;
             if (isAfterSyncWatermark(addedAt, compositeId, watermark)) {
