@@ -350,11 +350,15 @@ export async function buildAndRecordUserExport(
     return { job, manifest, zipBytes };
   } catch (err) {
     const errorCode = err instanceof AppError ? err.code : "EXPORT_FAILED";
-    await deps.jobs.update({
-      ...job,
-      state: "failed",
-      errorCode,
-    });
+    try {
+      await deps.jobs.update({
+        ...job,
+        state: "failed",
+        errorCode,
+      });
+    } catch {
+      // Do not mask the original export error if persisting the failed status also throws.
+    }
     throw err;
   }
 }

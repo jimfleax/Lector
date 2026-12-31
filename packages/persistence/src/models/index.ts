@@ -33,6 +33,12 @@ export {
   type CatalogEntryDoc,
 } from "./catalog-entry.model.js";
 export {
+  CatalogImportReceiptModel,
+  catalogImportReceiptSchema,
+  type CatalogImportReceiptDoc,
+  type CatalogImportReceiptStatus,
+} from "./catalog-import-receipt.model.js";
+export {
   CATALOG_CIRCUIT_STATES,
   CatalogProviderStateModel,
   catalogProviderStateSchema,

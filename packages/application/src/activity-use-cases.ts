@@ -337,11 +337,20 @@ export async function getReadingActivity(
   authorize(input.actor, "activity:read", { ownerId: input.actor?.userId });
   const limit = validatePageLimit(input.limit);
 
+  const bookMap = new Map<PublicId, { readonly title: string; readonly format: string }>();
+  const bookLookupCache = new Map<
+    PublicId,
+    { readonly title: string; readonly format: string } | null
+  >();
+
   if (input.bookId !== undefined) {
     const book = await deps.books.findByPublicId(input.actor.userId, input.bookId);
     if (book === null) {
       throw new NotFoundError("Book not found");
     }
+    const meta = { title: book.title, format: book.format };
+    bookLookupCache.set(input.bookId, meta);
+    bookMap.set(input.bookId, meta);
   }
 
   const now = deps.clock.now();
@@ -380,13 +389,16 @@ export async function getReadingActivity(
       ? Math.round((stats.totalDurationMs / 60_000 / stats.activeDays) * 10) / 10
       : 0;
 
-  const uniqueBookIds = Array.from(new Set(allSessions.map((s) => s.bookId)));
-  const bookMap = new Map<PublicId, { readonly title: string; readonly format: string }>();
+  const uniqueBookIds = Array.from(new Set(allSessions.map((s) => s.bookId))).filter(
+    (id) => !bookLookupCache.has(id),
+  );
   await Promise.all(
     uniqueBookIds.map(async (id) => {
       const book = await deps.books.findByPublicId(input.actor.userId, id);
-      if (book !== null) {
-        bookMap.set(id, { title: book.title, format: book.format });
+      const meta = book !== null ? { title: book.title, format: book.format } : null;
+      bookLookupCache.set(id, meta);
+      if (meta !== null) {
+        bookMap.set(id, meta);
       }
     }),
   );

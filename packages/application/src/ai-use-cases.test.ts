@@ -21,6 +21,7 @@ import {
   type AiProviderRequest,
   type AiProviderResponse,
   type AiQuotaLimits,
+  type AiQuotaReleaseInput,
   type AiQuotaReservationInput,
   type AiQuotaReservationResult,
   type AiUsageRecordInput,
@@ -118,12 +119,15 @@ function makeUsageRepo(
   options: { reserveResult?: AiQuotaReservationResult } = {},
 ): AiUsageRepository & {
   reservations: AiQuotaReservationInput[];
+  releases: AiQuotaReleaseInput[];
   records: AiUsageRecordInput[];
 } {
   const reservations: AiQuotaReservationInput[] = [];
+  const releases: AiQuotaReleaseInput[] = [];
   const records: AiUsageRecordInput[] = [];
   return {
     reservations,
+    releases,
     records,
     async reserveQuota(input: AiQuotaReservationInput): Promise<AiQuotaReservationResult> {
       reservations.push(input);
@@ -133,6 +137,9 @@ function makeUsageRepo(
           remainingDailyForTask: input.limits.perUserDailyTasks[input.task] - 1,
         }
       );
+    },
+    async releaseQuota(input: AiQuotaReleaseInput): Promise<void> {
+      releases.push(input);
     },
     async recordUsage(input: AiUsageRecordInput): Promise<void> {
       records.push(input);
@@ -216,6 +223,7 @@ function makeDeps(
   cacheRepo: AiCacheRepository & { entries: Map<string, AiCacheEntry> };
   usageRepo: AiUsageRepository & {
     reservations: AiQuotaReservationInput[];
+    releases: AiQuotaReleaseInput[];
     records: AiUsageRecordInput[];
   };
   logger: LoggerPort & {
@@ -231,6 +239,7 @@ function makeDeps(
   const usageRepo =
     (overrides.usageRepo as AiUsageRepository & {
       reservations: AiQuotaReservationInput[];
+      releases: AiQuotaReleaseInput[];
       records: AiUsageRecordInput[];
     }) ?? makeUsageRepo();
   const logger =
@@ -820,6 +829,70 @@ describe("executeAiRequest", () => {
         consentVersion: AI_CONSENT_VERSION,
       }),
     ).rejects.toBeInstanceOf(AiPayloadTooLargeError);
+  });
+
+  it("refunds reserved quota on failed/rejected provider attempts and passes reservedTokens on success", async () => {
+    // All provider attempts fail -> quota released once with matching estimate.
+    const { deps: failDeps, usageRepo: failUsage } = makeDeps({
+      entries: [makeEntry()],
+      provider: {
+        generate: async () => {
+          throw new AiProviderError("boom");
+        },
+        getCapabilities: async () => ({ configured: true, availableTasks: ["define"] }),
+      },
+    });
+    await expect(
+      executeAiRequest(failDeps, ACTOR_A, {
+        requestId: "req-fail-refund",
+        task: "define",
+        selectedText: "ephemeral",
+        consentVersion: AI_CONSENT_VERSION,
+      }),
+    ).rejects.toBeInstanceOf(AiProviderError);
+    expect(failUsage.reservations).toHaveLength(1);
+    expect(failUsage.releases).toHaveLength(1);
+    expect(failUsage.releases[0]?.estimatedTokens).toBe(
+      failUsage.reservations[0]?.estimatedTokens,
+    );
+
+    // Provider route rejected -> quota released and release error does not mask rejection.
+    const { deps: rejectDeps, usageRepo: rejectUsage } = makeDeps({
+      entries: [makeEntry()],
+      provider: {
+        generate: async () => ({
+          text: "nope",
+          reportedModelId: "unauthorized/model",
+          reportedProviderSlug: "evil",
+          latencyMs: 10,
+        }),
+        getCapabilities: async () => ({ configured: true, availableTasks: ["define"] }),
+      },
+    });
+    rejectUsage.releaseQuota = async (input) => {
+      rejectUsage.releases.push(input);
+      throw new Error("refund failed");
+    };
+    await expect(
+      executeAiRequest(rejectDeps, ACTOR_A, {
+        requestId: "req-reject-refund",
+        task: "define",
+        selectedText: "ephemeral",
+        consentVersion: AI_CONSENT_VERSION,
+      }),
+    ).rejects.toBeInstanceOf(AiProviderRejectedError);
+    expect(rejectUsage.releases).toHaveLength(1);
+
+    // Success -> quota NOT released; reservedTokens passed to recordUsage for delta reconciliation.
+    const { deps: okDeps, usageRepo: okUsage } = makeDeps({ entries: [makeEntry()] });
+    await executeAiRequest(okDeps, ACTOR_A, {
+      requestId: "req-ok-reconcile",
+      task: "define",
+      selectedText: "ephemeral",
+      consentVersion: AI_CONSENT_VERSION,
+    });
+    expect(okUsage.releases).toHaveLength(0);
+    expect(okUsage.records[0]?.reservedTokens).toBe(okUsage.reservations[0]?.estimatedTokens);
   });
 });
 

@@ -507,11 +507,12 @@ export async function executeAiRequest(
     TASK_MAX_OUTPUT_TOKENS[validated.task],
     primaryEntry.maxOutputTokens,
   );
+  const estimatedTokens = estimateTokens(validated.combinedLength, maxOutputTokensForPrimary);
   const reservation = await deps.usageRepo.reserveQuota({
     ownerId,
     requestId: input.requestId,
     task: validated.task,
-    estimatedTokens: estimateTokens(validated.combinedLength, maxOutputTokensForPrimary),
+    estimatedTokens,
     now,
     limits: quotaLimits,
   });
@@ -527,6 +528,29 @@ export async function executeAiRequest(
       reservation.retryAfterSeconds,
     );
   }
+
+  let quotaReleased = false;
+  const releaseReservedQuota = async (): Promise<void> => {
+    if (quotaReleased || typeof deps.usageRepo.releaseQuota !== "function") {
+      return;
+    }
+    quotaReleased = true;
+    try {
+      await deps.usageRepo.releaseQuota({
+        ownerId,
+        requestId: input.requestId,
+        task: validated.task,
+        estimatedTokens,
+        now,
+      });
+    } catch (releaseErr) {
+      deps.logger.warn("ai.quota.release_failed", {
+        requestId: input.requestId,
+        task: validated.task,
+        errorName: releaseErr instanceof Error ? releaseErr.name : typeof releaseErr,
+      });
+    }
+  };
 
   const systemInstruction = buildSystemInstruction(validated.task, validated.targetLanguage);
   const userContent = buildUserContent({
@@ -547,99 +571,106 @@ export async function executeAiRequest(
     readonly latencyMs: number;
   } | null = null;
 
-  for (let i = 0; i < candidateEntries.length; i += 1) {
-    const entry = candidateEntries[i];
-    if (entry === undefined) continue;
-    const maxOutputTokens = Math.min(TASK_MAX_OUTPUT_TOKENS[validated.task], entry.maxOutputTokens);
+  try {
+    for (let i = 0; i < candidateEntries.length; i += 1) {
+      const entry = candidateEntries[i];
+      if (entry === undefined) continue;
+      const maxOutputTokens = Math.min(TASK_MAX_OUTPUT_TOKENS[validated.task], entry.maxOutputTokens);
 
-    try {
-      const providerRequest = {
-        modelId: entry.modelId,
-        providerSlug: entry.providerSlug,
-        task: validated.task,
-        systemInstruction,
-        userContent,
-        maxOutputTokens,
-        requestId: input.requestId,
-        timeoutMs,
-        ...(stream?.signal !== undefined ? { signal: stream.signal } : {}),
-      };
-      let emittedChunk = false;
-      const response =
-        stream !== undefined && typeof deps.aiProvider.generateStream === "function"
-          ? await deps.aiProvider.generateStream(providerRequest, (delta) => {
-              emittedChunk = true;
-              stream.onChunk(delta);
-            })
-          : await deps.aiProvider.generate(providerRequest);
-      if (stream !== undefined && !emittedChunk && response.text.length > 0) {
-        stream.onChunk(response.text.slice(0, MAX_OUTPUT_TEXT_CHARS));
-      }
+      try {
+        const providerRequest = {
+          modelId: entry.modelId,
+          providerSlug: entry.providerSlug,
+          task: validated.task,
+          systemInstruction,
+          userContent,
+          maxOutputTokens,
+          requestId: input.requestId,
+          timeoutMs,
+          ...(stream?.signal !== undefined ? { signal: stream.signal } : {}),
+        };
+        let emittedChunk = false;
+        const response =
+          stream !== undefined && typeof deps.aiProvider.generateStream === "function"
+            ? await deps.aiProvider.generateStream(providerRequest, (delta) => {
+                emittedChunk = true;
+                stream.onChunk(delta);
+              })
+            : await deps.aiProvider.generate(providerRequest);
+        if (stream !== undefined && !emittedChunk && response.text.length > 0) {
+          stream.onChunk(response.text.slice(0, MAX_OUTPUT_TEXT_CHARS));
+        }
 
-      // Strict response route verification: accept any approved, verified, eligible route
-      // from `sizedEntries` (supports internal waterfall fallback inside the AI provider
-      // while still rejecting unauthorized/unverified models).
-      const matchedEntry = sizedEntries.find(
-        (candidate) =>
-          candidate.modelId === response.reportedModelId &&
-          candidate.providerSlug === response.reportedProviderSlug,
-      );
-      if (matchedEntry === undefined) {
+        // Strict response route verification: accept any approved, verified, eligible route
+        // from `sizedEntries` (supports internal waterfall fallback inside the AI provider
+        // while still rejecting unauthorized/unverified models).
+        const matchedEntry = sizedEntries.find(
+          (candidate) =>
+            candidate.modelId === response.reportedModelId &&
+            candidate.providerSlug === response.reportedProviderSlug,
+        );
+        if (matchedEntry === undefined) {
+          deps.circuitBreaker.recordFailure(now);
+          deps.logger.error("ai.request.route_rejected", {
+            requestId: input.requestId,
+            task: validated.task,
+            modelId: entry.modelId,
+            providerSlug: entry.providerSlug,
+            errorCode: "AI_PROVIDER_REJECTED",
+          });
+          throw new AiProviderRejectedError("AI returned an unexpected response. Please try again.");
+        }
+
+        matchedResult = {
+          matchedEntry,
+          outputText: response.text.slice(0, MAX_OUTPUT_TEXT_CHARS),
+          inputTokens: response.inputTokens ?? 0,
+          outputTokens: response.outputTokens ?? 0,
+          latencyMs: response.latencyMs,
+        };
+        deps.circuitBreaker.recordSuccess();
+        break;
+      } catch (err) {
+        if (
+          err instanceof AiProviderRejectedError ||
+          err instanceof AiQuotaExceededError ||
+          err instanceof AiConsentRequiredError ||
+          err instanceof AiPayloadTooLargeError
+        ) {
+          throw err;
+        }
+
         deps.circuitBreaker.recordFailure(now);
-        deps.logger.error("ai.request.route_rejected", {
+        const mappedError =
+          err instanceof AiUnavailableError
+            ? err
+            : err instanceof AiTimeoutError
+              ? err
+              : err instanceof AiProviderError
+                ? err
+                : new AiProviderError("AI provider request failed");
+        lastError = mappedError;
+
+        deps.logger.warn("ai.request.provider_failed", {
           requestId: input.requestId,
           task: validated.task,
           modelId: entry.modelId,
           providerSlug: entry.providerSlug,
-          errorCode: "AI_PROVIDER_REJECTED",
+          errorCode: mappedError.code,
+          errorName: err instanceof Error ? err.name : typeof err,
+          attempt: i + 1,
         });
-        throw new AiProviderRejectedError("AI returned an unexpected response. Please try again.");
       }
-
-      matchedResult = {
-        matchedEntry,
-        outputText: response.text.slice(0, MAX_OUTPUT_TEXT_CHARS),
-        inputTokens: response.inputTokens ?? 0,
-        outputTokens: response.outputTokens ?? 0,
-        latencyMs: response.latencyMs,
-      };
-      deps.circuitBreaker.recordSuccess();
-      break;
-    } catch (err) {
-      if (
-        err instanceof AiProviderRejectedError ||
-        err instanceof AiQuotaExceededError ||
-        err instanceof AiConsentRequiredError ||
-        err instanceof AiPayloadTooLargeError
-      ) {
-        throw err;
-      }
-
-      deps.circuitBreaker.recordFailure(now);
-      const mappedError =
-        err instanceof AiUnavailableError
-          ? err
-          : err instanceof AiTimeoutError
-            ? err
-            : err instanceof AiProviderError
-              ? err
-              : new AiProviderError("AI provider request failed");
-      lastError = mappedError;
-
-      deps.logger.warn("ai.request.provider_failed", {
-        requestId: input.requestId,
-        task: validated.task,
-        modelId: entry.modelId,
-        providerSlug: entry.providerSlug,
-        errorCode: mappedError.code,
-        errorName: err instanceof Error ? err.name : typeof err,
-        attempt: i + 1,
-      });
     }
-  }
 
-  if (matchedResult === null) {
-    throw lastError ?? new AiProviderError("AI provider request failed");
+    if (matchedResult === null) {
+      throw lastError ?? new AiProviderError("AI provider request failed");
+    }
+  } catch (err) {
+    if (matchedResult === null) {
+      await releaseReservedQuota();
+    }
+    throw err;
   }
 
   const { matchedEntry, outputText, inputTokens, outputTokens, latencyMs } = matchedResult;
@@ -652,6 +683,7 @@ export async function executeAiRequest(
       cacheHit: false,
       inputTokens,
       outputTokens,
+      reservedTokens: estimatedTokens,
       now,
     });
   } catch (err) {

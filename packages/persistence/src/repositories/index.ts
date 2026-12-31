@@ -8,6 +8,8 @@ export {
   toAiUsageRecord,
   type AdjustAiUsageInput,
   type AiUsageRecord,
+  type ReleaseAiUsageInput,
+  type ReserveAiTokensInput,
   type ReserveAiUsageInput,
 } from "./ai-usage.repository.js";
 export { MongoAnnotationRepository } from "./annotation.repository.js";

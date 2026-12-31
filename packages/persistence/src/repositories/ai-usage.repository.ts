@@ -18,6 +18,19 @@ export interface ReserveAiUsageInput {
   readonly cacheHitIncrement?: number | undefined;
 }
 
+export interface ReserveAiTokensInput {
+  readonly bucketKey: string;
+  readonly tokenIncrement: number;
+  readonly maxTokens: number;
+  readonly expiresAt: Date;
+}
+
+export interface ReleaseAiUsageInput {
+  readonly bucketKey: string;
+  readonly requestDelta?: number | undefined;
+  readonly tokenDelta?: number | undefined;
+}
+
 export interface AdjustAiUsageInput {
   readonly bucketKey: string;
   readonly expiresAt: Date;
@@ -104,6 +117,102 @@ export class MongoAiUsageRepository {
 
       return retried === null ? null : toAiUsageRecord(retried);
     }
+  }
+
+  /**
+   * Atomically reserves `tokenIncrement` tokens in `bucketKey` if
+   * `tokenCount + tokenIncrement <= maxTokens`. Returns `null` when the budget
+   * would be exceeded, preventing TOCTOU overshoot across concurrent requests.
+   */
+  async tryReserveTokens(input: ReserveAiTokensInput): Promise<AiUsageRecord | null> {
+    if (
+      input.tokenIncrement <= 0 ||
+      input.maxTokens <= 0 ||
+      input.tokenIncrement > input.maxTokens
+    ) {
+      return null;
+    }
+
+    const filter = {
+      bucketKey: input.bucketKey,
+      tokenCount: { $lte: input.maxTokens - input.tokenIncrement },
+    };
+    const update = {
+      $inc: {
+        tokenCount: input.tokenIncrement,
+      },
+      $setOnInsert: {
+        requestCount: 0,
+        cacheHitCount: 0,
+        expiresAt: input.expiresAt,
+      },
+    };
+
+    try {
+      const updated = await AiUsageModel.findOneAndUpdate(filter, update, {
+        upsert: true,
+        returnDocument: "after",
+        runValidators: true,
+      })
+        .lean<AiUsageDoc>()
+        .exec();
+
+      return updated === null ? null : toAiUsageRecord(updated);
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) {
+        throw error;
+      }
+      const retried = await AiUsageModel.findOneAndUpdate(
+        filter,
+        { $inc: update.$inc },
+        {
+          upsert: false,
+          returnDocument: "after",
+          runValidators: true,
+        },
+      )
+        .lean<AiUsageDoc>()
+        .exec();
+
+      return retried === null ? null : toAiUsageRecord(retried);
+    }
+  }
+
+  /**
+   * Safely refunds previously reserved requests and/or tokens without ever
+   * creating a new bucket or driving counters below zero.
+   */
+  async releaseQuota(input: ReleaseAiUsageInput): Promise<AiUsageRecord | null> {
+    const requestRelease = Math.max(0, input.requestDelta ?? 0);
+    const tokenRelease = Math.max(0, input.tokenDelta ?? 0);
+    if (requestRelease === 0 && tokenRelease === 0) {
+      return null;
+    }
+
+    const filter: Record<string, unknown> = { bucketKey: input.bucketKey };
+    const inc: Record<string, number> = {};
+    if (requestRelease > 0) {
+      filter.requestCount = { $gte: requestRelease };
+      inc.requestCount = -requestRelease;
+    }
+    if (tokenRelease > 0) {
+      filter.tokenCount = { $gte: tokenRelease };
+      inc.tokenCount = -tokenRelease;
+    }
+
+    const updated = await AiUsageModel.findOneAndUpdate(
+      filter,
+      { $inc: inc },
+      {
+        upsert: false,
+        returnDocument: "after",
+        runValidators: true,
+      },
+    )
+      .lean<AiUsageDoc>()
+      .exec();
+
+    return updated === null ? null : toAiUsageRecord(updated);
   }
 
   /**

@@ -179,6 +179,14 @@ export interface AiQuotaReservationResult {
   readonly reason?: AiQuotaLimitReason | undefined;
 }
 
+export interface AiQuotaReleaseInput {
+  readonly ownerId: PublicId;
+  readonly requestId: string;
+  readonly task: AiTask;
+  readonly estimatedTokens: number;
+  readonly now: Date;
+}
+
 export interface AiUsageRecordInput {
   readonly ownerId: PublicId;
   readonly requestId: string;
@@ -186,6 +194,8 @@ export interface AiUsageRecordInput {
   readonly cacheHit: boolean;
   readonly inputTokens: number;
   readonly outputTokens: number;
+  /** Optional estimate previously reserved by `reserveQuota`, used to reconcile delta. */
+  readonly reservedTokens?: number | undefined;
   readonly now: Date;
 }
 
@@ -208,6 +218,7 @@ export interface AiUsageSummary {
 
 export interface AiUsageRepository {
   reserveQuota(input: AiQuotaReservationInput): Promise<AiQuotaReservationResult>;
+  releaseQuota?(input: AiQuotaReleaseInput): Promise<void>;
   recordUsage(input: AiUsageRecordInput): Promise<void>;
   getUsageSummary(ownerId: PublicId, now: Date, limits: AiQuotaLimits): Promise<AiUsageSummary>;
 }
